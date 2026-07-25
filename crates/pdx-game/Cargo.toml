@@ -1,0 +1,20 @@
+[package]
+name = "pdx-game"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Game-independent installation discovery and local configuration for ParadoxCode."
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1.1.3"
+tempfile = "3"
+
+[lints]
+workspace = true
