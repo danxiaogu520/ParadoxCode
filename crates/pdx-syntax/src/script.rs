@@ -59,7 +59,7 @@ impl<'source> Parser<'source> {
                             SyntaxErrorKind::UnexpectedToken,
                             start,
                             quoted.range().end() as usize,
-                            "a top-level PdxScript value must be assigned to a key",
+                            "a top-level script value must be assigned to a key",
                         );
                     }
                     children.push(quoted);
@@ -72,7 +72,7 @@ impl<'source> Parser<'source> {
                         SyntaxErrorKind::UnexpectedToken,
                         start,
                         end,
-                        "unexpected token in PdxScript document",
+                        "unexpected token in script document",
                     );
                     children.push(self.node(CstKind::Error, start, end, Vec::new()));
                 }
@@ -108,7 +108,7 @@ impl<'source> Parser<'source> {
                 SyntaxErrorKind::UnexpectedToken,
                 operator_start,
                 end,
-                "invalid PdxScript operator",
+                "invalid script operator",
             );
             self.node(CstKind::Error, operator_start, end, Vec::new())
         };
@@ -160,7 +160,7 @@ impl<'source> Parser<'source> {
         let Some(value) = self.parse_bare() else {
             let end = self.position.saturating_add(1).min(self.source.len());
             self.position = end;
-            self.error(SyntaxErrorKind::UnexpectedToken, start, end, "expected a PdxScript value");
+            self.error(SyntaxErrorKind::UnexpectedToken, start, end, "expected a script value");
             return self.node(CstKind::Error, start, end, Vec::new());
         };
         self.skip_whitespace();
@@ -184,7 +184,7 @@ impl<'source> Parser<'source> {
                 SyntaxErrorKind::UnterminatedBlock,
                 start,
                 self.source.len(),
-                "PdxScript block is missing `}`",
+                "script block is missing `}`",
             );
         }
         self.node(CstKind::Block, start, self.position.max(start), children)

@@ -1,6 +1,6 @@
 {
   "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/grammar.schema.json",
-  "name": "pdx_script",
+  "name": "eu4",
   "word": "bare_scalar",
   "rules": {
     "source_file": {

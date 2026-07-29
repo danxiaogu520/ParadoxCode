@@ -6,7 +6,7 @@ use pdx_syntax::{FileFormat, TokenKind, parse};
 
 fuzz_target!(|data: &[u8]| {
     let Ok(source) = std::str::from_utf8(data) else { return };
-    let parsed = parse(FileFormat::PdxScript, source);
+    let parsed = parse(FileFormat::Script, source);
     let result = format(&parsed);
     if result.edits.is_empty() {
         return;
@@ -20,7 +20,7 @@ fuzz_target!(|data: &[u8]| {
         assert!(start <= end && output.get(start..end).is_some());
         output.replace_range(start..end, &edit.replacement);
     }
-    let reparsed = parse(FileFormat::PdxScript, &output);
+    let reparsed = parse(FileFormat::Script, &output);
     assert!(reparsed.errors().is_empty());
     assert_eq!(parsed.tokens().len(), reparsed.tokens().len());
     for (before, after) in parsed.tokens().iter().zip(reparsed.tokens()) {
