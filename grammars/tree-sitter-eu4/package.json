@@ -1,8 +1,8 @@
 {
-  "name": "tree-sitter-pdx-script",
+  "name": "tree-sitter-eu4",
   "version": "0.1.0",
   "private": true,
-  "description": "Tree-sitter grammar for EU4 PdxScript",
+  "description": "Tree-sitter grammar for Europa Universalis IV script files",
   "scripts": {
     "generate": "tree-sitter generate",
     "test": "tree-sitter test",

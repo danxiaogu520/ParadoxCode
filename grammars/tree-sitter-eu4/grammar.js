@@ -1,10 +1,10 @@
-// Tree-sitter grammar for the syntax layer of EU4 PdxScript.
+// Tree-sitter grammar for the syntax layer of Europa Universalis IV script files.
 //
 // This grammar is deliberately semantic-agnostic. The same key may occur more
 // than once and a block may contain properties and bare values in any order.
 
 module.exports = grammar({
-  name: 'pdx_script',
+  name: 'eu4',
 
   extras: $ => [/[ \t\r\n]/, $.comment],
 
