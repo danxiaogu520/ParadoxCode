@@ -1,6 +1,6 @@
-# tree-sitter-pdx-script
+# tree-sitter-eu4
 
-The loss-aware Tree-sitter grammar for EU4 PdxScript. This directory is the
+The loss-aware Tree-sitter grammar for Europa Universalis IV script files. This directory is the
 monorepo source of truth for the grammar consumed by the Zed extension.
 
 The grammar intentionally models syntax rather than EU4 semantics. In

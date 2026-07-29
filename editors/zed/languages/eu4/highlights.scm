@@ -1,4 +1,4 @@
-; PdxScript syntax-only highlighting. EU4 command/scope semantics stay in the server.
+; Europa Universalis IV syntax-only highlighting. EU4 command/scope semantics stay in the server.
 
 (comment) @comment
 (property key: (key) @property)
