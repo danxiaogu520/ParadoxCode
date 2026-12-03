@@ -7,12 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-04
+
 ### Changed
 
 - EU4 event previews render titles (`vic_29s`), descriptions (`vic_18_black`), and option buttons
   (`vic_18`) with the game's bitmap fonts when `paradoxcode.preview.gameFonts` is enabled, honouring
   `interface/*.gfx` `bitmapfont` remappings such as Chinese font mods (`zh-hans-24` and
   `zh-hans-16`).
+
+### Security
+
+- Update `url` to 2.5.9 (and `form_urlencoded` to 1.2.3) to address RUSTSEC-2026-0592.
 
 ## [0.6.1] - 2026-11-23
 
@@ -1565,7 +1571,8 @@ Initial alpha release of the game-neutral `pdx-lsp` engine with an EU4-first pro
 - Fuzz targets for script/localisation parsing, incremental edits, typed CST walks, HIR lowering,
   formatting, line indexing, and first-party rule parsing.
 
-[Unreleased]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.5.6...v0.6.0
 [0.5.6]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.5.5...v0.5.6
