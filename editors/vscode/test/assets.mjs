@@ -1180,4 +1180,178 @@ function tgaHeader(width, height, bpp, descriptor) {
     assert.equal(undecodable.documentation, 'doc');
 }
 
+// --- bitmapfont index, named event font resolution, and subset packing --------------
+
+{
+    const coreGfx = [
+        'bitmapfonts = {',
+        '    ## bitmapfont = {',
+        '    ##     name = "vic_29s"',
+        '    ##     path = "gfx/fonts/commented_out"',
+        '    ## }',
+        '    bitmapfont = {',
+        '        name = "vic_29s"',
+        '        path = "gfx//fonts//vic_29s.fnt"',
+        '        color = 0xffffffff',
+        '        textcolors = {',
+        '            G = { 44 171 50 }',
+        '            name = "ignored_inside_nested_block"',
+        '        }',
+        '    }',
+        '    bitmapfont = {',
+        '        name = "vic_18_black"',
+        '        path = "gfx/fonts/vic_18"',
+        '        color = 0xff000000',
+        '    }',
+        '    bitmapfont = {',
+        '        name = "vic_18"',
+        '        path = "gfx/fonts/vic_18"',
+        '        color = 0xffffffff',
+        '    }',
+        '}',
+    ].join('\n');
+    const parsed = assets.parseGfxBitmapFonts(coreGfx);
+    assert.deepEqual(parsed, [
+        { name: 'vic_29s', path: 'gfx/fonts/vic_29s' },
+        { name: 'vic_18_black', path: 'gfx/fonts/vic_18' },
+        { name: 'vic_18', path: 'gfx/fonts/vic_18' },
+    ]);
+    const fontIndex = assets.buildBitmapFontIndex([
+        'bitmapfonts = { bitmapfont = { name = "Vic_29s" path = "gfx/fonts/first" } }',
+        'bitmapfonts = { bitmapfont = { name = "vic_29s" path = "gfx/fonts/second" } }',
+    ]);
+    assert.equal(fontIndex.get('vic_29s')?.path, 'gfx/fonts/first');
+
+    const gameRoot = mkdtempSync(join(tmpdir(), 'pdc-evfont-game-'));
+    const chineseRoot = mkdtempSync(join(tmpdir(), 'pdc-evfont-zh-'));
+    const customChineseRoot = mkdtempSync(join(tmpdir(), 'pdc-evfont-zh-custom-'));
+    const modRoot = mkdtempSync(join(tmpdir(), 'pdc-evfont-mod-'));
+    try {
+        mkdirSync(join(gameRoot, 'interface'), { recursive: true });
+        mkdirSync(join(gameRoot, 'gfx', 'fonts'), { recursive: true });
+        writeFileSync(join(gameRoot, 'interface', 'core.gfx'), coreGfx);
+
+        // Vanilla vic_29s: 2x1 DDS with one white glyph pixel + one black shadow pixel (shaded=true).
+        writeFileSync(join(gameRoot, 'gfx', 'fonts', 'vic_29s.fnt'), [
+            'common lineHeight=29 base=21 scaleW=2 scaleH=1 pages=1',
+            'char id=32 x=0 y=0 width=0 height=0 xoffset=0 yoffset=0 xadvance=6 page=0',
+            'char id=65 x=0 y=0 width=2 height=1 xoffset=-2 yoffset=-1 xadvance=14 page=0',
+            'char id=66 x=0 y=0 width=1 height=1 xoffset=0 yoffset=0 xadvance=12 page=0',
+            'kerning first=65 second=66 amount=-2',
+            'kerning first=65 second=67 amount=-3',
+        ].join('\n'));
+        writeFileSync(
+            join(gameRoot, 'gfx', 'fonts', 'vic_29s.dds'),
+            withData(ddsHeader(2, 1, 0x40 | DDPF_ALPHAPIXELS, null), [255, 255, 255, 255, 0, 0, 0, 128]),
+        );
+
+        // Vanilla vic_18: 1x1 white TGA (shaded=false), shared by vic_18 and vic_18_black.
+        writeFileSync(join(gameRoot, 'gfx', 'fonts', 'vic_18.fnt'), [
+            'common lineHeight=18 base=13 scaleW=1 scaleH=1 pages=1',
+            'char id=65 x=0 y=0 width=1 height=1 xoffset=0 yoffset=0 xadvance=9 page=0',
+        ].join('\n'));
+        writeFileSync(
+            join(gameRoot, 'gfx', 'fonts', 'vic_18.tga'),
+            withData(tgaHeader(1, 1, 32, 0), [255, 255, 255, 255]),
+        );
+
+        // Chinese font mod: core.gfx maps vic_29s -> zh-hans-24, vic_18 / vic_18_black -> zh-hans-16.
+        mkdirSync(join(chineseRoot, 'interface'), { recursive: true });
+        mkdirSync(join(chineseRoot, 'gfx', 'fonts'), { recursive: true });
+        writeFileSync(join(chineseRoot, 'interface', 'core.gfx'), [
+            'bitmapfonts = {',
+            '    bitmapfont = { name = "vic_29s" path = "gfx/fonts/zh-hans-24" }',
+            '    bitmapfont = { name = "vic_18_black" path = "gfx/fonts/zh-hans-16" }',
+            '    bitmapfont = { name = "vic_18" path = "gfx/fonts/zh-hans-16" }',
+            '}',
+        ].join('\n'));
+        writeFileSync(join(chineseRoot, 'gfx', 'fonts', 'zh-hans-24.fnt'), [
+            'common lineHeight=24 base=19 scaleW=1 scaleH=1 pages=1',
+            'char id=25991 x=0 y=0 width=1 height=1 xoffset=0 yoffset=1 xadvance=20 page=0',
+        ].join('\n'));
+        writeFileSync(
+            join(chineseRoot, 'gfx', 'fonts', 'zh-hans-24.dds'),
+            withData(ddsHeader(1, 1, 0x40 | DDPF_ALPHAPIXELS, null), [255, 255, 255, 255]),
+        );
+        writeFileSync(join(chineseRoot, 'gfx', 'fonts', 'zh-hans-16.fnt'), [
+            'common lineHeight=16 base=12 scaleW=1 scaleH=1 pages=1',
+            'char id=25991 x=0 y=0 width=1 height=1 xoffset=-1 yoffset=0 xadvance=14 page=0',
+        ].join('\n'));
+        writeFileSync(
+            join(chineseRoot, 'gfx', 'fonts', 'zh-hans-16.dds'),
+            withData(ddsHeader(1, 1, 0x40 | DDPF_ALPHAPIXELS, null), [255, 255, 255, 255]),
+        );
+
+        const store = new assets.GameAssetStore(gameRoot, chineseRoot);
+        const [titleEn, titleZh, descEn, optEn, descZh, optZh] = await Promise.all([
+            store.loadNamedFontRaster(assets.EVENT_TITLE_FONT, 'english'),
+            store.loadNamedFontRaster(assets.EVENT_TITLE_FONT, 'chinese'),
+            store.loadNamedFontRaster(assets.EVENT_DESC_FONT, 'english'),
+            store.loadNamedFontRaster(assets.EVENT_OPTION_FONT, 'english'),
+            store.loadNamedFontRaster(assets.EVENT_DESC_FONT, 'chinese'),
+            store.loadNamedFontRaster(assets.EVENT_OPTION_FONT, 'chinese'),
+        ]);
+        assert.equal(titleEn?.lineHeight, 29);
+        assert.equal(titleZh?.lineHeight, 24);
+        assert.equal(descEn?.lineHeight, 18);
+        assert.equal(descEn, optEn, 'vic_18_black and vic_18 share one cached raster');
+        assert.equal(descZh?.lineHeight, 16);
+        assert.equal(descZh, optZh, 'Chinese vic_18_black and vic_18 share one cached raster');
+
+        // Subset atlas packing preserves kerning for used pairs and detects shaded glyphs.
+        const shadedSubset = assets.buildSubsetFontPayload(titleEn, [32, 65, 66, 9999]);
+        assert.ok(shadedSubset);
+        assert.equal(shadedSubset.shaded, true, 'baked black shadow pixel marks subset as shaded');
+        assert.equal(shadedSubset.chars.length, 3);
+        assert.deepEqual(shadedSubset.kernings, [[65, 66, -2]], 'unused kerning pairs are dropped');
+        assert.ok(shadedSubset.atlasUrl.startsWith('data:image/png;base64,'));
+
+        const plainSubset = assets.buildSubsetFontPayload(descEn, [65]);
+        assert.ok(plainSubset);
+        assert.equal(plainSubset.shaded, false, 'white-only glyphs stay unshaded');
+        assert.equal(assets.buildSubsetFontPayload(descEn, [9999]), undefined);
+
+        // Explicitly configured custom Chinese font mod (without zh-hans-16.fnt) is accepted via core.gfx.
+        mkdirSync(join(customChineseRoot, 'interface'), { recursive: true });
+        mkdirSync(join(customChineseRoot, 'gfx', 'fonts'), { recursive: true });
+        writeFileSync(
+            join(customChineseRoot, 'interface', 'core.gfx'),
+            'bitmapfonts = { bitmapfont = { name = "vic_18" path = "gfx/fonts/custom_cn_16" } }',
+        );
+        writeFileSync(join(customChineseRoot, 'gfx', 'fonts', 'custom_cn_16.fnt'), [
+            'common lineHeight=16 base=12 scaleW=1 scaleH=1 pages=1',
+            'char id=25991 x=0 y=0 width=1 height=1 xoffset=0 yoffset=0 xadvance=14 page=0',
+        ].join('\n'));
+        writeFileSync(
+            join(customChineseRoot, 'gfx', 'fonts', 'custom_cn_16.tga'),
+            withData(tgaHeader(1, 1, 32, 0), [255, 255, 255, 255]),
+        );
+        assert.equal(assets.findChineseFontMod(gameRoot, customChineseRoot), customChineseRoot);
+
+        // Mod core.gfx override replaces vanilla vic_29s when the file exists, and falls back when missing.
+        mkdirSync(join(modRoot, 'interface'), { recursive: true });
+        mkdirSync(join(modRoot, 'gfx', 'fonts'), { recursive: true });
+        writeFileSync(
+            join(modRoot, 'interface', 'core.gfx'),
+            'bitmapfonts = { bitmapfont = { name = "vic_29s" path = "gfx/fonts/mod_title" } bitmapfont = { name = "vic_18" path = "gfx/fonts/missing_font" } }',
+        );
+        writeFileSync(join(modRoot, 'gfx', 'fonts', 'mod_title.fnt'), [
+            'common lineHeight=30 base=22 scaleW=1 scaleH=1 pages=1',
+            'char id=65 x=0 y=0 width=1 height=1 xoffset=0 yoffset=0 xadvance=15 page=0',
+        ].join('\n'));
+        writeFileSync(
+            join(modRoot, 'gfx', 'fonts', 'mod_title.tga'),
+            withData(tgaHeader(1, 1, 32, 0), [255, 255, 255, 255]),
+        );
+        const modStore = new assets.GameAssetStore(gameRoot, undefined, [modRoot]);
+        assert.equal((await modStore.loadNamedFontRaster(assets.EVENT_TITLE_FONT, 'english'))?.lineHeight, 30);
+        assert.equal((await modStore.loadNamedFontRaster(assets.EVENT_OPTION_FONT, 'english'))?.lineHeight, 18);
+    } finally {
+        rmSync(gameRoot, { recursive: true, force: true });
+        rmSync(chineseRoot, { recursive: true, force: true });
+        rmSync(customChineseRoot, { recursive: true, force: true });
+        rmSync(modRoot, { recursive: true, force: true });
+    }
+}
+
 console.log('assets contract OK');

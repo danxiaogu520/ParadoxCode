@@ -18,11 +18,16 @@ import { deflateSync } from 'zlib';
 
 /** Sprite name of the mission-node frame texture (from `countrymissionsview.gfx`). */
 export const FRAME_SPRITE = 'GFX_mission_icons_frame';
+/** Vanilla EU4 event-window font names (`interface/eventwindow.gui`). */
+export const EVENT_TITLE_FONT = 'vic_29s';
+export const EVENT_DESC_FONT = 'vic_18_black';
+export const EVENT_OPTION_FONT = 'vic_18';
 
 /** Maximum texture dimension accepted by the decoders (guards hostile files). */
 const MAX_TEXTURE_DIMENSION = 4096;
-/** Maximum single asset file size read from disk (guards hostile files). */
-const MAX_ASSET_BYTES = 8 * 1024 * 1024;
+/** Maximum single asset file size read from disk (guards hostile files; large
+ * Chinese font atlases such as 3072×4096 DXT5 `zh-hans-24.dds` are ~12.6 MiB). */
+const MAX_ASSET_BYTES = 24 * 1024 * 1024;
 /** Maximum `.gfx` sources indexed per root (guards pathological trees). */
 const MAX_SPRITE_INDEX_FILES = 256;
 /** Steam app id of Europa Universalis IV (workshop content root). */
@@ -707,6 +712,142 @@ export function buildSpriteIndex(files: string[]): Map<string, SpriteEntry> {
     return index;
 }
 
+/** One parsed `bitmapfont` mapping from `interface/*.gfx`: `name` -> normalized
+ * root-relative font base path without `.fnt`/`.dds`/`.tga` extension. */
+export interface BitmapFontEntry {
+    name: string;
+    path: string;
+}
+
+/** Removes `#` line comments outside double-quoted strings so commented-out
+ * `.gfx` definitions are never matched. */
+function stripGfxComments(source: string): string {
+    let out = '';
+    let inQuotes = false;
+    let i = 0;
+    while (i < source.length) {
+        const ch = source[i];
+        if (ch === '"') {
+            inQuotes = !inQuotes;
+            out += ch;
+            i += 1;
+            continue;
+        }
+        if (ch === '#' && !inQuotes) {
+            while (i < source.length && source[i] !== '\n' && source[i] !== '\r') {
+                i += 1;
+            }
+            continue;
+        }
+        if (ch === '\n' || ch === '\r') {
+            inQuotes = false;
+        }
+        out += ch;
+        i += 1;
+    }
+    return out;
+}
+
+/** Removes nested `{ ... }` sub-blocks (such as `textcolors = { ... }`) so
+ * top-level key scans inside a block cannot read inner keys. */
+function stripNestedBlocks(block: string): string {
+    let out = '';
+    let depth = 0;
+    let inQuotes = false;
+    for (let i = 0; i < block.length; i += 1) {
+        const ch = block[i];
+        if (ch === '"') {
+            inQuotes = !inQuotes;
+            if (depth === 0) {
+                out += ch;
+            }
+            continue;
+        }
+        if (!inQuotes && ch === '{') {
+            depth += 1;
+            continue;
+        }
+        if (!inQuotes && ch === '}') {
+            if (depth > 0) {
+                depth -= 1;
+            }
+            continue;
+        }
+        if (depth === 0) {
+            out += ch;
+        }
+    }
+    return out;
+}
+
+/** Normalizes a `bitmapfont` `path` field into a root-relative base path
+ * without `.fnt`/`.dds`/`.tga`. */
+function normalizeFontBasePath(value: string): string {
+    return normalizeTexturePath(value).replace(/\.(?:fnt|dds|tga)$/i, '');
+}
+
+/**
+ * Parses `bitmapfont = { name = "..." path = "..." }` entries from one `.gfx`
+ * file (such as `interface/core.gfx`) in source order.
+ */
+export function parseGfxBitmapFonts(source: string): BitmapFontEntry[] {
+    const cleaned = stripGfxComments(source);
+    const entries: BitmapFontEntry[] = [];
+    const blockStart = /(?:^|[\s{])bitmapfont\s*=\s*\{/gi;
+    let match: RegExpExecArray | null;
+    while ((match = blockStart.exec(cleaned)) !== null) {
+        const open = cleaned.indexOf('{', match.index + match[0].length - 1);
+        if (open === -1) {
+            break;
+        }
+        let depth = 1;
+        let close = open + 1;
+        let inQuotes = false;
+        while (close < cleaned.length && depth > 0) {
+            const ch = cleaned[close];
+            if (ch === '"') {
+                inQuotes = !inQuotes;
+            } else if (!inQuotes) {
+                depth += ch === '{' ? 1 : ch === '}' ? -1 : 0;
+            }
+            close += 1;
+        }
+        if (depth !== 0) {
+            break;
+        }
+        const block = stripNestedBlocks(cleaned.slice(open + 1, close - 1));
+        blockStart.lastIndex = close;
+        const name = block.match(/\bname\s*=\s*(?:"([^"]+)"|([A-Za-z0-9_.\-]+))/i);
+        const fontPath = block.match(/\bpath\s*=\s*(?:"([^"]+)"|(\S+))/i);
+        const nameValue = name?.[1] ?? name?.[2];
+        const pathValue = fontPath?.[1] ?? fontPath?.[2];
+        if (nameValue && pathValue) {
+            const normalized = normalizeFontBasePath(pathValue);
+            if (normalized !== '') {
+                entries.push({ name: nameValue, path: normalized });
+            }
+        }
+    }
+    return entries;
+}
+
+/**
+ * Builds a lowercased name -> bitmapfont entry map from `.gfx` sources.
+ * Earlier files win, matching the sprite index's first-wins merge.
+ */
+export function buildBitmapFontIndex(files: string[]): Map<string, BitmapFontEntry> {
+    const index = new Map<string, BitmapFontEntry>();
+    for (const source of files) {
+        for (const entry of parseGfxBitmapFonts(source)) {
+            const key = entry.name.toLowerCase();
+            if (!index.has(key)) {
+                index.set(key, entry);
+            }
+        }
+    }
+    return index;
+}
+
 // --- Steam / workshop discovery ----------------------------------------------
 
 /**
@@ -788,8 +929,26 @@ export function findChineseFontMod(gameDirectory: string | undefined, configured
             return false;
         }
     };
+    const hasCustomBitmapFont = (root: string): boolean => {
+        const core = probeFile(root, 'interface/core.gfx');
+        if (!core) {
+            return false;
+        }
+        try {
+            const entries = buildBitmapFontIndex([fs.readFileSync(core, 'latin1')]);
+            for (const name of [EVENT_OPTION_FONT, EVENT_TITLE_FONT]) {
+                const entry = entries.get(name);
+                if (entry && probeFile(root, `${entry.path}.fnt`)) {
+                    return true;
+                }
+            }
+        } catch {
+            // Unreadable core.gfx: ignore.
+        }
+        return false;
+    };
     if (configured && configured.trim() !== '') {
-        return hasFont(configured) ? configured : undefined;
+        return hasFont(configured) || hasCustomBitmapFont(configured) ? configured : undefined;
     }
     const workshopRoots: string[] = [];
     for (const library of findSteamLibraries()) {
@@ -843,6 +1002,137 @@ export interface FontPayload {
     kernings: number[][];
 }
 
+/**
+ * Subset bitmap font payload packed from only the codepoints an event uses.
+ * Keeps multi-megabyte CJK atlases (`zh-hans-16`, `zh-hans-24`) to a few KiB
+ * per preview refresh while preserving exact BMFont metrics and kerning.
+ */
+export interface SubsetFontPayload extends FontPayload {
+    /** True when any packed glyph carries non-white RGB pixels (such as
+     * vanilla `vic_29s`'s baked-in dark drop shadow), requiring multiplicative
+     * tinting instead of solid `source-in` fill. */
+    shaded: boolean;
+}
+
+/**
+ * Packs only the requested `codePoints` from `raster` into a compact shelf-
+ * packed PNG atlas. Missing codepoints are skipped; returns `undefined` when
+ * none of the requested codepoints exist in `raster`.
+ */
+export function buildSubsetFontPayload(
+    raster: FontRaster,
+    codePoints: Iterable<number>,
+): SubsetFontPayload | undefined {
+    const used = new Set<number>();
+    for (const cp of codePoints) {
+        if (raster.chars.has(cp)) {
+            used.add(cp);
+        }
+    }
+    if (used.size === 0) {
+        return undefined;
+    }
+    interface PackedGlyph {
+        id: number;
+        char: BmChar;
+        sx: number;
+        sy: number;
+        sw: number;
+        sh: number;
+        dx: number;
+        dy: number;
+    }
+    const visual: PackedGlyph[] = [];
+    const chars: number[][] = [];
+    let maxGlyphWidth = 1;
+    for (const id of used) {
+        const char = raster.chars.get(id)!;
+        const sx = Math.max(0, Math.min(raster.atlas.width, char.x));
+        const sy = Math.max(0, Math.min(raster.atlas.height, char.y));
+        const sw = Math.max(0, Math.min(char.width, raster.atlas.width - sx));
+        const sh = Math.max(0, Math.min(char.height, raster.atlas.height - sy));
+        if (sw > 0 && sh > 0) {
+            maxGlyphWidth = Math.max(maxGlyphWidth, sw);
+            visual.push({ id, char, sx, sy, sw, sh, dx: 0, dy: 0 });
+        } else {
+            chars.push([id, 0, 0, 0, 0, char.xOffset, char.yOffset, char.xAdvance]);
+        }
+    }
+    visual.sort((a, b) => b.sh - a.sh || a.id - b.id);
+    const maxRowWidth = Math.max(512, maxGlyphWidth);
+    let cursorX = 0;
+    let cursorY = 0;
+    let shelfHeight = 0;
+    let usedWidth = 1;
+    for (const glyph of visual) {
+        if (cursorX > 0 && cursorX + glyph.sw > maxRowWidth) {
+            cursorX = 0;
+            cursorY += shelfHeight + 1;
+            shelfHeight = 0;
+        }
+        glyph.dx = cursorX;
+        glyph.dy = cursorY;
+        cursorX += glyph.sw + 1;
+        usedWidth = Math.max(usedWidth, glyph.dx + glyph.sw);
+        shelfHeight = Math.max(shelfHeight, glyph.sh);
+    }
+    const atlasWidth = Math.max(1, usedWidth);
+    const atlasHeight = Math.max(1, cursorY + shelfHeight);
+    const pixels = new Uint8Array(atlasWidth * atlasHeight * 4);
+    let shaded = false;
+    for (const glyph of visual) {
+        for (let row = 0; row < glyph.sh; row += 1) {
+            const srcStart = ((glyph.sy + row) * raster.atlas.width + glyph.sx) * 4;
+            const dstStart = ((glyph.dy + row) * atlasWidth + glyph.dx) * 4;
+            pixels.set(raster.atlas.pixels.subarray(srcStart, srcStart + glyph.sw * 4), dstStart);
+            if (!shaded) {
+                for (let col = 0; col < glyph.sw * 4; col += 4) {
+                    const a = pixels[dstStart + col + 3];
+                    if (a > 16 && (
+                        pixels[dstStart + col] < 240
+                        || pixels[dstStart + col + 1] < 240
+                        || pixels[dstStart + col + 2] < 240
+                    )) {
+                        shaded = true;
+                        break;
+                    }
+                }
+            }
+        }
+        chars.push([
+            glyph.id,
+            glyph.dx,
+            glyph.dy,
+            glyph.sw,
+            glyph.sh,
+            glyph.char.xOffset,
+            glyph.char.yOffset,
+            glyph.char.xAdvance,
+        ]);
+    }
+    const kernings: number[][] = [];
+    for (const [pair, amount] of raster.kernings) {
+        const colon = pair.indexOf(':');
+        if (colon === -1) {
+            continue;
+        }
+        const first = Number(pair.slice(0, colon));
+        const second = Number(pair.slice(colon + 1));
+        if (used.has(first) && used.has(second)) {
+            kernings.push([first, second, amount]);
+        }
+    }
+    return {
+        id: raster.id,
+        lineHeight: raster.lineHeight,
+        base: raster.base,
+        atlasUrl: pngDataUrl({ width: atlasWidth, height: atlasHeight, pixels }),
+        chars,
+        kernings,
+        shaded,
+    };
+}
+
 /** Decoded font pair for the preview (`english` is vanilla `vic_18`). */
 export interface FontAssets {
     english?: FontPayload;
@@ -866,6 +1156,21 @@ export interface FontBook {
     chinese?: FontRaster;
 }
 
+/** Cached client-side bitmap-font renderer script (`media/event-preview.js`). */
+let cachedEventPreviewScript: string | undefined;
+
+/** Returns the browser-ready event bitmap-font renderer script for inline
+ * webview embedding (cached after first read). */
+export function loadEventPreviewScript(): string {
+    if (cachedEventPreviewScript === undefined) {
+        cachedEventPreviewScript = fs.readFileSync(
+            path.join(__dirname, '..', 'media', 'event-preview.js'),
+            'utf8',
+        );
+    }
+    return cachedEventPreviewScript;
+}
+
 /**
  * Loads and caches preview assets (interface sprites and bitmap fonts) for
  * one game installation plus an optional Chinese font mod directory.
@@ -880,10 +1185,15 @@ export class GameAssetStore {
     /** Mod roots (explicit mod directory, then workspace folders). */
     private readonly modRoots: readonly string[];
     private spriteIndex: Map<string, CataloguedSprite> | undefined;
+    private vanillaFontIndex: Map<string, BitmapFontEntry> | undefined;
+    private modFontIndex: Map<string, BitmapFontEntry> | undefined;
+    private chineseFontIndex: Map<string, BitmapFontEntry> | undefined;
     private readonly spriteCache = new Map<string, { modified: number; url: string }>();
     private readonly iconUrlCache = new Map<string, { modified: number; preview: IconPreview }>();
     private readonly textureFileCache = new Map<string, { modified: number; image: TextureImageData }>();
     private readonly textureRasterCache = new Map<string, { modified: number; image: DecodedImage }>();
+    private readonly namedRasterCache = new Map<string, { modified: string; raster: FontRaster }>();
+    private readonly namedRasterInFlight = new Map<string, Promise<FontRaster | undefined>>();
     private fontCache: { modified: string; fonts: FontAssets } | undefined;
     private rasterCache: { modified: string; fonts: FontBook } | undefined;
 
@@ -1195,6 +1505,173 @@ export class GameAssetStore {
         }
         this.rasterCache = { modified: modifiedKey, fonts };
         return fonts;
+    }
+
+    /**
+     * Loads a named EU4 bitmap font (such as `vic_29s`, `vic_18_black`, or
+     * `vic_18`) as a decoded RGBA raster, resolving its `bitmapfont` mapping
+     * from `interface/*.gfx` (falling back to vanilla / Chinese-mod defaults)
+     * and caching by resolved file mtime.
+     */
+    public async loadNamedFontRaster(
+        fontName: string,
+        variant: 'english' | 'chinese',
+    ): Promise<FontRaster | undefined> {
+        const resolved = this.resolveNamedFontFiles(fontName, variant);
+        if (!resolved) {
+            return undefined;
+        }
+        const fntMtime = this.fileModified(resolved.fntFile);
+        const atlasMtime = this.fileModified(resolved.atlasFile);
+        if (fntMtime === undefined || atlasMtime === undefined) {
+            return undefined;
+        }
+        const cacheKey = `${variant}\0${resolved.fntFile}\0${resolved.atlasFile}`;
+        const modifiedKey = `${fntMtime}|${atlasMtime}`;
+        const cached = this.namedRasterCache.get(cacheKey);
+        if (cached && cached.modified === modifiedKey) {
+            return cached.raster;
+        }
+        const inFlightKey = `${cacheKey}\0${modifiedKey}`;
+        const pending = this.namedRasterInFlight.get(inFlightKey);
+        if (pending) {
+            return pending;
+        }
+        const task = (async (): Promise<FontRaster | undefined> => {
+            const text = await this.readFile(resolved.fntFile);
+            if (!text) {
+                return undefined;
+            }
+            const font = parseBmFont(text);
+            if (!font || font.chars.size === 0) {
+                return undefined;
+            }
+            const atlasBytes = await this.readBytes(resolved.atlasFile);
+            if (!atlasBytes) {
+                return undefined;
+            }
+            try {
+                const atlas = decodeAtlasImage(atlasBytes);
+                const raster: FontRaster = {
+                    id: variant,
+                    lineHeight: font.lineHeight,
+                    base: font.base,
+                    chars: font.chars,
+                    kernings: new Map(
+                        font.kerningPairs.map(([first, second, amount]) => [`${first}:${second}`, amount]),
+                    ),
+                    atlas,
+                };
+                this.namedRasterCache.set(cacheKey, { modified: modifiedKey, raster });
+                return raster;
+            } catch {
+                return undefined;
+            }
+        })();
+        this.namedRasterInFlight.set(inFlightKey, task);
+        try {
+            return await task;
+        } finally {
+            if (this.namedRasterInFlight.get(inFlightKey) === task) {
+                this.namedRasterInFlight.delete(inFlightKey);
+            }
+        }
+    }
+
+    /** Resolves a named EU4 bitmap font to concrete `.fnt` and `.dds`/`.tga`
+     * files on disk according to vanilla `interface/core.gfx` and mod overrides. */
+    private resolveNamedFontFiles(
+        fontName: string,
+        variant: 'english' | 'chinese',
+    ): { fntFile: string; atlasFile: string } | undefined {
+        const key = fontName.toLowerCase();
+        const probeFont = (roots: readonly (string | undefined)[], basePaths: readonly string[]) => {
+            const seen = new Set<string>();
+            for (const basePath of basePaths) {
+                const normalized = normalizeFontBasePath(basePath);
+                if (!normalized || seen.has(normalized.toLowerCase())) {
+                    continue;
+                }
+                seen.add(normalized.toLowerCase());
+                for (const root of roots) {
+                    if (!root) {
+                        continue;
+                    }
+                    const fntFile = probeFile(root, `${normalized}.fnt`);
+                    if (!fntFile) {
+                        continue;
+                    }
+                    const atlasFile = probeFile(root, `${normalized}.dds`)
+                        ?? probeFile(root, `${normalized}.tga`);
+                    if (atlasFile) {
+                        return { fntFile, atlasFile };
+                    }
+                }
+            }
+            return undefined;
+        };
+
+        if (variant === 'chinese') {
+            const defaults = key === 'vic_29s' || key === 'vic_29' || key === 'vic_29_black'
+                ? ['gfx/fonts/zh-hans-24', 'gfx/fonts/zh-hans-16']
+                : ['gfx/fonts/zh-hans-16'];
+            if (this.chineseFontDirectory) {
+                const chineseIndex = this.loadChineseFontIndex();
+                const mapped = chineseIndex.get(key)?.path;
+                const candidates = mapped ? [mapped, ...defaults] : defaults;
+                const found = probeFont([this.chineseFontDirectory], candidates);
+                if (found) {
+                    return found;
+                }
+            }
+            // Self-contained Chinese mods may ship zh-hans-* directly in the workspace.
+            return probeFont(this.modRoots, defaults);
+        }
+
+        const roots = [...this.modRoots, this.gameDirectory];
+        const modMapped = this.loadModFontIndex().get(key)?.path;
+        const vanillaMapped = this.loadVanillaFontIndex().get(key)?.path;
+        const defaultPath = key === 'vic_18_black'
+            ? 'gfx/fonts/vic_18'
+            : `gfx/fonts/${fontName}`;
+        const candidates: string[] = [];
+        if (modMapped) {
+            candidates.push(modMapped);
+        }
+        if (vanillaMapped) {
+            candidates.push(vanillaMapped);
+        }
+        candidates.push(defaultPath);
+        return probeFont(roots, candidates);
+    }
+
+    private loadVanillaFontIndex(): Map<string, BitmapFontEntry> {
+        if (!this.vanillaFontIndex) {
+            this.vanillaFontIndex = this.gameDirectory
+                ? buildBitmapFontIndex(this.readGfxFiles(path.join(this.gameDirectory, 'interface')))
+                : new Map();
+        }
+        return this.vanillaFontIndex;
+    }
+
+    private loadModFontIndex(): Map<string, BitmapFontEntry> {
+        if (!this.modFontIndex) {
+            const files: string[] = [];
+            for (const root of this.modRoots) {
+                files.push(...this.readGfxFiles(path.join(root, 'interface')));
+            }
+            this.modFontIndex = buildBitmapFontIndex(files);
+        }
+        return this.modFontIndex;
+    }
+
+    private loadChineseFontIndex(): Map<string, BitmapFontEntry> {
+        if (!this.chineseFontIndex) {
+            this.chineseFontIndex = this.chineseFontDirectory
+                ? buildBitmapFontIndex(this.readGfxFiles(path.join(this.chineseFontDirectory, 'interface')))
+                : new Map();
+        }
+        return this.chineseFontIndex;
     }
 
     private fontSources(): { id: 'english' | 'chinese'; root: string | undefined }[] {

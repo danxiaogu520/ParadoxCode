@@ -7,6 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- EU4 event previews render titles (`vic_29s`), descriptions (`vic_18_black`), and option buttons
+  (`vic_18`) with the game's bitmap fonts when `paradoxcode.preview.gameFonts` is enabled, honouring
+  `interface/*.gfx` `bitmapfont` remappings such as Chinese font mods (`zh-hans-24` and
+  `zh-hans-16`).
+
 ## [0.6.1] - 2026-11-23
 
 ### Changed
