@@ -213,6 +213,7 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
     const imports = id => {
         if (id === 'vscode') return api;
         if (id === './previewPanel') return { MissionPreviewPanel: { store: () => store } };
+        if (id === './gameAssets') return realRequire(join(extension, 'out/gameAssets.js'));
         if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
         if (id === './transparentLoc') return { openTextDocumentForNavigation: async uri => ({ uri }) };
         return realRequire(id);
@@ -242,4 +243,222 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
     assert.ok(panel.webview.html.indexOf('Last description line') < panel.webview.html.indexOf('Continue'));
     controller.dispose();
     assert.equal(received.edit, undefined);
+}
+
+// Exercise event preview game-font selection (vanilla vic_29s / vic_18_black / vic_18
+// and Chinese zh-hans-24 / zh-hans-16) and the client bitmap canvas renderer.
+{
+    const eventLocation = { uri: 'file:///mod/events/f.txt', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } };
+    const locLocation = { ...eventLocation, uri: 'file:///mod/localisation/f.yml' };
+    const panel = { visible: true, viewColumn: 2, webview: { html: '', onDidReceiveMessage: () => ({ dispose() {} }) },
+        onDidDispose: () => ({ dispose() {} }), onDidChangeViewState: () => ({ dispose() {} }), reveal() {}, dispose() {} };
+    const eventSettings = { 'preview.gameFonts': true };
+    const api = { ...vscode, Uri: { parse: value => ({ toString: () => value }) }, ViewColumn: { One: 1, Beside: -2 },
+        Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
+        Range: class { constructor(start, end) { Object.assign(this, { start, end }); } },
+        workspace: {
+            getConfiguration: () => ({ get: (key, fallback) => eventSettings[key] ?? fallback }),
+            openTextDocument: async uri => ({ uri }),
+            onDidChangeTextDocument: () => ({ dispose() {} }),
+        },
+        window: { createWebviewPanel: () => panel, visibleTextEditors: [], showTextDocument() {} } };
+
+    function makeRaster(id, lineHeight, base, codePoints, shaded = false) {
+        const width = Math.max(2, codePoints.length * 4);
+        const height = 4;
+        const pixels = new Uint8Array(width * height * 4);
+        const chars = new Map([[32, { x: 0, y: 0, width: 0, height: 0, xOffset: 0, yOffset: 0, xAdvance: 4 }]]);
+        codePoints.forEach((cp, index) => {
+            const x0 = index * 4;
+            for (let y = 0; y < 4; y++) {
+                for (let x = 0; x < 3; x++) {
+                    // White stroke on columns 0..1; optional baked black shadow on column 2.
+                    const fill = shaded && x === 2 ? [0, 0, 0, 128] : [255, 255, 255, 255];
+                    pixels.set(fill, (y * width + x0 + x) * 4);
+                }
+            }
+            chars.set(cp, { x: x0, y: 0, width: 3, height: 4, xOffset: shaded ? -1 : 0, yOffset: 0, xAdvance: 8 });
+        });
+        return { id, lineHeight, base, chars, kernings: new Map([['65:66', -1]]), atlas: { width, height, pixels } };
+    }
+
+    const latinCodes = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@<>'].map(c => c.codePointAt(0));
+    const cjkCodes = [...'测试标题正文选项国'].map(c => c.codePointAt(0));
+    const vic29s = makeRaster('english', 29, 21, latinCodes, true);
+    const vic18 = makeRaster('english', 18, 13, latinCodes, false);
+    const zh24 = makeRaster('chinese', 24, 19, [...latinCodes, ...cjkCodes], false);
+    const zh16 = makeRaster('chinese', 16, 12, [...latinCodes, ...cjkCodes], false);
+    let enableChinese = true;
+    const requestedFonts = [];
+    const store = new Store();
+    store.textureFile = async () => ({ url: 'data:image/png;base64,chrome', width: 656, height: 223 });
+    store.loadNamedFontRaster = async (name, variant) => {
+        requestedFonts.push(`${name}:${variant}`);
+        if (variant === 'english') return name === 'vic_29s' ? vic29s : vic18;
+        if (!enableChinese) return undefined;
+        return name === 'vic_29s' ? zh24 : zh16;
+    };
+
+    const card = {
+        kind: 'event',
+        cardAssets: { backgroundTop: { path: '/top' }, backgroundMiddle: { path: '/mid' }, optionButton: { path: '/opt' } },
+        event: {
+            id: 'font.1',
+            titleKey: 'font.1.t', title: { language: 'english', value: '§GTitle§!' },
+            descKey: 'font.1.d', desc: { language: 'english', value: 'AB @FRA\\n\\n@ZZZ' },
+            sources: { 'font.1.t': locLocation, 'font.1.d': locLocation, 'font.1.a': locLocation },
+            options: [{ nameKey: 'font.1.a', name: { language: 'english', value: 'Accept' } }],
+        },
+    };
+    const exports = {};
+    const imports = id => {
+        if (id === 'vscode') return api;
+        if (id === './previewPanel') return { MissionPreviewPanel: { store: () => store } };
+        if (id === './gameAssets') return realRequire(join(extension, 'out/gameAssets.js'));
+        if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
+        if (id === './transparentLoc') return { openTextDocumentForNavigation: async uri => ({ uri }) };
+        return realRequire(id);
+    };
+    runInNewContext(readFileSync(join(extension, 'out/eventPreviewPanel.js'), 'utf8'),
+        { exports, require: imports, setTimeout, clearTimeout });
+    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }));
+
+    // 1. English event uses vic_29s (shaded) for title and vic_18 for desc/options, without decoding Chinese fonts.
+    await controller.show({ kind: 'event', id: 'font.1', location: eventLocation });
+    assert.deepEqual(requestedFonts, ['vic_29s:english', 'vic_18_black:english', 'vic_18:english']);
+    const payloadMatch = panel.webview.html.match(/renderEventBitmapPreview\((\{[\s\S]*?\}),restoreScroll\);/);
+    assert.ok(payloadMatch, 'game fonts embed the bitmap preview payload');
+    const englishData = JSON.parse(payloadMatch[1]);
+    assert.equal(englishData.blocks.length, 3);
+    const titleFont = englishData.fonts[englishData.blocks[0].font];
+    const descFont = englishData.fonts[englishData.blocks[1].font];
+    const optFont = englishData.fonts[englishData.blocks[2].font];
+    assert.equal(titleFont.lineHeight, 29);
+    assert.equal(titleFont.shaded, true);
+    assert.equal(englishData.blocks[0].defaultColor, '#ffffff');
+    assert.equal(descFont.lineHeight, 18);
+    assert.equal(descFont.shaded, false);
+    assert.equal(englishData.blocks[1].defaultColor, '#000000');
+    assert.equal(optFont, descFont, 'desc and option share the deduplicated vic_18 subset payload');
+    assert.equal(englishData.blocks[2].defaultColor, '#ffffff');
+    assert.equal(englishData.flags.FRA, flagUrl);
+
+    // 2. Chinese event uses zh-hans-24 for title and zh-hans-16 for desc/options.
+    requestedFonts.length = 0;
+    card.event.title = { language: 'english', value: '§G测试标题§!' };
+    card.event.desc = { language: 'english', value: '测试正文 @FRA' };
+    card.event.options = [{ nameKey: 'font.1.a', name: { language: 'english', value: '测试选项' } }];
+    await controller.show({ kind: 'event', id: 'font.1', location: eventLocation });
+    assert.ok(requestedFonts.includes('vic_29s:chinese'));
+    assert.ok(requestedFonts.includes('vic_18_black:chinese'));
+    assert.ok(requestedFonts.includes('vic_18:chinese'));
+    const chineseData = JSON.parse(panel.webview.html.match(/renderEventBitmapPreview\((\{[\s\S]*?\}),restoreScroll\);/)[1]);
+    assert.equal(chineseData.fonts[chineseData.blocks[0].font].lineHeight, 24);
+    assert.equal(chineseData.fonts[chineseData.blocks[1].font].lineHeight, 16);
+    assert.equal(chineseData.fonts[chineseData.blocks[2].font].lineHeight, 16);
+
+    // 3. Chinese event without Chinese font mod falls back cleanly to HTML instead of mixing English-only fonts.
+    enableChinese = false;
+    await controller.show({ kind: 'event', id: 'font.1', location: eventLocation });
+    assert.ok(!panel.webview.html.includes('renderEventBitmapPreview('), 'missing Chinese fonts degrade to HTML');
+    assert.ok(panel.webview.html.includes('测试标题'));
+
+    // 4. Disabling paradoxcode.preview.gameFonts skips all font loading and emits pure HTML.
+    enableChinese = true;
+    eventSettings['preview.gameFonts'] = false;
+    requestedFonts.length = 0;
+    card.event.title = { language: 'english', value: 'Plain' };
+    await controller.show({ kind: 'event', id: 'font.1', location: eventLocation });
+    assert.deepEqual(requestedFonts, []);
+    assert.ok(!panel.webview.html.includes('renderEventBitmapPreview('));
+
+    // 5. Execute media/event-preview.js directly in a mock DOM/Canvas environment:
+    //    verify multiplicative shadow-preserving tinting, flags, blank lines, system fallback, and tall slicing.
+    const slots = new Map();
+    const drawCalls = [];
+    const fillTextCalls = [];
+    let multipliedPixels = null;
+    class MockCanvas {
+        constructor() {
+            this.width = 0;
+            this.height = 0;
+            this.className = '';
+            this.style = {};
+            this._pixels = null;
+        }
+        getContext() {
+            const self = this;
+            return {
+                setTransform() {},
+                measureText: text => ({ width: text.length * 7 }),
+                drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh) {
+                    if (self.width <= 16 && self.height <= 16 && source.src && source.src.startsWith('data:image/png')) {
+                        // Seed the tiny offscreen glyph canvas with one white stroke pixel and one baked black shadow pixel.
+                        self._pixels = new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 128, 255, 255, 255, 255]);
+                        return;
+                    }
+                    drawCalls.push({ canvas: self, source, sx, sy, sw, sh, dx, dy, dw, dh });
+                },
+                getImageData() { return { data: self._pixels }; },
+                putImageData(data) { multipliedPixels = [...data.data]; },
+                fillRect() {},
+                fillText(text, x, y) { fillTextCalls.push({ canvas: self, text, x, y }); },
+            };
+        }
+    }
+    const makeSlot = id => {
+        const host = { children: [], replaceChildren(...kids) { this.children = kids; } };
+        const classes = new Set();
+        const slot = {
+            classes, host,
+            classList: { add: c => classes.add(c), remove: c => classes.delete(c) },
+            querySelector: sel => sel === '.bm-canvas-host' ? host : null,
+        };
+        slots.set(id, slot);
+        return slot;
+    };
+    for (const id of [0, 1, 2, 3]) makeSlot(id);
+    const evWindow = { devicePixelRatio: 1 };
+    const evDoc = {
+        body: {},
+        querySelector: sel => {
+            const m = sel.match(/^\[data-bm="(\d+)"\]$/);
+            return m ? slots.get(Number(m[1])) : null;
+        },
+        createElement: () => new MockCanvas(),
+    };
+    runInNewContext(readFileSync(join(extension, 'media/event-preview.js'), 'utf8'), {
+        window: evWindow,
+        document: evDoc,
+        getComputedStyle: () => ({ fontFamily: 'sans-serif', color: 'rgb(255, 255, 255)' }),
+        Image: class {
+            constructor() { this.complete = true; this.naturalWidth = 32; this.naturalHeight = 32; }
+            set src(value) { this._src = value; this.onload?.(); }
+            get src() { return this._src; }
+        },
+    });
+    let paintedDone = false;
+    const tallBlock = {
+        id: 3, font: englishData.blocks[1].font, width: 512, minHeight: 0, align: 'left', valign: 'top',
+        defaultColor: '#000000', padY: 0,
+        segments: [{ text: 'A\n'.repeat(200) + '★', color: null }],
+    };
+    evWindow.EventBitmapPreview.renderEventBitmapPreview(
+        { ...englishData, blocks: [...englishData.blocks, tallBlock] },
+        () => { paintedDone = true; },
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(paintedDone, true, 'onPainted callback fires after atlases settle');
+    for (const id of [0, 1, 2, 3]) {
+        assert.ok(slots.get(id).classes.has('bm-ready'), `slot ${id} upgrades to bitmap canvas`);
+    }
+    assert.deepEqual(
+        multipliedPixels?.slice(0, 8),
+        [44, 171, 50, 255, 0, 0, 0, 128],
+        'shaded vic_29s §G tints white stroke to #2cab32 while preserving baked black shadow',
+    );
+    assert.ok(drawCalls.some(call => call.source.src === flagUrl), 'inline @FRA flag draws on bitmap canvas');
+    assert.ok(slots.get(3).host.children.length >= 2, 'tall descriptions slice across multiple canvases');
+    assert.ok(fillTextCalls.some(call => call.text === '★'), 'missing glyphs fall back to system fillText');
+    console.log('event preview game font checks passed');
 }

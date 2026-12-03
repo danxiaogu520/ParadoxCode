@@ -332,7 +332,7 @@ Bounded workspace scanning profile controlling parser concurrency.
 
 ### `paradoxcode.preview.chineseFontMod`
 
-Path to the mod folder that provides the Chinese bitmap font (`gfx/fonts/zh-hans-16.fnt`). Leave empty to auto-discover the newest matching Steam Workshop mod of the located game installation.
+Path to the mod folder that provides the Chinese bitmap fonts (`gfx/fonts/zh-hans-16.fnt` and `zh-hans-24.fnt`, or custom `interface/core.gfx` `bitmapfont` remappings). Leave empty to auto-discover the newest matching Steam Workshop mod of the located game installation.
 
 ```json
 {
@@ -343,7 +343,7 @@ Path to the mod folder that provides the Chinese bitmap font (`gfx/fonts/zh-hans
 
 ### `paradoxcode.preview.gameFonts`
 
-Render mission titles with the game's bitmap fonts (vanilla `vic_18`; the Chinese font from a located Chinese localisation mod) instead of the system font.
+Render mission titles and event previews with the game's bitmap fonts (vanilla `vic_29s` for event titles and `vic_18` for mission titles, event descriptions, and options; Chinese fonts from a located Chinese localisation mod) instead of the system font.
 
 ```json
 {

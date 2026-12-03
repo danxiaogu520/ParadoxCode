@@ -1557,6 +1557,7 @@ export function activate(context: vscode.ExtensionContext): void {
             void MissionPreviewPanel.refresh(client);
         }
     }, 150);
+    const eventPreview = new EventPreviewPanel(() => client);
     let restartTask = Promise.resolve();
     const restart = () => {
         restartTask = restartTask
@@ -1568,10 +1569,10 @@ export function activate(context: vscode.ExtensionContext): void {
                 await stopClient(loadedFilesProvider);
                 await startClient(context, loadedFilesProvider);
                 await MissionPreviewPanel.refresh(client);
+                eventPreview.refreshForSettings();
             });
     };
 
-    const eventPreview = new EventPreviewPanel(() => client);
     context.subscriptions.push(eventPreview,
         vscode.commands.registerCommand(OPEN_HOVER_LOCALISATION, openHoverLocalisation),
         vscode.commands.registerCommand('paradoxcode.previewEvent', async (value: unknown) => {
@@ -1652,6 +1653,7 @@ export function activate(context: vscode.ExtensionContext): void {
                 applyDebugConfiguration();
             } else if (event.affectsConfiguration('paradoxcode.preview')) {
                 void MissionPreviewPanel.refresh(client);
+                eventPreview.refreshForSettings();
             }
         }),
     );
