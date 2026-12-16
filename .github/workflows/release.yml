@@ -8,6 +8,11 @@ on:
         description: "Successful Release candidate workflow run ID"
         required: true
         type: string
+      marketplace_verify_only:
+        description: "Check Marketplace visibility without uploading (recovery)"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: release-promotion
@@ -52,7 +57,7 @@ jobs:
     needs: publish
     if: github.repository == 'danxiaogu520/ParadoxCode' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     environment:
       name: marketplace
       url: ${{ format('{0}/{1}/releases/tag/{2}', github.server_url, github.repository, needs.publish.outputs.release_tag) }}
@@ -103,4 +108,5 @@ jobs:
           RELEASE_TAG: ${{ needs.publish.outputs.release_tag }}
           VSIX_PATH: ${{ steps.vsix.outputs.path }}
           VSIX_SHA256: ${{ needs.publish.outputs.vsix_sha256 }}
+          MARKETPLACE_VERIFY_ONLY: ${{ inputs.marketplace_verify_only }}
         run: node .github/scripts/publish-marketplace.mjs
