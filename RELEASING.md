@@ -126,7 +126,9 @@ version and immutable Release linked by the `marketplace` deployment, then appro
 The Marketplace job downloads the Release VSIX, checks its SHA-256 against the promoted candidate,
 and uploads that package with Trusted Publishing. The job succeeds once the public Marketplace
 API confirms the exact stable version of `paradoxcode.paradoxcode-vscode`. Its summary records
-the version, package digest, public listing and whether the version was uploaded or already public.
+the version, package digest, public listing and whether a package was uploaded. Public visibility
+is checked for up to 15 minutes after upload; a successful upload is not proof that the version
+is already visible.
 
 ## Recover interruptions
 
@@ -145,10 +147,11 @@ the version, package digest, public listing and whether the version was uploaded
 - Source or release metadata changes after a formal tag is reserved require a new patch version.
 - Missing, expired or rerun-attempt-mismatched candidate evidence requires a new successful candidate;
   an existing formal tag can only be reused for its original exact source commit.
-- For a Marketplace failure after GitHub publication, inspect the existing version in the publisher
-  dashboard, then rerun the Marketplace job from the original Actions run. A version already visible
-  in the public gallery passes verification without a second upload. If the dashboard shows a pending
-  validation, wait for it to finish before rerunning the job.
+- For a Marketplace failure after GitHub publication, inspect the version in the publisher
+  dashboard. Reruns of the Marketplace job verify visibility only, without uploading again.
+  You can also start a fresh Release run with the same candidate and `marketplace_verify_only`
+  checked. If the dashboard shows pending validation, wait for it to finish. Start a fresh upload
+  only after confirming no publication was accepted or remains pending.
 - For manual Marketplace recovery, download the exact Release VSIX and verify it against the
   immutable Release's recorded SHA-256. Substitute the intended version and run from the repository.
 
