@@ -1,8 +1,6 @@
 name: Performance
 
 on:
-  schedule:
-    - cron: "17 3 * * 1"
   workflow_dispatch:
     inputs:
       baseline_ref:
