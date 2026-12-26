@@ -171,7 +171,11 @@ pub fn compare(
         let a = old[statistic].as_f64().unwrap();
         let b = new[statistic].as_f64().unwrap();
         let diff = b - a;
-        let pct = (a > 0.0).then(|| 100.0 * diff / a);
+        let pct = if a > 0.0 {
+            Some(100.0 * diff / a)
+        } else {
+            None
+        };
         if threshold.is_some_and(|max| diff > floor_ms && pct.is_none_or(|delta| delta > max)) {
             regressions.push(name);
         }

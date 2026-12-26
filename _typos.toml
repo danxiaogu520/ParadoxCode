@@ -32,3 +32,7 @@ manuever = "manuever"
 naem = "naem"
 namee = "namee"
 verticall = "verticall"
+
+[default.extend-identifiers]
+# Intentional misspelling used to test localisation quick fixes.
+GetNmae = "GetNmae"

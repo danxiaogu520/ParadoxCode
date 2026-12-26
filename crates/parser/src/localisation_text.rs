@@ -183,7 +183,7 @@ mod tests {
     fn inner_quotes_keep_fragments_but_quoted_editor_notes_do_not() {
         let source = concat!(
             "l_german:\r\n",
-            " key:0 \"Vor \"[Root.GetName]\" und \\\"Titel\\\" [From.GetName]\" # \"[Root.Ignore]\"\r\n",
+            " key:0 \"Hallo \"[Root.GetName]\" und \\\"Berlin\\\" [From.GetName]\" # \"[Root.Ignore]\"\r\n",
             " next:0 \"[Root.GetTag]\"\r\n",
             " unfinished:0 \"[Root.GetDate] \\\"\r\n",
         );
