@@ -90,13 +90,17 @@ Mirror the debug output to this file while debug mode is on. Relative paths reso
 
 ### `paradoxcode.dependencies`
 
-Dependency Mods from lowest to highest priority. Each item is { id, path, index? }: with `index` the dependency loads from a persistent .pdcindex (fast startup; changes are picked up by the **ParadoxCode: Update Index Caches** command), without `index` the dependency is scanned live and reacts to file changes automatically.
+Dependency mods in order of increasing priority. Each entry accepts `{ id, path, index?, descriptor? }`. Set `index` to a persistent .pdcindex file and refresh it with **ParadoxCode: Update Index Caches**. Omit `index` for live scanning. Use `descriptor` to select an external .mod file.
 
 ```json
 {
   "default": [],
   "items": {
     "properties": {
+      "descriptor": {
+        "markdownDescription": "Optional launcher .mod file for directory replacements. Relative paths start at the workspace root. Defaults to descriptor.mod inside the mod.",
+        "type": "string"
+      },
       "id": {
         "type": "string"
       },
@@ -295,6 +299,17 @@ Legacy automatic encoding preference.
     "experimental"
   ],
   "type": "boolean"
+}
+```
+
+### `paradoxcode.modDescriptor`
+
+Optional launcher .mod file for directory replacements. Relative paths start at the workspace root. Defaults to descriptor.mod inside the mod.
+
+```json
+{
+  "default": "",
+  "type": "string"
 }
 ```
 

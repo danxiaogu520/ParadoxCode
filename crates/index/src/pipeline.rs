@@ -83,19 +83,40 @@ impl<'a> IndexSymbolFacts<'a> {
         self
     }
 
+    fn overlays(&self) -> &crate::OverlaySymbols {
+        self.overlay_symbols
+            .get_or_init(|| crate::OverlaySymbols::new(self.ir, self.overlays))
+    }
+
+    fn visible(&self, file: SourceFileId) -> bool {
+        if self
+            .excluded_file_ids
+            .is_some_and(|ids| ids.contains(&file))
+        {
+            return false;
+        }
+        let listing = self.index.directory_overrides();
+        self.overlays.is_empty()
+            || !listing
+                .logical_path(file)
+                .is_some_and(|p| self.overlays().supplies(p) && listing.replaces_file(p))
+    }
+
     fn has_member(&self, kind: &str, name: &str) -> bool {
+        let exact = self
+            .ir
+            .type_by_name(kind)
+            .is_some_and(|ty| self.ir.type_info(ty).case_sensitive);
         self.index
             .definitions_with_state_iter(kind, name)
             .any(|(definition, active)| {
-                active
-                    && self
-                        .excluded_file_ids
-                        .is_none_or(|files| !files.contains(&definition.file_id))
+                (if exact {
+                    definition.name.as_ref() == name
+                } else {
+                    active
+                }) && self.visible(definition.file_id)
             })
-            || self
-                .overlay_symbols
-                .get_or_init(|| crate::OverlaySymbols::new(self.overlays))
-                .member(kind, name)
+            || self.overlays().member(kind, name)
             || self.template_member(kind, name)
     }
 
@@ -103,12 +124,7 @@ impl<'a> IndexSymbolFacts<'a> {
         let templates = self.templates.get_or_init(|| {
             let mut templates = BTreeMap::<String, crate::FlagWriteIndex>::new();
             for (definition, active) in self.index.pattern_definition_identities() {
-                if active
-                    && definition.name.contains('$')
-                    && self
-                        .excluded_file_ids
-                        .is_none_or(|files| !files.contains(&definition.file_id))
-                {
+                if active && definition.name.contains('$') && self.visible(definition.file_id) {
                     templates
                         .entry(definition.kind.to_ascii_lowercase())
                         .or_default()
@@ -136,14 +152,55 @@ impl<'a> IndexSymbolFacts<'a> {
             })
     }
 
+    /// Test only the earliest visible declaration, before consulting its
+    /// subtype. Filtering by subtype first would revive an ignored duplicate.
+    fn first_has_subtype(&self, ty: &rules::ir::TypeInfo, name: &str, subtype: &str) -> bool {
+        let kind = self.ir.strings.resolve(ty.name);
+        let listing = self.index.directory_overrides();
+        let indexed = self
+            .index
+            .definitions_with_state_iter(kind, name)
+            .filter(|(d, _)| ty.same_name(&d.name, name) && self.visible(d.file_id))
+            .filter_map(|(d, _)| {
+                let path = listing.logical_path(d.file_id);
+                let attrs = &self.index.shard(d.file_id)?.definition_attributes;
+                Some((vfs::ListingPath::new(path), d.range, attrs.as_slice()))
+            });
+        let overlay = self.overlays().registration(kind, name).map(|(i, range)| {
+            let hir = &self.overlays[i];
+            (
+                vfs::ListingPath::new(hir.logical_path()),
+                range,
+                hir.definition_attributes(),
+            )
+        });
+        overlay
+            .into_iter()
+            .chain(indexed)
+            .min_by_key(|(path, range, _)| (*path, *range))
+            .is_some_and(|(_, range, attributes)| {
+                attributes.iter().any(|a| {
+                    a.definition_range == range
+                        && a.kind.eq_ignore_ascii_case(kind)
+                        && ty.same_name(&a.name, name)
+                        && a.subtypes.iter().any(|s| s.eq_ignore_ascii_case(subtype))
+                })
+            })
+    }
+
     fn has_subtype(&self, kind: &str, instance: &str, subtype: &str) -> bool {
+        let exact = self
+            .ir
+            .type_by_name(kind)
+            .is_some_and(|ty| self.ir.type_info(ty).case_sensitive);
         self.index
             .definitions_with_state_iter(kind, instance)
             .filter(|(definition, active)| {
-                *active
-                    && self
-                        .excluded_file_ids
-                        .is_none_or(|files| !files.contains(&definition.file_id))
+                (if exact {
+                    definition.name.as_ref() == instance
+                } else {
+                    *active
+                }) && self.visible(definition.file_id)
             })
             .any(|(definition, _)| {
                 self.index
@@ -161,10 +218,7 @@ impl<'a> IndexSymbolFacts<'a> {
                         })
                     })
             })
-            || self
-                .overlay_symbols
-                .get_or_init(|| crate::OverlaySymbols::new(self.overlays))
-                .subtype(kind, instance, subtype)
+            || self.overlays().subtype(kind, instance, subtype)
     }
 }
 
@@ -191,18 +245,11 @@ impl rules::ir::SymbolFacts for IndexSymbolFacts<'_> {
         name: &str,
     ) -> Option<Arc<rules::template::Template>> {
         let kind = self.ir.strings.resolve(self.ir.type_info(type_id).name);
-        if let Some(template) = self
-            .overlay_symbols
-            .get_or_init(|| crate::OverlaySymbols::new(self.overlays))
-            .template(kind, name)
-        {
+        if let Some(template) = self.overlays().template(kind, name) {
             return template;
         }
         let definition = self.index.active_definition(kind, name)?;
-        if self
-            .excluded_file_ids
-            .is_some_and(|files| files.contains(&definition.file_id))
-        {
+        if !self.visible(definition.file_id) {
             return None;
         }
         self.index
@@ -228,11 +275,12 @@ impl rules::ir::SymbolFacts for IndexSymbolFacts<'_> {
         subtype: rules::ir::Symbol,
         name: &str,
     ) -> bool {
-        self.has_subtype(
-            self.ir.strings.resolve(self.ir.type_info(type_id).name),
-            name,
-            self.ir.strings.resolve(subtype),
-        )
+        let ty = self.ir.type_info(type_id);
+        let subtype = self.ir.strings.resolve(subtype);
+        if ty.resolution == rules::ir::TypeResolution::First {
+            return self.first_has_subtype(ty, name, subtype);
+        }
+        self.has_subtype(self.ir.strings.resolve(ty.name), name, subtype)
     }
 }
 
@@ -361,7 +409,7 @@ fn parse_source_with_cache(
             ));
             (Some(ParsedSource::Text(parsed)), Some(hir))
         }
-        ParserKind::Asset | ParserKind::SyntaxOnly => (None, None),
+        ParserKind::Asset | ParserKind::SyntaxOnly | ParserKind::LuaTable => (None, None),
     }
 }
 
@@ -449,7 +497,15 @@ fn parser_for_document(
             })
         })?;
     let parser = match extension.as_str() {
-        "yml" | "yaml" => ParserKind::Localisation,
+        "yml" | "yaml"
+            if profile.scan_extensions().is_empty()
+                || profile
+                    .scan_extensions()
+                    .iter()
+                    .any(|ext| ext.eq_ignore_ascii_case(&extension)) =>
+        {
+            ParserKind::Localisation
+        }
         "txt" | "gui" | "gfx" | "asset" | "sfx" => ParserKind::Script,
         _ => return None,
     };
@@ -534,6 +590,7 @@ fn parser_kind(parser: DocumentParser) -> ParserKind {
         DocumentParser::Localisation => ParserKind::Localisation,
         DocumentParser::Asset => ParserKind::Asset,
         DocumentParser::SyntaxOnly => ParserKind::SyntaxOnly,
+        DocumentParser::LuaTable => ParserKind::LuaTable,
     }
 }
 

@@ -27,6 +27,7 @@ VS Code's own transparent-encoding diagnostics are described alongside the serve
 | [OrphanElse](#orphanelse) | Error |
 | [EmptyScopeContract](#emptyscopecontract) | Error |
 | [ModifierScopeMismatch](#modifierscopemismatch) | Information |
+| [LoadTimeReference](#loadtimereference) | Warning |
 | [LocalisationNotTranscoded](#localisationnottranscoded) | Warning |
 | [LocalisationMixedEncoding](#localisationmixedencoding) | Error |
 | [LocalisationEscapeRefused](#localisationescaperefused) | Error |
@@ -66,6 +67,17 @@ The key is not valid where it appears. The message names the container
 correction, including a rename quick fix, when exactly one sibling key is
 close. Conditions inside effect blocks and effects inside trigger blocks
 are called out explicitly.
+
+## LoadTimeReference
+
+A database reader encounters a reference that can fail or conflict when the
+game loads the files. A great project's own construction condition can retain
+an invalid reference to a great project while more projects are added. Use a
+supported construction category if it expresses the intended condition.
+
+For trade nodes, place each source node before the target of its `outgoing`
+route, including across files. List each province in `members` only once.
+Reusing the province in `location` or a route's `path` is valid.
 
 ## UnknownLocalisationKey
 
@@ -189,8 +201,10 @@ body or drop the contract.
 
 ## ModifierScopeMismatch
 
-A modifier is applied in a scope that cannot carry it (a province modifier
-on a country, for example). The `expected:` line lists the valid scopes.
+An applied modifier contains attributes intended for a different scope.
+The game adds each owned province's modifiers to its country's totals, so
+a province can grant country bonuses. A country application alone does not
+populate every province's local set. This message is informational.
 
 ## LocalisationNotTranscoded
 

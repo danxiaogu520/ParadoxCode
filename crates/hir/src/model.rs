@@ -300,6 +300,7 @@ pub enum HirReferenceOrigin {
 /// A lowered file handle.
 #[derive(Clone, Debug)]
 pub struct HirFile {
+    pub(super) logical_path: Option<text::LogicalPath>,
     pub(super) symbol_reads: Option<Arc<crate::memo_facts::Receipts>>,
     pub(super) analysis_coverage: crate::analysis::AnalysisCoverage,
     pub(super) overload_facts: Vec<crate::block_checking::OverloadFact>,
@@ -329,7 +330,8 @@ pub struct HirFile {
 // than a cold evaluation while producing the same semantic model.
 impl PartialEq for HirFile {
     fn eq(&self, other: &Self) -> bool {
-        self.analysis_coverage == other.analysis_coverage
+        self.logical_path == other.logical_path
+            && self.analysis_coverage == other.analysis_coverage
             && self.overload_facts == other.overload_facts
             && self.syntax == other.syntax
             && self.scope == other.scope
@@ -356,6 +358,13 @@ impl PartialEq for HirFile {
 impl Eq for HirFile {}
 
 impl HirFile {
+    /// Logical source path used for registration order. Anonymous fragments
+    /// can originate outside a workspace listing.
+    #[must_use]
+    pub fn logical_path(&self) -> Option<&text::LogicalPath> {
+        self.logical_path.as_ref()
+    }
+
     /// Checks whether a model lowered under the same source/rules context can
     /// be reused with a new immutable facts view. Negative reads are checked too.
     pub fn symbol_facts_match(&self, facts: &dyn rules::ir::SymbolFacts) -> bool {
@@ -652,8 +661,7 @@ impl HirFile {
         for reference in self
             .parameter_references_for_owner(owner_range)
             .filter(|reference| {
-                reference.name.eq_ignore_ascii_case(name)
-                    && reference.kind != HirParameterReferenceKind::Conditional
+                reference.name == name && reference.kind != HirParameterReferenceKind::Conditional
             })
         {
             let guarded = owner_conditionals.iter().any(|conditional| {

@@ -935,16 +935,19 @@ mod tests {
             (2, "mod", SourceRootKind::Project),
         ] {
             let path = root.join(name);
-            std::fs::create_dir_all(path.join("localisation")).unwrap();
+            // A different ordinary file with a higher root order alone does
+            // not guarantee the shared key wins the native value sort.
+            let loc = path.join(if kind == SourceRootKind::Project {
+                "localisation/replace"
+            } else {
+                "localisation"
+            });
+            std::fs::create_dir_all(&loc).unwrap();
             let mut source = format!("l_english:\nshared:0 \"{name} needle\"\n");
             for index in 0..63 {
                 source.push_str(&format!("key_{index:03}:0 \"needle\"\n"));
             }
-            std::fs::write(
-                path.join(format!("localisation/{name}_l_english.yml")),
-                source,
-            )
-            .unwrap();
+            std::fs::write(loc.join(format!("{name}_l_english.yml")), source).unwrap();
             roots.push(SourceRoot::new(
                 SourceRootId::new(id),
                 kind,

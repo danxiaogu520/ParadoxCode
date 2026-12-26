@@ -17,6 +17,10 @@ impl SymbolFacts for Facts<'_> {
     ) -> Option<bool> {
         self.0.template_accepts_no_arguments(ty, name, checkpoint)
     }
+    fn asset_member(&self, category: &str, name: &str) -> Option<bool> {
+        self.0.asset_member(category, name)
+    }
+
     fn facts_complete(&self) -> bool {
         self.0.facts_complete()
     }
@@ -213,7 +217,7 @@ fn scalar_primitive(
     facts: &dyn SymbolFacts,
 ) -> Option<bool> {
     let result = match ir.matcher(matcher) {
-        Matcher::Link => crate::is_ir_scope_link(ir, value),
+        Matcher::Link => crate::is_ir_scope_key(ir, value),
         Matcher::Def { .. } => !value.is_empty(),
         Matcher::Ref(RefTarget::Type {
             type_id,
@@ -228,9 +232,10 @@ fn scalar_primitive(
                 return Some(false);
             }
             let member = |candidate: &str| {
+                let candidate = ir.type_info(*type_id).identifier(candidate);
                 subtype.map_or_else(
-                    || facts.type_member(*type_id, candidate),
-                    |subtype| facts.type_subtype_member(*type_id, subtype, candidate),
+                    || facts.type_member(*type_id, &candidate),
+                    |subtype| facts.type_subtype_member(*type_id, subtype, &candidate),
                 )
             };
             member(value)
@@ -516,13 +521,19 @@ pub fn scalar_validation_cancellable_with_context<E>(
         &rules::query::QueryContextWithFacts::new(ir, facts, context),
         &mut |id, text| match ir.matcher(id) {
             Matcher::Path(Some(category))
-                if ir.strings().resolve(*category).eq_ignore_ascii_case("gfx") =>
+                if ir
+                    .game
+                    .profile
+                    .is_asset_category(ir.strings().resolve(*category)) =>
             {
                 facts.asset_member(ir.strings().resolve(*category), text)
             }
-            Matcher::Scope(expected) => {
-                validation_bool(scope_validation(ir, text, *expected, state, facts))
-            }
+            Matcher::ScopedEnum { id, .. } if !ir.enum_contains(*id, text) => Some(false),
+            Matcher::Scope(expected)
+            | Matcher::ScopedEnum {
+                scope: expected, ..
+            } => validation_bool(scope_validation(ir, text, *expected, state, facts)),
+            Matcher::Link if !crate::is_ir_scope_key(ir, text) => Some(false),
             Matcher::Link => validation_bool(scope_validation(ir, text, None, state, facts)),
             _ => scalar_primitive(ir, id, text, facts),
         },
@@ -626,6 +637,55 @@ impl ConstraintEvidence {
             container: range,
         }
     }
+}
+
+/// Reader-specific warnings shared by direct statements and rendered calls.
+/// An unrecognized suffix leaves the complete spelling in the name table.
+pub fn scalar_reader_warning(
+    ir: &RulesIr,
+    field: &rules::ir::Field,
+    value: &str,
+    state: &ScopeState,
+    facts: &dyn SymbolFacts,
+    context: &impl QueryContext,
+) -> Option<String> {
+    if let Some(matcher) = field.at_suffix
+        && let Some((prefix, suffix)) = value.split_once('@')
+        && !prefix.is_empty()
+        && (suffix.is_empty()
+            || suffix.contains('@')
+            || scalar_validation_with_context(ir, matcher, suffix, state, facts, context)
+                == crate::analysis::Validation::Invalid)
+    {
+        return Some(format!(
+            "unrecognized scope suffix `@{suffix}` makes `{value}` a literal name"
+        ));
+    }
+    if let Some(min) = field.min_literal_id
+        && value.parse::<u32>().is_ok_and(|id| id < min)
+        && let rules::ir::FieldValue::Scalar(matcher) = field.value
+        && scalar_validation_with_context(ir, matcher, value, state, facts, context)
+            != crate::analysis::Validation::Invalid
+    {
+        return Some(format!(
+            "this reader ignores literal IDs below {min} and resolves a scope instead"
+        ));
+    }
+    let places = field.decimal_places?;
+    if !value.parse::<f64>().is_ok_and(f64::is_finite) {
+        return None;
+    }
+    let reason = if value.contains(['e', 'E']) {
+        "this fixed-point reader does not accept exponent notation".to_owned()
+    } else if value
+        .split_once('.')
+        .is_some_and(|(_, fraction)| fraction.trim_end_matches('0').len() > usize::from(places))
+    {
+        format!("this fixed-point reader keeps only the first {places} fractional digits")
+    } else {
+        return None;
+    };
+    Some(format!("`{value}` loses precision because {reason}"))
 }
 
 /// Checks a complete rendered script container with ordinary HIR facts and rule semantics.
@@ -940,30 +1000,41 @@ pub fn check_fragment<E>(
         let mut unknown = false;
         let mut selected = scoped[0];
         for id in &scoped {
-            let outcome = match (ir.field(*id).value, property.scalar.as_ref()) {
-                (FieldValue::Scalar(_), Some(scalar))
-                    if (source.has_hole(scalar.range)
-                        || source.has_uncertain_text(scalar.range)) =>
-                {
-                    Validation::Unknown
-                }
-                (FieldValue::Scalar(matcher), Some(scalar)) => {
-                    let checked = scalar_validation_cancellable_with_context(
-                        ir,
-                        matcher,
-                        &scalar.value,
-                        &parent.state,
-                        facts,
-                        &query_context,
-                        checkpoint,
-                    )?;
-                    coverage.merge(&checked.coverage);
-                    checked.value
-                }
-                (FieldValue::Scalar(_), None) => Validation::Invalid,
-                (FieldValue::Block(_) | FieldValue::SelfBlock, None) => Validation::Valid,
-                _ => Validation::Invalid,
-            };
+            let outcome =
+                match (ir.field(*id).value, property.scalar.as_ref()) {
+                    (FieldValue::Scalar(_), Some(scalar))
+                        if (source.has_hole(scalar.range)
+                            || source.has_uncertain_text(scalar.range)) =>
+                    {
+                        Validation::Unknown
+                    }
+                    // EU4's constant predicate reader (0xb98ca0) tests only for
+                    // the yes token. An omitted argument forwarded as "" is false.
+                    (FieldValue::Scalar(_), Some(scalar))
+                        if scalar.value.is_empty()
+                            && ir.field(*id).control.as_ref().is_some_and(|c| {
+                                c.kind == rules::source::ControlKind::Constant
+                            }) =>
+                    {
+                        Validation::Valid
+                    }
+                    (FieldValue::Scalar(matcher), Some(scalar)) => {
+                        let checked = scalar_validation_cancellable_with_context(
+                            ir,
+                            matcher,
+                            &scalar.value,
+                            &parent.state,
+                            facts,
+                            &query_context,
+                            checkpoint,
+                        )?;
+                        coverage.merge(&checked.coverage);
+                        checked.value
+                    }
+                    (FieldValue::Scalar(_), None) => Validation::Invalid,
+                    (FieldValue::Block(_) | FieldValue::SelfBlock, None) => Validation::Valid,
+                    _ => Validation::Invalid,
+                };
             match outcome {
                 Validation::Valid => {
                     accepted = true;
@@ -1029,6 +1100,25 @@ pub fn check_fragment<E>(
                         )
                     },
                 ),
+                container: parent.range,
+            });
+        }
+        if accepted
+            && let Some(scalar) = &property.scalar
+            && let Some(explanation) = scalar_reader_warning(
+                ir,
+                ir.field(selected),
+                &scalar.value,
+                &parent.state,
+                facts,
+                &query_context,
+            )
+        {
+            result.push(ConstraintEvidence {
+                severity: rules::source::Severity::Warning,
+                kind: IssueKind::Value,
+                range: scalar.range,
+                explanation,
                 container: parent.range,
             });
         }
@@ -1181,6 +1271,22 @@ fn matcher_key_label(ir: &RulesIr, id: MatcherId) -> String {
     }
 }
 
+/// EU4 NOT rejects the first true child. Unknown conditions only prevent
+/// a verdict when none of the known children determines the result.
+fn logic_value(op: &str, values: impl Iterator<Item = Option<bool>>) -> Option<bool> {
+    let negate = op.eq_ignore_ascii_case("not") || op.eq_ignore_ascii_case("nor");
+    let decisive = negate || op.eq_ignore_ascii_case("or");
+    let mut unknown = false;
+    for value in values {
+        match value {
+            Some(v) if v == decisive => return Some(v ^ negate),
+            Some(_) => {}
+            None => unknown = true,
+        }
+    }
+    (!unknown).then_some(!decisive ^ negate)
+}
+
 fn constant_control_value(
     ir: &RulesIr,
     hir: &crate::HirFile,
@@ -1213,45 +1319,19 @@ fn constant_control_value(
         if !matches!(control.kind, ControlKind::Logic | ControlKind::Guard) {
             return None;
         }
-        let children = hir
-            .properties_in_range(property.range)
-            .filter(|child| {
-                child.path.len() == property.path.len() + 1
-                    && child.path.starts_with(&property.path)
-                    && property.range.start() <= child.range.start()
-                    && child.range.end() <= property.range.end()
-            })
-            .collect::<Vec<_>>();
-        if children.is_empty() {
-            return None;
-        }
+        let children = hir.properties_in_range(property.range).filter(|child| {
+            child.path.len() == property.path.len() + 1
+                && child.path.starts_with(&property.path)
+                && property.range.start() <= child.range.start()
+                && child.range.end() <= property.range.end()
+        });
         let op = control
             .op
             .map(|op| ir.strings().resolve(op))
             .unwrap_or("and");
-        let values = children
-            .iter()
-            .map(|child| evaluate(ir, hir, child, depth + 1))
-            .collect::<Vec<_>>();
-        let or = op.eq_ignore_ascii_case("or") || op.eq_ignore_ascii_case("nor");
-        let value = if or && values.contains(&Some(true)) {
-            true
-        } else if !or && values.contains(&Some(false)) {
-            false
-        } else {
-            let values = values.into_iter().collect::<Option<Vec<_>>>()?;
-            if or {
-                values.iter().any(|value| *value)
-            } else {
-                values.iter().all(|value| *value)
-            }
-        };
-        Some(
-            if op.eq_ignore_ascii_case("not") || op.eq_ignore_ascii_case("nor") {
-                !value
-            } else {
-                value
-            },
+        logic_value(
+            op,
+            children.map(|child| evaluate(ir, hir, child, depth + 1)),
         )
     }
     evaluate(ir, hir, property, 0)
@@ -1300,20 +1380,17 @@ pub fn control_lints<E>(
                     })
                     .collect::<Vec<_>>();
                 let op = control.op.map(|op| ir.strings().resolve(op));
-                let invalid_count = if op.is_some_and(|op| op.eq_ignore_ascii_case("not")) {
-                    children.len() != 1
-                } else {
-                    children.is_empty()
-                };
-                if invalid_count {
+                let is_not = op.is_some_and(|op| op.eq_ignore_ascii_case("not"));
+                if children.is_empty() || (is_not && children.len() > 1) {
                     diagnostics.push(ConstraintEvidence::new(
                         IssueKind::LogicalContainer,
                         IssueKind::LogicalContainer.severity(),
                         property.key_range,
-                        if op.is_some_and(|op| op.eq_ignore_ascii_case("not")) {
-                            "`NOT` with multiple conditions is true only when none of them hold (an AND of NOTs); it is not \"not all of them hold\". Write `AND = { NOT = { ... } ... }` to state the intended reading".into()
+                        if children.is_empty() {
+                            let value = logic_value(op.unwrap_or("and"), std::iter::empty()).unwrap_or(true);
+                            format!("empty `{}` container is always {value}", property.key)
                         } else {
-                            format!("empty `{}` container is always {}; drop the container or add conditions", property.key, if op.is_some_and(|op| op.eq_ignore_ascii_case("or")) { "false" } else { "true" })
+                            "`NOT` with multiple conditions is true only when none of them hold (an AND of NOTs).".into()
                         },
                     ));
                 }
@@ -1325,42 +1402,9 @@ pub fn control_lints<E>(
                     diagnostics.push(ConstraintEvidence::new(IssueKind::LogicalContainer, IssueKind::LogicalContainer.severity(), property.key_range,
                         format!("`{}` with a single condition is equivalent to the condition itself; the wrapper can be removed", property.key)));
                 }
-                let constants = children
-                    .iter()
-                    .filter_map(|child| {
-                        if !hir.field_fact_at(child.key_range).is_some_and(|fact| {
-                            fact.fields.iter().any(|id| {
-                                ir.field(*id)
-                                    .control
-                                    .as_ref()
-                                    .is_some_and(|control| control.kind == ControlKind::Constant)
-                            })
-                        }) {
-                            return None;
-                        }
-                        child.scalar.as_ref().and_then(|scalar| {
-                            let value = scalar.value.to_ascii_lowercase();
-                            (value == "yes" || value == "no").then_some(value == "yes")
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                let constant = if op.is_some_and(|op| op.eq_ignore_ascii_case("and"))
-                    && constants.contains(&false)
+                if !children.is_empty()
+                    && let Some(value) = constant_control_value(ir, hir, property)
                 {
-                    Some(false)
-                } else if op.is_some_and(|op| op.eq_ignore_ascii_case("or"))
-                    && constants.contains(&true)
-                {
-                    Some(true)
-                } else if op.is_some_and(|op| op.eq_ignore_ascii_case("not"))
-                    && constants.len() == children.len()
-                    && !constants.is_empty()
-                {
-                    Some(constants.iter().all(|value| !value))
-                } else {
-                    None
-                };
-                if let Some(value) = constant {
                     diagnostics.push(ConstraintEvidence::new(
                         IssueKind::ConstantCondition,
                         IssueKind::ConstantCondition.severity(),
@@ -1506,6 +1550,45 @@ pub fn control_lints<E>(
                 else {
                     continue;
                 };
+                // A switch executes only the first matching branch. Restrict
+                // the proof to a single constant selector and literal booleans.
+                let on_key = ir.strings().resolve(on);
+                let children = || {
+                    hir.properties_in_range(property.range)
+                        .filter(|child| child.path.len() == property.path.len() + 1)
+                };
+                let mut selectors =
+                    children().filter(|child| child.key.eq_ignore_ascii_case(on_key));
+                if let Some(selector) = selectors.next().and_then(|child| child.scalar.as_ref())
+                    && selectors.next().is_none()
+                    && !binding_dependent(selector.range)
+                    && !source.is_some_and(|s| s.has_uncertain_text(property.range))
+                    && ir
+                        .lookup_exact(selector_schema, &selector.value, Shape::Scalar)
+                        .any(|id| {
+                            ir.field(id)
+                                .control
+                                .as_ref()
+                                .is_some_and(|c| c.kind == ControlKind::Constant)
+                        })
+                {
+                    let mut seen = [false; 2];
+                    for child in children().filter(|child| {
+                        child.scalar.is_none() && !binding_dependent(child.key_range)
+                    }) {
+                        let value = child.key.eq_ignore_ascii_case("yes");
+                        if (value || child.key.eq_ignore_ascii_case("no"))
+                            && std::mem::replace(&mut seen[usize::from(value)], true)
+                        {
+                            diagnostics.push(ConstraintEvidence::new(
+                                IssueKind::ConstantCondition,
+                                IssueKind::ConstantCondition.severity(),
+                                child.key_range,
+                                format!("duplicate `{}` branch is unreachable because the switch runs only the first match", child.key),
+                            ));
+                        }
+                    }
+                }
                 if ir
                     .child(fact.fields[0], fact.schema)
                     .is_some_and(|schema| schema_has_sibling_query(ir, schema, selector_schema, on))

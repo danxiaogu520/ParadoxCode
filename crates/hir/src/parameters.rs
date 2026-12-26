@@ -176,7 +176,7 @@ fn infer_parameter_definition(
     if definitions.iter().any(|definition| {
         definition.owner_range == owner_range
             && definition.delimiter == delimiter
-            && definition.name.eq_ignore_ascii_case(&name)
+            && definition.name == name
     }) {
         return;
     }

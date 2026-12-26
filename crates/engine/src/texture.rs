@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use text::AbsPath;
-use vfs::{SourceRoot, SourceRootId, SourceRootKind};
+use text::{AbsPath, LogicalPath};
+use vfs::{DirectoryOverrides, SourceRoot, SourceRootId, SourceRootKind, root_priority};
 
 /// Top-level directories of each source root harvested into the catalog.
 const CATALOG_DIRECTORIES: &[&str] = &["gfx", "tutorial"];
@@ -20,7 +20,9 @@ const CATALOG_PACK_DIRECTORY: &str = "builtin_dlc";
 /// harvested name-only, without extraction.
 const CATALOG_DLC_DIRECTORY: &str = "dlc";
 /// File extensions harvested into the catalog.
-const CATALOG_EXTENSIONS: &[&str] = &["dds", "tga", "png", "jpg", "jpeg", "ddr", "lua", "mesh"];
+const CATALOG_EXTENSIONS: &[&str] = &[
+    "dds", "tga", "png", "jpg", "jpeg", "ddr", "lua", "mesh", "shader",
+];
 /// Hard cap on walked entries so a pathological tree cannot stall a snapshot build.
 const MAX_CATALOG_ENTRIES: usize = 200_000;
 /// Maximum completion labels served for one prefix query.
@@ -66,13 +68,15 @@ pub struct TextureResolution {
     pub extension_fallback: bool,
 }
 
-/// Host-side lazily built catalog slot: the `roots` slice address it was built
-/// from plus the catalog itself.
-pub type TextureCatalogCache = std::sync::Mutex<Option<(usize, std::sync::Arc<TextureCatalog>)>>;
+/// Keep the live roots alive while a cache entry uses their pointer as its key.
+pub(crate) type TextureCatalogCache =
+    std::sync::Mutex<Option<(std::sync::Arc<[SourceRoot]>, std::sync::Arc<TextureCatalog>)>>;
 
 /// Normalized asset-path index over the workspace source roots.
 #[derive(Clone, Debug, Default)]
 pub struct TextureCatalog {
+    /// The same layer masks as the source index, also applied to direct probes.
+    overrides: DirectoryOverrides,
     /// Normalized (lowercased, forward-slash, collapsed) asset path -> hits.
     entries: BTreeMap<String, Vec<TextureCatalogHit>>,
     /// Every ancestor directory of an entry key, spelled with a trailing slash.
@@ -100,8 +104,21 @@ impl TextureCatalog {
     /// are read from each zip's central directory and nothing is ever extracted.
     #[must_use]
     pub fn build(roots: &[SourceRoot]) -> Self {
-        let mut catalog = Self::default();
-        for root in roots {
+        Self::build_in_layers(roots, &DirectoryOverrides::default())
+    }
+
+    pub(crate) fn matches_layers(&self, overrides: &DirectoryOverrides) -> bool {
+        self.overrides.same_directories(overrides)
+    }
+
+    pub(crate) fn build_in_layers(roots: &[SourceRoot], overrides: &DirectoryOverrides) -> Self {
+        let mut catalog = Self {
+            overrides: overrides.unbound(),
+            ..Self::default()
+        };
+        let mut layers = roots.iter().collect::<Vec<_>>();
+        layers.sort_by_key(|root| std::cmp::Reverse(root_priority(root)));
+        for root in layers {
             for directory in CATALOG_DIRECTORIES {
                 collect_directory(
                     &mut catalog,
@@ -151,14 +168,15 @@ impl TextureCatalog {
     /// Resolves one raw `.gfx` path value against the catalog and, as a fallback
     /// for paths outside the walked directories, against the roots directly.
     ///
-    /// Root priority follows the workspace order (project first); the first
-    /// providing root wins so hover provenance reflects load order.
+    /// Highest layer priority wins regardless of the scan order. Within a
+    /// layer, loose files precede archives.
     #[must_use]
     pub fn resolve(&self, roots: &[SourceRoot], raw: &str) -> Option<TextureResolution> {
         let normalized = normalize_asset_path(raw);
-        if normalized.is_empty() {
+        if normalized.is_empty() || normalized.contains(':') {
             return None;
         }
+        let normalized = LogicalPath::parse(&normalized).ok()?.as_str().to_owned();
         let catalog_hit = |key: &str| {
             self.entries
                 .get(key)
@@ -184,7 +202,10 @@ impl TextureCatalog {
         for _ in 0..2 {
             let hit = roots
                 .iter()
-                .find(|root| root.path.as_path().join(&probe).is_file())
+                .filter(|root| {
+                    !self.hidden(root, &probe) && root.path.as_path().join(&probe).is_file()
+                })
+                .max_by_key(|root| root_priority(root))
                 .map(|root| TextureCatalogHit {
                     root_id: root.id,
                     root_kind: root.kind,
@@ -288,7 +309,16 @@ impl TextureCatalog {
             .collect()
     }
 
-    fn insert(&mut self, key: String, hit: TextureCatalogHit) {
+    fn hidden(&self, root: &SourceRoot, key: &str) -> bool {
+        !self.overrides.is_empty()
+            && LogicalPath::parse(key)
+                .is_ok_and(|path| self.overrides.hides(root_priority(root), &path))
+    }
+
+    fn insert(&mut self, root: &SourceRoot, key: String, hit: TextureCatalogHit) {
+        if self.hidden(root, &key) {
+            return;
+        }
         let mut boundary = 0;
         while let Some(slash) = key[boundary..].find('/') {
             boundary += slash + 1;
@@ -368,6 +398,7 @@ fn collect_directory(
             })
         {
             catalog.insert(
+                root,
                 key.to_ascii_lowercase(),
                 TextureCatalogHit {
                     root_id: root.id,
@@ -416,6 +447,7 @@ fn collect_zip_archive(catalog: &mut TextureCatalog, root: &SourceRoot, path: &s
             continue;
         }
         catalog.insert(
+            root,
             normalized.to_owned(),
             TextureCatalogHit {
                 root_id: root.id,

@@ -13,7 +13,7 @@
           "value": "'yes'"
         },
         "all": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "override": true,
           "scope": {
@@ -36,19 +36,19 @@
           "value": "bool"
         },
         "elector": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "elector_per_prince": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "emperor": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "emperor_per_prince": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "empire": {
@@ -61,7 +61,7 @@
           "value": "'mainline' | 'left_branch' | 'right_branch' | 'nodlc'"
         },
         "member": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "off_effect": {
@@ -93,7 +93,7 @@
           "override": true
         },
         "province": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "scope": {
             "push": "province"

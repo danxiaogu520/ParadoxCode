@@ -45,7 +45,7 @@ pub fn inverse<E>(
     let names = fragments
         .iter()
         .filter_map(|part| match part {
-            TemplateFragment::Parameter { name, .. } => Some(name.to_ascii_lowercase()),
+            TemplateFragment::Parameter { name, .. } => Some(name.to_string()),
             _ => None,
         })
         .collect::<BTreeSet<_>>();
@@ -118,7 +118,7 @@ pub fn inverse<E>(
                 }
             }
             TemplateFragment::Parameter { name, .. } => {
-                let name = name.to_ascii_lowercase();
+                let name = name.to_string();
                 if let Some(bound) = bindings.get(&name) {
                     if value
                         .get(offset..offset.saturating_add(bound.len()))

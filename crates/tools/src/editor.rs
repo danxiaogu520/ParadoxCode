@@ -73,7 +73,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
     }
     for pattern in actual {
         require(
-            !pattern.contains("/**")
+            (!pattern.contains("/**") || expected.contains(pattern))
                 && !["**/common/*.txt", "**/common/**/*.txt"].contains(&pattern),
             format!("recursive/broad script language pattern {pattern}"),
             &mut errors,
@@ -84,8 +84,8 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
             &mut errors,
         );
         require(
-            pattern == "**/music/*.asset"
-                || ![".yml", ".yaml", ".asset", ".sfx"]
+            (pattern.ends_with(".asset") && expected.contains(pattern))
+                || ![".yml", ".yaml", ".asset", ".sfx", ".lua"]
                     .iter()
                     .any(|s| pattern.to_lowercase().contains(s)),
             format!("script language claims another parser zone: {pattern}"),
@@ -97,8 +97,14 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         "localisation must claim its recursive tree",
         &mut errors,
     );
+    // Lua keeps its own language mode. Only the two scoped selectors
+    // should send literal define assignments to the language server.
+    let lua_patterns = ["**/common/defines.lua", "**/common/defines/*.lua"];
     let activation = strings(&package["activationEvents"]);
     for event in [
+        "workspaceContains:**/common/defines.lua",
+        "workspaceContains:**/common/defines/*.lua",
+        "workspaceContains:**/map/default.map",
         "onLanguage:eu4",
         "onLanguage:localisation",
         "workspaceContains:**/localisation/**/*",
@@ -116,7 +122,11 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
     );
     for event in activation {
         require(
-            !event.contains("/**") || event.ends_with("/localisation/**/*"),
+            !event.contains("/**")
+                || event.ends_with("/localisation/**/*")
+                || event
+                    .strip_prefix("workspaceContains:")
+                    .is_some_and(|pattern| expected.contains(pattern)),
             format!("recursive script activation {event}"),
             &mut errors,
         );
@@ -125,7 +135,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
             .filter(|p| p.starts_with("**/common/"))
         {
             require(
-                expected.contains(pattern),
+                expected.contains(pattern) || lua_patterns.contains(&pattern),
                 format!("unexpected common activation {event}"),
                 &mut errors,
             );
@@ -322,9 +332,10 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         .unwrap()
         .captures_iter(&extension)
     {
+        let pattern = &pattern[1];
         require(
-            expected.contains(&pattern[1]),
-            format!("unexpected language-client pattern {}", &pattern[1]),
+            expected.contains(pattern) || lua_patterns.contains(&pattern),
+            format!("unexpected language-client pattern {pattern}"),
             &mut errors,
         );
     }
@@ -430,7 +441,9 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
     if args.help() || ["help", "--help", "-h"].contains(&name.as_str()) {
         return Ok(HELP.into());
     }
-    let root = args.root()?;
+    // Node resolves its entry point through realpath. On Windows it can
+    // misread a verbatim drive prefix as a directory named "C:".
+    let root = dunce::simplified(&args.root()?).to_owned();
     match name.as_str() {
         "compile" => {
             compile(&root)?;

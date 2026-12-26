@@ -1,5 +1,8 @@
 //! Mutable workspace owner and atomic state transitions.
 
+mod descriptors;
+pub(crate) use descriptors::read_replacement_paths;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,6 +49,8 @@ pub struct AnalysisHost {
     ir_fingerprint: Arc<str>,
     profile: Arc<GameProfile>,
     roots: Arc<[SourceRoot]>,
+    descriptor_paths: BTreeMap<AbsPath, AbsPath>,
+    cached_replacements: BTreeMap<SourceRootId, Vec<String>>,
     workspace_root: Option<AbsPath>,
     documents: Arc<BTreeMap<DocumentId, DocumentSnapshot>>,
     prepared_bases: Arc<BTreeMap<DocumentId, PreparedDocument>>,
@@ -119,6 +124,8 @@ impl AnalysisHost {
             ir,
             profile: Arc::new(profile),
             roots: Arc::from([]),
+            descriptor_paths: BTreeMap::new(),
+            cached_replacements: BTreeMap::new(),
             workspace_root: None,
             documents: Arc::new(BTreeMap::new()),
             prepared_bases: Arc::default(),
@@ -167,6 +174,7 @@ impl AnalysisHost {
             rules::ir::DocumentParser::Localisation => ParserKind::Localisation,
             rules::ir::DocumentParser::Asset => ParserKind::Asset,
             rules::ir::DocumentParser::SyntaxOnly => ParserKind::SyntaxOnly,
+            rules::ir::DocumentParser::LuaTable => ParserKind::LuaTable,
         };
         let resolution = match file.resolution {
             rules::ir::FileResolution::ReplaceByPath => {
@@ -251,12 +259,20 @@ impl AnalysisHost {
                     )
                 })
                 .collect::<BTreeMap<_, _>>();
-            let mut candidate =
-                WorkspaceIndex::from_shards(states.values().map(|state| state.shard_handle()));
+            let mut candidate = self.layer_index(
+                states.values().map(|state| state.shard_handle()),
+                &self.roots,
+                &files,
+            );
             candidate.resolve_priorities(&source_priorities(&self.roots, &files));
             let overlay_hirs = preliminary_documents
                 .values()
                 .filter(|document| document.source == DocumentSource::Overlay)
+                .filter(|document| {
+                    !candidate
+                        .directory_overrides()
+                        .hides_path(&self.roots, document.path())
+                })
                 .filter_map(|document| document.hir.clone())
                 .collect::<Vec<_>>();
             let overlay_file_ids = overlay_source_file_ids(&preliminary_documents, &files);
@@ -305,8 +321,10 @@ impl AnalysisHost {
             self.source_files = Arc::new(files);
             self.source_file_paths = Arc::new(source_file_paths(&self.source_files));
             self.file_states = Arc::new(final_states);
-            let mut index = WorkspaceIndex::from_shards(
+            let mut index = self.layer_index(
                 self.file_states.values().map(|state| state.shard_handle()),
+                &self.roots,
+                &self.source_files,
             );
             index.resolve_priorities(&source_priorities(&self.roots, &self.source_files));
             self.index = Arc::new(index);
@@ -454,6 +472,12 @@ impl AnalysisHost {
             .documents
             .values()
             .filter(|document| document.source == DocumentSource::Overlay)
+            .filter(|document| {
+                !self
+                    .index
+                    .directory_overrides()
+                    .hides_path(&self.roots, document.path())
+            })
             .filter_map(|document| document.hir.clone())
             .collect::<Vec<_>>();
         if let Some(hir) = &preliminary.hir {
@@ -545,6 +569,10 @@ impl AnalysisHost {
         match change {
             WorkspaceChange::SetSourceRoots(roots) => {
                 self.roots = Arc::from(roots);
+                self.cached_replacements.clear();
+                self.descriptor_paths
+                    .retain(|path, _| self.roots.iter().any(|root| root.path == *path));
+                self.rebind_layer_index();
                 self.installed_caches = BTreeSet::new();
                 self.scanned_localisation_previews = Arc::new(LocalisationPreviewMap::new());
                 self.installed_localisation_previews = Arc::new(LocalisationPreviewMap::new());
@@ -567,7 +595,12 @@ impl AnalysisHost {
     /// Document opens, edits, and closes leave the workspace index untouched,
     /// so index-derived cache entries stay valid across keystrokes instead of
     /// being rebuilt per edit.
-    fn advance_document_revision(&mut self) {
+    fn advance_document_revision(&mut self, descriptor: bool) {
+        if descriptor && self.rebind_layer_index() {
+            self.advance_revision();
+            self.relower_documents_with_overlay_facts();
+            return;
+        }
         self.revision = self.revision.saturating_add(1);
         self.revision_watch
             .store(self.revision, std::sync::atomic::Ordering::Release);
@@ -618,6 +651,7 @@ impl AnalysisHost {
         let mut cached_positions = PositionMap::new();
         let mut cached_previews = LocalisationPreviewMap::new();
         let mut cached_root_ids = BTreeSet::new();
+        let mut replacements = self.cached_replacements.clone();
         let mut lazy_reference_sources =
             Vec::<(SourceRootId, Arc<crate::index_cache::ReferenceIndexStore>)>::new();
 
@@ -644,6 +678,7 @@ impl AnalysisHost {
                     Arc::new(crate::index_cache::ReferenceIndexStore::new(path)),
                 ));
             }
+            replacements.insert(cache.root_id(), cache.replacement_paths.clone());
             let (_, cached_root, cache_files, cached_index, cache_positions, mut cache_previews) =
                 cache.into_parts();
             match roots.iter().find(|root| root.id == cached_root.id) {
@@ -742,7 +777,10 @@ impl AnalysisHost {
         shards.extend(self.index.shards.values().cloned());
         // One combined build sets the case policy and derives the lookup maps together, so the
         // merged cache + workspace shards are not rebuilt twice.
-        let mut index = WorkspaceIndex::from_shards(shards);
+        let overrides = self.directory_overrides_with_caches(&roots, &files, &replacements);
+        let mut index =
+            WorkspaceIndex::from_shards_in_layers(shards, overrides, &WorkspaceScanToken::new())
+                .expect("an uncancelled index build cannot fail");
         // Source-file IDs were checked for collisions above, so the cached and existing position
         // keys are disjoint. Merge the existing snapshot positions in one pass: calling
         // `replace_position_ranges` once per Project file would repeatedly rebuild the
@@ -783,6 +821,7 @@ impl AnalysisHost {
         self.index = Arc::new(index);
         self.installed_localisation_previews = installed;
         self.rebuild_serving_localisation_previews();
+        self.cached_replacements = replacements;
         self.installed_caches.extend(cached_root_ids);
         if !lazy_reference_sources.is_empty() {
             let mut sources = (*self.reference_sources).clone();
@@ -792,6 +831,7 @@ impl AnalysisHost {
             self.reference_sources = Arc::new(sources);
         }
         self.advance_revision();
+        self.relower_documents_with_overlay_facts();
         Ok(())
     }
 
@@ -1055,7 +1095,8 @@ impl AnalysisHost {
                     .map(|(_, shard)| shard.clone()),
             );
         }
-        let mut index = WorkspaceIndex::from_shards_cancellable(shards, cancellation)?;
+        let overrides = self.directory_overrides(&self.roots, &files);
+        let mut index = WorkspaceIndex::from_shards_in_layers(shards, overrides, cancellation)?;
         let priorities = source_priorities(&self.roots, &files);
         index.resolve_priorities_cancellable(&priorities, cancellation)?;
         if !self.ir.files.is_empty() {
@@ -1066,6 +1107,11 @@ impl AnalysisHost {
                 .documents
                 .values()
                 .filter(|document| document.source == DocumentSource::Overlay)
+                .filter(|document| {
+                    !index
+                        .directory_overrides()
+                        .hides_path(&self.roots, document.path())
+                })
                 .filter_map(|document| document.hir.clone())
                 .collect::<Vec<_>>();
             let overlay_file_ids = overlay_source_file_ids(&self.documents, &files);
@@ -1098,23 +1144,7 @@ impl AnalysisHost {
         cancellation.checkpoint()?;
         self.source_files = Arc::new(files);
         self.source_file_paths = Arc::new(source_file_paths(&self.source_files));
-        // Project files always have resident state text, and the LSP range
-        // conversions prefer the text branch (see `location_range_to_lsp`),
-        // so their position-table entries are never consulted — dropping them
-        // saves ~24 bytes per indexed symbol (~44 MiB on a ~8k-file mod).
-        // Vanilla/Dependency roots keep theirs: cache builds read the table to
-        // write `navigation_positions`, and installed files have no text to
-        // derive positions from. Unknown roots are kept conservatively.
-        let roots = &self.roots;
-        let source_files = &self.source_files;
-        index.position_ranges.retain_files(|file_id| {
-            source_files.get(&file_id).is_none_or(|file| {
-                roots
-                    .iter()
-                    .find(|root| root.id == file.root_id)
-                    .is_none_or(|root| root.kind != SourceRootKind::Project)
-            })
-        });
+        self.retain_position_ranges(&mut index, &self.source_files);
         self.file_states = Arc::new(file_states);
         self.scanned_localisation_previews = Arc::new(Self::collect_scanned_localisation_previews(
             &self.file_states,
@@ -1124,6 +1154,7 @@ impl AnalysisHost {
         self.index = Arc::new(index);
         self.scan_report = Arc::new(report.clone());
         self.advance_revision();
+        self.relower_documents_with_overlay_facts();
         Ok(report)
     }
 
@@ -1145,6 +1176,17 @@ impl AnalysisHost {
         cancellation: &WorkspaceScanToken,
     ) -> Result<WorkspaceScanReport, WorkspaceError> {
         cancellation.checkpoint()?;
+        if changes.iter().any(|change| {
+            self.is_descriptor(Some(&change.path))
+                || self
+                    .index
+                    .directory_overrides()
+                    .hides_path(&self.roots, Some(&change.path))
+        }) {
+            // The entire lower layer can become visible again. Preserve the
+            // scan's atomic commit and cancellation semantics.
+            return self.refresh_source_roots_cancellable(cancellation);
+        }
         if changes.iter().any(|change| {
             change.path.extension().is_some_and(|extension| {
                 TextureCatalog::is_catalog_extension(&extension.to_string_lossy())
@@ -1328,6 +1370,18 @@ impl AnalysisHost {
 
         cancellation.checkpoint()?;
         if changed {
+            if preview_files
+                .iter()
+                .any(|id| files.contains_key(id) != self.source_files.contains_key(id))
+            {
+                let overrides = self.directory_overrides(&self.roots, &files);
+                let priorities = source_priorities(&self.roots, &files);
+                changed_semantic_files.extend(index.rebind_sources(
+                    overrides,
+                    &priorities,
+                    cancellation,
+                )?);
+            }
             if !changed_semantic_files.is_empty() && !self.ir.files.is_empty() {
                 let priorities = source_priorities(&self.roots, &files);
                 index.resolve_priorities_cancellable(&priorities, cancellation)?;
@@ -1335,6 +1389,11 @@ impl AnalysisHost {
                     .documents
                     .values()
                     .filter(|document| document.source == DocumentSource::Overlay)
+                    .filter(|document| {
+                        !index
+                            .directory_overrides()
+                            .hides_path(&self.roots, document.path())
+                    })
                     .filter_map(|document| document.hir.clone())
                     .collect::<Vec<_>>();
                 let affected = affected_fact_readers(
@@ -1397,6 +1456,7 @@ impl AnalysisHost {
                     }
                 }
             }
+            self.retain_position_ranges(&mut index, &files);
             self.source_files = Arc::new(files);
             self.source_file_paths = Arc::new(paths);
             self.file_states = Arc::new(file_states);
@@ -1418,8 +1478,32 @@ impl AnalysisHost {
             self.index = Arc::new(index);
             self.scan_report = Arc::new(report.clone());
             self.advance_revision();
+            self.relower_documents_with_overlay_facts();
         }
         Ok(report)
+    }
+
+    fn retain_position_ranges(
+        &self,
+        index: &mut WorkspaceIndex,
+        source_files: &BTreeMap<SourceFileId, SourceFile>,
+    ) {
+        // Project files always have resident state text, and the LSP range
+        // conversions prefer the text branch (see `location_range_to_lsp`),
+        // so their position-table entries are never consulted — dropping them
+        // saves ~24 bytes per indexed symbol (~44 MiB on a ~8k-file mod).
+        // Vanilla/Dependency roots keep theirs: cache builds read the table to
+        // write `navigation_positions`, and installed files have no text to
+        // derive positions from. Unknown roots are kept conservatively.
+        let roots = &self.roots;
+        index.position_ranges.retain_files(|file_id| {
+            source_files.get(&file_id).is_none_or(|file| {
+                roots
+                    .iter()
+                    .find(|root| root.id == file.root_id)
+                    .is_none_or(|root| root.kind != SourceRootKind::Project)
+            })
+        });
     }
 
     /// Returns a mutable workspace index for targeted shard replacement.
@@ -1467,6 +1551,7 @@ impl AnalysisHost {
             .path
             .as_ref()
             .and_then(|path| self.source_file_paths.get(path).copied());
+        let descriptor = self.is_descriptor(document.path());
         Arc::make_mut(&mut self.documents).insert(id.clone(), document);
         if contributes_symbol_facts {
             self.relower_documents_with_overlay_facts();
@@ -1476,7 +1561,7 @@ impl AnalysisHost {
         if let Some(file_id) = overlay_file {
             self.refresh_serving_previews_for_file(file_id);
         }
-        self.advance_document_revision();
+        self.advance_document_revision(descriptor);
         if declares_dynamic_definitions {
             self.query_cache.advance_definitions(self.revision);
         }
@@ -1502,6 +1587,7 @@ impl AnalysisHost {
             return Err(DocumentError::AlreadyOpen(id));
         }
         let document = staged_overlay_document(id.clone(), version, text, path);
+        let descriptor = self.is_descriptor(document.path());
         Arc::make_mut(&mut self.documents).insert(id, document);
         // The unparsed overlay already hides any disk-backed definition at this path. Rebuild
         // other open documents without that outgoing disk fact until the prepared HIR commits.
@@ -1510,7 +1596,7 @@ impl AnalysisHost {
         // changes, so index-derived cache entries must survive. A full advance
         // here would wipe the index domain on every document open and starve
         // workspace-wide passes still reading the previous revision.
-        self.advance_document_revision();
+        self.advance_document_revision(descriptor);
         Ok(())
     }
 
@@ -1547,6 +1633,7 @@ impl AnalysisHost {
             &current.hir().into_iter().collect::<Vec<_>>(),
         );
         affected.insert(id.clone());
+        let descriptor = self.is_descriptor(document.path());
         Arc::make_mut(&mut self.documents).insert(id.clone(), document);
         if contributes_symbol_facts {
             self.relower_documents_with_overlay_replay(Some(index::OverlayReplay {
@@ -1554,7 +1641,7 @@ impl AnalysisHost {
                 prepared_base: None,
             }));
         }
-        self.advance_document_revision();
+        self.advance_document_revision(descriptor);
         if declares_dynamic_definitions {
             self.query_cache.advance_definitions(self.revision);
         }
@@ -1601,7 +1688,7 @@ impl AnalysisHost {
         // Only the overlay document map changes here, so index-derived cache
         // entries stay valid; a full advance would wipe them on every
         // keystroke's parse commit and defeat the index cache domain.
-        self.advance_document_revision();
+        self.advance_document_revision(false);
         if declares_dynamic_definitions {
             self.query_cache.advance_definitions(self.revision);
         }
@@ -1666,11 +1753,12 @@ impl AnalysisHost {
             previous_declared || self.document_declares_dynamic_definitions(&document);
         let contributes_symbol_facts =
             previous_contributes || self.document_contributes_symbol_facts(&document);
+        let descriptor = self.is_descriptor(document.path());
         Arc::make_mut(&mut self.documents).insert(id.clone(), document);
         if contributes_symbol_facts {
             self.relower_documents_with_overlay_facts();
         }
-        self.advance_document_revision();
+        self.advance_document_revision(descriptor);
         if declares_dynamic_definitions {
             self.query_cache.advance_definitions(self.revision);
         }
@@ -1686,6 +1774,7 @@ impl AnalysisHost {
         if current.source != DocumentSource::Overlay {
             return Err(DocumentError::NotOpen(id.clone()));
         }
+        let descriptor = self.is_descriptor(current.path());
         let path = current.path.clone();
         // Closing a declaring overlay changes the dynamic-definition set just
         // like editing one; the restored index candidate counts too (an edit
@@ -1725,7 +1814,7 @@ impl AnalysisHost {
         if let Some(file_id) = overlay_file {
             self.refresh_serving_previews_for_file(file_id);
         }
-        self.advance_document_revision();
+        self.advance_document_revision(descriptor);
         if declares_dynamic_definitions {
             self.query_cache.advance_definitions(self.revision);
         }
@@ -1756,7 +1845,7 @@ impl AnalysisHost {
             self.document_snapshot(id.clone(), None, text, DocumentSource::Disk, Some(path));
         let declares_dynamic_definitions = self.document_declares_dynamic_definitions(&document);
         Arc::make_mut(&mut self.documents).insert(id, document);
-        self.advance_document_revision();
+        self.advance_document_revision(false);
         if declares_dynamic_definitions {
             self.query_cache.advance_definitions(self.revision);
         }
@@ -1848,21 +1937,20 @@ impl AnalysisHost {
     ///
     /// The cache is keyed by the live `roots` pointer, so replacing the roots
     /// (a workspace reload or cache install) rebuilds the walk automatically.
-    /// Document overlays never touch it; disk events that touch harvested
-    /// extensions invalidate it explicitly.
+    /// Descriptor edits also change the visible prefixes. Disk events that
+    /// touch harvested extensions invalidate the catalog explicitly.
     #[must_use]
     pub fn texture_catalog(&self) -> Arc<TextureCatalog> {
-        // Thin pointer identity: the cached Arc pins the allocation, so the address
-        // cannot be reused by a different roots slice while the cache holds it.
-        let key = Arc::as_ptr(&self.roots).cast::<SourceRoot>() as usize;
+        let overrides = self.index.directory_overrides();
         let mut cache = self.texture_catalog.lock().expect("texture catalog lock");
-        if let Some((cached_key, catalog)) = cache.as_ref()
-            && *cached_key == key
+        if let Some((roots, catalog)) = cache.as_ref()
+            && Arc::ptr_eq(roots, &self.roots)
+            && catalog.matches_layers(overrides)
         {
             return Arc::clone(catalog);
         }
-        let catalog = Arc::new(TextureCatalog::build(&self.roots));
-        *cache = Some((key, Arc::clone(&catalog)));
+        let catalog = Arc::new(TextureCatalog::build_in_layers(&self.roots, overrides));
+        *cache = Some((Arc::clone(&self.roots), Arc::clone(&catalog)));
         catalog
     }
 
@@ -1909,7 +1997,7 @@ fn overlay_source_file_ids(
 /// A cached root keeps the canonical path recorded at build time; the configured root may be a
 /// plain absolute path, and its source directory may no longer exist. Equal canonical forms
 /// (when both resolve) or identical raw paths are accepted.
-fn paths_match(left: &Path, right: &Path) -> bool {
+pub(crate) fn paths_match(left: &Path, right: &Path) -> bool {
     // Raw spellings may differ only in their Windows verbatim prefix (a cache
     // built by an older release records an extended-length spelling); compare
     // the simplified forms first, then canonicalize what still disagrees.

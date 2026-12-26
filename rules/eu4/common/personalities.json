@@ -15,7 +15,10 @@
         }
       },
       "include": [
-        "keys__modifier"
+        "keys__modifier",
+        "modifier_religion_flags",
+        "modifier_properties",
+        "modifier_unit_selectors"
       ],
       "patterns": [
         {
@@ -154,11 +157,6 @@
           "override": true,
           "value": "bool"
         },
-        "scope_field": {
-          "body": "trigger",
-          "card": "0..*",
-          "override": true
-        },
         "this": {
           "body": "trigger",
           "card": "0..*",
@@ -248,7 +246,7 @@
               "province"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         {
           "body": "trigger__province_group_used",
@@ -341,16 +339,16 @@
         {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
+          "key": "link"
         },
         {
           "body": "trigger",
           "card": "0..*",
-          "key": "link"
+          "doc": "Runs triggers in the province where this institution originated.",
+          "key": "'{ref<institution>}_origin'",
+          "scope": {
+            "push": "province"
+          }
         }
       ]
     },
@@ -377,7 +375,8 @@
         },
         "chance": {
           "body": "modifier_rule",
-          "card": "0..1",
+          "card": "0..*",
+          "doc": "Repeated chance blocks accumulate modifiers. A later base factor replaces the earlier one.",
           "scope": {
             "set": {
               "root": "country",
@@ -427,6 +426,7 @@
         },
         "immortal": {
           "card": "0..1",
+          "override": true,
           "value": "'1'"
         },
         "knowledge_sharing": {
@@ -587,7 +587,10 @@
         }
       },
       "include": [
-        "keys__modifier"
+        "keys__modifier",
+        "modifier_religion_flags",
+        "modifier_properties",
+        "modifier_unit_selectors"
       ],
       "patterns": [
         {

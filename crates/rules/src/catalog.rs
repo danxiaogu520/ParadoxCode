@@ -13,6 +13,8 @@ pub enum ParserKind {
     Asset,
     /// A file where only syntax diagnostics are useful.
     SyntaxOnly,
+    /// Literal Lua assignments and constructors, keyed by fully qualified names.
+    LuaTable,
 }
 
 impl ParserKind {
@@ -22,6 +24,7 @@ impl ParserKind {
             Self::Localisation => "localisation".to_owned(),
             Self::Asset => "asset".to_owned(),
             Self::SyntaxOnly => "syntax-only".to_owned(),
+            Self::LuaTable => "lua-table".to_owned(),
         }
     }
 }

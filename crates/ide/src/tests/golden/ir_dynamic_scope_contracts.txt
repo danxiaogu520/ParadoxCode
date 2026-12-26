@@ -26,9 +26,9 @@ diagnostics:
   expected: a number between -999 and 999
 - code=InvalidValue severity=Error certainty=certain range=280..283
   message: invalid value `FRA` for `add_core`
-  expected: a `country` scope, or a `country_tag` name
+  expected: a supported `country` scope, or a `province` scope from `ROOT`, `THIS`, `PREV` or `FROM`, or template `event_target:{…}`, or a `country_tag` name
 - code=UnknownKey severity=Error certainty=certain range=300..311
-  message: `any_country` is a trigger and cannot be used inside an effect block; conditions belong in a `limit` block
+  message: `any_country` is a trigger and cannot be used inside an effect block. Put the condition in the `limit` block of an `if` statement.
 - code=ConstantCondition severity=Warning certainty=certain range=361..363
   message: `limit` of this `if` is always true; the branch wrapper is redundant
 - code=EmptyScopeContract severity=Error certainty=certain range=525..536

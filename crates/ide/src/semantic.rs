@@ -215,9 +215,9 @@ fn definition_snippet_plan(
             .parameters
             .iter()
             .filter(|parameter| {
-                unconditional.as_ref().map_or(parameter.required, |reads| {
-                    reads.contains(&parameter.name.to_ascii_lowercase())
-                })
+                unconditional
+                    .as_ref()
+                    .map_or(parameter.required, |reads| reads.contains(&parameter.name))
             })
             .map(|parameter| parameter.name.as_str())
             .collect::<Vec<_>>();

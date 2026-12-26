@@ -7,7 +7,7 @@
           "value": "int[0..]"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },

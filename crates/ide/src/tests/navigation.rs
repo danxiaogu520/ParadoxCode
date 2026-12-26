@@ -83,7 +83,7 @@ fn navigation_and_rename_include_references_inside_quoted_script() {
     std::fs::create_dir_all(&definitions).expect("definition directory");
     std::fs::write(
         definitions.join("00_quoted_navigation.txt"),
-        "for_variable_amount = { $effect$ }\n",
+        "for_variable_amount = { [[variable] $effect$ ] }\n",
     )
     .expect("workspace dynamic definition");
     let mut host = eu4_host(game::eu4::runtime_rules().expect("first-party rules"));
@@ -161,7 +161,7 @@ fn references_find_quoted_script_symbols_in_unopened_workspace_files() {
     std::fs::create_dir_all(&scripted_effects).expect("scripted effects directory");
     std::fs::write(
         scripted_effects.join("00_quoted_navigation.txt"),
-        "for_variable_amount = { $effect$ }\n",
+        "for_variable_amount = { [[variable] $effect$ ] }\n",
     )
     .expect("workspace dynamic definition");
     let definition_path = events.join("definition.txt");
@@ -208,13 +208,10 @@ fn references_find_quoted_script_symbols_in_unopened_workspace_files() {
 }
 
 #[test]
-fn duplicate_definitions_resolve_last_and_warn_at_the_later_definition() {
+fn duplicate_events_resolve_first_and_warn_at_the_later_definition() {
     let text = "country_event = { id = duplicate.1 }\ncountry_event = { id = duplicate.1 }\ncountry_event = { immediate = { country_event = { id = duplicate.1 } } }\n";
     let (host, id) = snapshot(text);
     let snapshot = host.snapshot();
-    // The game applies the later of two same-name definitions, so resolution
-    // follows later-definition-wins and the later definition warns that it
-    // shadows the earlier one.
     let second_name =
         u32::try_from("country_event = { id = duplicate.1 }\ncountry_event = { id = ".len())
             .expect("second name offset");
@@ -224,16 +221,20 @@ fn duplicate_definitions_resolve_last_and_warn_at_the_later_definition() {
         .collect();
     assert_eq!(shadows.len(), 1, "only the later definition warns");
     assert_eq!(shadows[0].range.start(), second_name);
-    assert!(shadows[0].message.contains("shadows an earlier definition"));
-    // Navigation from the reference lands on the later (effective) definition.
+    assert!(
+        shadows[0]
+            .message
+            .contains("first definition remains active")
+    );
+    // Duplicate event registration leaves the first definition active.
     let reference = u32::try_from(text.rfind("duplicate.1").unwrap() + 1).unwrap();
     let locations = definition(&snapshot, &id, reference);
     assert_eq!(
         locations.len(),
         1,
-        "later-wins picks exactly one: {locations:?}"
+        "expected a single registration: {locations:?}"
     );
-    assert!(locations[0].range.start() >= second_name);
+    assert!(locations[0].range.start() < second_name);
     // Rename stays guarded: renaming one duplicate would strand the other.
     assert_eq!(
         prepare_rename(&snapshot, &id, reference).expect_err("ambiguous symbol"),
@@ -410,7 +411,7 @@ fn local_parameter_navigation_stays_within_its_scripted_definition() {
     fs::create_dir_all(&directory).expect("scripted effect directory");
     let path = directory.join("parameters.txt");
     let text = concat!(
-        "first = { value = $Amount$ again = $amount$ ",
+        "first = { value = $Amount$ again = $amount$ same = $amount$ ",
         "[[optional] enabled = yes ] }\n",
         "second = { value = $amount$ }\n",
     );
@@ -433,8 +434,8 @@ fn local_parameter_navigation_stays_within_its_scripted_definition() {
     let second_use =
         u32::try_from(text.find("$amount$").expect("second use") + 1).expect("position");
     let first_name = TextRange::new(
-        u32::try_from(text.find("Amount").expect("first definition")).expect("start"),
-        u32::try_from(text.find("Amount").expect("first definition") + "Amount".len())
+        u32::try_from(text.find("amount").expect("first definition")).expect("start"),
+        u32::try_from(text.find("amount").expect("first definition") + "amount".len())
             .expect("end"),
     )
     .expect("first name range");
@@ -488,9 +489,10 @@ fn local_parameter_navigation_stays_within_its_scripted_definition() {
             .iter()
             .map(|symbol| symbol.name.as_str())
             .collect::<Vec<_>>(),
-        vec!["Amount", "optional", "amount"]
+        vec!["Amount", "amount", "optional", "amount"]
     );
-    assert_eq!(parameter_symbols[0].selection_range, first_name);
+    assert_ne!(parameter_symbols[0].selection_range, first_name);
+    assert_eq!(parameter_symbols[1].selection_range, first_name);
     assert!(
         workspace_symbols(&snapshot, "amount")
             .iter()

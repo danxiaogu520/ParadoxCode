@@ -106,8 +106,8 @@ pub enum DiagnosticCode {
     /// A localisation key reference has no definition in the workspace or
     /// vanilla index.
     UnknownLocalisationKey,
-    /// A definition shadows an earlier definition of the same name; later
-    /// definitions win at load time.
+    /// Multiple definitions share a name in one layer. The symbol type
+    /// determines whether the first or last definition takes effect.
     AmbiguousDefinition,
     /// A scalar or block does not satisfy the selected semantic matcher,
     /// including unrecognised target and scope-name values.
@@ -142,6 +142,8 @@ pub enum DiagnosticCode {
     /// An effect applies a typed definition whose scope-attributed attributes
     /// cannot act in the effect's scope.
     ModifierScopeMismatch,
+    /// An eager reference can become invalid while its database is still loading.
+    LoadTimeReference,
     /// A localisation file on the game read path (a `replace/` release tree)
     /// contains readable CJK text instead of EU4dll escape triples; the game
     /// will render mojibake.
@@ -186,6 +188,7 @@ impl DiagnosticCode {
         Self::OrphanElse,
         Self::EmptyScopeContract,
         Self::ModifierScopeMismatch,
+        Self::LoadTimeReference,
         Self::LocalisationNotTranscoded,
         Self::LocalisationMixedEncoding,
         Self::LocalisationEscapeRefused,
@@ -225,6 +228,7 @@ impl DiagnosticCode {
             Self::OrphanElse => "OrphanElse",
             Self::EmptyScopeContract => "EmptyScopeContract",
             Self::ModifierScopeMismatch => "ModifierScopeMismatch",
+            Self::LoadTimeReference => "LoadTimeReference",
             Self::LocalisationNotTranscoded => "LocalisationNotTranscoded",
             Self::LocalisationMixedEncoding => "LocalisationMixedEncoding",
             Self::LocalisationEscapeRefused => "LocalisationEscapeRefused",
@@ -247,7 +251,7 @@ impl DiagnosticCode {
             Self::UnknownLocalisationKey => Severity::Warning,
             // The game resolves same-name definitions deterministically by load
             // priority, so a shadowing definition is a warning at the definition.
-            Self::AmbiguousDefinition => Severity::Warning,
+            Self::AmbiguousDefinition | Self::LoadTimeReference => Severity::Warning,
             // Structural lints describe valid-but-misleading script shapes; the game
             // still loads them, so they stay below error severity except for control
             // flow that cannot match any branch chain.

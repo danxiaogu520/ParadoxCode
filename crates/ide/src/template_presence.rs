@@ -7,10 +7,7 @@ pub(crate) fn parameter_is_activation_scoped(
     template: &hir::Template,
     name: &str,
 ) -> bool {
-    !template
-        .program
-        .unconditional_reads()
-        .contains(&name.to_ascii_lowercase())
+    !template.program.unconditional_reads().contains(name)
 }
 
 /// Definition-side presence summary. Call-side activation is handled by the shared interpreter.

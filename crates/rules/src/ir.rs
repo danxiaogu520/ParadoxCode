@@ -286,6 +286,25 @@ pub struct FileRule {
     pub strict: bool,
     /// What the document root is validated against.
     pub root: RootRule,
+    /// References resolved eagerly by the loader for this file category.
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    pub load_warnings: Box<[LoadWarning]>,
+}
+
+/// A loader-specific risk on a reference whose target is known.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LoadWarning {
+    /// Exact property key.
+    pub key: Symbol,
+    /// Matcher that confirms the target.
+    pub target: MatcherId,
+    /// Earlier alternatives in the same reader.
+    pub unless: Option<MatcherId>,
+    /// Additional check to apply to recognized values.
+    #[serde(default)]
+    pub condition: crate::source::LoadCondition,
+    /// Explanation of the risk.
+    pub message: Symbol,
 }
 
 /// What the root of a selected document holds.
@@ -318,6 +337,8 @@ pub enum DocumentParser {
     Asset,
     /// Structure only.
     SyntaxOnly,
+    /// Literal Lua assignments and constructors, keyed by fully qualified names.
+    LuaTable,
 }
 
 /// The definition-priority policy of a [`FileRule`].
@@ -363,6 +384,18 @@ pub struct Field {
     /// Effective localisation key for this exact rule field, when declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_loc: Option<Symbol>,
+    /// Decimal precision of the scalar reader, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimal_places: Option<u8>,
+    /// Smallest ID handled as a literal by a scope-or-ID reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_literal_id: Option<u32>,
+    /// Optional matcher for a dynamic suffix following an at sign.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_suffix: Option<MatcherId>,
+    /// Subsequent scalar definitions of this field refer to the same symbol type.
+    #[serde(default)]
+    pub repeat_as_reference: bool,
     /// The key matcher.
     pub key: MatcherId,
     /// What the value is.
@@ -504,6 +537,9 @@ pub enum Matcher {
     },
     /// A float, optionally range-bounded.
     Float {
+        /// Require a plain signed decimal spelling with a nonempty integral part.
+        #[serde(default)]
+        decimal: bool,
         /// Inclusive lower bound.
         min: Option<f64>,
         /// Inclusive upper bound.
@@ -533,6 +569,13 @@ pub enum Matcher {
     },
     /// A scope expression of the named scope type (`None` is `any`).
     Scope(Option<Symbol>),
+    /// A scope operand limited to an enum of register and link spellings.
+    ScopedEnum {
+        /// Required target type, or any type.
+        scope: Option<Symbol>,
+        /// Operand spellings read by this particular consumer.
+        id: EnumId,
+    },
     /// Any scope link, register, or prefix link.
     Link,
     /// Unchecked text.
@@ -575,6 +618,15 @@ pub struct TypeInfo {
     pub name: Symbol,
     /// Conflict behaviour.
     pub resolution: TypeResolution,
+    /// Upper bound on plain decimal identifiers, also enabling numeric identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numeric_id_max: Option<u32>,
+    /// Compare identifiers with their original casing.
+    #[serde(default)]
+    pub case_sensitive: bool,
+    /// A direct scalar definition saves the current scope for later sibling links.
+    #[serde(default)]
+    pub capture_scope: bool,
     /// Named subtypes, in declaration order.
     pub subtypes: Vec<SubtypeInfo>,
     /// Open world: any name may exist.
@@ -585,11 +637,55 @@ pub struct TypeInfo {
     pub trait_impls: Vec<TraitImpl>,
 }
 
+impl TypeInfo {
+    /// Compare two canonical identifiers in this namespace.
+    pub fn same_name(&self, left: &str, right: &str) -> bool {
+        left == right || (!self.case_sensitive && left.eq_ignore_ascii_case(right))
+    }
+
+    /// Lookup key for a canonical identifier, preserving case when required.
+    pub fn name_key<'a>(&self, name: &'a str) -> std::borrow::Cow<'a, str> {
+        if self.case_sensitive || !name.bytes().any(|b| b.is_ascii_uppercase()) {
+            name.into()
+        } else {
+            name.to_ascii_lowercase().into()
+        }
+    }
+
+    /// Preserve source ranges separately. Only the lookup identity loses leading zeroes.
+    pub fn identifier<'a>(&self, spelling: &'a str) -> std::borrow::Cow<'a, str> {
+        use std::borrow::Cow;
+        if self.numeric_id_max.is_none() {
+            return Cow::Borrowed(spelling);
+        }
+        let (namespace, number) = spelling
+            .split_once('.')
+            .map_or((None, spelling), |(namespace, number)| {
+                (Some(namespace), number)
+            });
+        let digits = number.strip_prefix('+').unwrap_or(number);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Cow::Borrowed(spelling);
+        }
+        let trimmed = digits.trim_start_matches('0');
+        let normalized = if trimmed.is_empty() { "0" } else { trimmed };
+        if normalized == number {
+            Cow::Borrowed(spelling)
+        } else if let Some(namespace) = namespace {
+            Cow::Owned(format!("{namespace}.{normalized}"))
+        } else {
+            Cow::Borrowed(normalized)
+        }
+    }
+}
+
 /// The conflict behaviour of a symbol type.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum TypeResolution {
     /// Later definitions shadow earlier ones.
     Replace,
+    /// A duplicate identifier cannot replace the first registered definition.
+    First,
     /// Structurally repeated keys stay independent (the default).
     Independent,
 }
@@ -679,9 +775,34 @@ pub struct TraitInfo {
     pub name: Symbol,
 }
 
+/// Shared numeric test for rule queries and HIR's non-reference fast path.
+/// Decimal mode mirrors readers which reject exponents, a leading plus,
+/// or an omitted integral part before conversion.
+#[must_use]
+pub fn float_matches(value: &str, decimal: bool, min: Option<f64>, max: Option<f64>) -> bool {
+    if decimal {
+        let unsigned = value.strip_prefix('-').unwrap_or(value);
+        let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+        if whole.is_empty()
+            || !whole
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|b| b.is_ascii_digit())
+        {
+            return false;
+        }
+    }
+    value.parse::<f64>().is_ok_and(|n| {
+        n.is_finite() && min.is_none_or(|bound| n >= bound) && max.is_none_or(|bound| n <= bound)
+    })
+}
+
 /// One enum.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EnumInfo {
+    /// Match enum values using the exact spelling supplied by the rule.
+    #[serde(default)]
+    pub case_sensitive: bool,
     /// Label and localisation-key template pairs for member previews.
     #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
     pub localisation: Box<[(Symbol, Symbol)]>,
@@ -711,6 +832,9 @@ pub struct EnumRow {
 /// The scope model.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScopeModel {
+    /// In key position, require one link or one unchained register.
+    #[serde(default)]
+    pub single_link_keys: bool,
     /// Scope type names; `any` is not listed.
     pub types: Box<[Symbol]>,
     /// Registers.
@@ -805,6 +929,9 @@ pub struct RegisterInfo {
 /// One scope link.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LinkInfo {
+    /// Only scalar operands may use this spelling.
+    #[serde(default)]
+    pub value_only: bool,
     /// The declared key text (template text), verbatim.
     pub name: Symbol,
     /// The key template.
@@ -1681,9 +1808,7 @@ impl RulesIr {
             Matcher::Int { min, max } => value.parse::<i64>().is_ok_and(|parsed| {
                 min.is_none_or(|bound| parsed >= bound) && max.is_none_or(|bound| parsed <= bound)
             }),
-            Matcher::Float { min, max } => value.parse::<f64>().is_ok_and(|parsed| {
-                min.is_none_or(|bound| parsed >= bound) && max.is_none_or(|bound| parsed <= bound)
-            }),
+            Matcher::Float { decimal, min, max } => float_matches(value, *decimal, *min, *max),
             Matcher::Bool => {
                 let folded = value.to_ascii_lowercase();
                 folded == "yes" || folded == "no"
@@ -1702,15 +1827,19 @@ impl RulesIr {
                     } else {
                         value
                     };
+                    let name = self.type_info(*type_id).identifier(name);
                     subtype.map_or_else(
-                        || facts.type_member(*type_id, name),
-                        |subtype| facts.type_subtype_member(*type_id, subtype, name),
+                        || facts.type_member(*type_id, &name),
+                        |subtype| facts.type_subtype_member(*type_id, subtype, &name),
                     )
                 }
             },
             Matcher::Def { type_id, .. } => facts.type_member(*type_id, value),
             Matcher::Enum { id } => self.enum_contains(*id, value),
-            Matcher::Scope(scope) => self.scope_matches(scope.as_ref().copied(), value),
+            Matcher::Scope(scope) => self.scope_matches(*scope, value),
+            Matcher::ScopedEnum { scope, id } => {
+                self.enum_contains(*id, value) && self.scope_matches(*scope, value)
+            }
         }
     }
 
@@ -1721,7 +1850,13 @@ impl RulesIr {
         let Some(symbol) = self.strings.lookup_folded(value) else {
             return false;
         };
-        info.row(symbol).is_some()
+        if info.case_sensitive {
+            info.rows
+                .iter()
+                .any(|row| row.name == symbol && self.strings.resolve(row.spelling) == value)
+        } else {
+            info.row(symbol).is_some()
+        }
     }
 
     /// Optional display keys contributed by an exact field or a matched enum member.

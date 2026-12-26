@@ -77,7 +77,7 @@
           }
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Block of modifiers applied while the containing entry is active."
         }
@@ -229,7 +229,7 @@
               "province"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         {
           "body": "trigger__province_group_used",
@@ -322,16 +322,16 @@
         {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
+          "key": "link"
         },
         {
           "body": "trigger",
           "card": "0..*",
-          "key": "link"
+          "doc": "Runs triggers in the province where this institution originated.",
+          "key": "'{ref<institution>}_origin'",
+          "scope": {
+            "push": "province"
+          }
         }
       ]
     },

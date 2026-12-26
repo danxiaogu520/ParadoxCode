@@ -148,7 +148,7 @@ fn headers_and_parameter_conditions_use_type_and_parameter_tokens() {
 fn control_flow_keys_are_keywords_above_functions() {
     // Profile control-flow keys take precedence over the rule-known Function classification so
     // the script skeleton (if/limit/not/...) reads differently from effects and triggers.
-    let text = "country_event = {\n  id = test.1\n  trigger = { NOT = { has_dlc = \"x\" } }\n  immediate = { limit = { is_year = 1500 } }\n}\n";
+    let text = "country_event = {\n  id = test.1\n  trigger = { NOT = { has_dlc = \"x\" } }\n  immediate = { if = { limit = { is_year = 1500 } add_prestige = 1 } }\n}\n";
     let (host, id) = snapshot(text);
     let tokens = token_spellings(&host, &id, text);
     for spelling in ["NOT", "limit"] {

@@ -82,6 +82,40 @@ pub struct FileRule {
     /// (`localisation`, `asset`) may omit it.
     #[serde(default)]
     pub root: Option<RootSpec>,
+    /// Scalar references that can be unsafe while this particular database loads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub load_warnings: Vec<LoadWarningSpec>,
+}
+
+/// When the loader rejects a value or risks keeping an invalid reference.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadCondition {
+    /// Any target recognized by this reader.
+    #[default]
+    Resolved,
+    /// The target has already been inserted into the same database.
+    AlreadyLoaded,
+    /// The same integer has already appeared in a list with this key.
+    RepeatedId,
+}
+
+/// A resolved target that requires a load-time warning in one file category.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadWarningSpec {
+    /// Exact property key. Only structurally resolved fields are checked.
+    pub key: String,
+    /// Scalar matcher for the target being loaded.
+    pub target: String,
+    /// Earlier alternatives of the reader which suppress the warning.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unless: Option<String>,
+    /// Optional restriction on the matching values that should be reported.
+    #[serde(default)]
+    pub condition: LoadCondition,
+    /// Explanation of the runtime risk and the conditions under which it occurs.
+    pub message: String,
 }
 
 /// One file extension, or a list of them. The singular form keeps the
@@ -123,6 +157,8 @@ pub enum SourceParser {
     Asset,
     /// Structure only: parse and report syntax, no semantic rules.
     SyntaxOnly,
+    /// Literal Lua assignments and constructors, keyed by fully qualified names.
+    LuaTable,
 }
 
 /// The definition-priority policy selected by a [`FileRule`].
@@ -227,6 +263,21 @@ pub struct FieldSpec {
     /// Key type expression; only meaningful inside `patterns`.
     #[serde(default)]
     pub key: Option<String>,
+    /// Literal localisation key for this field, overriding the shared template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_loc: Option<String>,
+    /// Maximum significant fractional digits consumed by a decimal reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decimal_places: Option<u8>,
+    /// Smallest ID handled as a literal by a scope-or-ID reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_literal_id: Option<u32>,
+    /// Optional matcher for a dynamic suffix following an at sign.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_suffix: Option<String>,
+    /// A scalar `def<T>` declares the first occurrence. Later occurrences reference `T`.
+    #[serde(default)]
+    pub repeat_as_reference: bool,
     /// Scalar type expression for the value.
     #[serde(default)]
     pub value: Option<String>,
@@ -410,6 +461,16 @@ pub struct TypeSpec {
     /// Conflict behavior; defaults to `independent`.
     #[serde(default)]
     pub resolution: Option<TypeResolution>,
+    /// When set, canonicalize decimal IDs, including numeric namespace suffixes.
+    /// Plain IDs must be between 1 and this inclusive maximum.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numeric_id_max: Option<u32>,
+    /// Compare identifiers with their original casing.
+    #[serde(default)]
+    pub case_sensitive: bool,
+    /// A direct scalar definition saves the current scope for later sibling links.
+    #[serde(default)]
+    pub capture_scope: bool,
     /// Named subtypes of this type.
     #[serde(default)]
     pub subtypes: BTreeMap<String, SubtypeSpec>,
@@ -430,6 +491,8 @@ pub struct TypeSpec {
 pub enum TypeResolution {
     /// Later definitions shadow earlier ones; same-name collisions warn.
     Replace,
+    /// A duplicate identifier cannot replace the first registered definition.
+    First,
     /// Structurally repeated keys stay independent (the default).
     Independent,
 }
@@ -518,9 +581,13 @@ pub enum EnumSpec {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalisedEnumSpec {
+    /// Require exact member spelling in values.
+    #[serde(default)]
+    pub case_sensitive: bool,
     /// The accepted member spellings.
     pub members: Vec<String>,
     /// Display labels mapped to localisation-key templates.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub localisation: BTreeMap<String, String>,
 }
 
@@ -538,6 +605,9 @@ impl EnumSpec {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScopesSpec {
+    /// In key position, require one link or one unchained register.
+    #[serde(default)]
+    pub single_link_keys: bool,
     /// Scope type names. `any` is reserved and not listed here.
     #[serde(default)]
     pub types: Vec<String>,
@@ -585,6 +655,9 @@ pub enum RegisterRole {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkSpec {
+    /// Only scalar operands may use this spelling.
+    #[serde(default)]
+    pub value_only: bool,
     /// Scopes the link may start from (`"any"` allowed).
     pub from: Vec<String>,
     /// Scope the link lands in (`"any"` allowed).
@@ -802,6 +875,11 @@ mod tests {
             actions.fields["events"],
             FieldOverloads::One(Box::new(FieldSpec {
                 key: None,
+                key_loc: None,
+                decimal_places: None,
+                min_literal_id: None,
+                at_suffix: None,
+                repeat_as_reference: false,
                 value: None,
                 body: None,
                 list: Some("ref<event.$S>".to_owned()),
@@ -839,6 +917,7 @@ mod tests {
         assert_eq!(
             scopes.links["owner"],
             LinkSpec {
+                value_only: false,
                 from: vec!["province".to_owned(), "unit".to_owned()],
                 to: "country".to_owned(),
             }

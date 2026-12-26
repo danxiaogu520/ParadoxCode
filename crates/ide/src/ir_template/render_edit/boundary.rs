@@ -305,8 +305,10 @@ fn arguments(
             if !bare_argument(name) {
                 return None;
             }
-            let name = name.to_ascii_lowercase();
-            present.insert(name.clone());
+            let name = name.to_owned();
+            if !present.insert(name.clone()) {
+                return None;
+            }
             let value = argument
                 .children()
                 .find(|n| n.kind() == CstKind::Value)?
@@ -512,8 +514,8 @@ mod tests {
                 range,
                 definition_range: range,
                 script: true,
-                parameters: BTreeSet::from(["body".into()]),
-                binding_name: Some("body".into()),
+                parameters: BTreeSet::from(["BODY".into()]),
+                binding_name: Some("BODY".into()),
                 binding_source: None,
                 hole: false,
                 uncertain_text: false,
@@ -555,21 +557,21 @@ mod tests {
                     &rendered(&source),
                     range,
                     name,
-                    "body",
+                    "BODY",
                     &[],
                     &CancellationToken::new()
                 )
                 .unwrap(),
                 "{name}"
             );
-            let bindings = BTreeMap::from([("body".into(), source.clone())]);
+            let bindings = BTreeMap::from([("BODY".into(), source.clone())]);
             let full = hir::template_instance::instantiate(
                 snapshot.ir(),
                 &facts,
                 template.clone(),
                 &bindings,
                 &bindings,
-                &BTreeSet::from(["body".into()]),
+                &BTreeSet::from(["BODY".into()]),
                 schema,
                 ScopeState::initial(hir::ScopeValue::known_single("country")),
                 &[],
@@ -582,7 +584,7 @@ mod tests {
                 full.evidence
                     .iter()
                     .any(|e| e.kind == hir::checking::IssueKind::Syntax
-                        && evidence_dependencies(&full, e).contains("body")),
+                        && evidence_dependencies(&full, e).contains("BODY")),
                 "{name}"
             );
         }
@@ -593,7 +595,7 @@ mod tests {
                 &rendered(with_args),
                 text::TextRange::new(0, 13).unwrap(),
                 "with_argument",
-                "body",
+                "BODY",
                 &[],
                 &CancellationToken::new()
             )
@@ -611,7 +613,7 @@ mod tests {
                     &rendered(&source),
                     text::TextRange::new(0, 13).unwrap(),
                     "with_argument",
-                    "body",
+                    "BODY",
                     &[],
                     &CancellationToken::new()
                 )
@@ -631,7 +633,7 @@ mod tests {
                     &rendered(&source),
                     text::TextRange::new(0, name.len() as u32).unwrap(),
                     name,
-                    "body",
+                    "BODY",
                     &[],
                     &CancellationToken::new()
                 )
@@ -653,7 +655,7 @@ mod tests {
                     &rendered(source),
                     text::TextRange::new(start, start + 7).unwrap(),
                     "literal",
-                    "body",
+                    "BODY",
                     &[],
                     &CancellationToken::new()
                 )
@@ -682,7 +684,7 @@ mod tests {
                 &source,
                 text::TextRange::new(0, 7).unwrap(),
                 "literal",
-                "body",
+                "BODY",
                 &[],
                 &CancellationToken::new()
             )
@@ -712,7 +714,7 @@ mod tests {
                 &rendered(source),
                 text::TextRange::new(0, 4).unwrap(),
                 "many",
-                "body",
+                "BODY",
                 &[],
                 &CancellationToken::new()
             )
@@ -721,14 +723,14 @@ mod tests {
         let full_facts = WorkspaceFacts {
             snapshot: &expanded,
         };
-        let bindings = BTreeMap::from([("body".into(), source.into())]);
+        let bindings = BTreeMap::from([("BODY".into(), source.into())]);
         let full = hir::template_instance::instantiate(
             expanded.ir(),
             &full_facts,
             full_facts.template(ty, "embedded").unwrap(),
             &bindings,
             &bindings,
-            &BTreeSet::from(["body".into()]),
+            &BTreeSet::from(["BODY".into()]),
             schema,
             ScopeState::initial(hir::ScopeValue::known_single("country")),
             &[],
@@ -741,7 +743,7 @@ mod tests {
             full.evidence
                 .iter()
                 .any(|e| e.kind == hir::checking::IssueKind::Syntax
-                    && evidence_dependencies(&full, e).contains("body"))
+                    && evidence_dependencies(&full, e).contains("BODY"))
         );
         let source = "dag17 = yes = { size = 1 }";
         assert!(
@@ -750,7 +752,7 @@ mod tests {
                 &rendered(source),
                 text::TextRange::new(0, 5).unwrap(),
                 "dag17",
-                "body",
+                "BODY",
                 &[],
                 &CancellationToken::new()
             )

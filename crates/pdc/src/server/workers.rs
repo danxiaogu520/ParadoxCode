@@ -112,7 +112,9 @@ fn workspace_validation_result(
                     .is_some_and(|category| {
                         matches!(
                             category.parser,
-                            rules::ParserKind::Script | rules::ParserKind::Localisation
+                            rules::ParserKind::Script
+                                | rules::ParserKind::LuaTable
+                                | rules::ParserKind::Localisation
                         )
                     })
         })

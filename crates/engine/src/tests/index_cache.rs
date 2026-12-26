@@ -903,10 +903,25 @@ fn persistent_vanilla_cache_round_trips_and_is_never_rescanned() {
             "position range must survive cache installation"
         );
     }
-    let vanilla_definition = snapshot
+    assert!(
+        snapshot
+            .index()
+            .active_definition("event", "vanilla.1")
+            .is_none()
+    );
+    let replacement =
+        AbsPath::normalize(&fs::canonicalize(current.join("events/definitions.txt")).unwrap());
+    fs::remove_file(&replacement).unwrap();
+    host.apply_disk_file_changes(&[DiskFileChange::new(
+        replacement.clone(),
+        DiskFileChangeKind::Deleted,
+    )])
+    .unwrap();
+    let restored = host.snapshot();
+    let vanilla_definition = restored
         .index()
         .active_definition("event", "vanilla.1")
-        .expect("cached Vanilla-only definition remains available");
+        .expect("deleting the higher file reveals the still-offline Vanilla cache");
     assert_eq!(
         snapshot
             .source_files()
@@ -915,7 +930,31 @@ fn persistent_vanilla_cache_round_trips_and_is_never_rescanned() {
             .root_id,
         SourceRootId::new(0)
     );
-    assert!(snapshot.file_state(vanilla_definition.file_id).is_none());
+    assert!(restored.file_state(vanilla_definition.file_id).is_none());
+    fs::write(&replacement, "country_event = { id = shared.1 }\n").unwrap();
+    host.apply_disk_file_changes(&[DiskFileChange::new(
+        replacement,
+        DiskFileChangeKind::Created,
+    )])
+    .unwrap();
+    assert!(
+        host.snapshot()
+            .index()
+            .active_definition("event", "vanilla.1")
+            .is_none()
+    );
+    assert!(
+        restored
+            .index()
+            .active_definition("event", "vanilla.1")
+            .is_some()
+    );
+    assert!(
+        snapshot
+            .index()
+            .active_definition("event", "vanilla.1")
+            .is_none()
+    );
     let vanilla_localisation = snapshot
         .index()
         .active_definition("localisation", "vanilla_name")
@@ -1636,5 +1675,291 @@ fn unfinished_reference_discovery_survives_cache_round_trip_and_install() {
             .reference_coverage_known
     );
     assert!(installed.snapshot().file_state(file.id).is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn replace_path_masks_cache_disk_and_overlay_below_the_declaring_layer() {
+    let root = temp_root("replace-path");
+    let layer = |n, kind, name: &str| {
+        let path = root.join(name);
+        fs::create_dir_all(path.join("common/scripted_effects")).unwrap();
+        fs::create_dir_all(path.join("events")).unwrap();
+        fs::write(
+            path.join(format!("common/scripted_effects/{name}.txt")),
+            format!("{name}_effect = {{ set_country_flag = {name}_flag }}"),
+        )
+        .unwrap();
+        fs::write(
+            path.join("events/same.txt"),
+            format!("country_event = {{ id = {name}.1 }}"),
+        )
+        .unwrap();
+        SourceRoot::new(
+            SourceRootId::new(n),
+            kind,
+            AbsPath::canonicalize(&path).unwrap(),
+        )
+    };
+    let base = layer(0, SourceRootKind::Vanilla, "base");
+    let dep = layer(1, SourceRootKind::Dependency, "dep");
+    let project = layer(2, SourceRootKind::Project, "project");
+    let mut builder = eu4_host();
+    builder.apply_change(WorkspaceChange::SetSourceRoots(vec![base.clone()]));
+    builder.refresh_source_roots().unwrap();
+    let cache_path = root.join("vanilla.pdcindex");
+    IndexCache::from_snapshot(&builder.snapshot())
+        .unwrap()
+        .save(&cache_path)
+        .unwrap();
+    let dep_descriptor = AbsPath::normalize(&dep.path.join("descriptor.mod"));
+    let project_descriptor = AbsPath::normalize(&project.path.join("descriptor.mod"));
+    let masks = r#"replace_path = "common/scripted_effects""#;
+    fs::write(&dep_descriptor, masks).unwrap();
+    let mut host = eu4_host();
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![
+        dep.clone(),
+        project.clone(),
+    ]));
+    host.refresh_source_roots().unwrap();
+    host.install_index_cache(IndexCache::load(&cache_path).unwrap())
+        .unwrap();
+    let visible = |s: &AnalysisSnapshot, name: &str| {
+        s.index()
+            .active_definition("scripted_effect", name)
+            .is_some()
+    };
+    let first = host.snapshot();
+    assert!(!visible(&first, "base_effect"));
+    assert!(visible(&first, "dep_effect"));
+    assert!(visible(&first, "project_effect"));
+    let hidden = LogicalPath::parse("common/scripted_effects/base.txt").unwrap();
+    assert_eq!(first.resolve(&hidden).len(), 1);
+    assert!(!first.resolve(&hidden)[0].active);
+    let same = first.resolve(&LogicalPath::parse("events/same.txt").unwrap());
+    assert!(
+        same.iter()
+            .any(|candidate| candidate.active && candidate.priority == 2)
+    );
+    let overlay = DocumentId::new("file:///overlay.txt");
+    host.open_document(
+        overlay.clone(),
+        1,
+        "overlay_only = { }".into(),
+        Some(AbsPath::normalize(
+            &dep.path.join("common/scripted_effects/new.txt"),
+        )),
+    )
+    .unwrap();
+    assert!(host.snapshot().source_is_effective(Some(&overlay), None));
+    let descriptor = DocumentId::new("file:///project/descriptor.mod");
+    host.stage_open_document(
+        descriptor.clone(),
+        1,
+        masks.to_owned(),
+        Some(project_descriptor.clone()),
+    )
+    .unwrap();
+    let masked = host.snapshot();
+    assert!(!visible(&masked, "dep_effect"));
+    assert!(visible(&masked, "project_effect"));
+    assert!(!masked.source_is_effective(Some(&overlay), None));
+    assert!(masked.suppressed_overlay_documents().contains(&overlay));
+    assert!(visible(&first, "dep_effect"), "immutable earlier snapshot");
+    host.apply_document_changes(&descriptor, 2, &[TextChange::full("")])
+        .unwrap();
+    assert!(visible(&host.snapshot(), "dep_effect"));
+    assert!(host.snapshot().source_is_effective(Some(&overlay), None));
+    assert!(!visible(&host.snapshot(), "base_effect"));
+    host.close_document(&descriptor).unwrap();
+    fs::remove_file(&dep_descriptor).unwrap();
+    host.apply_disk_file_changes(&[DiskFileChange::new(
+        dep_descriptor,
+        DiskFileChangeKind::Deleted,
+    )])
+    .unwrap();
+    assert!(
+        visible(&host.snapshot(), "base_effect"),
+        "deleting the declaration reveals the retained cache"
+    );
+    assert!(host.snapshot().resolve(&hidden)[0].active);
+    fs::write(&project_descriptor, masks).unwrap();
+    host.apply_disk_file_changes(&[DiskFileChange::new(
+        project_descriptor,
+        DiskFileChangeKind::Created,
+    )])
+    .unwrap();
+    assert!(!visible(&host.snapshot(), "base_effect"));
+    assert!(!visible(&host.snapshot(), "dep_effect"));
+    let launcher = AbsPath::normalize(&root.join("launch.mod"));
+    fs::write(&launcher, "name = other").unwrap();
+    host.set_mod_descriptors(BTreeMap::from([(project.path.clone(), launcher.clone())]));
+    assert!(visible(&host.snapshot(), "base_effect"));
+    assert!(visible(&host.snapshot(), "dep_effect"));
+    fs::write(&launcher, masks).unwrap();
+    host.apply_disk_file_changes(&[DiskFileChange::new(launcher, DiskFileChangeKind::Changed)])
+        .unwrap();
+    assert!(!visible(&host.snapshot(), "dep_effect"));
+    assert!(visible(&host.snapshot(), "project_effect"));
+    drop(host);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cached_dependency_retains_offline_replace_paths_without_using_its_id_as_order() {
+    let root = temp_root("offline-descriptor");
+    let mut host = eu4_host();
+    let make_root = |name: &str, kind, id, order| {
+        let p = root.join(name);
+        fs::create_dir_all(p.join("common/scripted_effects")).unwrap();
+        fs::write(
+            p.join(format!("common/scripted_effects/{name}.txt")),
+            format!("{name}_fx = {{ }}"),
+        )
+        .unwrap();
+        let mut r = SourceRoot::new(
+            SourceRootId::new(id),
+            kind,
+            AbsPath::canonicalize(&p).unwrap(),
+        );
+        r.name = Some(name.into());
+        r.order = order;
+        r
+    };
+    let project = make_root("project", SourceRootKind::Project, u32::MAX, 3);
+    let base = make_root("base", SourceRootKind::Vanilla, 0, 0);
+    let dep = make_root("dependency", SourceRootKind::Dependency, 4_000_000, 1);
+    let higher = make_root("higher", SourceRootKind::Dependency, 5, 2);
+    fs::write(
+        dep.path.join("descriptor.mod"),
+        "replace_path = common/scripted_effects",
+    )
+    .unwrap();
+    let mut builder = eu4_host();
+    builder.apply_change(WorkspaceChange::SetSourceRoots(vec![dep.clone()]));
+    builder.refresh_source_roots().unwrap();
+    let cache = root.join("dependency.pdcindex");
+    IndexCache::from_snapshot(&builder.snapshot())
+        .unwrap()
+        .save(&cache)
+        .unwrap();
+    drop(builder);
+    fs::rename(&dep.path, root.join("offline")).unwrap();
+    let mut cached = IndexCache::load(&cache).unwrap();
+    cached.configure_dependency(&dep).unwrap();
+    assert_eq!(cached.source_root().order, 1);
+    assert_eq!(cached.source_root().name.as_deref(), Some("dependency"));
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![base, higher, project]));
+    host.refresh_source_roots().unwrap();
+    host.install_index_cache(cached).unwrap();
+    host.refresh_source_roots().unwrap();
+    let snap = host.snapshot();
+    assert!(
+        snap.index()
+            .active_definition("scripted_effect", "base_fx")
+            .is_none()
+    );
+    for visible in ["dependency_fx", "higher_fx", "project_fx"] {
+        assert!(
+            snap.index()
+                .active_definition("scripted_effect", visible)
+                .is_some(),
+            "{visible}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn first_event_subtype_follows_the_merged_file_listing_in_cache_and_overlays() {
+    use ::index::IndexSymbolFacts;
+    use rules::ir::SymbolFacts;
+    let root = temp_root("first-event-subtype");
+    let base = root.join("base");
+    let project = root.join("current");
+    fs::create_dir_all(base.join("events/aaa")).unwrap();
+    fs::create_dir_all(project.join("events")).unwrap();
+    fs::write(
+        base.join("events/aaa/first.txt"),
+        "province_event = { id = pdc.1 }",
+    )
+    .unwrap();
+    fs::write(base.join("events/b.txt"), "country_event = { id = pdc.001 } province_event = { id = pdc.1 } province_event = { id = PDC.1 }").unwrap();
+    fs::write(
+        project.join("events/z.txt"),
+        "province_event = { id = pdc.1 }",
+    )
+    .unwrap();
+    let ir = game::eu4::first_party_ir().unwrap();
+    let event = ir.type_by_name("event").unwrap();
+    let subtype = |name| {
+        ir.type_info(event)
+            .subtypes
+            .iter()
+            .find(|s| ir.strings.resolve(s.name) == name)
+            .unwrap()
+            .name
+    };
+    let check = |facts: &dyn SymbolFacts, country: bool| {
+        assert_eq!(
+            facts.type_subtype_member(event, subtype("country"), "pdc.1"),
+            country
+        );
+        assert_eq!(
+            facts.type_subtype_member(event, subtype("province"), "pdc.1"),
+            !country
+        );
+        assert!(facts.type_subtype_member(event, subtype("province"), "PDC.1"));
+    };
+    let mut host = eu4_host();
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(0),
+        SourceRootKind::Vanilla,
+        AbsPath::canonicalize(&base).unwrap(),
+    )]));
+    host.refresh_source_roots().unwrap();
+    let before = host.snapshot();
+    check(&IndexSymbolFacts::new(&ir, before.index(), &[]), true);
+    let cache = root.join("base.pdcindex");
+    IndexCache::from_snapshot(&before)
+        .unwrap()
+        .save(&cache)
+        .unwrap();
+    let loaded = IndexCache::load(&cache).unwrap();
+    check(&IndexSymbolFacts::new(&ir, loaded.index(), &[]), true);
+    let mut host = eu4_host();
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(1),
+        SourceRootKind::Project,
+        AbsPath::canonicalize(&project).unwrap(),
+    )]));
+    host.refresh_source_roots().unwrap();
+    host.install_index_cache(loaded).unwrap();
+    check(
+        &IndexSymbolFacts::new(&ir, host.snapshot().index(), &[]),
+        true,
+    );
+    let mut overlays = Vec::new();
+    for (name, category, country) in [
+        ("y", "province", true),
+        ("a", "province", false),
+        ("0", "country", true),
+    ] {
+        let path = AbsPath::normalize(&project.join(format!("events/{name}.txt")));
+        let id = DocumentId::new(format!("file://{}", path.display()));
+        host.open_document(
+            id.clone(),
+            1,
+            format!("{category}_event = {{ id = pdc.1 }}"),
+            Some(path),
+        )
+        .unwrap();
+        let snap = host.snapshot();
+        overlays.push(snap.document(&id).unwrap().hir_handle().unwrap());
+        check(
+            &IndexSymbolFacts::new(&ir, snap.index(), &overlays),
+            country,
+        );
+    }
     fs::remove_dir_all(root).unwrap();
 }

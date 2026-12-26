@@ -34,7 +34,7 @@
           "value": "def<holy_order_loc>"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active.",
           "scope": {

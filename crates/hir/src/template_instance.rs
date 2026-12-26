@@ -419,11 +419,10 @@ pub fn project_binding_range<'a>(
     parameter: &str,
     relative: text::TextRange,
     source: &parser::ParsedFile,
-    arguments: impl DoubleEndedIterator<Item = &'a HirProperty> + Clone,
+    mut arguments: impl DoubleEndedIterator<Item = &'a HirProperty> + Clone,
 ) -> Option<text::TextRange> {
     let scalar = arguments
-        .rev()
-        .find(|arg| arg.key.eq_ignore_ascii_case(parameter) && arg.scalar.is_some())?
+        .find(|arg| arg.key == parameter)?
         .scalar
         .as_ref()?;
     let relative = if scalar.quoted {

@@ -78,7 +78,7 @@ impl<'a> RenderEdit<'a> {
         // Shadowed duplicate bindings cannot be edited by replacing the active use.
         if arguments
             .iter()
-            .filter(|arg| arg.key.eq_ignore_ascii_case(&projection.parameter))
+            .filter(|arg| arg.key == projection.parameter)
             .count()
             != 1
         {
@@ -106,7 +106,7 @@ impl<'a> RenderEdit<'a> {
             .filter_map(|arg| {
                 let scalar = arg.scalar.as_ref()?;
                 Some((
-                    arg.key.to_ascii_lowercase(),
+                    arg.key.clone(),
                     original
                         .syntax()
                         .text(scalar.range)?
@@ -124,7 +124,7 @@ impl<'a> RenderEdit<'a> {
                 let mut inspect = |token: &TemplateToken, insertion: bool| -> Option<()> {
                     for part in &token.fragments {
                         if let TemplateFragment::Parameter { name, range } = part {
-                            if name.eq_ignore_ascii_case(&projection.parameter) {
+                            if name.as_ref() == projection.parameter {
                                 if !insertion || token.quoted || token.fragments.len() != 1 {
                                     return None;
                                 }
@@ -133,7 +133,7 @@ impl<'a> RenderEdit<'a> {
                             } else {
                                 fixed_bytes = fixed_bytes.saturating_add(
                                     lengths
-                                        .get(&name.to_ascii_lowercase())
+                                        .get(name.as_ref())
                                         .copied()
                                         .unwrap_or(0)
                                         .saturating_mul(4)
@@ -192,17 +192,14 @@ impl<'a> RenderEdit<'a> {
             if piece.binding_name.is_some() && piece.binding_source.is_none() {
                 return None;
             }
-            if piece
-                .parameters
-                .contains(&projection.parameter.to_ascii_lowercase())
-            {
+            if piece.parameters.contains(&projection.parameter) {
                 let map = piece.binding_source.as_ref()?;
                 if !piece.script
                     || !piece
                         .binding_name
                         .as_ref()
-                        .is_some_and(|name| name.eq_ignore_ascii_case(&projection.parameter))
-                    || !map.parameter.eq_ignore_ascii_case(&projection.parameter)
+                        .is_some_and(|name| *name == projection.parameter)
+                    || map.parameter != projection.parameter
                     || map.quote_layers != 0
                     || map.borrowed_carrier
                     || !uses.contains(&piece.definition_range)
@@ -232,7 +229,7 @@ impl<'a> RenderEdit<'a> {
             syntax_epoch: 0,
             #[cfg(test)]
             encoded_hits: 0,
-            parameter: projection.parameter.to_ascii_lowercase(),
+            parameter: projection.parameter.clone(),
             session: hir::template_instance::FragmentSession::new(
                 snapshot.ir(),
                 WorkspaceFacts { snapshot },

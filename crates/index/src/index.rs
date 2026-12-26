@@ -782,6 +782,9 @@ struct DefinitionPointer {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkspaceIndex {
+    // Keep masked shards for cache reuse and descriptor changes, but do not
+    // publish any of their symbols, references, or dynamic write sites.
+    overrides: vfs::DirectoryOverrides,
     pub shards: BTreeMap<SourceFileId, Arc<FileIndexShard>>,
     /// Nested so lookups probe with borrowed strings: kind spellings as written, folded
     /// names inside. Nested BTree iteration preserves the previous `(kind, name)` order.
@@ -818,7 +821,45 @@ impl WorkspaceIndex {
         shards: impl IntoIterator<Item: Into<Arc<FileIndexShard>>>,
         cancellation: &WorkspaceScanToken,
     ) -> Result<Self, WorkspaceError> {
-        let mut index = Self::empty();
+        Self::from_shards_in_layers(shards, vfs::DirectoryOverrides::default(), cancellation)
+    }
+
+    /// Directory replacements in the current layer configuration.
+    #[must_use]
+    pub fn directory_overrides(&self) -> &vfs::DirectoryOverrides {
+        &self.overrides
+    }
+
+    /// Refresh the registration paths after a targeted file addition or
+    /// removal. Rebuild the lookup buckets only for a visibility change.
+    pub fn rebind_sources(
+        &mut self,
+        overrides: vfs::DirectoryOverrides,
+        priorities: &BTreeMap<SourceFileId, u64>,
+        cancellation: &WorkspaceScanToken,
+    ) -> Result<Vec<SourceFileId>, WorkspaceError> {
+        let changed = self
+            .overrides
+            .changed_visibility(&overrides)
+            .collect::<Vec<_>>();
+        self.overrides = overrides;
+        if !changed.is_empty() {
+            self.rebuild_maps_cancellable(cancellation)?;
+            self.resolve_priorities_cancellable(priorities, cancellation)?;
+        }
+        Ok(changed)
+    }
+
+    /// Build only the lookup buckets visible under the selected descriptors.
+    pub fn from_shards_in_layers(
+        shards: impl IntoIterator<Item: Into<Arc<FileIndexShard>>>,
+        overrides: vfs::DirectoryOverrides,
+        cancellation: &WorkspaceScanToken,
+    ) -> Result<Self, WorkspaceError> {
+        let mut index = Self {
+            overrides,
+            ..Self::default()
+        };
         for shard in shards {
             cancellation.checkpoint()?;
             let shard = shard.into();
@@ -969,38 +1010,35 @@ impl WorkspaceIndex {
         &self,
         file_id: SourceFileId,
     ) -> impl Iterator<Item = (&Definition, bool)> {
-        self.shards
-            .get(&file_id)
-            .into_iter()
-            .flat_map(move |shard| {
-                shard
-                    .definitions
-                    .iter()
-                    .enumerate()
-                    .map(move |(ordinal, definition)| {
-                        let active = self
-                            .definition_bucket(&definition.kind, &definition.name)
-                            .iter()
-                            .find(|pointer| {
-                                pointer.file_id == file_id && pointer.ordinal == ordinal
-                            })
-                            .is_some_and(|pointer| pointer.active);
-                        (definition, active)
-                    })
-            })
+        self.shard(file_id).into_iter().flat_map(move |shard| {
+            shard
+                .definitions
+                .iter()
+                .enumerate()
+                .map(move |(ordinal, definition)| {
+                    let active = self
+                        .definition_bucket(&definition.kind, &definition.name)
+                        .iter()
+                        .find(|pointer| pointer.file_id == file_id && pointer.ordinal == ordinal)
+                        .is_some_and(|pointer| pointer.active);
+                    (definition, active)
+                })
+        })
     }
 
     /// Returns the shard for a file.
     #[must_use]
     pub fn shard(&self, file_id: SourceFileId) -> Option<&FileIndexShard> {
+        if self.overrides.hides_file(file_id) {
+            return None;
+        }
         self.shards.get(&file_id).map(Arc::as_ref)
     }
 
     /// Returns all references from a file.
     #[must_use]
     pub fn references(&self, file_id: SourceFileId) -> &[Reference] {
-        self.shards
-            .get(&file_id)
+        self.shard(file_id)
             .map_or(&[], |shard| shard.references.as_slice())
     }
 
@@ -1046,12 +1084,15 @@ impl WorkspaceIndex {
     /// Iterates over references from every retained file shard.
     #[must_use = "iterate the retained references"]
     pub fn references_iter(&self) -> impl Iterator<Item = (SourceFileId, &Reference)> {
-        self.shards.values().flat_map(|shard| {
-            shard
-                .references
-                .iter()
-                .map(|reference| (shard.file_id, reference))
-        })
+        self.shards
+            .values()
+            .filter(|s| !self.overrides.hides_file(s.file_id))
+            .flat_map(|shard| {
+                shard
+                    .references
+                    .iter()
+                    .map(|reference| (shard.file_id, reference))
+            })
     }
 
     /// Returns a cached editor position for one indexed byte range, if available.
@@ -1194,6 +1235,9 @@ impl WorkspaceIndex {
             self.flag_writes.clear();
             for shard in self.shards.values() {
                 cancellation.checkpoint()?;
+                if self.overrides.hides_file(shard.file_id) {
+                    continue;
+                }
                 for write in &shard.flag_writes {
                     self.flag_writes
                         .entry(Box::from(write.kind.to_ascii_lowercase()))
@@ -1208,6 +1252,10 @@ impl WorkspaceIndex {
     fn replace_shard_entries(&mut self, shard: Arc<FileIndexShard>) -> Vec<(Box<str>, Box<str>)> {
         let file_id = shard.file_id;
         let mut affected = self.remove_shard_entries(file_id);
+        if self.overrides.hides_file(file_id) {
+            self.shards.insert(file_id, shard);
+            return affected;
+        }
         for (ordinal, definition) in shard.definitions.iter().enumerate() {
             let key = self.definition_key(definition);
             if definition.name.contains('$') {
@@ -1337,6 +1385,9 @@ impl WorkspaceIndex {
         self.flag_writes.clear();
         for (file_id, shard) in &self.shards {
             cancellation.checkpoint()?;
+            if self.overrides.hides_file(*file_id) {
+                continue;
+            }
             for (ordinal, definition) in shard.definitions.iter().enumerate() {
                 cancellation.checkpoint()?;
                 let (kind_key, name_key) = self.definition_key(definition);

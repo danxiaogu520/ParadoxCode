@@ -234,18 +234,23 @@ must be present (checked by the compiler).
 
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
+| `at_suffix` | no | — | `{"type":["string","null"]}` | Optional matcher for a dynamic suffix following an at sign. |
 | `body` | no | `null` | `{"type":["string","null"]}` | Block: schema name (or `"self"`), optionally instantiated. |
 | `capabilities` | no | — | `{"items":{"type":"string"},"type":"array"}` | Explicit opt-in tags used by schema-query capability filters. |
 | `card` | yes | — | `{"type":"string"}` | Cardinality, e.g. `"1"`, `"0..1"`, `"2..5"`. Mandatory: the corpus has no majority value, and the field drives missing/repeated-key diagnostics, so it is never defaulted (D14). |
 | `control` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ControlSpec"},{"type":"null"}]}` | Control-flow primitive (field attribute, never a global key name). |
+| `decimal_places` | no | — | `{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]}` | Maximum significant fractional digits consumed by a decimal reader. |
 | `def` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/DefSpec"},{"type":"null"}]}` | Defines a symbol instance at this position. |
 | `deprecated` | no | `null` | `{"type":["boolean","null"]}` | Whether the field is deprecated. |
 | `deprecation_diagnostic` | no | `null` | `{"type":["boolean","null"]}` | Whether using a deprecated field produces a diagnostic. Defaults to true. |
 | `doc` | no | `null` | `{"type":["string","null"]}` | Documentation text. |
 | `key` | no | `null` | `{"type":["string","null"]}` | Key type expression; only meaningful inside `patterns`. |
+| `key_loc` | no | — | `{"type":["string","null"]}` | Literal localisation key for this field, overriding the shared template. |
 | `list` | no | `null` | `{"type":["string","null"]}` | Bare-value list block whose element type is this expression. |
 | `map` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/MapSpec"},{"type":"null"}]}` | Homogeneous map block. |
+| `min_literal_id` | no | — | `{"format":"uint32","minimum":0,"type":["integer","null"]}` | Smallest ID handled as a literal by a scope-or-ID reader. |
 | `override` | no | `null` | `{"type":["boolean","null"]}` | Explicitly overrides a mixin-declared field of the same key. |
+| `repeat_as_reference` | no | `false` | `{"type":"boolean"}` | A scalar `def<T>` declares the first occurrence. Later occurrences reference `T`. |
 | `scope` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ScopeEffect"},{"type":"null"}]}` | Scope effect: `in` / `push` / `set`. |
 | `severity` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/Severity"},{"type":"null"}]}` | Diagnostic severity for violations of this field. |
 | `value` | no | `null` | `{"type":["string","null"]}` | Scalar type expression for the value. |
@@ -260,6 +265,7 @@ structure is described.
 | `exclude` | no | — | `{"items":{"type":"string"},"type":"array"}` | Path prefixes this entry does not apply to (the legacy `path_exclude_prefixes`). |
 | `ext` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ExtSpec"},{"type":"null"}]}` | File extension without the dot, or a list of extensions (the legacy `extensions` list); absent means every extension. |
 | `file` | no | `null` | `{"type":["string","null"]}` | Exact file name within `path`. |
+| `load_warnings` | no | — | `{"items":{"$ref":"#/$defs/LoadWarningSpec"},"type":"array"}` | Scalar references that can be unsafe while this particular database loads. |
 | `parser` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/SourceParser"},{"type":"null"}]}` | Document parser; defaults to `script`. |
 | `path` | yes | — | `{"type":"string"}` | Logical directory prefix (the legacy `game/` prefix is not spelled). |
 | `resolution` | no | `"merge"` | `{"$ref":"#/$defs/SourceFileResolution"}` | Definition-priority policy; defaults to `merge` (D14: the default must cover the corpus majority). |
@@ -312,6 +318,46 @@ One scope link.
 | --- | --- | --- | --- | --- |
 | `from` | yes | — | `{"items":{"type":"string"},"type":"array"}` | Scopes the link may start from (`"any"` allowed). |
 | `to` | yes | — | `{"type":"string"}` | Scope the link lands in (`"any"` allowed). |
+| `value_only` | no | `false` | `{"type":"boolean"}` | Only scalar operands may use this spelling. |
+
+## LoadCondition
+
+When the loader rejects a value or risks keeping an invalid reference.
+
+```json
+{
+  "description": "When the loader rejects a value or risks keeping an invalid reference.",
+  "oneOf": [
+    {
+      "const": "resolved",
+      "description": "Any target recognized by this reader.",
+      "type": "string"
+    },
+    {
+      "const": "already_loaded",
+      "description": "The target has already been inserted into the same database.",
+      "type": "string"
+    },
+    {
+      "const": "repeated_id",
+      "description": "The same integer has already appeared in a list with this key.",
+      "type": "string"
+    }
+  ]
+}
+```
+
+## LoadWarningSpec
+
+A resolved target that requires a load-time warning in one file category.
+
+| Field | Required | Source default | Shape | Meaning |
+| --- | --- | --- | --- | --- |
+| `condition` | no | `"resolved"` | `{"$ref":"#/$defs/LoadCondition"}` | Optional restriction on the matching values that should be reported. |
+| `key` | yes | — | `{"type":"string"}` | Exact property key. Only structurally resolved fields are checked. |
+| `message` | yes | — | `{"type":"string"}` | Explanation of the runtime risk and the conditions under which it occurs. |
+| `target` | yes | — | `{"type":"string"}` | Scalar matcher for the target being loaded. |
+| `unless` | no | — | `{"type":["string","null"]}` | Earlier alternatives of the reader which suppress the warning. |
 
 ## LocalisedEnumSpec
 
@@ -319,7 +365,8 @@ Localised enum members keep normal enum validation and completion.
 
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
-| `localisation` | yes | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Display labels mapped to localisation-key templates. |
+| `case_sensitive` | no | `false` | `{"type":"boolean"}` | Require exact member spelling in values. |
+| `localisation` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Display labels mapped to localisation-key templates. |
 | `members` | yes | — | `{"items":{"type":"string"},"type":"array"}` | The accepted member spellings. |
 
 ## MapSpec
@@ -466,6 +513,7 @@ The scope model.
 | `compat` | no | `[]` | `{"items":{"$ref":"#/$defs/CompatSpec"},"type":"array"}` | Compatibility overrides ("actual accepted where expected is required"). |
 | `links` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/LinkSpec"},"type":"object"}` | Scope links, keyed by template text (`"event_target:{ref<event_target>}"`). |
 | `registers` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/RegisterSpec"},"type":"object"}` | Scope registers (`root`, `this`, `prev`, `from`, …). |
+| `single_link_keys` | no | `false` | `{"type":"boolean"}` | In key position, require one link or one unchained register. |
 | `types` | no | `[]` | `{"items":{"type":"string"},"type":"array"}` | Scope type names. `any` is reserved and not listed here. |
 
 ## Severity
@@ -544,6 +592,11 @@ The document parser selected by a [`FileRule`].
       "const": "syntax-only",
       "description": "Structure only: parse and report syntax, no semantic rules.",
       "type": "string"
+    },
+    {
+      "const": "lua-table",
+      "description": "Literal Lua assignments and constructors, keyed by fully qualified names.",
+      "type": "string"
     }
   ]
 }
@@ -587,6 +640,11 @@ The conflict behavior of a symbol type.
       "type": "string"
     },
     {
+      "const": "first",
+      "description": "A duplicate identifier cannot replace the first registered definition.",
+      "type": "string"
+    },
+    {
       "const": "independent",
       "description": "Structurally repeated keys stay independent (the default).",
       "type": "string"
@@ -602,7 +660,10 @@ One symbol namespace.
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
 | `builtin` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Engine-provided members. |
+| `capture_scope` | no | `false` | `{"type":"boolean"}` | A direct scalar definition saves the current scope for later sibling links. |
+| `case_sensitive` | no | `false` | `{"type":"boolean"}` | Compare identifiers with their original casing. |
 | `impl` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/ImplSpec"},"type":"object"}` | Traits implemented by this type and their arguments. |
+| `numeric_id_max` | no | — | `{"format":"uint32","minimum":0,"type":["integer","null"]}` | When set, canonicalize decimal IDs, including numeric namespace suffixes. Plain IDs must be between 1 and this inclusive maximum. |
 | `open` | no | `null` | `{"type":["boolean","null"]}` | Open world: any name may exist; `ref` never reports undefined names. |
 | `resolution` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/TypeResolution"},{"type":"null"}]}` | Conflict behavior; defaults to `independent`. |
 | `subtypes` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/SubtypeSpec"},"type":"object"}` | Named subtypes of this type. |

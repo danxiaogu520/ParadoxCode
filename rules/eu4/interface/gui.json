@@ -1,0 +1,560 @@
+{
+  "mixins": {
+    "gui_common": {
+      "fields": {
+        "delayedTooltipText": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "hint_tag": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "name": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "pdx_tooltip": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "pdx_tooltip_delayed": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "tooltip": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "tooltipText": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        }
+      }
+    }
+  },
+  "schemas": {
+    "gui_button": {
+      "fields": {
+        "borderSize": {
+          "body": "gui_xy",
+          "card": "0..*"
+        },
+        "buttonFont": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "buttonText": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "clickSound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "dissableSprite": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        },
+        "downSound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "downSprite": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        },
+        "font": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "frame": {
+          "card": "0..*",
+          "value": "int"
+        },
+        "orientation": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "origo": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "overSound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "overSprite": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        },
+        "parent": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_xy",
+          "card": "0..*"
+        },
+        "quadTextureSprite": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        },
+        "scale": {
+          "card": "0..*",
+          "value": "float"
+        },
+        "size": {
+          "body": "gui_xy",
+          "card": "0..*"
+        },
+        "spriteType": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        },
+        "text": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "upSound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "upSprite": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
+    "gui_dimensions": {
+      "fields": {
+        "x": {
+          "card": "1",
+          "value": "int | 'max_resolution'"
+        },
+        "y": {
+          "card": "1",
+          "value": "int | 'max_resolution'"
+        }
+      }
+    },
+    "gui_file": {
+      "fields": {
+        "default_clicksound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "default_downsound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "default_oversound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "default_upsound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "guiTypes": {
+          "body": "gui_types",
+          "card": "0..*"
+        }
+      }
+    },
+    "gui_icon": {
+      "fields": {
+        "frame": {
+          "card": "0..*",
+          "value": "int"
+        },
+        "orientation": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_xy",
+          "card": "0..*"
+        },
+        "quadTextureSprite": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        },
+        "scale": {
+          "card": "0..*",
+          "value": "float"
+        },
+        "spriteType": {
+          "card": "0..*",
+          "value": "ref<sprite> | ''"
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
+    "gui_position": {
+      "fields": {
+        "position": {
+          "body": "gui_xy",
+          "card": "0..*"
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
+    "gui_types": {
+      "fields": {
+        "browserType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "containerWindowType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "curveGraphType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "dropdownBoxType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "dropdownMenuType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "editBoxType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "eu3dialogtype": {
+          "body": "gui_window",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "extendedScrollbarType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "guiButtonType": {
+          "body": "gui_button",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "iconType": {
+          "body": "gui_icon",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "instantTextBoxType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "layout": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "listBoxType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "overlappingElementsBoxType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "positionType": {
+          "body": "gui_position",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "radioButtonGroupType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "scrollbarGroupType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "scrollbarType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "textBoxType": {
+          "body": "gui_widget",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        },
+        "windowType": {
+          "body": "gui_window",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "gui_prototype"
+          }
+        }
+      }
+    },
+    "gui_widget": {
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
+    "gui_window": {
+      "fields": {
+        "animation_time": {
+          "card": "0..*",
+          "value": "int"
+        },
+        "animation_type": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "background": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "browserType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "checkboxType": {
+          "body": "gui_button",
+          "card": "0..*"
+        },
+        "click_to_front": {
+          "card": "0..*",
+          "value": "bool"
+        },
+        "curveGraphType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "downSound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "dragButtonType": {
+          "body": "gui_button",
+          "card": "0..*"
+        },
+        "dropdownBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "editBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "fullscreen": {
+          "card": "0..*",
+          "value": "bool"
+        },
+        "gridBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "guiButtonType": {
+          "body": "gui_button",
+          "card": "0..*"
+        },
+        "hide_position": {
+          "body": "gui_xy",
+          "card": "0..*"
+        },
+        "horizontalBorder": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "horizontalScrollbar": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "iconType": {
+          "body": "gui_icon",
+          "card": "0..*"
+        },
+        "instantTextBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "listBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "movable": {
+          "card": "0..*",
+          "value": "int"
+        },
+        "moveable": {
+          "card": "0..*",
+          "value": "int"
+        },
+        "multiSpriteButtonType": {
+          "body": "gui_button",
+          "card": "0..*"
+        },
+        "orientation": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "overlappingElementsBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "parent": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_xy",
+          "card": "0..*"
+        },
+        "positionType": {
+          "body": "gui_position",
+          "card": "0..*"
+        },
+        "priority": {
+          "card": "0..*",
+          "value": "float"
+        },
+        "scripted": {
+          "card": "0..*",
+          "value": "bool"
+        },
+        "scrollbarType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "show_position": {
+          "body": "gui_xy",
+          "card": "0..*"
+        },
+        "size": {
+          "body": "gui_dimensions",
+          "card": "0..*"
+        },
+        "smoothListBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "textBoxType": {
+          "body": "gui_widget",
+          "card": "0..*"
+        },
+        "upSound": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "verticalBorder": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "verticalScrollbar": {
+          "card": "0..*",
+          "value": "scalar | ''"
+        },
+        "windowType": {
+          "body": "self",
+          "card": "0..*"
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
+    "gui_xy": {
+      "fields": {
+        "x": {
+          "card": "1",
+          "value": "int"
+        },
+        "y": {
+          "card": "1",
+          "value": "int"
+        }
+      }
+    }
+  }
+}

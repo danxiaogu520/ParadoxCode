@@ -157,7 +157,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_base_manpower": {
           "card": "0..*",
@@ -266,7 +266,7 @@
               "country"
             ]
           },
-          "value": "int[-200..200]"
+          "value": "float[-200..200]"
         },
         "add_claim": [
           {
@@ -277,7 +277,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -287,7 +287,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "add_colonysize": {
@@ -329,7 +329,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -339,7 +339,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "add_core_construction": [
@@ -411,13 +411,13 @@
         },
         "add_devotion": {
           "card": "0..*",
-          "doc": "Adds devotion to the current scope. No effect if not a government using has_devotion.",
+          "doc": "Adds devotion to the current scope. No effect if not a government using has_devotion. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_dip_power": {
           "card": "0..*",
@@ -467,7 +467,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_estate_influence_modifier": {
           "body": "effect__add_estate_influence_modifier",
@@ -621,7 +621,7 @@
               "country"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         "add_heir_claim": {
           "card": "0..*",
@@ -631,7 +631,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_heir_personality": {
           "card": "0..*",
@@ -661,7 +661,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_historical_rival": {
           "card": "0..*",
@@ -671,17 +671,17 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_horde_unity": {
           "card": "0..*",
-          "doc": "Adds horde unity to the current scope. No effect if not a government using nomad.",
+          "doc": "Adds horde unity to the current scope. No effect if not a government using nomad. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_idea": {
           "card": "0..*",
@@ -705,13 +705,8 @@
         },
         "add_imperial_influence": {
           "card": "0..*",
-          "doc": "Adds Imperial Influence for the current scope. No effect if not emperor.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "float"
+          "doc": "Changes the Holy Roman Empire's authority by this many points. The result is limited to 0–100.",
+          "value": "int"
         },
         "add_incident_variable_value": {
           "body": "effect__add_incident_variable_value",
@@ -775,13 +770,13 @@
         },
         "add_legitimacy": {
           "card": "0..*",
-          "doc": "Adds legitimacy to the current scope. Can also subtract. Target can be a country, in which case that country's legitimacy value is used. No effect if not a government monarchy.",
+          "doc": "Adds legitimacy to the current scope. Can also subtract. Target can be a country, in which case that country's legitimacy value is used. No effect if not a government monarchy. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<country>"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_liberty_desire": {
           "card": "0..*",
@@ -791,7 +786,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_loan": {
           "body": "effect__add_loan",
@@ -855,13 +850,13 @@
         },
         "add_meritocracy": {
           "card": "0..*",
-          "doc": "Adds meritocracy to the current scope. No effect if not a government using has_meritocracy.",
+          "doc": "Adds meritocracy to the current scope. No effect if not a government using has_meritocracy. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_mil_power": {
           "card": "0..*",
@@ -876,25 +871,6 @@
         "add_mil_tech": {
           "card": "0..*",
           "doc": "Adds MIL technologies to the current scope. You cannot remove technologies.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int"
-        },
-        "add_militarised_society": {
-          "card": "0..*",
-          "doc": "Adds militarization of society to the current scope. Can also subtract. No effect if the government does not use the Prussian monarchy militarization mechanic.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "float"
-        },
-        "add_militarization_scaled_to_seats": {
-          "card": "0..*",
           "scope": {
             "in": [
               "country"
@@ -920,7 +896,7 @@
               "province"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         "add_navy_tradition": {
           "card": "0..*",
@@ -950,7 +926,7 @@
               "province"
             ]
           },
-          "value": "int[-10..10]"
+          "value": "float[-10..10]"
         },
         "add_opinion": {
           "body": "effect__add_opinion",
@@ -1012,7 +988,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -1022,7 +998,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "add_permanent_province_modifier": {
@@ -1057,13 +1033,13 @@
         },
         "add_prestige": {
           "card": "0..*",
-          "doc": "Adds prestige to the current scope. Can also subtract.",
+          "doc": "Adds prestige to the current scope. Can also subtract. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_prestige_scaled_to_seats": {
           "card": "0..*",
@@ -1072,7 +1048,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_prosperity": {
           "card": "0..*",
@@ -1095,6 +1071,9 @@
           }
         },
         "add_province_triggered_modifier": {
+          "capabilities": [
+            "applies_modifier"
+          ],
           "card": "0..*",
           "doc": "Adds a province triggered modifier to the current province scope.",
           "scope": {
@@ -1174,6 +1153,16 @@
           },
           "value": "float"
         },
+        "add_revolt_risk": {
+          "card": "0..*",
+          "doc": "Adds Local Unrest to the current province scope. Appears under Base Unrest.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "float"
+        },
         "add_revolutionary_zeal": {
           "card": "0..*",
           "doc": "Adds X revolutionary zeal to the country",
@@ -1192,7 +1181,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_ruler_modifier": {
           "body": "effect__add_ruler_modifier",
@@ -1242,7 +1231,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_scaled_local_dip_power": {
           "card": "0..*",
@@ -1252,7 +1241,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_scaled_local_mil_power": {
           "card": "0..*",
@@ -1262,7 +1251,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_scaled_republican_tradition": {
           "card": "0..*",
@@ -1363,7 +1352,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -1373,7 +1362,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "add_to_trade_company": {
@@ -1384,7 +1373,7 @@
               "province"
             ]
           },
-          "value": "alias<country> | '---'"
+          "value": "alias<effect_country> | '---'"
         },
         "add_trade_company_investment": {
           "body": "effect__add_trade_company_investment",
@@ -1408,7 +1397,7 @@
         },
         "add_trade_node_income": {
           "card": "0..*",
-          "doc": "Adds income to the current tradenode province scope. Only works when the current province scope is the location of a tradenode center.",
+          "doc": "Scales income from the current province's trade node by this factor. The recipient is the root country or the owner of the root province.",
           "scope": {
             "in": [
               "province"
@@ -1434,7 +1423,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_trust": {
           "body": "effect__add_trust",
@@ -1591,17 +1580,28 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country_scope>"
         },
         "allow_federation_offensive_wars": {
           "card": "0..*",
-          "doc": "Allow federation offensive wars",
+          "doc": "Sets whether the federation allows offensive wars.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "'yes'"
+          "value": "bool"
+        },
+        "any_coalition_member": {
+          "body": "effect__every_rival_country",
+          "card": "0..*",
+          "doc": "Runs effects for each qualifying member of the coalition against this country. The outer country is the target. THIS inside the block is a member.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "country"
+          }
         },
         "apply_sprite_pack": {
           "card": "0..*",
@@ -1643,7 +1643,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -1653,7 +1653,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "back_current_issue": {
@@ -1666,26 +1666,50 @@
           },
           "value": "bool"
         },
-        "banner_cavalry": {
-          "card": "0..*",
-          "doc": "Creates a Banner Cavalry in the scoped province, for the defined scope",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "banner_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "banner_infantry": {
-          "card": "0..*",
-          "doc": "Creates a Banner Infantry in the scoped province, for the defined scope",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Creates a Banner Cavalry in the scoped province, for the defined scope",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "banner_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Creates a Banner Infantry in the scoped province, for the defined scope",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "break_alliance": {
           "card": "0..*",
           "doc": "Force scoped country to break the alliance with specified country",
@@ -1694,7 +1718,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "break_marriage": {
           "card": "0..*",
@@ -1704,7 +1728,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "break_union": {
           "card": "0..*",
@@ -1714,7 +1738,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "build_to_forcelimit": {
           "body": "effect__build_to_forcelimit",
@@ -1751,26 +1775,50 @@
           "override": true,
           "value": "ref<province_id>"
         },
-        "caravel_light": {
-          "card": "0..*",
-          "doc": "Spawns a caravel light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "caravel_light": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "carolean_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a carolean infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a caravel light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "carolean_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a carolean infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "cavalry": [
           {
             "card": "0..*",
@@ -1780,7 +1828,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -1790,19 +1838,31 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
-        "cawa_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a cawa infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "cawa_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "scope<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a cawa infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "cede_province": {
           "card": "0..*",
           "doc": "The defined scope gains ownership of the current province scope. previous_owner can be used to cede ownership to the last previous owner of a province.",
@@ -1811,7 +1871,7 @@
               "province"
             ]
           },
-          "value": "alias<country> | 'previous_owner' | '---'"
+          "value": "alias<effect_country> | 'previous_owner' | '---'"
         },
         "center_of_trade": {
           "card": "0..*",
@@ -1826,6 +1886,36 @@
         "change_adm": {
           "card": "0..*",
           "doc": "Adds ADM skill to the current ruler.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "int[-6..6]"
+        },
+        "change_consort_adm": {
+          "card": "0..*",
+          "doc": "Changes the consort's ADM skill by this amount.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "int[-6..6]"
+        },
+        "change_consort_dip": {
+          "card": "0..*",
+          "doc": "Changes the consort's DIP skill by this amount.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "int[-6..6]"
+        },
+        "change_consort_mil": {
+          "card": "0..*",
+          "doc": "Changes the consort's MIL skill by this amount.",
           "scope": {
             "in": [
               "country"
@@ -1851,7 +1941,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "change_country_color": {
           "body": "effect__change_country_color",
@@ -1921,7 +2011,7 @@
               "country"
             ]
           },
-          "value": "ref<government> | enum<reb_nativesponsor>"
+          "value": "ref<government> | enum<reb_nativesponsor> | alias<effect_country_scope>"
         },
         "change_government_reform_progress": {
           "card": "0..*",
@@ -1941,7 +2031,7 @@
               "country"
             ]
           },
-          "value": "enum<graphical_cultures>"
+          "value": "enum<graphical_cultures> | alias<effect_country>"
         },
         "change_heir_adm": {
           "card": "0..*",
@@ -1981,7 +2071,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "change_mil": {
           "card": "0..*",
@@ -2088,7 +2178,7 @@
                 "province"
               ]
             },
-            "value": "ref<religion> | enum<religion_new_variables> | 'heretic' | scope<country> | alias<province>"
+            "value": "ref<religion> | enum<religion_new_variables> | 'heretic' | alias<effect_country_scope> | alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -2149,7 +2239,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "change_technology_group": {
           "card": "0..*",
@@ -2190,7 +2280,7 @@
               "province"
             ]
           },
-          "value": "'ROOT' | '---'"
+          "value": "alias<effect_country> | '---'"
         },
         "change_unit_type": {
           "card": "0..*",
@@ -2205,7 +2295,7 @@
         "change_variable": {
           "body": "effect__change_variable",
           "card": "0..*",
-          "doc": "Paradox reports that which = is optional"
+          "doc": "Add a number or another variable to the named variable. A single variable-name key is shorthand for which and a numeric value."
         },
         "clear_estate_agenda_cache": {
           "card": "0..*",
@@ -2215,17 +2305,18 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country_scope>"
         },
         "clear_exiled_ruler": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
-          "doc": "Clears a saved exiled ruler. Can use this after using the saved exiled ruler in an effect.",
+          "doc": "Removes the named exile record, including any ruler, heir or consort stored under that name.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "ref<exiled_ruler>"
+          "value": "ref<exiled_ruler> | ref<exiled_heir> | ref<exiled_consort>"
         },
         "clear_global_event_target": {
           "card": "0..*",
@@ -2268,6 +2359,7 @@
           "value": "'yes'"
         },
         "clr_consort_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a ruler flag for the current scope's consort.",
           "scope": {
@@ -2278,6 +2370,7 @@
           "value": "ref<consort_flag>"
         },
         "clr_country_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a defined country flag for the current scope.",
           "scope": {
@@ -2289,11 +2382,13 @@
           "value": "ref<country_flag>"
         },
         "clr_global_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a defined global flag.",
           "value": "ref<global_flag>"
         },
         "clr_heir_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears an heir flag for the current scope's heir.",
           "scope": {
@@ -2304,6 +2399,7 @@
           "value": "ref<heir_flag>"
         },
         "clr_province_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a defined province flag for the current province scope.",
           "scope": {
@@ -2315,6 +2411,7 @@
           "value": "ref<province_flag>"
         },
         "clr_ruler_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a ruler flag for the current scope's ruler.",
           "scope": {
@@ -2345,6 +2442,16 @@
           },
           "value": "ref<mission>"
         },
+        "convert_female_heir_to_admiral": {
+          "card": "0..*",
+          "doc": "Converts the female heir into an admiral. A number specifies the tradition used for generation.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes' | int[0..]"
+        },
         "convert_female_heir_to_general": {
           "card": "0..*",
           "doc": "Converts a female heir into a general.",
@@ -2355,6 +2462,16 @@
           },
           "value": "int"
         },
+        "convert_female_ruler_to_admiral": {
+          "card": "0..*",
+          "doc": "Converts the female ruler into an admiral. A number specifies the tradition used for generation.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes' | int[0..]"
+        },
         "convert_female_ruler_to_general": {
           "card": "0..*",
           "doc": "Converts a female ruler into a general.",
@@ -2364,6 +2481,16 @@
             ]
           },
           "value": "'yes' | int"
+        },
+        "convert_heir_to_admiral": {
+          "card": "0..*",
+          "doc": "Converts the heir into an admiral. A number specifies the tradition used for generation.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes' | int[0..]"
         },
         "convert_heir_to_general": {
           "card": "0..*",
@@ -2405,26 +2532,50 @@
           },
           "value": "'yes' | int[0..]"
         },
-        "cossack_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a cossack cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "cossack_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "cossack_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a cossack infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a cossack cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "cossack_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a cossack infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "country_event": {
           "body": "effect__country_event",
           "card": "0..*",
@@ -2464,7 +2615,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_colony": {
           "card": "0..*",
@@ -2524,7 +2675,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_independent_estate": {
           "body": "effect__create_independent_estate",
@@ -2554,7 +2705,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_marriage": {
           "card": "0..*",
@@ -2564,7 +2715,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_named_ship": {
           "body": "effect__create_named_ship",
@@ -2632,7 +2783,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_unit_forcelimit_percentage": {
           "body": "effect__create_unit_forcelimit_percentage",
@@ -2652,7 +2803,17 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
+        },
+        "culture_group_union": {
+          "card": "0..*",
+          "doc": "Resolves a culture group by name or from the specified culture or scope.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "ref<culture_group> | alias<culture>"
         },
         "custom_tooltip": {
           "card": "0..*",
@@ -2667,7 +2828,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "declare_war_with_cb": {
           "body": "effect__declare_war_with_cb",
@@ -2825,15 +2986,10 @@
           },
           "value": "int"
         },
-        "disables_hre_badboy_points": {
+        "direction_pointer": {
+          "body": "effect__province_indicator",
           "card": "0..*",
-          "doc": "Part of Imperial Reforms - not on wiki or patch notes",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "bool"
+          "doc": "Toggles a province indicator using an explicit target province."
         },
         "disband_all_regiments": {
           "card": "0..*",
@@ -2873,7 +3029,7 @@
               "country"
             ]
           },
-          "value": "'yes' | 'THIS'"
+          "value": "alias<effect_country_scope>"
         },
         "disband_mercenary_company": {
           "card": "0..*",
@@ -2903,7 +3059,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "discover_province": {
           "card": "0..*",
@@ -2913,7 +3069,7 @@
               "country"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province>"
         },
         "discover_provinces": {
           "card": "0..*",
@@ -2923,7 +3079,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country_scope>"
         },
         "dismantle_empire_of_china": {
           "card": "0..*",
@@ -2988,12 +3144,12 @@
               "country"
             ]
           },
-          "value": "'native_sponsor_scope'"
+          "value": "alias<effect_country_scope>"
         },
         "enable_council": {
           "card": "0..*",
-          "doc": "Council of Trent",
-          "value": "'yes'"
+          "doc": "Sets whether the Council of Trent is enabled.",
+          "value": "bool"
         },
         "enable_hre_leagues": {
           "card": "0..*",
@@ -3062,6 +3218,7 @@
         "every_active_trade_node": {
           "body": "effect__every_active_trade_node",
           "card": "0..*",
+          "doc": "Runs effects in the location province of each node where the current country is active.",
           "scope": {
             "in": [
               "country"
@@ -3097,17 +3254,6 @@
               "country"
             ],
             "push": "province"
-          }
-        },
-        "every_coalition_member": {
-          "body": "effect__every_coalition_member",
-          "card": "0..*",
-          "doc": "Scopes to all members of the coalition against the current scope (if any).",
-          "scope": {
-            "in": [
-              "country"
-            ],
-            "push": "country"
           }
         },
         "every_core_country": {
@@ -3248,10 +3394,43 @@
             "push": "province"
           }
         },
+        "every_neighbor_sea_zone": {
+          "body": "effect__every_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in each neighboring sea zone.",
+          "scope": {
+            "in": [
+              "province"
+            ],
+            "push": "province"
+          }
+        },
+        "every_owned_or_non_tributary_subject_province": {
+          "body": "effect__every_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in every province owned by this country or its subjects. Excludes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
+        "every_owned_or_subject_province": {
+          "body": "effect__every_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in every province owned by this country or its subjects. Includes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
         "every_owned_province": {
           "body": "effect__every_owned_province",
           "card": "0..*",
-          "doc": "Scopes to all provinces the current scope owns.",
+          "doc": "Runs effects in every province owned by this country. Includes its provinces occupied by others and excludes foreign provinces it occupies.",
           "scope": {
             "in": [
               "country",
@@ -3312,21 +3491,18 @@
             "push": "country"
           }
         },
-        "every_trade_node": {
-          "body": "effect__every_trade_node",
+        "every_target_province": {
+          "body": "effect__every_owned_province",
           "card": "0..*",
-          "doc": "Scopes to all trade nodes.",
+          "doc": "Runs effects in every target province.",
           "scope": {
-            "in": [
-              "country"
-            ],
             "push": "province"
           }
         },
         "every_trade_node_member_country": {
           "body": "effect__every_trade_node_member_country",
           "card": "0..*",
-          "doc": "Scopes to all countries that own a province in the current scope.",
+          "doc": "Runs effects for the countries owning provinces in the current province's trade node.",
           "scope": {
             "in": [
               "province"
@@ -3375,9 +3551,10 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "exile_consort_as": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Removes the current consort of the current scope, saving them to the unique string.",
           "scope": {
@@ -3388,6 +3565,7 @@
           "value": "def<exiled_consort>"
         },
         "exile_heir_as": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Removes the current heir of the current scope, saving them to the unique string.",
           "scope": {
@@ -3458,8 +3636,8 @@
         },
         "finish_council": {
           "card": "0..*",
-          "doc": "Council of Trent",
-          "value": "'yes'"
+          "doc": "Sets the completion flag for the Council of Trent.",
+          "value": "bool"
         },
         "fixed_capital": {
           "card": "0..1",
@@ -3485,7 +3663,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "force_remove_rival": {
           "card": "0..*",
@@ -3495,7 +3673,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "form_coalition_against": {
           "card": "0..*",
@@ -3505,7 +3683,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "form_federation_nation": {
           "body": "effect__form_federation_nation",
@@ -3525,7 +3703,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "freeze_government_power": {
           "body": "effect__freeze_government_power",
@@ -3537,26 +3715,50 @@
             ]
           }
         },
-        "galleass_galley": {
-          "card": "0..*",
-          "doc": "Spawns a galleass galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "galleass_galley": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "galleon_heavy": {
-          "card": "0..*",
-          "doc": "Spawns a galleon heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a galleass galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "galleon_heavy": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a galleon heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "galley": [
           {
             "card": "0..*",
@@ -3566,7 +3768,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -3576,7 +3778,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "generate_estate_agenda": {
@@ -3589,16 +3791,28 @@
           },
           "value": "ref<estate>"
         },
-        "geobukseon_galley": {
-          "card": "0..*",
-          "doc": "Spawns a geobukseon galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "geobukseon_galley": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a geobukseon galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "government": {
           "card": "0..1",
           "value": "ref<government>"
@@ -3639,7 +3853,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -3649,7 +3863,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "hidden_effect": {
@@ -3710,16 +3924,28 @@
           },
           "value": "bool"
         },
-        "hussars_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a hussars cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "hussars_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a hussars cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "if": {
           "body": "effect__if",
           "card": "0..*",
@@ -3752,7 +3978,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -3762,7 +3988,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "inherit": {
@@ -3773,7 +3999,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "internal_hre_cb": {
           "card": "0..*",
@@ -3785,16 +4011,28 @@
           },
           "value": "bool"
         },
-        "janissary_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a janissary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "janissary_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a janissary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "join_all_defensive_wars_of": {
           "card": "0..*",
           "doc": "Makes the current scope join all defensive wars of the specified scope.",
@@ -3803,7 +4041,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "join_all_offensive_wars_of": {
           "card": "0..*",
@@ -3813,7 +4051,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "join_league": {
           "card": "0..*",
@@ -3832,7 +4070,7 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country>"
         },
         "kill_advisor": {
           "card": "0..*",
@@ -3852,7 +4090,7 @@
               "country"
             ]
           },
-          "value": "'yes'"
+          "value": "'yes' | alias<effect_country>"
         },
         "kill_heir": {
           "body": "effect__kill_heir",
@@ -3868,21 +4106,19 @@
           {
             "body": "effect__kill_leader",
             "card": "0..*",
-            "doc": "In country scope, kills a leader held by the current scope matching the type used. Format: kill_leader = { type = general/random/name }. In province scope, kills a leader in the current province scope if they match the type used. Format: kill_leader = general/random/name Only works if the leader is assigned to a unit that is stationed in the current province.",
+            "doc": "Kills a matching leader of the current country. Accepts a leader type, random, or a name.",
             "scope": {
               "in": [
-                "country",
-                "province"
+                "country"
               ]
             }
           },
           {
             "card": "0..*",
-            "doc": "Scalar spelling accepted by kill_leader (e.g. kill_leader = general).",
+            "doc": "Kills a matching leader of the current country. Accepts a leader type, random, or a name.",
             "scope": {
               "in": [
-                "country",
-                "province"
+                "country"
               ]
             },
             "value": "scalar"
@@ -3937,7 +4173,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -3947,18 +4183,9 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
-        "limit": {
-          "body": "trigger",
-          "card": "0..*",
-          "control": {
-            "kind": "guard"
-          },
-          "doc": "Restricts a scope or iterator statement to targets matching the enclosed triggers.",
-          "severity": "info"
-        },
         "loan_size": {
           "card": "0..*",
           "doc": "Changes the loan size of the current scope. Default size is 6.",
@@ -3968,6 +4195,11 @@
             ]
           },
           "value": "int[1..255]"
+        },
+        "lock_curia": {
+          "card": "0..*",
+          "doc": "Locks the Curia to the specified country tag.",
+          "value": "ref<country_tag>"
         },
         "log": {
           "card": "0..*",
@@ -3984,60 +4216,120 @@
           },
           "value": "int[1..]"
         },
-        "mamluks_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a mamluks cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "mamluks_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "mamluks_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a mamluks infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a mamluks cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "mamluks_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "man_of_war_heavy": {
-          "card": "0..*",
-          "doc": "Spawns a man of war heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a mamluks infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "man_of_war_heavy": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "man_of_war_light": {
-          "card": "0..*",
-          "doc": "Spawns a man of war light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a man of war heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "man_of_war_light": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "marine_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a marine infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a man of war light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "marine_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a marine infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "mercantilism": {
           "card": "0..1",
           "override": true,
-          "value": "int[0..100]"
+          "value": "float[0..100]"
         },
         "mercenary_cavalry": [
           {
@@ -4048,7 +4340,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -4058,7 +4350,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "mercenary_infantry": [
@@ -4070,7 +4362,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -4080,7 +4372,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "mil_power_cost": {
@@ -4122,16 +4414,28 @@
           "body": "effect__multiply_variable",
           "card": "0..*"
         },
-        "musketeer_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a musketeer infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "musketeer_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a musketeer infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "national_focus": {
           "card": "0..1",
           "override": true,
@@ -4177,37 +4481,55 @@
             ]
           }
         },
-        "province_group": {
-          "body": "effect__province_group",
+        "province_highlight": {
+          "body": "effect__province_indicator",
           "card": "0..*",
-          "doc": "Refers to the province_group that the current province scope is in.",
-          "scope": {
-            "in": [
-              "province"
-            ],
-            "push": "province"
+          "doc": "Toggles a province indicator using an explicit target province."
+        },
+        "qizilbash_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a qizilbash cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
           }
-        },
-        "qizilbash_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a qizilbash cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        ],
+        "qizilbash_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "qizilbash_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a qizilbash infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a qizilbash infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "raise_war_taxes": {
           "card": "0..*",
           "doc": "Raises war taxes without spending Military Power.",
@@ -4218,16 +4540,28 @@
           },
           "value": "'yes'"
         },
-        "rajput_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a rajput infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "rajput_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a rajput infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "random": {
           "body": "effect__random",
           "card": "0..*",
@@ -4239,7 +4573,7 @@
         "random_active_trade_node": {
           "body": "effect__random_active_trade_node",
           "card": "0..*",
-          "doc": "Scopes to one valid tradenode (province) that meet the triggers in the limit. Active means the current scope is interacting with the trade node in some way.",
+          "doc": "Runs effects in the location province of a random node where the current country is active.",
           "scope": {
             "in": [
               "country"
@@ -4384,6 +4718,28 @@
             "push": "mercenary_company"
           }
         },
+        "random_in_area": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in a random province in the current province's area.",
+          "scope": {
+            "in": [
+              "province"
+            ],
+            "push": "province"
+          }
+        },
+        "random_in_region": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in a random province in the current province's region.",
+          "scope": {
+            "in": [
+              "province"
+            ],
+            "push": "province"
+          }
+        },
         "random_known_country": {
           "body": "effect__random_known_country",
           "card": "0..*",
@@ -4447,10 +4803,32 @@
             "push": "province"
           }
         },
+        "random_owned_or_non_tributary_subject_province": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in one random province owned by this country or its subjects. Excludes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
+        "random_owned_or_subject_province": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in one random province owned by this country or its subjects. Includes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
         "random_owned_province": {
           "body": "effect__random_owned_province",
           "card": "0..*",
-          "doc": "Scopes to one random province the current scope owns.",
+          "doc": "Runs effects in one random province owned by this country. Includes its provinces occupied by others and excludes foreign provinces it occupies.",
           "scope": {
             "in": [
               "country"
@@ -4510,21 +4888,26 @@
             "push": "country"
           }
         },
+        "random_target_province": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in a random target province.",
+          "scope": {
+            "push": "province"
+          }
+        },
         "random_trade_node": {
           "body": "effect__random_trade_node",
           "card": "0..*",
-          "doc": "Scopes to one random trade node.",
+          "doc": "Runs effects in the location province of a random trade node that passes the limit.",
           "scope": {
-            "in": [
-              "country"
-            ],
             "push": "province"
           }
         },
         "random_trade_node_member_country": {
           "body": "effect__random_trade_node_member_country",
           "card": "0..*",
-          "doc": "Scopes to one random country that owns a province in the current scope.",
+          "doc": "Runs effects for a random country owning a province in the current province's trade node.",
           "scope": {
             "in": [
               "province"
@@ -4567,7 +4950,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "regenerate_government_mechanics": {
           "card": "0..*",
@@ -4608,7 +4991,17 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
+        },
+        "release_all_cores": {
+          "card": "0..*",
+          "doc": "Releases cores of the current country. The operand does not select a different country.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes'"
         },
         "release_all_possible_countries": {
           "card": "0..*",
@@ -4688,16 +5081,6 @@
           },
           "value": "enum<power_categories>"
         },
-        "remove_alliance": {
-          "card": "0..*",
-          "doc": "Ends the alliance with the specified country.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "ref<country_tag>"
-        },
         "remove_building": {
           "card": "0..*",
           "doc": "Removes the defined building from the current province scope. Buildings are found in /Europa Universalis IV/common/buildings/*.txt.",
@@ -4766,7 +5149,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -4776,7 +5159,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "remove_consort": {
@@ -4787,7 +5170,7 @@
               "country"
             ]
           },
-          "value": "'yes'"
+          "value": "'yes' | alias<effect_country>"
         },
         "remove_core": [
           {
@@ -4798,7 +5181,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -4808,7 +5191,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "remove_country": {
@@ -4899,17 +5282,17 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_hegemon": {
           "card": "0..*",
-          "doc": "Removes the current hegemon status",
+          "doc": "Removes hegemon status from the current country. The operand does not select a different country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "'yes'"
         },
         "remove_heir": {
           "body": "effect__remove_heir",
@@ -4951,7 +5334,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_historical_rival": {
           "card": "0..*",
@@ -4961,7 +5344,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_idea": {
           "card": "0..*",
@@ -5035,9 +5418,10 @@
         },
         "remove_province_modifier": {
           "card": "0..*",
-          "doc": "Removes an already assigned province modifier from the current province scope.",
+          "doc": "Removes the named modifier from the current province or from every province owned by the current country.",
           "scope": {
             "in": [
+              "country",
               "province"
             ]
           },
@@ -5103,7 +5487,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_ruler_personality": [
           {
@@ -5125,28 +5509,6 @@
               ]
             },
             "value": "ref<ruler_personality>"
-          }
-        ],
-        "remove_territorial_core": [
-          {
-            "card": "0..*",
-            "doc": "In province scope, the defined scope loses their territorial core on the current province scope. In country scope, the current scope loses their territorial core on the defined province scope. Works for both types of claims.",
-            "scope": {
-              "in": [
-                "province"
-              ]
-            },
-            "value": "alias<country>"
-          },
-          {
-            "card": "0..*",
-            "doc": "In province scope, the defined scope loses their territorial core on the current province scope. In country scope, the current scope loses their territorial core on the defined province scope. Works for both types of claims.",
-            "scope": {
-              "in": [
-                "country"
-              ]
-            },
-            "value": "alias<province>"
           }
         ],
         "remove_trade_modifier": {
@@ -5249,61 +5611,110 @@
             ]
           }
         },
-        "revoke_reform": {
+        "revolutionary_guard_artillery": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a revolutionary artillery unit in the current province scope for the defined country scope. Uses the currently selected artillery unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "revolutionary_guard_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a revolutionary cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "revolutionary_guard_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a revolutionary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "rival_countries": {
+          "body": "effect__every_rival_country",
           "card": "0..*",
-          "doc": "Removes an Imperial Reform. Imperial Reforms are found in /Europa Universalis IV/common/imperial_reforms/00_hre.txt.",
+          "doc": "Scopes to all valid countries that meet the triggers in the limit.",
           "scope": {
             "in": [
               "country"
-            ]
-          },
-          "value": "ref<imperial_reform>"
-        },
-        "revolutionary_guard_artillery": {
-          "card": "0..*",
-          "doc": "Spawns a revolutionary artillery unit in the current province scope for the defined country scope. Uses the currently selected artillery unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
-        },
-        "revolutionary_guard_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a revolutionary cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
-        },
-        "revolutionary_guard_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a revolutionary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
+            ],
+            "push": "country"
+          }
         },
         "round_variable": {
           "body": "effect__round_variable",
           "card": "0..*",
-          "doc": "Added in 1.37. Rounds a variable in place; `value` picks the mode."
+          "doc": "Rounds a variable in place. The optional operand selects the mode."
         },
-        "samurai_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a samurai infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "samurai_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a samurai infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "save_event_target_as": {
           "card": "0..*",
           "doc": "Saves the current scope as a key to be used in further effects/triggers and in localisations. Is cleared once execution ends (i.e. end of event and any events subsequently triggered by this event). Use event_target:<key> to access the scope.",
@@ -5313,10 +5724,6 @@
           "card": "0..*",
           "doc": "Saves the current scope as a key to be used in further effects/triggers and in localisations. Is NOT cleared once execution ends, but rather is kept until cleared with clear_global_event_target. Use event_target:<key> to access the scope.",
           "value": "def<global_event_target>"
-        },
-        "scope_field": {
-          "body": "self",
-          "card": "0..*"
         },
         "secondary_religion": {
           "card": "0..1",
@@ -5381,7 +5788,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "set_base_manpower": {
           "card": "0..*",
@@ -5421,9 +5828,20 @@
               "country"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province>"
+        },
+        "set_center_of_trade_level": {
+          "card": "0..*",
+          "doc": "Makes the province a center of trade of the specified level.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "int[1..3]"
         },
         "set_consort": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Makes an exiled consort the consort of the current scope.",
           "scope": {
@@ -5445,6 +5863,7 @@
           "value": "ref<culture> | enum<culture_new_variables> | scope<country> | alias<province> | ref<country_tag>"
         },
         "set_consort_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a ruler flag for the current scope's consort. Flags can be appended with scopes or event targets via e.g. @root, if the consort becomes ruler then the consort flag becomes ruler flag",
           "scope": {
@@ -5465,6 +5884,7 @@
           "value": "alias<religion>"
         },
         "set_country_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "A unique string to identify the country flag with. Flags can be appended with scopes or event targets: set_country_flag = my_flag@ROOT",
           "scope": {
@@ -5492,7 +5912,7 @@
               "country"
             ]
           },
-          "value": "ref<dynasty_name> | alias<country> | 'original_dynasty'"
+          "value": "ref<dynasty_name> | alias<effect_country> | 'original_dynasty'"
         },
         "set_emperor": {
           "card": "0..*",
@@ -5512,7 +5932,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "set_estate_led_regency_privilege": {
           "card": "0..*",
@@ -5542,22 +5962,13 @@
               "country"
             ]
           },
-          "value": "'THIS'"
+          "value": "alias<effect_country_scope>"
         },
         "set_global_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a global flag.",
           "value": "def<global_flag>"
-        },
-        "set_government_and_rank": {
-          "body": "effect__set_government_and_rank",
-          "card": "0..*",
-          "doc": "Changes the current scope's government and rank at the same time. Governments are found in /Europa Universalis IV/common/governments/*.txt. Will respect that governments have fixed ranks and the maximum ranks for subject types.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          }
         },
         "set_government_power": {
           "body": "effect__set_government_power",
@@ -5590,6 +6001,7 @@
           "value": "int"
         },
         "set_heir": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Makes an exiled heir the heir of the current scope.",
           "scope": {
@@ -5611,6 +6023,7 @@
           "value": "ref<culture> | enum<culture_new_variables> | scope<country> | alias<province> | ref<country_tag>"
         },
         "set_heir_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines an heir flag for the current scope's heir. Flags can be appended with scopes or event targets via e.g. @root, if a heir becomes ruler then the heir flag will become a ruler flag.",
           "scope": {
@@ -5670,6 +6083,11 @@
           },
           "value": "'yes'"
         },
+        "set_hre_status": {
+          "body": "effect__set_hre_status",
+          "card": "0..*",
+          "doc": "Sets the graphic and localisation keys for the Holy Roman Empire status."
+        },
         "set_imperial_incident": {
           "card": "0..*",
           "doc": "Starts a given imperial incident, or ends it if <none> is used. Do not attempt to start an incident without checking that there isn't already one active.",
@@ -5714,7 +6132,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "set_legacy_government": {
           "card": "0..*",
@@ -5750,13 +6168,13 @@
         },
         "set_meritocracy": {
           "card": "0..*",
-          "doc": "Sets the current meritocracy for the current scope. No effect if not a government using has_meritocracy.",
+          "doc": "Sets the current meritocracy for the current scope. No effect if not a government using has_meritocracy. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "set_naval_doctrine": {
           "card": "0..*",
@@ -5781,9 +6199,10 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "set_permanent_province_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "set permanent province flag",
           "scope": {
@@ -5793,17 +6212,8 @@
           },
           "value": "def<province_flag>"
         },
-        "set_primitive": {
-          "card": "0..*",
-          "doc": "Primitive status for the current scope. Primitive status controls whether a country has ships and if they can see Primitive-only mechanics, such as Religious Reforms.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "bool"
-        },
         "set_province_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a province flag for the current province scope. Flags can be appended with scopes or event targets with @scope.",
           "scope": {
@@ -5812,6 +6222,16 @@
             ]
           },
           "value": "def<province_flag>"
+        },
+        "set_random_development": {
+          "card": "0..*",
+          "doc": "Randomly picks base tax, production or manpower and sets it to the given value. This can lower development. For example, setting 3 can reduce base tax from 8 to 3.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "int"
         },
         "set_religion_papacy_active": {
           "body": "effect__set_religion_papacy_active",
@@ -5851,9 +6271,10 @@
               "country"
             ]
           },
-          "value": "alias<country> | '---'"
+          "value": "alias<effect_country> | '---'"
         },
         "set_ruler": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Makes an exiled ruler the ruler of the current scope.",
           "scope": {
@@ -5874,6 +6295,7 @@
           "value": "alias<culture>"
         },
         "set_ruler_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a ruler flag for the current scope's ruler. Flags can be appended with scopes or event targets via e.g. @root",
           "scope": {
@@ -5896,10 +6318,11 @@
         "set_saved_name": {
           "body": "effect__set_saved_name",
           "card": "0..*",
-          "doc": "Saves a name to an unique key for usage in other effects. Usable with define_admiral, define_explorer, define_conquistador, define_general, define_ruler, define_consort, define_heir, define_advisor and spawn_rebels. Note: Does not work with country tags as scope, also type = simple does not work with spawn_rebels.",
+          "doc": "Saves a name for later use. Advisor and leader names can use the current province or country when no explicit scope is given. Simple names do not work with spawn_rebels.",
           "scope": {
             "in": [
-              "country"
+              "country",
+              "province"
             ]
           }
         },
@@ -5945,7 +6368,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country_scope>"
         },
         "show_ambient_object": {
           "card": "0..*",
@@ -5960,7 +6383,7 @@
               "province"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province_scope>"
         },
         "spawn_rebels": {
           "body": "effect__spawn_rebels",
@@ -6005,18 +6428,30 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
-        "streltsy_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a streltsy infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "streltsy_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a streltsy infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "subtract_variable": {
           "body": "effect__subtract_variable",
           "card": "0..*"
@@ -6029,7 +6464,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "swap_free_idea_group": {
           "card": "0..*",
@@ -6059,23 +6494,35 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "technology_group": {
           "card": "0..1",
           "override": true,
           "value": "ref<technology_group>"
         },
-        "tercio_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a tercio infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "tercio_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a tercio infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "this": {
           "body": "self",
           "card": "0..*",
@@ -6089,7 +6536,7 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country>"
         },
         "transfer_trade_power": {
           "card": "0..*",
@@ -6098,7 +6545,7 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country>"
         },
         "transport": [
           {
@@ -6109,7 +6556,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -6119,7 +6566,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "trigger_switch": {
@@ -6140,7 +6587,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "undiscover_province": {
           "card": "0..*",
@@ -6150,7 +6597,7 @@
               "country"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province>"
         },
         "unfreeze_government_power": {
           "body": "effect__unfreeze_government_power",
@@ -6187,15 +6634,15 @@
           },
           "value": "'yes'"
         },
-        "use_monarch_as_leader": {
+        "upgrade_great_project": {
           "card": "0..*",
-          "doc": "Turns the monarch into a leader",
+          "doc": "Upgrades the named great project in the current province.",
           "scope": {
             "in": [
-              "country"
+              "province"
             ]
           },
-          "value": "'yes'"
+          "value": "ref<great_project>"
         },
         "vassalize": {
           "card": "0..*",
@@ -6205,18 +6652,30 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
-        "voc_indiamen_light": {
-          "card": "0..*",
-          "doc": "Spawns a voc indiamen light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "voc_indiamen_light": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a voc indiamen light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "while": {
           "body": "effect__while",
           "card": "0..*",
@@ -6230,7 +6689,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         }
       },
       "patterns": [
@@ -6375,11 +6834,6 @@
           "override": true,
           "value": "bool"
         },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
-        },
         "technology_group": {
           "card": "0..1",
           "override": true,
@@ -6495,15 +6949,6 @@
           "card": "0..*",
           "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
           "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
           "scope": {
             "push": "province"
           }
@@ -7195,7 +7640,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_base_manpower": {
           "card": "0..*",
@@ -7304,7 +7749,7 @@
               "country"
             ]
           },
-          "value": "int[-200..200]"
+          "value": "float[-200..200]"
         },
         "add_claim": [
           {
@@ -7315,7 +7760,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -7325,7 +7770,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "add_colonysize": {
@@ -7431,13 +7876,13 @@
         },
         "add_devotion": {
           "card": "0..*",
-          "doc": "Adds devotion to the current scope. No effect if not a government using has_devotion.",
+          "doc": "Adds devotion to the current scope. No effect if not a government using has_devotion. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_dip_power": {
           "card": "0..*",
@@ -7487,7 +7932,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_estate_influence_modifier": {
           "body": "effect__add_estate_influence_modifier",
@@ -7647,7 +8092,7 @@
               "country"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         "add_heir_claim": {
           "card": "0..*",
@@ -7657,7 +8102,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_heir_personality": {
           "card": "0..*",
@@ -7687,7 +8132,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_historical_rival": {
           "card": "0..*",
@@ -7697,17 +8142,17 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_horde_unity": {
           "card": "0..*",
-          "doc": "Adds horde unity to the current scope. No effect if not a government using nomad.",
+          "doc": "Adds horde unity to the current scope. No effect if not a government using nomad. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_idea": {
           "card": "0..*",
@@ -7731,13 +8176,8 @@
         },
         "add_imperial_influence": {
           "card": "0..*",
-          "doc": "Adds Imperial Influence for the current scope. No effect if not emperor.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "float"
+          "doc": "Changes the Holy Roman Empire's authority by this many points. The result is limited to 0–100.",
+          "value": "int"
         },
         "add_incident_variable_value": {
           "body": "effect__add_incident_variable_value",
@@ -7801,13 +8241,13 @@
         },
         "add_legitimacy": {
           "card": "0..*",
-          "doc": "Adds legitimacy to the current scope. Can also subtract. Target can be a country, in which case that country's legitimacy value is used. No effect if not a government monarchy.",
+          "doc": "Adds legitimacy to the current scope. Can also subtract. Target can be a country, in which case that country's legitimacy value is used. No effect if not a government monarchy. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<country>"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_liberty_desire": {
           "card": "0..*",
@@ -7817,7 +8257,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_loan": {
           "body": "effect__add_loan",
@@ -7881,13 +8321,13 @@
         },
         "add_meritocracy": {
           "card": "0..*",
-          "doc": "Adds meritocracy to the current scope. No effect if not a government using has_meritocracy.",
+          "doc": "Adds meritocracy to the current scope. No effect if not a government using has_meritocracy. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_mil_power": {
           "card": "0..*",
@@ -7902,25 +8342,6 @@
         "add_mil_tech": {
           "card": "0..*",
           "doc": "Adds MIL technologies to the current scope. You cannot remove technologies.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int"
-        },
-        "add_militarised_society": {
-          "card": "0..*",
-          "doc": "Adds militarization of society to the current scope. Can also subtract. No effect if the government does not use the Prussian monarchy militarization mechanic.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "float"
-        },
-        "add_militarization_scaled_to_seats": {
-          "card": "0..*",
           "scope": {
             "in": [
               "country"
@@ -7946,7 +8367,7 @@
               "province"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         "add_navy_tradition": {
           "card": "0..*",
@@ -7976,7 +8397,7 @@
               "province"
             ]
           },
-          "value": "int[-10..10]"
+          "value": "float[-10..10]"
         },
         "add_opinion": {
           "body": "effect__add_opinion",
@@ -8038,7 +8459,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -8048,7 +8469,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "add_permanent_province_modifier": {
@@ -8083,13 +8504,13 @@
         },
         "add_prestige": {
           "card": "0..*",
-          "doc": "Adds prestige to the current scope. Can also subtract.",
+          "doc": "Adds prestige to the current scope. Can also subtract. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "add_prestige_scaled_to_seats": {
           "card": "0..*",
@@ -8098,7 +8519,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_prosperity": {
           "card": "0..*",
@@ -8121,6 +8542,9 @@
           }
         },
         "add_province_triggered_modifier": {
+          "capabilities": [
+            "applies_modifier"
+          ],
           "card": "0..*",
           "doc": "Adds a province triggered modifier to the current province scope.",
           "scope": {
@@ -8200,6 +8624,16 @@
           },
           "value": "float"
         },
+        "add_revolt_risk": {
+          "card": "0..*",
+          "doc": "Adds Local Unrest to the current province scope. Appears under Base Unrest.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "float"
+        },
         "add_revolutionary_zeal": {
           "card": "0..*",
           "doc": "Adds X revolutionary zeal to the country",
@@ -8218,7 +8652,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_ruler_modifier": {
           "body": "effect__add_ruler_modifier",
@@ -8268,7 +8702,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_scaled_local_dip_power": {
           "card": "0..*",
@@ -8278,7 +8712,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_scaled_local_mil_power": {
           "card": "0..*",
@@ -8288,7 +8722,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "add_scaled_republican_tradition": {
           "card": "0..*",
@@ -8389,7 +8823,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -8399,7 +8833,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "add_to_trade_company": {
@@ -8410,7 +8844,7 @@
               "province"
             ]
           },
-          "value": "alias<country> | '---'"
+          "value": "alias<effect_country> | '---'"
         },
         "add_trade_company_investment": {
           "body": "effect__add_trade_company_investment",
@@ -8434,7 +8868,7 @@
         },
         "add_trade_node_income": {
           "card": "0..*",
-          "doc": "Adds income to the current tradenode province scope. Only works when the current province scope is the location of a tradenode center.",
+          "doc": "Scales income from the current province's trade node by this factor. The recipient is the root country or the owner of the root province.",
           "scope": {
             "in": [
               "province"
@@ -8460,7 +8894,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "add_trust": {
           "body": "effect__add_trust",
@@ -8617,17 +9051,28 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country_scope>"
         },
         "allow_federation_offensive_wars": {
           "card": "0..*",
-          "doc": "Allow federation offensive wars",
+          "doc": "Sets whether the federation allows offensive wars.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "'yes'"
+          "value": "bool"
+        },
+        "any_coalition_member": {
+          "body": "effect__every_rival_country",
+          "card": "0..*",
+          "doc": "Runs effects for each qualifying member of the coalition against this country. The outer country is the target. THIS inside the block is a member.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "country"
+          }
         },
         "apply_sprite_pack": {
           "card": "0..*",
@@ -8669,7 +9114,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -8679,7 +9124,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "back_current_issue": {
@@ -8692,40 +9137,64 @@
           },
           "value": "bool"
         },
-        "banner_cavalry": {
-          "card": "0..*",
-          "doc": "Creates a Banner Cavalry in the scoped province, for the defined scope",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "banner_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "banner_infantry": {
-          "card": "0..*",
-          "doc": "Creates a Banner Infantry in the scoped province, for the defined scope",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Creates a Banner Cavalry in the scoped province, for the defined scope",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "banner_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Creates a Banner Infantry in the scoped province, for the defined scope",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "base_manpower": {
           "card": "0..1",
           "override": true,
-          "value": "int"
+          "value": "float"
         },
         "base_production": {
           "card": "0..1",
           "override": true,
-          "value": "int"
+          "value": "float"
         },
         "base_tax": {
           "card": "0..1",
           "override": true,
-          "value": "int"
+          "value": "float"
         },
         "break_alliance": {
           "card": "0..*",
@@ -8735,7 +9204,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "break_marriage": {
           "card": "0..*",
@@ -8745,7 +9214,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "break_union": {
           "card": "0..*",
@@ -8755,7 +9224,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "build_to_forcelimit": {
           "body": "effect__build_to_forcelimit",
@@ -8792,26 +9261,50 @@
           "override": true,
           "value": "scalar"
         },
-        "caravel_light": {
-          "card": "0..*",
-          "doc": "Spawns a caravel light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "caravel_light": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "carolean_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a carolean infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a caravel light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "carolean_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a carolean infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "cavalry": [
           {
             "card": "0..*",
@@ -8821,7 +9314,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -8831,19 +9324,31 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
-        "cawa_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a cawa infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "cawa_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "scope<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a cawa infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "cede_province": {
           "card": "0..*",
           "doc": "The defined scope gains ownership of the current province scope. previous_owner can be used to cede ownership to the last previous owner of a province.",
@@ -8852,7 +9357,7 @@
               "province"
             ]
           },
-          "value": "alias<country> | 'previous_owner' | '---'"
+          "value": "alias<effect_country> | 'previous_owner' | '---'"
         },
         "center_of_trade": {
           "card": "0..*",
@@ -8861,6 +9366,36 @@
         "change_adm": {
           "card": "0..*",
           "doc": "Adds ADM skill to the current ruler.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "int[-6..6]"
+        },
+        "change_consort_adm": {
+          "card": "0..*",
+          "doc": "Changes the consort's ADM skill by this amount.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "int[-6..6]"
+        },
+        "change_consort_dip": {
+          "card": "0..*",
+          "doc": "Changes the consort's DIP skill by this amount.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "int[-6..6]"
+        },
+        "change_consort_mil": {
+          "card": "0..*",
+          "doc": "Changes the consort's MIL skill by this amount.",
           "scope": {
             "in": [
               "country"
@@ -8886,7 +9421,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "change_country_color": {
           "body": "effect__change_country_color",
@@ -8956,7 +9491,7 @@
               "country"
             ]
           },
-          "value": "ref<government> | enum<reb_nativesponsor>"
+          "value": "ref<government> | enum<reb_nativesponsor> | alias<effect_country_scope>"
         },
         "change_government_reform_progress": {
           "card": "0..*",
@@ -8976,7 +9511,7 @@
               "country"
             ]
           },
-          "value": "enum<graphical_cultures>"
+          "value": "enum<graphical_cultures> | alias<effect_country>"
         },
         "change_heir_adm": {
           "card": "0..*",
@@ -9016,7 +9551,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "change_mil": {
           "card": "0..*",
@@ -9123,7 +9658,7 @@
                 "province"
               ]
             },
-            "value": "ref<religion> | enum<religion_new_variables> | 'heretic' | scope<country> | alias<province>"
+            "value": "ref<religion> | enum<religion_new_variables> | 'heretic' | alias<effect_country_scope> | alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -9184,7 +9719,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "change_technology_group": {
           "card": "0..*",
@@ -9225,7 +9760,7 @@
               "province"
             ]
           },
-          "value": "'ROOT' | '---'"
+          "value": "alias<effect_country> | '---'"
         },
         "change_unit_type": {
           "card": "0..*",
@@ -9240,7 +9775,7 @@
         "change_variable": {
           "body": "effect__change_variable",
           "card": "0..*",
-          "doc": "Paradox reports that which = is optional"
+          "doc": "Add a number or another variable to the named variable. A single variable-name key is shorthand for which and a numeric value."
         },
         "clear_estate_agenda_cache": {
           "card": "0..*",
@@ -9250,17 +9785,18 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country_scope>"
         },
         "clear_exiled_ruler": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
-          "doc": "Clears a saved exiled ruler. Can use this after using the saved exiled ruler in an effect.",
+          "doc": "Removes the named exile record, including any ruler, heir or consort stored under that name.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "ref<exiled_ruler>"
+          "value": "ref<exiled_ruler> | ref<exiled_heir> | ref<exiled_consort>"
         },
         "clear_global_event_target": {
           "card": "0..*",
@@ -9303,6 +9839,7 @@
           "value": "'yes'"
         },
         "clr_consort_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a ruler flag for the current scope's consort.",
           "scope": {
@@ -9313,6 +9850,7 @@
           "value": "ref<consort_flag>"
         },
         "clr_country_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a defined country flag for the current scope.",
           "scope": {
@@ -9324,11 +9862,13 @@
           "value": "ref<country_flag>"
         },
         "clr_global_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a defined global flag.",
           "value": "ref<global_flag>"
         },
         "clr_heir_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears an heir flag for the current scope's heir.",
           "scope": {
@@ -9339,6 +9879,7 @@
           "value": "ref<heir_flag>"
         },
         "clr_province_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a defined province flag for the current province scope.",
           "scope": {
@@ -9350,6 +9891,7 @@
           "value": "ref<province_flag>"
         },
         "clr_ruler_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Clears a ruler flag for the current scope's ruler.",
           "scope": {
@@ -9385,6 +9927,16 @@
           "override": true,
           "value": "ref<country_tag>"
         },
+        "convert_female_heir_to_admiral": {
+          "card": "0..*",
+          "doc": "Converts the female heir into an admiral. A number specifies the tradition used for generation.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes' | int[0..]"
+        },
         "convert_female_heir_to_general": {
           "card": "0..*",
           "doc": "Converts a female heir into a general.",
@@ -9395,6 +9947,16 @@
           },
           "value": "int"
         },
+        "convert_female_ruler_to_admiral": {
+          "card": "0..*",
+          "doc": "Converts the female ruler into an admiral. A number specifies the tradition used for generation.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes' | int[0..]"
+        },
         "convert_female_ruler_to_general": {
           "card": "0..*",
           "doc": "Converts a female ruler into a general.",
@@ -9404,6 +9966,16 @@
             ]
           },
           "value": "'yes' | int"
+        },
+        "convert_heir_to_admiral": {
+          "card": "0..*",
+          "doc": "Converts the heir into an admiral. A number specifies the tradition used for generation.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes' | int[0..]"
         },
         "convert_heir_to_general": {
           "card": "0..*",
@@ -9445,26 +10017,50 @@
           },
           "value": "'yes' | int[0..]"
         },
-        "cossack_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a cossack cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "cossack_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "cossack_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a cossack infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a cossack cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "cossack_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a cossack infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "country_event": {
           "body": "effect__country_event",
           "card": "0..*",
@@ -9504,7 +10100,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_colony": {
           "card": "0..*",
@@ -9564,7 +10160,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_independent_estate": {
           "body": "effect__create_independent_estate",
@@ -9594,7 +10190,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_marriage": {
           "card": "0..*",
@@ -9604,7 +10200,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_named_ship": {
           "body": "effect__create_named_ship",
@@ -9672,7 +10268,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "create_unit_forcelimit_percentage": {
           "body": "effect__create_unit_forcelimit_percentage",
@@ -9692,12 +10288,22 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "culture": {
           "card": "0..1",
           "override": true,
           "value": "ref<culture>"
+        },
+        "culture_group_union": {
+          "card": "0..*",
+          "doc": "Resolves a culture group by name or from the specified culture or scope.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "ref<culture_group> | alias<culture>"
         },
         "custom_tooltip": {
           "card": "0..*",
@@ -9712,7 +10318,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "declare_war_with_cb": {
           "body": "effect__declare_war_with_cb",
@@ -9870,15 +10476,10 @@
           },
           "value": "int"
         },
-        "disables_hre_badboy_points": {
+        "direction_pointer": {
+          "body": "effect__province_indicator",
           "card": "0..*",
-          "doc": "Part of Imperial Reforms - not on wiki or patch notes",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "bool"
+          "doc": "Toggles a province indicator using an explicit target province."
         },
         "disband_all_regiments": {
           "card": "0..*",
@@ -9918,7 +10519,7 @@
               "country"
             ]
           },
-          "value": "'yes' | 'THIS'"
+          "value": "alias<effect_country_scope>"
         },
         "disband_mercenary_company": {
           "card": "0..*",
@@ -9948,7 +10549,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "discover_province": {
           "card": "0..*",
@@ -9958,7 +10559,7 @@
               "country"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province>"
         },
         "discover_provinces": {
           "card": "0..*",
@@ -9968,7 +10569,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country_scope>"
         },
         "discovered_by": {
           "card": "0..*",
@@ -10044,12 +10645,12 @@
               "country"
             ]
           },
-          "value": "'native_sponsor_scope'"
+          "value": "alias<effect_country_scope>"
         },
         "enable_council": {
           "card": "0..*",
-          "doc": "Council of Trent",
-          "value": "'yes'"
+          "doc": "Sets whether the Council of Trent is enabled.",
+          "value": "bool"
         },
         "enable_hre_leagues": {
           "card": "0..*",
@@ -10123,6 +10724,7 @@
         "every_active_trade_node": {
           "body": "effect__every_active_trade_node",
           "card": "0..*",
+          "doc": "Runs effects in the location province of each node where the current country is active.",
           "scope": {
             "in": [
               "country"
@@ -10158,17 +10760,6 @@
               "country"
             ],
             "push": "province"
-          }
-        },
-        "every_coalition_member": {
-          "body": "effect__every_coalition_member",
-          "card": "0..*",
-          "doc": "Scopes to all members of the coalition against the current scope (if any).",
-          "scope": {
-            "in": [
-              "country"
-            ],
-            "push": "country"
           }
         },
         "every_core_country": {
@@ -10309,10 +10900,43 @@
             "push": "province"
           }
         },
+        "every_neighbor_sea_zone": {
+          "body": "effect__every_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in each neighboring sea zone.",
+          "scope": {
+            "in": [
+              "province"
+            ],
+            "push": "province"
+          }
+        },
+        "every_owned_or_non_tributary_subject_province": {
+          "body": "effect__every_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in every province owned by this country or its subjects. Excludes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
+        "every_owned_or_subject_province": {
+          "body": "effect__every_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in every province owned by this country or its subjects. Includes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
         "every_owned_province": {
           "body": "effect__every_owned_province",
           "card": "0..*",
-          "doc": "Scopes to all provinces the current scope owns.",
+          "doc": "Runs effects in every province owned by this country. Includes its provinces occupied by others and excludes foreign provinces it occupies.",
           "scope": {
             "in": [
               "country",
@@ -10373,21 +10997,18 @@
             "push": "country"
           }
         },
-        "every_trade_node": {
-          "body": "effect__every_trade_node",
+        "every_target_province": {
+          "body": "effect__every_owned_province",
           "card": "0..*",
-          "doc": "Scopes to all trade nodes.",
+          "doc": "Runs effects in every target province.",
           "scope": {
-            "in": [
-              "country"
-            ],
             "push": "province"
           }
         },
         "every_trade_node_member_country": {
           "body": "effect__every_trade_node_member_country",
           "card": "0..*",
-          "doc": "Scopes to all countries that own a province in the current scope.",
+          "doc": "Runs effects for the countries owning provinces in the current province's trade node.",
           "scope": {
             "in": [
               "province"
@@ -10436,9 +11057,10 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "exile_consort_as": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Removes the current consort of the current scope, saving them to the unique string.",
           "scope": {
@@ -10449,6 +11071,7 @@
           "value": "def<exiled_consort>"
         },
         "exile_heir_as": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Removes the current heir of the current scope, saving them to the unique string.",
           "scope": {
@@ -10519,8 +11142,8 @@
         },
         "finish_council": {
           "card": "0..*",
-          "doc": "Council of Trent",
-          "value": "'yes'"
+          "doc": "Sets the completion flag for the Council of Trent.",
+          "value": "bool"
         },
         "force_converted": {
           "card": "0..*",
@@ -10540,7 +11163,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "force_remove_rival": {
           "card": "0..*",
@@ -10550,7 +11173,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "form_coalition_against": {
           "card": "0..*",
@@ -10560,7 +11183,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "form_federation_nation": {
           "body": "effect__form_federation_nation",
@@ -10580,7 +11203,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "freeze_government_power": {
           "body": "effect__freeze_government_power",
@@ -10592,26 +11215,50 @@
             ]
           }
         },
-        "galleass_galley": {
-          "card": "0..*",
-          "doc": "Spawns a galleass galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "galleass_galley": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "galleon_heavy": {
-          "card": "0..*",
-          "doc": "Spawns a galleon heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a galleass galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "galleon_heavy": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a galleon heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "galley": [
           {
             "card": "0..*",
@@ -10621,7 +11268,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -10631,7 +11278,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "generate_estate_agenda": {
@@ -10644,16 +11291,28 @@
           },
           "value": "ref<estate>"
         },
-        "geobukseon_galley": {
-          "card": "0..*",
-          "doc": "Spawns a geobukseon galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "geobukseon_galley": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a geobukseon galley ship unit in the current province scope for the defined country scope. Uses the defined scope's current galley ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "grant_independence": [
           {
             "card": "0..*",
@@ -10685,7 +11344,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -10695,7 +11354,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "hidden_effect": {
@@ -10746,16 +11405,28 @@
           },
           "value": "bool"
         },
-        "hussars_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a hussars cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "hussars_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a hussars cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "if": {
           "body": "effect__if",
           "card": "0..*",
@@ -10788,7 +11459,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -10798,7 +11469,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "inherit": {
@@ -10809,7 +11480,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "internal_hre_cb": {
           "card": "0..*",
@@ -10826,16 +11497,28 @@
           "override": true,
           "value": "'yes'"
         },
-        "janissary_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a janissary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "janissary_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a janissary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "join_all_defensive_wars_of": {
           "card": "0..*",
           "doc": "Makes the current scope join all defensive wars of the specified scope.",
@@ -10844,7 +11527,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "join_all_offensive_wars_of": {
           "card": "0..*",
@@ -10854,7 +11537,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "join_league": {
           "card": "0..*",
@@ -10873,7 +11556,7 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country>"
         },
         "kill_advisor": {
           "card": "0..*",
@@ -10893,7 +11576,7 @@
               "country"
             ]
           },
-          "value": "'yes'"
+          "value": "'yes' | alias<effect_country>"
         },
         "kill_heir": {
           "body": "effect__kill_heir",
@@ -10909,21 +11592,19 @@
           {
             "body": "effect__kill_leader",
             "card": "0..*",
-            "doc": "In country scope, kills a leader held by the current scope matching the type used. Format: kill_leader = { type = general/random/name }. In province scope, kills a leader in the current province scope if they match the type used. Format: kill_leader = general/random/name Only works if the leader is assigned to a unit that is stationed in the current province.",
+            "doc": "Kills a matching leader of the current country. Accepts a leader type, random, or a name.",
             "scope": {
               "in": [
-                "country",
-                "province"
+                "country"
               ]
             }
           },
           {
             "card": "0..*",
-            "doc": "Scalar spelling accepted by kill_leader (e.g. kill_leader = general).",
+            "doc": "Kills a matching leader of the current country. Accepts a leader type, random, or a name.",
             "scope": {
               "in": [
-                "country",
-                "province"
+                "country"
               ]
             },
             "value": "scalar"
@@ -10983,7 +11664,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -10993,18 +11674,9 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
-        "limit": {
-          "body": "trigger",
-          "card": "0..*",
-          "control": {
-            "kind": "guard"
-          },
-          "doc": "Restricts a scope or iterator statement to targets matching the enclosed triggers.",
-          "severity": "info"
-        },
         "loan_size": {
           "card": "0..*",
           "doc": "Changes the loan size of the current scope. Default size is 6.",
@@ -11014,6 +11686,11 @@
             ]
           },
           "value": "int[1..255]"
+        },
+        "lock_curia": {
+          "card": "0..*",
+          "doc": "Locks the Curia to the specified country tag.",
+          "value": "ref<country_tag>"
         },
         "log": {
           "card": "0..*",
@@ -11030,56 +11707,116 @@
           },
           "value": "int[1..]"
         },
-        "mamluks_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a mamluks cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "mamluks_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "mamluks_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a mamluks infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a mamluks cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "mamluks_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "man_of_war_heavy": {
-          "card": "0..*",
-          "doc": "Spawns a man of war heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a mamluks infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "man_of_war_heavy": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "man_of_war_light": {
-          "card": "0..*",
-          "doc": "Spawns a man of war light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a man of war heavy ship unit in the current province scope for the defined country scope. Uses the defined scope's current heavy ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "man_of_war_light": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "marine_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a marine infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+          {
+            "card": "0..*",
+            "doc": "Spawns a man of war light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "marine_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a marine infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "mercenary_cavalry": [
           {
             "card": "0..*",
@@ -11089,7 +11826,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -11099,7 +11836,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "mercenary_infantry": [
@@ -11111,7 +11848,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -11121,7 +11858,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "mil_power_cost": {
@@ -11163,16 +11900,28 @@
           "body": "effect__multiply_variable",
           "card": "0..*"
         },
-        "musketeer_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a musketeer infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "musketeer_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a musketeer infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "native_ferocity": [
           {
             "card": "0..0",
@@ -11212,12 +11961,14 @@
         "native_size": [
           {
             "card": "0..0",
+            "doc": "Checks whether the native population exceeds the threshold in thousands. The comparison is strict.",
             "override": true,
             "severity": "info",
             "value": "scalar"
           },
           {
             "card": "0..1",
+            "doc": "Checks whether the native population exceeds the threshold in thousands. The comparison is strict.",
             "override": true,
             "value": "int"
           }
@@ -11251,37 +12002,55 @@
             ]
           }
         },
-        "province_group": {
-          "body": "effect__province_group",
+        "province_highlight": {
+          "body": "effect__province_indicator",
           "card": "0..*",
-          "doc": "Refers to the province_group that the current province scope is in.",
-          "scope": {
-            "in": [
-              "province"
-            ],
-            "push": "province"
+          "doc": "Toggles a province indicator using an explicit target province."
+        },
+        "qizilbash_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a qizilbash cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
           }
-        },
-        "qizilbash_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a qizilbash cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        ],
+        "qizilbash_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
-        "qizilbash_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a qizilbash infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a qizilbash infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "raise_war_taxes": {
           "card": "0..*",
           "doc": "Raises war taxes without spending Military Power.",
@@ -11292,16 +12061,28 @@
           },
           "value": "'yes'"
         },
-        "rajput_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a rajput infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "rajput_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a rajput infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "random": {
           "body": "effect__random",
           "card": "0..*",
@@ -11313,7 +12094,7 @@
         "random_active_trade_node": {
           "body": "effect__random_active_trade_node",
           "card": "0..*",
-          "doc": "Scopes to one valid tradenode (province) that meet the triggers in the limit. Active means the current scope is interacting with the trade node in some way.",
+          "doc": "Runs effects in the location province of a random node where the current country is active.",
           "scope": {
             "in": [
               "country"
@@ -11458,6 +12239,28 @@
             "push": "mercenary_company"
           }
         },
+        "random_in_area": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in a random province in the current province's area.",
+          "scope": {
+            "in": [
+              "province"
+            ],
+            "push": "province"
+          }
+        },
+        "random_in_region": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in a random province in the current province's region.",
+          "scope": {
+            "in": [
+              "province"
+            ],
+            "push": "province"
+          }
+        },
         "random_known_country": {
           "body": "effect__random_known_country",
           "card": "0..*",
@@ -11521,10 +12324,32 @@
             "push": "province"
           }
         },
+        "random_owned_or_non_tributary_subject_province": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in one random province owned by this country or its subjects. Excludes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
+        "random_owned_or_subject_province": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in one random province owned by this country or its subjects. Includes tributaries.",
+          "scope": {
+            "in": [
+              "country"
+            ],
+            "push": "province"
+          }
+        },
         "random_owned_province": {
           "body": "effect__random_owned_province",
           "card": "0..*",
-          "doc": "Scopes to one random province the current scope owns.",
+          "doc": "Runs effects in one random province owned by this country. Includes its provinces occupied by others and excludes foreign provinces it occupies.",
           "scope": {
             "in": [
               "country"
@@ -11584,21 +12409,26 @@
             "push": "country"
           }
         },
+        "random_target_province": {
+          "body": "effect__random_owned_province",
+          "card": "0..*",
+          "doc": "Runs effects in a random target province.",
+          "scope": {
+            "push": "province"
+          }
+        },
         "random_trade_node": {
           "body": "effect__random_trade_node",
           "card": "0..*",
-          "doc": "Scopes to one random trade node.",
+          "doc": "Runs effects in the location province of a random trade node that passes the limit.",
           "scope": {
-            "in": [
-              "country"
-            ],
             "push": "province"
           }
         },
         "random_trade_node_member_country": {
           "body": "effect__random_trade_node_member_country",
           "card": "0..*",
-          "doc": "Scopes to one random country that owns a province in the current scope.",
+          "doc": "Runs effects for a random country owning a province in the current province's trade node.",
           "scope": {
             "in": [
               "province"
@@ -11641,7 +12471,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "regenerate_government_mechanics": {
           "card": "0..*",
@@ -11682,7 +12512,17 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
+        },
+        "release_all_cores": {
+          "card": "0..*",
+          "doc": "Releases cores of the current country. The operand does not select a different country.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'yes'"
         },
         "release_all_possible_countries": {
           "card": "0..*",
@@ -11758,16 +12598,6 @@
           },
           "value": "enum<power_categories>"
         },
-        "remove_alliance": {
-          "card": "0..*",
-          "doc": "Ends the alliance with the specified country.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "ref<country_tag>"
-        },
         "remove_building": {
           "card": "0..*",
           "doc": "Removes the defined building from the current province scope. Buildings are found in /Europa Universalis IV/common/buildings/*.txt.",
@@ -11836,7 +12666,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -11846,7 +12676,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "remove_consort": {
@@ -11857,7 +12687,7 @@
               "country"
             ]
           },
-          "value": "'yes'"
+          "value": "'yes' | alias<effect_country>"
         },
         "remove_core": [
           {
@@ -11868,7 +12698,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           },
           {
             "card": "0..*",
@@ -11878,7 +12708,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           }
         ],
         "remove_country": {
@@ -11969,17 +12799,17 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_hegemon": {
           "card": "0..*",
-          "doc": "Removes the current hegemon status",
+          "doc": "Removes hegemon status from the current country. The operand does not select a different country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "'yes'"
         },
         "remove_heir": {
           "body": "effect__remove_heir",
@@ -12021,7 +12851,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_historical_rival": {
           "card": "0..*",
@@ -12031,7 +12861,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_idea": {
           "card": "0..*",
@@ -12105,9 +12935,10 @@
         },
         "remove_province_modifier": {
           "card": "0..*",
-          "doc": "Removes an already assigned province modifier from the current province scope.",
+          "doc": "Removes the named modifier from the current province or from every province owned by the current country.",
           "scope": {
             "in": [
+              "country",
               "province"
             ]
           },
@@ -12173,7 +13004,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "remove_ruler_personality": [
           {
@@ -12195,28 +13026,6 @@
               ]
             },
             "value": "ref<ruler_personality>"
-          }
-        ],
-        "remove_territorial_core": [
-          {
-            "card": "0..*",
-            "doc": "In province scope, the defined scope loses their territorial core on the current province scope. In country scope, the current scope loses their territorial core on the defined province scope. Works for both types of claims.",
-            "scope": {
-              "in": [
-                "province"
-              ]
-            },
-            "value": "alias<country>"
-          },
-          {
-            "card": "0..*",
-            "doc": "In province scope, the defined scope loses their territorial core on the current province scope. In country scope, the current scope loses their territorial core on the defined province scope. Works for both types of claims.",
-            "scope": {
-              "in": [
-                "country"
-              ]
-            },
-            "value": "alias<province>"
           }
         ],
         "remove_trade_modifier": {
@@ -12319,66 +13128,115 @@
             ]
           }
         },
-        "revoke_reform": {
-          "card": "0..*",
-          "doc": "Removes an Imperial Reform. Imperial Reforms are found in /Europa Universalis IV/common/imperial_reforms/00_hre.txt.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "ref<imperial_reform>"
-        },
         "revolt_risk": {
           "card": "0..1",
           "override": true,
           "value": "int[0..100]"
         },
-        "revolutionary_guard_artillery": {
+        "revolutionary_guard_artillery": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a revolutionary artillery unit in the current province scope for the defined country scope. Uses the currently selected artillery unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "revolutionary_guard_cavalry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a revolutionary cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "revolutionary_guard_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
+          },
+          {
+            "card": "0..*",
+            "doc": "Spawns a revolutionary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
+        "rival_countries": {
+          "body": "effect__every_rival_country",
           "card": "0..*",
-          "doc": "Spawns a revolutionary artillery unit in the current province scope for the defined country scope. Uses the currently selected artillery unit.",
+          "doc": "Scopes to all valid countries that meet the triggers in the limit.",
           "scope": {
             "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
-        },
-        "revolutionary_guard_cavalry": {
-          "card": "0..*",
-          "doc": "Spawns a revolutionary cavalry unit in the current province scope for the defined country scope. Uses the currently selected cavalry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
-        },
-        "revolutionary_guard_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a revolutionary infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "alias<country>"
+              "country"
+            ],
+            "push": "country"
+          }
         },
         "round_variable": {
           "body": "effect__round_variable",
           "card": "0..*",
-          "doc": "Added in 1.37. Rounds a variable in place; `value` picks the mode."
+          "doc": "Rounds a variable in place. The optional operand selects the mode."
         },
-        "samurai_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a samurai infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "samurai_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a samurai infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "save_event_target_as": {
           "card": "0..*",
           "doc": "Saves the current scope as a key to be used in further effects/triggers and in localisations. Is cleared once execution ends (i.e. end of event and any events subsequently triggered by this event). Use event_target:<key> to access the scope.",
@@ -12388,10 +13246,6 @@
           "card": "0..*",
           "doc": "Saves the current scope as a key to be used in further effects/triggers and in localisations. Is NOT cleared once execution ends, but rather is kept until cleared with clear_global_event_target. Use event_target:<key> to access the scope.",
           "value": "def<global_event_target>"
-        },
-        "scope_field": {
-          "body": "self",
-          "card": "0..*"
         },
         "seat_in_parliament": {
           "card": "0..1",
@@ -12456,7 +13310,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "set_base_manpower": {
           "card": "0..*",
@@ -12496,9 +13350,20 @@
               "country"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province>"
+        },
+        "set_center_of_trade_level": {
+          "card": "0..*",
+          "doc": "Makes the province a center of trade of the specified level.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "int[1..3]"
         },
         "set_consort": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Makes an exiled consort the consort of the current scope.",
           "scope": {
@@ -12520,6 +13385,7 @@
           "value": "ref<culture> | enum<culture_new_variables> | scope<country> | alias<province> | ref<country_tag>"
         },
         "set_consort_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a ruler flag for the current scope's consort. Flags can be appended with scopes or event targets via e.g. @root, if the consort becomes ruler then the consort flag becomes ruler flag",
           "scope": {
@@ -12540,6 +13406,7 @@
           "value": "alias<religion>"
         },
         "set_country_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "A unique string to identify the country flag with. Flags can be appended with scopes or event targets: set_country_flag = my_flag@ROOT",
           "scope": {
@@ -12567,7 +13434,7 @@
               "country"
             ]
           },
-          "value": "ref<dynasty_name> | alias<country> | 'original_dynasty'"
+          "value": "ref<dynasty_name> | alias<effect_country> | 'original_dynasty'"
         },
         "set_emperor": {
           "card": "0..*",
@@ -12587,7 +13454,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "set_estate_led_regency_privilege": {
           "card": "0..*",
@@ -12617,22 +13484,13 @@
               "country"
             ]
           },
-          "value": "'THIS'"
+          "value": "alias<effect_country_scope>"
         },
         "set_global_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a global flag.",
           "value": "def<global_flag>"
-        },
-        "set_government_and_rank": {
-          "body": "effect__set_government_and_rank",
-          "card": "0..*",
-          "doc": "Changes the current scope's government and rank at the same time. Governments are found in /Europa Universalis IV/common/governments/*.txt. Will respect that governments have fixed ranks and the maximum ranks for subject types.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          }
         },
         "set_government_power": {
           "body": "effect__set_government_power",
@@ -12665,6 +13523,7 @@
           "value": "int"
         },
         "set_heir": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Makes an exiled heir the heir of the current scope.",
           "scope": {
@@ -12686,6 +13545,7 @@
           "value": "ref<culture> | enum<culture_new_variables> | scope<country> | alias<province> | ref<country_tag>"
         },
         "set_heir_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines an heir flag for the current scope's heir. Flags can be appended with scopes or event targets via e.g. @root, if a heir becomes ruler then the heir flag will become a ruler flag.",
           "scope": {
@@ -12745,6 +13605,11 @@
           },
           "value": "'yes'"
         },
+        "set_hre_status": {
+          "body": "effect__set_hre_status",
+          "card": "0..*",
+          "doc": "Sets the graphic and localisation keys for the Holy Roman Empire status."
+        },
         "set_imperial_incident": {
           "card": "0..*",
           "doc": "Starts a given imperial incident, or ends it if <none> is used. Do not attempt to start an incident without checking that there isn't already one active.",
@@ -12789,7 +13654,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "float"
         },
         "set_legacy_government": {
           "card": "0..*",
@@ -12825,13 +13690,13 @@
         },
         "set_meritocracy": {
           "card": "0..*",
-          "doc": "Sets the current meritocracy for the current scope. No effect if not a government using has_meritocracy.",
+          "doc": "Sets the current meritocracy for the current scope. No effect if not a government using has_meritocracy. A scope supplies the corresponding value of the resolved country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float | alias<effect_country_scope>"
         },
         "set_naval_doctrine": {
           "card": "0..*",
@@ -12856,9 +13721,10 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "set_permanent_province_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "set permanent province flag",
           "scope": {
@@ -12868,17 +13734,8 @@
           },
           "value": "def<province_flag>"
         },
-        "set_primitive": {
-          "card": "0..*",
-          "doc": "Primitive status for the current scope. Primitive status controls whether a country has ships and if they can see Primitive-only mechanics, such as Religious Reforms.",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "bool"
-        },
         "set_province_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a province flag for the current province scope. Flags can be appended with scopes or event targets with @scope.",
           "scope": {
@@ -12887,6 +13744,16 @@
             ]
           },
           "value": "def<province_flag>"
+        },
+        "set_random_development": {
+          "card": "0..*",
+          "doc": "Randomly picks base tax, production or manpower and sets it to the given value. This can lower development. For example, setting 3 can reduce base tax from 8 to 3.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "int"
         },
         "set_religion_papacy_active": {
           "body": "effect__set_religion_papacy_active",
@@ -12926,9 +13793,10 @@
               "country"
             ]
           },
-          "value": "alias<country> | '---'"
+          "value": "alias<effect_country> | '---'"
         },
         "set_ruler": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Makes an exiled ruler the ruler of the current scope.",
           "scope": {
@@ -12949,6 +13817,7 @@
           "value": "alias<culture>"
         },
         "set_ruler_flag": {
+          "at_suffix": "alias<flag_effect_suffix>",
           "card": "0..*",
           "doc": "Defines a ruler flag for the current scope's ruler. Flags can be appended with scopes or event targets via e.g. @root",
           "scope": {
@@ -12971,10 +13840,11 @@
         "set_saved_name": {
           "body": "effect__set_saved_name",
           "card": "0..*",
-          "doc": "Saves a name to an unique key for usage in other effects. Usable with define_admiral, define_explorer, define_conquistador, define_general, define_ruler, define_consort, define_heir, define_advisor and spawn_rebels. Note: Does not work with country tags as scope, also type = simple does not work with spawn_rebels.",
+          "doc": "Saves a name for later use. Advisor and leader names can use the current province or country when no explicit scope is given. Simple names do not work with spawn_rebels.",
           "scope": {
             "in": [
-              "country"
+              "country",
+              "province"
             ]
           }
         },
@@ -13020,7 +13890,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country_scope>"
         },
         "show_ambient_object": {
           "card": "0..*",
@@ -13035,7 +13905,7 @@
               "province"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province_scope>"
         },
         "spawn_rebels": {
           "body": "effect__spawn_rebels",
@@ -13080,18 +13950,30 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
-        "streltsy_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a streltsy infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "streltsy_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a streltsy infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "subtract_variable": {
           "body": "effect__subtract_variable",
           "card": "0..*"
@@ -13104,7 +13986,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "swap_free_idea_group": {
           "card": "0..*",
@@ -13134,18 +14016,30 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
-        "tercio_infantry": {
-          "card": "0..*",
-          "doc": "Spawns a tercio infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "tercio_infantry": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a tercio infantry unit in the current province scope for the defined country scope. Uses the currently selected infantry unit.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "this": {
           "body": "self",
           "card": "0..*",
@@ -13163,7 +14057,7 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country>"
         },
         "transfer_trade_power": {
           "card": "0..*",
@@ -13172,7 +14066,7 @@
               "country"
             ]
           },
-          "value": "scope<country>"
+          "value": "alias<effect_country>"
         },
         "transport": [
           {
@@ -13183,7 +14077,7 @@
                 "country"
               ]
             },
-            "value": "alias<province>"
+            "value": "alias<effect_province>"
           },
           {
             "card": "0..*",
@@ -13193,7 +14087,7 @@
                 "province"
               ]
             },
-            "value": "alias<country>"
+            "value": "alias<effect_country>"
           }
         ],
         "tribal_owner": {
@@ -13219,7 +14113,7 @@
               "province"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
         "undiscover_province": {
           "card": "0..*",
@@ -13229,7 +14123,7 @@
               "country"
             ]
           },
-          "value": "alias<province>"
+          "value": "alias<effect_province>"
         },
         "unfreeze_government_power": {
           "body": "effect__unfreeze_government_power",
@@ -13266,15 +14160,15 @@
           },
           "value": "'yes'"
         },
-        "use_monarch_as_leader": {
+        "upgrade_great_project": {
           "card": "0..*",
-          "doc": "Turns the monarch into a leader",
+          "doc": "Upgrades the named great project in the current province.",
           "scope": {
             "in": [
-              "country"
+              "province"
             ]
           },
-          "value": "'yes'"
+          "value": "ref<great_project>"
         },
         "vassalize": {
           "card": "0..*",
@@ -13284,18 +14178,30 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         },
-        "voc_indiamen_light": {
-          "card": "0..*",
-          "doc": "Spawns a voc indiamen light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
-          "scope": {
-            "in": [
-              "province"
-            ]
+        "voc_indiamen_light": [
+          {
+            "card": "0..*",
+            "doc": "Spawns this unit for the current country in the selected province.",
+            "scope": {
+              "in": [
+                "country"
+              ]
+            },
+            "value": "alias<effect_province>"
           },
-          "value": "alias<country>"
-        },
+          {
+            "card": "0..*",
+            "doc": "Spawns a voc indiamen light ship unit in the current province scope for the defined country scope. Uses the defined scope's current light ship unit. Requires the current province scope to have a port.",
+            "scope": {
+              "in": [
+                "province"
+              ]
+            },
+            "value": "alias<effect_country>"
+          }
+        ],
         "while": {
           "body": "effect__while",
           "card": "0..*",
@@ -13309,7 +14215,7 @@
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "alias<effect_country>"
         }
       },
       "patterns": [
@@ -13474,11 +14380,6 @@
           "override": true,
           "value": "int[0..100]"
         },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
-        },
         "seat_in_parliament": {
           "card": "0..2",
           "override": true,
@@ -13615,15 +14516,6 @@
           "card": "0..*",
           "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
           "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
           "scope": {
             "push": "province"
           }

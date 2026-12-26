@@ -15,6 +15,7 @@ pub use incremental::{
 };
 pub mod format;
 mod localisation;
+pub mod lua;
 mod quoted_script;
 mod script;
 

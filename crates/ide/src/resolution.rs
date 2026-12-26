@@ -188,10 +188,7 @@ fn collect_template_semantics(
                         parameter,
                         *range,
                         source.syntax(),
-                        source.properties_in_range(invocation.range).filter(|arg| {
-                            arg.path.len() == invocation.path.len() + 1
-                                && arg.path.starts_with(&invocation.path)
-                        }),
+                        crate::ir_template::call_arguments(source, invocation),
                     )
                 });
                 if let Some(range) = mapped {
@@ -402,7 +399,15 @@ pub(crate) fn all_semantics_for_symbol(
     ALL_SEMANTICS_CALLS.with(|calls| calls.set(calls.get().saturating_add(1)));
     let needles = names
         .iter()
-        .map(|name| (*name).to_ascii_lowercase())
+        .map(|name| {
+            // The source may spell a numeric suffix with extra leading zeroes.
+            name.rsplit_once('.')
+                .filter(|(prefix, suffix)| {
+                    !prefix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit())
+                })
+                .map_or(*name, |(prefix, _)| prefix)
+                .to_ascii_lowercase()
+        })
         .collect::<Vec<_>>();
     all_semantics_inner(snapshot, cancellation, &mut |_file, state| {
         if state.symbol_facts_dependency {
@@ -485,6 +490,38 @@ fn all_semantics_inner(
 thread_local! {
     pub(crate) static ALL_SEMANTICS_CALLS: Cell<usize> = const { Cell::new(0) };
 }
+pub(crate) fn same_symbol_name(
+    snapshot: &AnalysisSnapshot,
+    kind: &str,
+    left: &str,
+    right: &str,
+) -> bool {
+    left == right || (left.eq_ignore_ascii_case(right) && !case_sensitive(snapshot, kind))
+}
+
+fn case_sensitive(snapshot: &AnalysisSnapshot, kind: &str) -> bool {
+    let ir = snapshot.ir();
+    ir.type_by_name(kind)
+        .is_some_and(|id| ir.type_info(id).case_sensitive)
+}
+
+pub(crate) fn symbol_key(snapshot: &AnalysisSnapshot, kind: &str, name: &str) -> (String, String) {
+    (
+        kind.to_ascii_lowercase(),
+        if case_sensitive(snapshot, kind) {
+            name.to_owned()
+        } else {
+            name.to_ascii_lowercase()
+        },
+    )
+}
+
+pub(crate) fn first_registration(snapshot: &AnalysisSnapshot, kind: &str) -> bool {
+    let ir = snapshot.ir();
+    ir.type_by_name(kind)
+        .is_some_and(|id| ir.type_info(id).resolution == rules::ir::TypeResolution::First)
+}
+
 pub(crate) fn resolve_symbol(
     snapshot: &AnalysisSnapshot,
     all: &SemanticWorkspace,
@@ -495,8 +532,7 @@ pub(crate) fn resolve_symbol(
     if candidates.is_empty() {
         return Resolution::Missing;
     }
-    let mut ordered = retain_highest_and_order(candidates);
-    match ordered.pop() {
+    match winning_definition(snapshot, kind, candidates) {
         Some(winner) => Resolution::Unique(winner),
         None => Resolution::Missing,
     }
@@ -518,7 +554,9 @@ pub(crate) fn symbol_candidates(
     let mut candidates = all
         .definitions
         .iter()
-        .filter(|definition| definition.kind == kind && same_name(&definition.name, name))
+        .filter(|definition| {
+            definition.kind == kind && same_symbol_name(snapshot, kind, &definition.name, name)
+        })
         .filter(|definition| {
             snapshot.source_is_effective(definition.document.as_ref(), definition.file)
         })
@@ -537,6 +575,9 @@ pub(crate) fn symbol_candidates(
     // when an overlay supplied a same-named semantic definition: merge/unique policies need to
     // see every candidate, while overlay files hide their corresponding disk entries.
     for definition in snapshot.index().definitions(kind, name) {
+        if !same_symbol_name(snapshot, kind, &definition.name, name) {
+            continue;
+        }
         if overlay_files.contains(&definition.file_id)
             || !snapshot.source_is_effective(None, Some(definition.file_id))
         {
@@ -589,7 +630,9 @@ fn sorted_symbol_candidates(
         .filter(|document| document.source() == DocumentSource::Overlay)
     {
         cancellation.checkpoint()?;
-        if suppressed.contains(document.id()) {
+        if suppressed.contains(document.id())
+            || !snapshot.source_is_effective(Some(document.id()), None)
+        {
             continue;
         }
         let Some(input) = input_for_document(snapshot, document.id()) else {
@@ -597,7 +640,8 @@ fn sorted_symbol_candidates(
         };
         for definition in semantic_data(snapshot, &input).definitions {
             cancellation.checkpoint()?;
-            if definition.kind != kind || !same_name(&definition.name, name) {
+            if definition.kind != kind || !same_symbol_name(snapshot, kind, &definition.name, name)
+            {
                 continue;
             }
             let priority = definition_priority(snapshot, &definition);
@@ -609,8 +653,13 @@ fn sorted_symbol_candidates(
         }
     }
     for definition in snapshot.index().definitions(kind, name) {
+        if !same_symbol_name(snapshot, kind, &definition.name, name) {
+            continue;
+        }
         cancellation.checkpoint()?;
-        if overlay_files.contains(&definition.file_id) {
+        if overlay_files.contains(&definition.file_id)
+            || !snapshot.source_is_effective(None, Some(definition.file_id))
+        {
             continue;
         }
         candidates.push(index_definition(snapshot, definition));
@@ -665,65 +714,83 @@ pub(crate) fn localisation_language(path: Option<&LogicalPath>) -> Option<String
     (!language.is_empty()).then(|| language.to_owned())
 }
 
-/// Orders localisation candidates for navigation: the workspace target
-/// language (the first configured preference, English by default) first, with
-/// English as the fixed fallback so keys defined only in other languages stay
-/// navigable under any configured target. Candidates are reordered, never
-/// excluded — a set matching no listed language passes through unchanged so
-/// single-language mods still resolve.
+/// Prefer the configured language, then English for navigation. Use the
+/// filename only when a header is unavailable, such as an offline cache
+/// filtered to a different language. A sole declaration remains navigable.
 pub(crate) fn prefer_localisation_language_for_snapshot(
     snapshot: &AnalysisSnapshot,
-    candidates: Vec<ResolutionDefinition>,
-) -> Vec<ResolutionDefinition> {
-    prefer_localisation_language_ordered(
-        candidates,
-        &[snapshot.localisation_preview_language(), "english"],
-    )
-}
-
-fn prefer_localisation_language_ordered(
-    candidates: Vec<ResolutionDefinition>,
-    languages: &[impl AsRef<str>],
+    mut candidates: Vec<ResolutionDefinition>,
 ) -> Vec<ResolutionDefinition> {
     if candidates.len() < 2 {
         return candidates;
     }
-    for language in languages {
-        let preferred = candidates
-            .iter()
-            .filter(|candidate| {
-                localisation_language(candidate.location.path.as_ref())
-                    .is_some_and(|value| value.eq_ignore_ascii_case(language.as_ref()))
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        if !preferred.is_empty() {
-            return preferred;
-        }
-    }
+    let target = snapshot.localisation_preview_language();
+    let ranks = candidates
+        .iter()
+        .map(|candidate| {
+            let header = crate::localisation::localisation_header(snapshot, candidate);
+            let language = header
+                .clone()
+                .or_else(|| localisation_language(candidate.location.path.as_ref()));
+            match language.as_deref() {
+                Some(lang) if vfs::preview_language_is_target(Some(lang), target) => {
+                    u8::from(header.is_none())
+                }
+                Some(lang) if vfs::preview_language_is_target(Some(lang), "english") => {
+                    2 + u8::from(header.is_none())
+                }
+                _ => 4,
+            }
+        })
+        .collect::<Vec<_>>();
+    let best = ranks.iter().min().copied();
+    let mut ranks = ranks.into_iter();
+    candidates.retain(|_| ranks.next() == best);
+    order_localisation(snapshot, &mut candidates);
     candidates
 }
 
-/// Picks the effective localisation definition from a candidate list sorted by
-/// priority descending then read order ascending: the highest layer wins, and
-/// within that layer the latest-read definition wins — mirroring the game's
-/// later-load override semantics.
-/// Equal-priority runs are contiguous in the sorted list, so the last element
-/// of the leading run is the winner.
+/// Replacement files are a separate pass after the ordinary collection is built.
+pub(crate) fn is_localisation_replace(path: Option<&LogicalPath>) -> bool {
+    const PREFIX: &str = "localisation/replace/";
+    path.and_then(|path| path.as_str().get(..PREFIX.len()))
+        .is_some_and(|part| part.eq_ignore_ascii_case(PREFIX))
+}
+
+/// The ordinary lookup index sorts equal keys by value and lower_bound reads
+/// the first. Replacement entries then update the value in load order. Put
+/// the effective candidate last for navigation, search and previews alike.
+fn order_localisation(snapshot: &AnalysisSnapshot, candidates: &mut [ResolutionDefinition]) {
+    if candidates.len() < 2 {
+        return;
+    }
+    candidates.sort_by_key(|candidate| (candidate.priority, candidate.location.range));
+    candidates.sort_by(|left, right| {
+        vfs::ListingPath::new(left.location.path.as_ref())
+            .cmp(&vfs::ListingPath::new(right.location.path.as_ref()))
+    });
+    // Stable sort retains the VFS listing order for replacement entries.
+    candidates.sort_by_cached_key(|candidate| {
+        let replace = is_localisation_replace(candidate.location.path.as_ref());
+        let value = if replace {
+            None
+        } else {
+            crate::localisation::localisation_order_value(snapshot, candidate)
+                .map(std::cmp::Reverse)
+        };
+        (replace, value)
+    });
+}
+
 pub(crate) fn effective_localisation_candidate(
     candidates: &[ResolutionDefinition],
 ) -> Option<&ResolutionDefinition> {
-    let highest_priority = candidates.first()?.priority;
-    candidates
-        .iter()
-        .take_while(|candidate| candidate.priority == highest_priority)
-        .last()
+    candidates.last()
 }
 
 /// Resolves localisation keys to their effective displayed value — exactly one
 /// value per key, in the workspace target language. The entry's language
-/// header determines eligibility. The highest layer and latest read order
-/// within that layer determine which eligible entry wins.
+/// header determines eligibility. Apply the same two loading passes as hover.
 ///
 /// Used by the LSP mission preview to resolve mission titles (`{id}_title`).
 /// The query probes active overlays and the exact index bucket for each key.
@@ -737,11 +804,9 @@ pub fn localisation_values_by_key<'a>(
     let mut resolved = HashMap::new();
     for &key in keys {
         cancellation.checkpoint()?;
-        let candidates = sorted_symbol_candidates(snapshot, "localisation", key, cancellation)?;
-        let by_precedence = candidates
-            .chunk_by(|left, right| left.priority == right.priority)
-            .flat_map(|layer| layer.iter().rev());
-        for definition in by_precedence {
+        let mut candidates = sorted_symbol_candidates(snapshot, "localisation", key, cancellation)?;
+        order_localisation(snapshot, &mut candidates);
+        for definition in candidates.iter().rev() {
             cancellation.checkpoint()?;
             let Some((language, value)) =
                 crate::localisation::localisation_preview(snapshot, definition)
@@ -796,10 +861,7 @@ impl<'snapshot> DirectResolutionContext<'snapshot> {
                 let priority = definition_priority(snapshot, &definition);
                 context
                     .overlay_definitions
-                    .entry((
-                        definition.kind.to_ascii_lowercase(),
-                        definition.name.to_ascii_lowercase(),
-                    ))
+                    .entry(symbol_key(snapshot, &definition.kind, &definition.name))
                     .or_default()
                     .push(ResolutionDefinition {
                         location: definition.symbol.location,
@@ -816,8 +878,7 @@ impl<'snapshot> DirectResolutionContext<'snapshot> {
         if candidates.is_empty() {
             return Resolution::Missing;
         }
-        let mut ordered = retain_highest_and_order(candidates);
-        match ordered.pop() {
+        match winning_definition(self.snapshot, kind, candidates) {
             Some(winner) => Resolution::Unique(winner),
             None => Resolution::Missing,
         }
@@ -830,7 +891,7 @@ impl<'snapshot> DirectResolutionContext<'snapshot> {
             Vec::new()
         } else {
             self.overlay_definitions
-                .get(&(kind.to_ascii_lowercase(), name.to_ascii_lowercase()))
+                .get(&symbol_key(self.snapshot, kind, name))
                 .cloned()
                 .unwrap_or_default()
         };
@@ -841,6 +902,7 @@ impl<'snapshot> DirectResolutionContext<'snapshot> {
                 .into_iter()
                 .filter(|definition| {
                     !self.overlay_files.contains(&definition.file_id)
+                        && same_symbol_name(self.snapshot, kind, &definition.name, name)
                         && self
                             .snapshot
                             .source_is_effective(None, Some(definition.file_id))
@@ -855,7 +917,10 @@ impl<'snapshot> DirectResolutionContext<'snapshot> {
 
     /// Returns the load-ordered candidates whose priority can actually win.
     pub(crate) fn ordered_candidates(&self, kind: &str, name: &str) -> Vec<ResolutionDefinition> {
-        retain_highest_and_order(self.candidates(kind, name))
+        ordered_declarations(
+            self.candidates(kind, name),
+            first_registration(self.snapshot, kind),
+        )
     }
 }
 
@@ -875,39 +940,57 @@ pub(crate) fn twin_suppressed_overlays(snapshot: &AnalysisSnapshot) -> BTreeSet<
 
 /// Common declaration order for point resolution and batched search activity.
 pub(crate) fn resolution_order(
+    first: bool,
     priority: u64,
     path: Option<&LogicalPath>,
     range: TextRange,
     selection: TextRange,
-) -> (u64, &str, u32, u32, u32) {
+) -> (u64, vfs::ListingPath<'_>, u32, u32, u32) {
     (
-        priority,
-        path.map_or("", LogicalPath::as_str),
+        if first { 0 } else { priority },
+        vfs::ListingPath::new(path),
         range.start(),
         range.end(),
         selection.start(),
     )
 }
 
-/// Retains the winning source layer and orders its declarations by path and position.
-/// The final declaration is the resolver's effective version.
-pub(crate) fn retain_highest_and_order(
+pub(crate) fn winning_definition(
+    snapshot: &AnalysisSnapshot,
+    kind: &str,
+    candidates: Vec<ResolutionDefinition>,
+) -> Option<ResolutionDefinition> {
+    if kind.eq_ignore_ascii_case("localisation") {
+        return candidates.into_iter().next_back();
+    }
+    let first = first_registration(snapshot, kind);
+    let mut ordered = ordered_declarations(candidates, first);
+    if first {
+        ordered.into_iter().next()
+    } else {
+        ordered.pop()
+    }
+}
+
+/// First registration sees the complete merged listing. Same-path replacements
+/// have already been removed by the workspace source resolution.
+pub(crate) fn ordered_declarations(
     mut candidates: Vec<ResolutionDefinition>,
+    first: bool,
 ) -> Vec<ResolutionDefinition> {
-    let highest = candidates
-        .iter()
-        .map(|candidate| candidate.priority)
-        .max()
-        .unwrap_or(0);
-    candidates.retain(|candidate| candidate.priority == highest);
+    if !first && let Some(highest) = candidates.iter().map(|candidate| candidate.priority).max() {
+        candidates.retain(|candidate| candidate.priority == highest);
+    }
     candidates.sort_by(|left, right| {
         resolution_order(
+            first,
             left.priority,
             left.location.path.as_ref(),
             left.location.range,
             left.selection_range,
         )
         .cmp(&resolution_order(
+            first,
             right.priority,
             right.location.path.as_ref(),
             right.location.range,
@@ -918,12 +1001,18 @@ pub(crate) fn retain_highest_and_order(
 }
 
 pub(crate) fn definition_priority(snapshot: &AnalysisSnapshot, definition: &DefinitionInfo) -> u64 {
-    if let Some(file) = definition.file {
+    declaration_priority(snapshot, definition.file, definition.document.as_ref())
+}
+
+pub(crate) fn declaration_priority(
+    snapshot: &AnalysisSnapshot,
+    file: Option<SourceFileId>,
+    document: Option<&DocumentId>,
+) -> u64 {
+    if let Some(file) = file {
         return definition_priority_for_file(snapshot, file);
     }
-    definition
-        .document
-        .as_ref()
+    document
         .and_then(|id| snapshot.document(id))
         .and_then(|document| document.path())
         .and_then(|path| {
@@ -1059,6 +1148,6 @@ pub(crate) fn local_parameter_target(
     let reference = hir.parameter_reference_at(position)?;
     let definition = hir
         .parameter_definitions_for_owner(reference.owner_range)
-        .find(|definition| definition.name.eq_ignore_ascii_case(&reference.name))?;
+        .find(|definition| definition.name == reference.name)?;
     Some((definition, reference))
 }

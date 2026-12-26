@@ -102,11 +102,6 @@
           "doc": "Hides the enclosed conditions so that they are still required but cannot be seen by human players.",
           "override": true
         },
-        "scope_field": {
-          "body": "trigger",
-          "card": "0..*",
-          "override": true
-        },
         "this": {
           "body": "trigger",
           "card": "0..*",
@@ -196,7 +191,7 @@
               "province"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         {
           "body": "trigger__province_group_used",
@@ -289,16 +284,16 @@
         {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
+          "key": "link"
         },
         {
           "body": "trigger",
           "card": "0..*",
-          "key": "link"
+          "doc": "Runs triggers in the province where this institution originated.",
+          "key": "'{ref<institution>}_origin'",
+          "scope": {
+            "push": "province"
+          }
         }
       ]
     }

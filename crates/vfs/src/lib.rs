@@ -8,7 +8,11 @@
 pub const LSP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 mod encoding;
+mod listing;
 mod model;
+pub use listing::ListingPath;
+mod overrides;
+pub use overrides::DirectoryOverrides;
 mod parse_cache;
 pub mod scan;
 mod string_pool;

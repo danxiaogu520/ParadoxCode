@@ -154,12 +154,14 @@ struct WorkspaceDiagnosticsParams {
 #[serde(rename_all = "kebab-case")]
 enum WorkspaceDiagnosticsParser {
     Script,
+    LuaTable,
     Localisation,
 }
 
 impl WorkspaceDiagnosticsParser {
     fn accepts(self, parser: &ParserKind) -> bool {
         match self {
+            WorkspaceDiagnosticsParser::LuaTable => matches!(parser, ParserKind::LuaTable),
             WorkspaceDiagnosticsParser::Script => matches!(parser, ParserKind::Script),
             WorkspaceDiagnosticsParser::Localisation => {
                 matches!(parser, ParserKind::Localisation)
@@ -891,7 +893,7 @@ impl SnapshotRequestContext {
                 continue;
             };
             match &category.parser {
-                ParserKind::Script => script_files += 1,
+                ParserKind::Script | ParserKind::LuaTable => script_files += 1,
                 ParserKind::Localisation => localisation_files += 1,
                 ParserKind::Asset | ParserKind::SyntaxOnly => {}
             }
@@ -1193,7 +1195,7 @@ impl SnapshotRequestContext {
             };
             if matches!(
                 category.parser,
-                ParserKind::Script | ParserKind::Localisation
+                ParserKind::Script | ParserKind::LuaTable | ParserKind::Localisation
             ) {
                 accepted.push(path);
             }
@@ -1249,7 +1251,9 @@ impl SnapshotRequestContext {
                         .is_some_and(|category| match params.parser {
                             None => matches!(
                                 category.parser,
-                                ParserKind::Script | ParserKind::Localisation
+                                ParserKind::Script
+                                    | ParserKind::LuaTable
+                                    | ParserKind::Localisation
                             ),
                             Some(wanted) => wanted.accepts(&category.parser),
                         })

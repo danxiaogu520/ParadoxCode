@@ -28,8 +28,8 @@
         },
         "trigger": {
           "body": "trigger",
-          "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
+          "card": "0..*",
+          "doc": "All conditions from repeated trigger blocks must hold for this text. Use OR for alternative matches."
         }
       }
     }

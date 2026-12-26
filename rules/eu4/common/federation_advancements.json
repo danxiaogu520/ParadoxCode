@@ -39,7 +39,7 @@
           "value": "ref<sprite>"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Block of modifiers applied while the containing entry is active.",
           "scope": {
@@ -83,11 +83,6 @@
             "kind": "transparent"
           },
           "doc": "Hides the enclosed effects from appearing as tooltips",
-          "override": true
-        },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
           "override": true
         },
         "this": {
@@ -200,15 +195,6 @@
           "card": "0..*",
           "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
           "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
           "scope": {
             "push": "province"
           }

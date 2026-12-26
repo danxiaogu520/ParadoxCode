@@ -3,7 +3,7 @@
     "culture_group_body": {
       "fields": {
         "country": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "All countries with primary culture in this culture group will get the following modifiers, stacks with specific tulture modifiers",
           "scope": {
@@ -30,7 +30,7 @@
           "list": "scalar"
         },
         "province": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "All provinces with a culture in this culture group will get the following modifiers, stacks with specific culture modifiers",
           "scope": {
@@ -57,7 +57,7 @@
     "culture_group_body__culture": {
       "fields": {
         "country": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "All countries with this primary culture will get the following modifiers, stacks with culture group modifiers",
           "scope": {
@@ -88,7 +88,7 @@
           "value": "ref<country_tag>"
         },
         "province": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "All provinces of this culture will get the following modifiers, stacks with culture group modifiers",
           "scope": {

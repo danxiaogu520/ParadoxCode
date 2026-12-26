@@ -3,17 +3,167 @@
     "music_assets": {
       "ext": "asset",
       "path": "music",
+      "resolution": "replace-by-path",
       "root": "music_assets_file"
     },
     "music_songs": {
       "ext": "txt",
       "path": "music",
+      "resolution": "replace-by-path",
       "root": "music_songs_file"
     }
   },
   "schemas": {
+    "asset_falloff_body": {
+      "fields": {
+        "height_scale": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "max_distance": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "min_distance": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "name": {
+          "card": "1",
+          "value": "scalar"
+        },
+        "type": {
+          "card": "0..1",
+          "value": "'linear' | 'logarithmic'"
+        }
+      }
+    },
+    "asset_sound_body": {
+      "fields": {
+        "always_load": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "file": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "name": {
+          "card": "1",
+          "value": "scalar"
+        },
+        "pan": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "priority": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "volume": {
+          "card": "0..1",
+          "value": "float"
+        }
+      }
+    },
+    "asset_sound_effect_body": {
+      "fields": {
+        "delay_random_offset": [
+          {
+            "card": "0..1",
+            "value": "float"
+          },
+          {
+            "card": "0..1",
+            "list": "float"
+          }
+        ],
+        "fade_in": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "fade_out": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "falloff": {
+          "card": "0..1",
+          "value": "ref<asset_falloff>"
+        },
+        "is3d": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "loop": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "max_audible": {
+          "card": "0..1",
+          "value": "int"
+        },
+        "max_audible_behaviour": {
+          "card": "0..1",
+          "value": "'fail' | 'silent'"
+        },
+        "name": {
+          "card": "1",
+          "value": "scalar"
+        },
+        "sounds": {
+          "body": "asset_sounds",
+          "card": "0..1"
+        },
+        "volume": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "volume_random_offset": [
+          {
+            "card": "0..1",
+            "value": "float"
+          },
+          {
+            "card": "0..1",
+            "list": "float"
+          }
+        ]
+      }
+    },
+    "asset_sounds": {
+      "fields": {
+        "sound": {
+          "card": "0..*",
+          "value": "ref<asset_sound>"
+        },
+        "weighted_sound": {
+          "body": "asset_weighted_sound",
+          "card": "0..*"
+        }
+      }
+    },
+    "asset_weighted_sound": {
+      "fields": {
+        "sound": {
+          "card": "0..1",
+          "value": "ref<asset_sound>"
+        },
+        "weight": {
+          "card": "0..1",
+          "value": "int"
+        }
+      }
+    },
     "music_assets_file": {
       "fields": {
+        "falloff": {
+          "body": "asset_falloff_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "asset_falloff"
+          }
+        },
         "music": {
           "body": "music_track_body",
           "card": "0..*",
@@ -21,9 +171,24 @@
             "name": "field:name",
             "type": "music_track"
           }
+        },
+        "sound": {
+          "body": "asset_sound_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "asset_sound"
+          }
+        },
+        "soundeffect": {
+          "body": "asset_sound_effect_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "asset_sound_effect"
+          }
         }
-      },
-      "open": true
+      }
     },
     "music_song_body": {
       "fields": {
@@ -45,9 +210,17 @@
     },
     "music_track_body": {
       "fields": {
+        "file": {
+          "card": "0..1",
+          "value": "scalar"
+        },
         "name": {
           "card": "1",
           "value": "scalar"
+        },
+        "volume": {
+          "card": "0..1",
+          "value": "float"
         }
       },
       "open": true

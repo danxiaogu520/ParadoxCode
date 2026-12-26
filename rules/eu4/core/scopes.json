@@ -1,17 +1,30 @@
 {
   "scopes": {
+    "compat": [
+      {
+        "actual": "mercenary_company",
+        "expected": "unit"
+      }
+    ],
     "links": {
       "capital": {
         "from": [
           "country"
         ],
-        "to": "province"
+        "to": "province",
+        "value_only": true
       },
       "capital_scope": {
         "from": [
           "country"
         ],
         "to": "province"
+      },
+      "celestial_emperor": {
+        "from": [
+          "any"
+        ],
+        "to": "country"
       },
       "colonial_parent": {
         "from": [
@@ -37,35 +50,17 @@
         ],
         "to": "country"
       },
-      "enlightenment_origin": {
+      "enemy_unit": {
         "from": [
-          "any"
+          "unit"
         ],
-        "to": "province"
+        "to": "unit"
       },
-      "event_target:{ref<event_target>}": {
+      "event_target:{ref<event_target> | ref<global_event_target>}": {
         "from": [
           "any"
         ],
         "to": "any"
-      },
-      "feudalism_origin": {
-        "from": [
-          "any"
-        ],
-        "to": "province"
-      },
-      "global_event_target:{ref<global_event_target>}": {
-        "from": [
-          "any"
-        ],
-        "to": "any"
-      },
-      "global_trade_origin": {
-        "from": [
-          "any"
-        ],
-        "to": "province"
       },
       "home_province": {
         "from": [
@@ -73,22 +68,10 @@
         ],
         "to": "province"
       },
-      "industrialization_origin": {
-        "from": [
-          "any"
-        ],
-        "to": "province"
-      },
       "location": {
         "from": [
           "mercenary_company",
           "unit"
-        ],
-        "to": "province"
-      },
-      "manufactories_origin": {
-        "from": [
-          "any"
         ],
         "to": "province"
       },
@@ -104,12 +87,6 @@
         ],
         "to": "country"
       },
-      "new_world_i_origin": {
-        "from": [
-          "any"
-        ],
-        "to": "province"
-      },
       "overlord": {
         "from": [
           "country"
@@ -122,17 +99,11 @@
         ],
         "to": "country"
       },
-      "printing_press_origin": {
+      "papal_controller": {
         "from": [
           "any"
         ],
-        "to": "province"
-      },
-      "renaissance_origin": {
-        "from": [
-          "any"
-        ],
-        "to": "province"
+        "to": "country"
       },
       "revolution_target": {
         "from": [
@@ -145,6 +116,12 @@
           "province"
         ],
         "to": "province"
+      },
+      "strongest_trade_power": {
+        "from": [
+          "province"
+        ],
+        "to": "country"
       },
       "tribal_owner": {
         "from": [
@@ -177,6 +154,7 @@
         "role": "current"
       }
     },
+    "single_link_keys": true,
     "types": [
       "province",
       "country",
@@ -192,7 +170,8 @@
       "leader",
       "trade_company",
       "global",
-      "none"
+      "none",
+      "province_with_country"
     ]
   }
 }

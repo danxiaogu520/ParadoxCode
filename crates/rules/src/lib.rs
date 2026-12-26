@@ -31,13 +31,13 @@ pub use catalog::{FileCategory, FileResolutionPolicy, ParserKind};
 pub use hash::RuleHash;
 pub use matcher::FileMatcher;
 pub use profile::{
-    GameProfile, ProfileConditionalDefinitionRule, ProfileContainerDefinitionRule,
-    ProfileContainerValueDefinitionRule, ProfileDefinitionRule, ProfileExecutablePaths,
-    ProfileHoverCardSpec, ProfileInstallSpec, ProfileMatchMode, ProfileMemberNameSuffixRule,
-    ProfileMissionNodeFields, ProfileMissionTreeFields, ProfileMissionViewSpec,
-    ProfileReferenceRule, ProfileRootEntryInsertion, ProfileRootEntrySource, ProfileRootEntrySpec,
-    ProfileRootScopeRule, ProfileScopeCompatibility, ProfileTextMatcher,
-    ProfileTokenDefinitionRule, ProfileValueDefinitionRule, SourceEncoding,
+    AssetPathRewrite, GameProfile, ModDescriptorProfile, ProfileConditionalDefinitionRule,
+    ProfileContainerDefinitionRule, ProfileContainerValueDefinitionRule, ProfileDefinitionRule,
+    ProfileExecutablePaths, ProfileHoverCardSpec, ProfileInstallSpec, ProfileMatchMode,
+    ProfileMemberNameSuffixRule, ProfileMissionNodeFields, ProfileMissionTreeFields,
+    ProfileMissionViewSpec, ProfileReferenceRule, ProfileRootEntryInsertion,
+    ProfileRootEntrySource, ProfileRootEntrySpec, ProfileRootScopeRule, ProfileScopeCompatibility,
+    ProfileTextMatcher, ProfileTokenDefinitionRule, ProfileValueDefinitionRule, SourceEncoding,
 };
 pub use runtime::{RuleSet, RulesError};
 

@@ -143,7 +143,7 @@ pub fn references_with_cancellation(
         result.extend(
             hir.parameter_references_for_owner(definition.owner_range)
                 .filter(|reference| {
-                    reference.name.eq_ignore_ascii_case(&definition.name)
+                    reference.name == definition.name
                         && reference.name_range != definition.name_range
                 })
                 .map(|reference| local_location(&input, reference.name_range)),
@@ -172,7 +172,9 @@ pub fn references_with_cancellation(
     }
     let mut consider_reference = |reference: &ReferenceInternal| -> Result<(), Cancelled> {
         cancellation.checkpoint()?;
-        if &*reference.kind != kind.as_str() || !same_name(&reference.name, &name) {
+        if &*reference.kind != kind.as_str()
+            || !same_symbol_name(snapshot, &kind, &reference.name, &name)
+        {
             return Ok(());
         }
         if let Resolution::Unique(candidate) =
@@ -188,7 +190,9 @@ pub fn references_with_cancellation(
     }
     for (file_id, reference) in snapshot.index().references_iter() {
         cancellation.checkpoint()?;
-        if &*reference.kind != kind.as_str() || !same_name(&reference.name, &name) {
+        if &*reference.kind != kind.as_str()
+            || !same_symbol_name(snapshot, &kind, &reference.name, &name)
+        {
             continue;
         }
         if let Some(reference) = indexed_reference(snapshot, file_id, reference) {
@@ -264,7 +268,7 @@ pub fn symbol_references_with_cancellation(
     }
     let mut consider_reference = |reference: &ReferenceInternal| -> Result<(), Cancelled> {
         cancellation.checkpoint()?;
-        if &*reference.kind != kind || !same_name(&reference.name, name) {
+        if &*reference.kind != kind || !same_symbol_name(snapshot, kind, &reference.name, name) {
             return Ok(());
         }
         if let Resolution::Unique(candidate) = resolve_symbol(snapshot, &all, kind, &reference.name)
@@ -279,7 +283,7 @@ pub fn symbol_references_with_cancellation(
     }
     for (file_id, reference) in snapshot.index().references_iter() {
         cancellation.checkpoint()?;
-        if &*reference.kind != kind || !same_name(&reference.name, name) {
+        if &*reference.kind != kind || !same_symbol_name(snapshot, kind, &reference.name, name) {
             continue;
         }
         if let Some(reference) = indexed_reference(snapshot, file_id, reference) {
@@ -408,8 +412,7 @@ pub fn rename_with_cancellation(
         if hir
             .parameter_definitions_for_owner(definition.owner_range)
             .any(|candidate| {
-                candidate.name_range != definition.name_range
-                    && candidate.name.eq_ignore_ascii_case(new_name)
+                candidate.name_range != definition.name_range && candidate.name == new_name
             })
         {
             return Err(RenameError::Conflict.into());
@@ -417,7 +420,7 @@ pub fn rename_with_cancellation(
         let mut edits = Vec::new();
         for reference in hir
             .parameter_references_for_owner(definition.owner_range)
-            .filter(|reference| reference.name.eq_ignore_ascii_case(&definition.name))
+            .filter(|reference| reference.name == definition.name)
         {
             cancellation
                 .checkpoint()
@@ -471,7 +474,9 @@ pub fn rename_with_cancellation(
         cancellation
             .checkpoint()
             .map_err(|Cancelled| RenameFailure::Cancelled)?;
-        if &*reference.kind != target.kind.as_str() || !same_name(&reference.name, &target.name) {
+        if &*reference.kind != target.kind.as_str()
+            || !same_symbol_name(snapshot, &target.kind, &reference.name, &target.name)
+        {
             return Ok(());
         }
         // A document overlay replaces its disk candidate.  Do not return edits for the hidden
@@ -512,7 +517,9 @@ pub fn rename_with_cancellation(
         cancellation
             .checkpoint()
             .map_err(|Cancelled| RenameFailure::Cancelled)?;
-        if &*reference.kind != target.kind.as_str() || !same_name(&reference.name, &target.name) {
+        if &*reference.kind != target.kind.as_str()
+            || !same_symbol_name(snapshot, &target.kind, &reference.name, &target.name)
+        {
             continue;
         }
         if let Some(reference) = indexed_reference(snapshot, file_id, reference) {
@@ -713,11 +720,14 @@ pub(crate) fn rename_target(
     {
         return Err(RenameError::Incomplete.into());
     }
-    // Renaming one of several same-priority duplicates would strand the others
+    // Renaming one of several visible duplicates would strand the others
     // under the old name, so duplicates stay unrenamable even though resolution
-    // itself now follows the later-definition-wins rule.
+    // itself can select a winner.
     let candidates = symbol_candidates(snapshot, &all, &kind, &name);
-    let mut ordered = retain_highest_and_order(candidates);
+    let mut ordered = ordered_declarations(
+        candidates,
+        first_registration(snapshot, &kind) || kind == "localisation",
+    );
     let definition = match ordered.len() {
         0 => return Err(RenameError::Unresolved.into()),
         1 => ordered.pop().expect("one candidate"),
@@ -728,7 +738,19 @@ pub(crate) fn rename_target(
     }
     if !definition.selection_range.is_empty()
         && let Some(source) = location_source(snapshot, &definition.location)
-        && !range_spells_name(&source, definition.selection_range, &name)
+        && !source
+            .get(
+                definition.selection_range.start() as usize
+                    ..definition.selection_range.end() as usize,
+            )
+            .is_some_and(|raw| {
+                same_symbol_name(
+                    snapshot,
+                    &kind,
+                    &symbol_identity(snapshot, &kind, raw.trim_matches('"')),
+                    &name,
+                )
+            })
     {
         // A generated identity such as a numbered technology has no editable name token.
         return Err(RenameError::Incomplete.into());
@@ -759,6 +781,18 @@ fn range_spells_name(source: &str, range: text::TextRange, name: &str) -> bool {
         .is_some_and(|spelling| same_name(spelling.trim_matches('"'), name))
 }
 
+fn symbol_identity<'a>(
+    snapshot: &AnalysisSnapshot,
+    kind: &str,
+    raw: &'a str,
+) -> std::borrow::Cow<'a, str> {
+    let ir = snapshot.ir();
+    ir.type_by_name(kind)
+        .map_or(std::borrow::Cow::Borrowed(raw), |id| {
+            ir.type_info(id).identifier(raw)
+        })
+}
+
 pub(crate) fn check_rename_conflict(
     snapshot: &AnalysisSnapshot,
     all: &SemanticWorkspace,
@@ -766,11 +800,15 @@ pub(crate) fn check_rename_conflict(
     new_name: &str,
     cancellation: &CancellationToken,
 ) -> Result<(), RenameFailure> {
+    let normalized = symbol_identity(snapshot, &target.kind, new_name);
+    let new_name = normalized.as_ref();
     for definition in &all.definitions {
         cancellation
             .checkpoint()
             .map_err(|Cancelled| RenameFailure::Cancelled)?;
-        if &*definition.kind != target.kind.as_str() || !same_name(&definition.name, new_name) {
+        if &*definition.kind != target.kind.as_str()
+            || !same_symbol_name(snapshot, &target.kind, &definition.name, new_name)
+        {
             continue;
         }
         if same_location(&definition.symbol.location, &target.definition.location) {
@@ -787,7 +825,7 @@ pub(crate) fn check_rename_conflict(
             .checkpoint()
             .map_err(|Cancelled| RenameFailure::Cancelled)?;
         if &*definition.kind != target.kind.as_str()
-            || !same_name(&definition.name, new_name)
+            || !same_symbol_name(snapshot, &target.kind, &definition.name, new_name)
             || (Some(definition.file_id) == target.definition.location.file
                 && definition.range == target.definition.location.range)
         {

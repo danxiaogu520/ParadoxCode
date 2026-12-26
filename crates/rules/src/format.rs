@@ -26,6 +26,7 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                 ("file", Value::Null),
                 ("strict", json!(false)),
                 ("exclude", json!([])),
+                ("load_warnings", json!([])),
                 ("parser", json!("script")),
                 ("resolution", json!("merge")),
                 ("root", Value::Null),
@@ -112,6 +113,9 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
             expanded,
             &[
                 ("resolution", json!("independent")),
+                ("case_sensitive", json!(false)),
+                ("capture_scope", json!(false)),
+                ("numeric_id_max", Value::Null),
                 ("subtypes", json!({})),
                 ("open", json!(false)),
                 ("builtin", json!([])),
@@ -128,10 +132,18 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
         {
             defaults(register, expanded, &[("chain", json!(false))]);
         }
+        for link in scopes["links"]
+            .as_object_mut()
+            .into_iter()
+            .flat_map(|m| m.values_mut())
+        {
+            defaults(link, expanded, &[("value_only", json!(false))]);
+        }
         defaults(
             scopes,
             expanded,
             &[
+                ("single_link_keys", json!(false)),
                 ("types", json!([])),
                 ("registers", json!({})),
                 ("links", json!({})),
@@ -213,6 +225,11 @@ fn field(value: &mut Value, expanded: bool) {
         expanded,
         &[
             ("key", Value::Null),
+            ("key_loc", Value::Null),
+            ("decimal_places", Value::Null),
+            ("min_literal_id", Value::Null),
+            ("at_suffix", Value::Null),
+            ("repeat_as_reference", json!(false)),
             ("value", Value::Null),
             ("body", Value::Null),
             ("list", Value::Null),

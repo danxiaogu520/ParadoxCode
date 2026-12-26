@@ -1,3 +1,4 @@
+use crate::lua::{self, Input as LuaInput};
 use crate::messages::did_you_mean;
 use crate::resolution::*;
 use crate::semantic::*;
@@ -147,8 +148,14 @@ pub fn analyze_document(
     snapshot: &AnalysisSnapshot,
     document: &DocumentId,
 ) -> Option<FileAnalysis> {
-    let input = input_for_document(snapshot, document)?;
-    Some(analyze_input(snapshot, &input))
+    if let Some(input) = input_for_document(snapshot, document) {
+        return Some(analyze_input(snapshot, &input));
+    }
+    uncancelled(lua::analyze(
+        snapshot,
+        LuaInput::Document(document),
+        &CancellationToken::new(),
+    ))
 }
 
 /// Analyses one indexed disk file.
@@ -157,8 +164,14 @@ pub fn analyze_source_file(
     snapshot: &AnalysisSnapshot,
     file: SourceFileId,
 ) -> Option<FileAnalysis> {
-    let input = input_for_source_file(snapshot, file)?;
-    Some(analyze_input(snapshot, &input))
+    if let Some(input) = input_for_source_file(snapshot, file) {
+        return Some(analyze_input(snapshot, &input));
+    }
+    uncancelled(lua::analyze(
+        snapshot,
+        LuaInput::File(file),
+        &CancellationToken::new(),
+    ))
 }
 
 /// Returns diagnostics for one indexed disk file while cooperatively observing cancellation.
@@ -180,7 +193,9 @@ pub fn source_file_diagnostics_with_cancellation(
         return Ok(Vec::new());
     }
     let Some(input) = crate::support::diagnostic_input_for_source_file(snapshot, file) else {
-        return Ok(Vec::new());
+        return Ok(lua::analyze(snapshot, LuaInput::File(file), cancellation)?
+            .map(|analysis| analysis.diagnostics)
+            .unwrap_or_default());
     };
     analyze_input_with_cancellation(snapshot, &input, cancellation)
         .map(|analysis| analysis.diagnostics)
@@ -188,8 +203,8 @@ pub fn source_file_diagnostics_with_cancellation(
 
 /// Returns diagnostics for caller-supplied text classified by its logical path.
 ///
-/// This query does not mutate the workspace or create an overlay. It is intended for bounded
-/// batch tooling whose backing files already participate in the immutable snapshot index.
+/// The live workspace is never mutated. For unindexed text, declarations
+/// participate in their own file's analysis in an isolated snapshot.
 pub fn text_diagnostics_with_cancellation(
     snapshot: &AnalysisSnapshot,
     path: &text::LogicalPath,
@@ -198,8 +213,44 @@ pub fn text_diagnostics_with_cancellation(
 ) -> Result<Vec<Diagnostic>, Cancelled> {
     cancellation.checkpoint()?;
     let Some(input) = input_for_text(snapshot, path, text) else {
-        return Ok(Vec::new());
+        return Ok(
+            lua::analyze(snapshot, LuaInput::Text(path, text), cancellation)?
+                .map(|analysis| analysis.diagnostics)
+                .unwrap_or_default(),
+        );
     };
+    if input.file.is_none()
+        && input.format == FileFormat::Script
+        && let Some(hir) = input
+            .hir
+            .as_ref()
+            .filter(|hir| !hir.definitions().is_empty())
+    {
+        let id = DocumentId::new(format!("pdc-input:///{}", path.as_str()));
+        let ParsedContent::Text(parsed) = &input.parsed;
+        let view = snapshot.with_transient_document(engine::DocumentSnapshot {
+            id: id.clone(),
+            version: None,
+            path: None,
+            text: input.source.clone(),
+            line_index: text::LineIndex::new(text),
+            source: DocumentSource::Overlay,
+            parsed: Some(engine::ParsedSource::Text(parsed.clone())),
+            hir: Some(hir.clone()),
+            fact_dependencies: Default::default(),
+            fact_coverage: Default::default(),
+        });
+        let mut result = diagnostics_with_cancellation(&view, &id, cancellation)?;
+        // The temporary document is not addressable by clients.
+        for d in &mut result {
+            for related in &mut d.related {
+                if related.location.document.as_ref() == Some(&id) {
+                    related.location.document = None;
+                }
+            }
+        }
+        return Ok(result);
+    }
     analyze_input_with_cancellation(snapshot, &input, cancellation)
         .map(|analysis| analysis.diagnostics)
 }
@@ -222,7 +273,11 @@ pub fn diagnostics_with_cancellation(
 ) -> Result<Vec<Diagnostic>, Cancelled> {
     cancellation.checkpoint()?;
     let Some(input) = input_for_document(snapshot, document) else {
-        return Ok(Vec::new());
+        return Ok(
+            lua::analyze(snapshot, LuaInput::Document(document), cancellation)?
+                .map(|analysis| analysis.diagnostics)
+                .unwrap_or_default(),
+        );
     };
     analyze_input_with_cancellation(snapshot, &input, cancellation)
         .map(|analysis| analysis.diagnostics)
@@ -364,8 +419,10 @@ pub(crate) fn analyze_input_with_cancellation(
             Resolution::Missing => {
                 let ir_already_explains_value = ir_schema_path
                     && diagnostics.values.iter().any(|diagnostic| {
-                        diagnostic.code == DiagnosticCode::InvalidValue
-                            && diagnostic.range == reference.range
+                        matches!(
+                            diagnostic.code,
+                            DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope
+                        ) && diagnostic.range == reference.range
                     });
                 if !ir_already_explains_value {
                     diagnostics.push(Diagnostic::new(
@@ -394,26 +451,36 @@ pub(crate) fn analyze_input_with_cancellation(
         if definition.name.contains('$') {
             continue;
         }
-        // Shadowing is only meaningful for kinds the game resolves by name
-        // (later definition wins). The index also harvests member definitions
-        // named after structural keys (`maneuver`, `graphical_culture`, event
-        // flags) that repeat legally in every instance; those never conflict.
-        let resolves_by_name = {
-            snapshot
-                .ir()
-                .type_by_name(&definition.kind)
-                .is_some_and(|type_id| {
-                    snapshot.ir().type_info(type_id).resolution
-                        == rules::ir::TypeResolution::Replace
-                })
+        let Some(type_id) = snapshot.ir().type_by_name(&definition.kind) else {
+            continue;
         };
-        if !resolves_by_name {
+        let ty = snapshot.ir().type_info(type_id);
+        if let Some(max) = ty.numeric_id_max
+            && !definition.name.is_empty()
+            && definition.name.bytes().all(|b| b.is_ascii_digit())
+            && !definition
+                .name
+                .parse::<u32>()
+                .is_ok_and(|number| (1..=max).contains(&number))
+        {
+            diagnostics.push(Diagnostic::new(
+                DiagnosticCode::InvalidValue,
+                Severity::Warning,
+                definition.symbol.selection_range,
+                format!(
+                    "plain {} ID `{}` is outside 1..={max}",
+                    definition.kind, definition.name
+                ),
+            ));
+        }
+        // Definitions attached to structural keys may repeat in every instance.
+        if ty.resolution == rules::ir::TypeResolution::Independent {
             continue;
         }
+        let first = ty.resolution == rules::ir::TypeResolution::First;
         let ordered = resolution.ordered_candidates(&definition.kind, &definition.name);
-        // Candidates above were already reduced to one priority, so any earlier
-        // sibling here comes from the same source root; cross-root overrides
-        // (for example a mod replacing a vanilla definition) stay silent.
+        // First-registration types also conflict across distinct visible
+        // paths in different roots. Same-path replacements stay silent.
         let Some(index) = ordered
             .iter()
             .position(|candidate| candidate.location == definition.symbol.location)
@@ -425,17 +492,19 @@ pub(crate) fn analyze_input_with_cancellation(
                 DiagnosticCode::AmbiguousDefinition,
                 DiagnosticCode::AmbiguousDefinition.severity(),
                 definition.symbol.selection_range,
-                format!(
-                    "definition `{}` shadows an earlier definition of the same name; the later definition takes effect",
-                    definition.name
-                ),
+                if first {
+                    format!(
+                        "duplicate {} ID `{}` is ignored because the first definition remains active",
+                        definition.kind, definition.name
+                    )
+                } else {
+                    format!(
+                        "definition `{}` shadows an earlier definition of the same name; the later definition takes effect",
+                        definition.name
+                    )
+                },
             );
-            // Point at the definition being shadowed so one click separates a
-            // true collision from an intentional override.
-            if let Some(earlier) = index
-                .checked_sub(1)
-                .and_then(|earlier| ordered.get(earlier))
-            {
+            if let Some(earlier) = ordered.get(if first { 0 } else { index - 1 }) {
                 let mut location = earlier.location.clone();
                 location.range = earlier.selection_range;
                 diagnostic = diagnostic.with_related(RelatedLocation {

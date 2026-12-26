@@ -75,11 +75,11 @@ alt       = prim [ range ] | ctor "<" arg ">" | "path" [ "<" name ">" ]
 query     = ("keysof" | "valuesof") "<" name { "," filter } ">" ;
 filter    = "scope_accepts" "=" name | "shape" "=" ("scalar" | "block")
           | "value_kind_any" "=" "(" kind { "|" kind } ")"
-          | "call_args" "=" "none"
+          | "call_args" "=" "none" | "case" "=" "exact"
           | "capability" "=" name | "key" "=" selector ;
 kind      = "int" | "float" | "bool" ;
 selector  = name | literal | "sibling" "<" name ">" ;
-prim      = "scalar" | "int" | "float" | "bool" | "date" | "loc" | "link" | "opaque" ;
+prim      = "scalar" | "int" | "float" | "decimal" | "bool" | "date" | "loc" | "link" | "opaque" ;
 range     = "[" [ number ] ".." [ number ] "]" ;
 ctor      = "ref" | "def" | "enum" | "scope" | "quoted" ;
 arg       = name [ "." name ]            (* ref<event.country>：类型.subtype *)
@@ -102,7 +102,7 @@ lexical rules are normative:
   form. Both bounds of an `int[..]` range MUST be whole numbers; a violation is
   reported at the offending bound.
 - A range `[min..max]` MAY omit either end (`[0..]`, `[..5]`, `[..]`). A range
-  is only allowed after `int` or `float`; any other primitive with a range is a
+  is only allowed after `int`, `float` or `decimal`. Any other primitive with a range is a
   parse error. A range whose lower bound exceeds its upper bound is a parse
   error, reported at the `[`.
 - A literal `'...'` supports the backslash escapes `\'`, `\{`, `\}`, and `\\`;
@@ -133,12 +133,14 @@ lexical rules are normative:
 | `'monthly_{ref<government_mechanic_power>}'` | Text pattern |
 | `'{ref<estate strip_prefix estate_>}_loyalty_modifier'` | Text pattern whose hole strips an affix from the member name (`estate_burghers` → `burghers`); the affix is declared on the reference |
 | `int[1..10]` `float[0..]` `bool` `date` | Scalar types; bounds are always numbers |
+| `decimal` | Finite decimal with an integral part, an optional minus sign and an optional fraction. Exponents and leading plus signs are rejected. |
 | `loc` | Localisation key |
 | `path` `path<gfx>` | File path; `<…>` is a path category |
 | `ref<event>` `ref<event.country>` | Symbol reference; optionally qualified by subtype |
 | `def<country_flag>` | **Defines** a symbol at this position |
 | `enum<country_tags>` | Enum member |
 | `scope<country>` `scope<any>` | Scope expression (register, link, tag, …) |
+| `scope<country.target_names>` | A single register or link listed in enum `target_names` that resolves to the requested scope. Use this for readers that accept only a subset of scope expressions. |
 | `alias<country>` | Named type expression (§2.4) |
 | `link` | Key position only: any scope link / register / prefix link (§8) |
 | `opaque` | Unchecked text |
@@ -146,7 +148,9 @@ lexical rules are normative:
 
 Semantic conventions:
 
-- Keys and symbol names are case-insensitive everywhere in the language.
+- Rule names are case-insensitive by default. A type or an enum with
+  `case_sensitive: true` preserves exact symbol spelling. A `keysof` query
+  with `case=exact` requires the spelling used by the declared key.
 - Type-expression unions describe scalar values. Quoted values remain scalars.
   Script text is interpreted only when a Template use consumes it as a script
   fragment; ordinary fields cannot request a secondary script parse. Shape
@@ -160,6 +164,7 @@ value matcher of the selected source field. `valuesof` MUST include `key`.
 These are ordinary scalar matchers, including inside unions and template holes:
 
 - `keysof<modifier, scope_accepts=country>`
+- `keysof<modifier,case=exact,shape=scalar>`
 - `keysof<trigger, shape=scalar, value_kind_any=(int|float|bool)>`
 - `valuesof<trigger, key=sibling<on_trigger>, shape=scalar>`
 - `'prefix_{keysof<modifier>}_suffix'`
@@ -273,6 +278,23 @@ A schema combines exact `fields`, ordered `patterns`, `items` for list blocks,
 `include` for mixin expansion and `def` positions
 (§4–§5), and optionally formal parameters in its name.
 
+For a scalar `def<T>` field, `repeat_as_reference: true` treats the first
+occurrence as a definition and each following sibling with the same key as
+a reference to `T`. The order restarts in each block.
+
+A field can set `at_suffix` to a scalar type expression. A nonempty name
+followed by `@` is checked against that expression after the separator.
+An unrecognized suffix produces a warning and the whole value stays literal.
+
+The `min_literal_id` attribute applies to reference operands that also accept
+a scope. A known numeric reference below this threshold warns that execution
+will use the scope reader. For example, EU4 `trading_policy_in_node.node`
+accepts literal province IDs starting at 2.
+
+A field with `decimal_places` declares a fixed-point reader. Nonzero
+fractional digits beyond that precision and exponent notation produce a
+warning. A `float[min..max]` range constrains the representable values.
+
 `forms` expresses alternative combinations of direct-field counts. Every
 declared field keeps its ordinary type, scope and cardinality checks; the block
 must additionally satisfy at least one complete form. A form names exact fields
@@ -384,9 +406,28 @@ are declared with `def` at chosen positions in schemas:
 
 See the generated [FileRule reference](SOURCE-REFERENCE.md#filerule) for JSON fields and defaults.
 A script file category requires a root schema; omission would leave the file unvalidated.
-Disk discovery can allow an extra extension for one scan root through
-`scan_root_extensions` in `game.json`. For example, EU4 includes `.asset`
-under `music` alongside the usual script extensions.
+The game profile's `scan_root_extensions` adds extensions per root.
+`scan_recursive_extensions` lets selected extensions descend below an
+otherwise shallow root. EU4 scans nested event scripts, interface `.gui`
+and `.gfx` files, and `.asset` files under `gfx`, `sound` and `music`.
+The Lua table parser (`"parser": "lua-table"`) checks statically readable
+assignments in `common/defines.lua` and `common/defines/*.lua`. It never
+runs Lua code.
+
+`resolution: "replace-by-path"` applies whole-file masking before symbol
+resolution. A higher layer's descriptor can also hide a lower directory
+using `replace_path`. When a database uses first registration, files in
+each merged directory precede its subdirectories and names sort by bytes.
+The `asset_path_rewrites` table applies only to the named path category.
+For example, EU4 looks up a shader ending in `.lua` under `.shader`.
+
+An optional `load_warnings` entry names a bound `key`, a `target` matcher and
+a `message`. A matching `unless` alternative suppresses the warning. The
+default `condition` is `resolved`. Use `already_loaded` with a single `ref<T>`
+to flag a target whose definition has already finished loading. Use
+`repeated_id` for repeated integers among lists with that key in the same
+file category. These checks skip unresolved targets when their matcher
+requires a known symbol.
 
 A category whose structure the rules do not model still declares a root: an
 open schema (`{ "open": true }`) says "any key, no rules" explicitly instead of
@@ -461,6 +502,7 @@ and explicit patterns; they may share a parameterised body:
 }
 ```
 
+An enum may also be an object such as `{"case_sensitive": true, "members": ["ADM", "DIP"]}`.
 There are no enum attribute columns, row subsets, or implicit `$key` parameters.
 Only declared schema formals may be used as `$name`. The compiler monomorphises
 `on_action_body<S>` for the explicitly supplied scope names.
@@ -473,16 +515,16 @@ members use type `builtin` (§7).
 
 | Field | Meaning |
 |---|---|
-| `resolution` | `replace`: definitions override by name at game load, and a same-name definition raises a shadow warning; `independent`: structurally duplicated keys (each unit file's `maneuver`) stand alone with no shadow warning. Navigation and rename behaviour are identical (both resolve the same symbol namespace) |
+| `resolution` | `replace` selects the last definition, `first` keeps the first registration, and `independent` allows repeated structural keys. The first two modes warn on later duplicates in the same source layer. |
+| `capture_scope` | A direct scalar definition saves its current scope for a later sibling scope link of the same type and name. |
+| `case_sensitive` | Preserve the exact spelling of identifiers for lookup. Defaults to `false`. |
+| `numeric_id_max` | Canonicalize decimal IDs and decimal namespace suffixes for symbol lookup. Warn on plain numeric definitions outside `1..=numeric_id_max`. A namespace suffix does not have this limit. |
 | `subtypes` | See §5 |
 | `open` | Open world: any name may exist (`event_target`, `saved_name`, …), `ref` does not report undefined names |
 | `builtin` | Members preset by the engine |
 | `impl` | Implemented traits and their arguments |
 
-`resolution` defaults to `independent`; only the 13 types in
-`RESOLVED_SYMBOL_KINDS` write `replace`. `closed_dynamic_kinds` is simply the
-default case — not `open` and with a `def<>` position — and needs no
-declaration.
+`resolution` defaults to `independent`.
 
 ### 7.2 Mixins
 
@@ -490,7 +532,9 @@ A block schema or mixin may set `field_key_loc` for its own exact fields.
 For example, `"field_key_loc": "MODIFIER_${upper}"` maps `discipline` to
 `MODIFIER_DISCIPLINE`. Matched fields display available translations and
 support definition navigation. A local field override inherits the mixin
-template unless the schema supplies its own.
+template unless the schema supplies its own. A field can set a literal
+`key_loc` to override the template. For instance, the `build_cost` field
+uses `"key_loc": "BUILD_COST"`.
 
 A mixin is structural reuse. It belongs to the Schemas subsystem, is expanded
 at compile time, and does not exist at runtime:
@@ -619,20 +663,33 @@ flat data at compile time; the runtime does no dynamic dispatch.
                 "trade_company", "global", "none"],
   "registers": { "root": { "role": "root" }, "this": { "role": "current" }, "prev": { "role": "previous", "chain": true }, "from": { "role": "from", "chain": true } },
   "links": {
-    "owner":      { "from": ["province", "unit"], "to": "country" },
+    "owner":      { "from": ["province"], "to": "country" },
     "controller": { "from": ["province"], "to": "country" },
-    "capital":    { "from": ["country"], "to": "province" },
+    "capital":    { "from": ["country"], "to": "province", "value_only": true },
+    "capital_scope": { "from": ["country"], "to": "province" },
     "emperor":    { "from": ["any"], "to": "country" },
-    "event_target:{ref<event_target>}":        { "from": ["any"], "to": "any" },
-    "global_event_target:{ref<global_event_target>}": { "from": ["any"], "to": "any" }
+    "event_target:{ref<event_target> | ref<global_event_target>}": { "from": ["any"], "to": "any" }
   },
-  "compat": []
+  "single_link_keys": true,
+  "compat": [{ "actual": "mercenary_company", "expected": "unit" }]
 }
 ```
 
-- EU4 trade-node execution uses `province` everywhere, including node iterators, named-node scope blocks, and trading-policy registers. `trade_node` remains a symbol namespace for definitions and `ref<trade_node>`; it is not a scope type or an alias.
+- EU4 `trade_node = { ... }` starts from a member province. The country
+  equivalents `home_trade_node` and `home_trade_node_effect_scope` start from
+  its main trading port. Each pushes the node's `location` province as `THIS`
+  and leaves the parent in `PREV`. Node iterators also enter location provinces.
+  Member iterators accept any member province and enter provinces or owners.
+- Compare two provinces using `same_trade_node_as`, or two countries using
+  `same_home_trade_node_as`. A node name identifies a database entry in
+  `common/tradenodes` and a route target in `outgoing.name`. A bare node name
+  cannot introduce a script scope. The `trade_node` symbol type stays separate
+  from the `province` execution scope.
 - `any` is a reserved word meaning *any scope*; it never appears in `types`.
 - `registers.role` is required: `root`, `current`, `previous`, or `from` selects the runtime state slot. Register spellings are arbitrary; the runtime never infers the role from a name.
+- `single_link_keys` restricts `link` keys to one link or an unchained register.
+  A link with `value_only: true` is available to scalar scope operands only.
+  Both options default to false.
 - `registers.chain` is allowed only for `previous` and `from` roles. It means the register concatenates (`prev_prev`, `fromfrom`,
   …), replacing the former hard-coded register list and the hand-written
   `prev_prev` entries in `scope_names`.

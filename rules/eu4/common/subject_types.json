@@ -860,7 +860,7 @@
           }
         },
         "modifier_overlord": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -870,7 +870,7 @@
           }
         },
         "modifier_subject": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "scope": {
             "set": {

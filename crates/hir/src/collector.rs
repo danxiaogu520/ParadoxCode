@@ -49,6 +49,43 @@ impl<'syntax> FactCollector<'syntax> {
                 range: node.range(),
             });
         }
+        if node.kind() == CstKind::QuotedString
+            && let Some(raw) = self.syntax.text(node.range())
+            && raw.contains("[[")
+        {
+            // The parameter compiler scans the joined token text, including
+            // quoted payloads. Keep these spans separate from CST properties.
+            let mut cursor = 0;
+            while let Some(begin) = raw[cursor..].find("[[").map(|i| i + cursor) {
+                let head = begin + 2;
+                let Some(close) = raw[head..].find(']').map(|i| i + head) else {
+                    break;
+                };
+                let Some(end) = raw[close + 1..].find(']').map(|i| i + close + 2) else {
+                    break;
+                };
+                let condition = &raw[head..close];
+                let negated = condition.starts_with('!');
+                let name = condition.strip_prefix('!').unwrap_or(condition);
+                let span = |from: usize, to: usize| {
+                    TextRange::new(
+                        node.range().start() + from as u32,
+                        node.range().start() + to as u32,
+                    )
+                    .expect("offset inside quoted token")
+                };
+                if !name.is_empty() {
+                    self.parameter_conditionals.push(HirParameterConditional {
+                        name: name.to_owned(),
+                        negated,
+                        range: span(begin, end),
+                        condition_range: span(head, close),
+                        name_range: span(head + usize::from(negated), close),
+                    });
+                }
+                cursor = end;
+            }
+        }
         if node.kind() == CstKind::ParameterBlock
             && let Some(condition) = node
                 .children()

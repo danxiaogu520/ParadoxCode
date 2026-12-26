@@ -47,6 +47,12 @@ pub(super) fn refresh_cancellable(
             active: crate::LSP_VERSION.to_owned(),
         });
     }
+    if !cache.root.path.is_dir() {
+        return Err(IndexCacheError::InvalidData(format!(
+            "source directory unavailable: {}",
+            cache.root.path.display()
+        )));
+    }
     if !ir.files.is_empty() {
         return refresh_with_ir_full(cache, rules, profile, ir, cancellation, progress);
     }
@@ -250,6 +256,7 @@ pub(super) fn refresh_cancellable(
     Ok(IndexCache {
         metadata,
         root: cache.root.clone(),
+        replacement_paths: crate::host::read_replacement_paths(&cache.root, profile, limits),
         source_files: files,
         index,
         localisation_previews: previews,
@@ -366,8 +373,13 @@ fn refresh_with_ir_full(
         return Err(IndexCacheError::LimitExceeded("file", MAX_CACHE_FILES));
     }
     let mut final_states = initial;
-    let mut candidate =
-        WorkspaceIndex::from_shards(final_states.values().map(|state| state.shard_handle()));
+    let listing = super::cache_listing(&cache.root, &files);
+    let mut candidate = WorkspaceIndex::from_shards_in_layers(
+        final_states.values().map(|state| state.shard_handle()),
+        listing.clone(),
+        cancellation,
+    )
+    .map_err(map_workspace_error)?;
     let context = SourceLoadContext {
         limits,
         previous_files: &files,
@@ -416,7 +428,8 @@ fn refresh_with_ir_full(
             .map(|summary| summary.parameters.len())
             .sum(),
     )?;
-    let mut index = WorkspaceIndex::from_shards(shards);
+    let mut index = WorkspaceIndex::from_shards_in_layers(shards, listing, cancellation)
+        .map_err(map_workspace_error)?;
     let mut positions = index::PositionMap::new();
     let mut previews = index::LocalisationPreviewMap::new();
     for (id, state) in &final_states {
@@ -457,6 +470,7 @@ fn refresh_with_ir_full(
     Ok(IndexCache {
         metadata,
         root: cache.root.clone(),
+        replacement_paths: crate::host::read_replacement_paths(&cache.root, profile, limits),
         source_files: files,
         index,
         localisation_previews: previews,

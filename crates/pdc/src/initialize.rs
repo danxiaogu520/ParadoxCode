@@ -225,6 +225,7 @@ pub(crate) fn prepare_initialize_candidate(
     host.apply_change(WorkspaceChange::SetWorkspaceRoot(resolved.workspace_root));
     host.set_scan_filters(resolved.scan_filters.clone());
     host.apply_change(WorkspaceChange::SetSourceRoots(resolved.roots.clone()));
+    host.set_mod_descriptors(resolved.descriptors.clone());
     // The workspace scan runs as a background worker after the initialize
     // response is sent. Scanning thousands of mod files synchronously held the
     // response for tens of seconds while saturating every core; the LSP
@@ -266,8 +267,22 @@ pub(crate) fn prepare_initialize_candidate(
         stage("Registering source-root file watchers…");
     }
     let watcher_started = std::time::Instant::now();
+    let mut descriptors = resolved
+        .descriptors
+        .values()
+        .map(|path| path.as_path().to_owned())
+        .collect::<Vec<_>>();
+    if let Some(contract) = &host.snapshot().game_profile().mod_descriptor {
+        descriptors.extend(
+            resolved
+                .dependency_caches
+                .iter()
+                .filter(|cache| !resolved.descriptors.contains_key(&cache.root.path))
+                .map(|cache| cache.root.path.join(&contract.file)),
+        );
+    }
     let watcher_registration =
-        watched_files_registration(&resolved.roots, watched_files_capability)?;
+        watched_files_registration(&resolved.roots, &descriptors, watched_files_capability)?;
     if let Some(log) = callbacks.log {
         log(&format!(
             "Source-root watcher registration prepared in {:.1} ms: {}",

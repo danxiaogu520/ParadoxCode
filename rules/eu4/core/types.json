@@ -128,6 +128,18 @@
         }
       }
     },
+    "asset_entity": {
+      "case_sensitive": true
+    },
+    "asset_falloff": {
+      "case_sensitive": true
+    },
+    "asset_sound": {
+      "case_sensitive": true
+    },
+    "asset_sound_effect": {
+      "case_sensitive": true
+    },
     "bitmap_font": {
       "resolution": "replace"
     },
@@ -886,7 +898,9 @@
       }
     },
     "event": {
-      "resolution": "replace",
+      "case_sensitive": true,
+      "numeric_id_max": 99999,
+      "resolution": "first",
       "subtypes": {
         "country": {},
         "mercenary_company": {},
@@ -911,11 +925,18 @@
       }
     },
     "event_target": {
+      "capture_scope": true,
       "open": true
     },
-    "exiled_consort": {},
-    "exiled_heir": {},
-    "exiled_ruler": {},
+    "exiled_consort": {
+      "case_sensitive": true
+    },
+    "exiled_heir": {
+      "case_sensitive": true
+    },
+    "exiled_ruler": {
+      "case_sensitive": true
+    },
     "faction": {
       "impl": {
         "Localised": {
@@ -1166,6 +1187,9 @@
         }
       }
     },
+    "gui_prototype": {
+      "resolution": "first"
+    },
     "guru": {
       "impl": {
         "Localised": {
@@ -1399,7 +1423,9 @@
         "ModifierSource": {}
       }
     },
-    "localisation": {},
+    "localisation": {
+      "case_sensitive": true
+    },
     "luck": {},
     "mapclimate": {},
     "mercenary_company": {
@@ -2085,6 +2111,7 @@
       }
     },
     "trade_node": {
+      "case_sensitive": true,
       "impl": {
         "Localised": {
           "name": {
@@ -2092,7 +2119,8 @@
             "required": true
           }
         }
-      }
+      },
+      "resolution": "first"
     },
     "trade_node_name": {
       "impl": {
@@ -2154,6 +2182,7 @@
     },
     "units_display": {},
     "variable": {
+      "case_sensitive": true,
       "open": true
     },
     "war_history": {},

@@ -7,11 +7,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- EU4 1.37.5 rules cover 95 additional triggers, effects, modifiers and object fields.
+  Rule hovers explain scope selection and other behaviors that affect script results.
+- The editor recognizes EU4 interface files and static Lua defines, and reports load-order
+  and resource resolution issues across game and mod files.
+
 ### Changed
 
 - Event and mission previews now share typography settings. Set
   `paradoxcode.preview.fontFamilies` to choose fonts or enable `paradoxcode.preview.gameFonts`
   to use EU4 bitmap fonts.
+
+### Fixed
+
+- EU4 diagnostics now handle province-scoped saved names, repeated conditions and chance
+  modifiers, and empty arguments forwarded to `always`. Scripted arguments inherit the
+  severity of the rule that consumes them.
 
 ## [0.6.2] - 2026-12-04
 

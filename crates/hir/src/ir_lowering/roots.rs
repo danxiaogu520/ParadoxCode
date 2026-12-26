@@ -503,7 +503,7 @@ mod tests {
         let definition = crate::lower_shared_with_ir(
             Arc::new(parser::parse(
                 parser::FileFormat::Script,
-                "cycle={cycle={}}",
+                "cycle={cycle={ARG=$ARG$}}",
             )),
             &LogicalPath::parse("common/scripted_effects/cycle.txt").unwrap(),
             &rules,

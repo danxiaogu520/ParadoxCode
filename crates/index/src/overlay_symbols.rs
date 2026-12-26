@@ -5,6 +5,9 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct OverlaySymbols {
+    exact: FxHashSet<String>,
+    paths: FxHashSet<text::LogicalPath>,
+    first: FxHashMap<(String, String), (usize, text::TextRange)>,
     members: FxHashMap<String, FxHashSet<String>>,
     subtypes: FxHashMap<(String, String), FxHashSet<String>>,
     templates: FxHashMap<(String, String), Arc<rules::template::Template>>,
@@ -12,18 +15,55 @@ pub struct OverlaySymbols {
 }
 
 impl OverlaySymbols {
-    pub fn new(overlays: &[Arc<HirFile>]) -> Self {
+    fn name(&self, kind: &str, name: &str) -> String {
+        if self.exact.contains(kind) {
+            name.to_owned()
+        } else {
+            name.to_ascii_lowercase()
+        }
+    }
+
+    pub fn new(ir: &rules::ir::RulesIr, overlays: &[Arc<HirFile>]) -> Self {
         let mut result = Self::default();
+        result.exact.extend(
+            ir.types
+                .iter()
+                .filter(|ty| ty.case_sensitive)
+                .map(|ty| ir.strings().resolve(ty.name).to_owned()),
+        );
         let mut counts = FxHashMap::<(String, String), usize>::default();
-        for hir in overlays {
+        let first_kinds = ir
+            .types
+            .iter()
+            .filter(|ty| ty.resolution == rules::ir::TypeResolution::First)
+            .map(|ty| ir.strings.resolve(ty.name))
+            .collect::<FxHashSet<_>>();
+        for (i, hir) in overlays.iter().enumerate() {
+            if let Some(path) = hir.logical_path() {
+                result.paths.insert(path.clone());
+            }
             for definition in hir.definitions() {
                 let kind = definition.kind.to_ascii_lowercase();
-                let name = definition.name.to_ascii_lowercase();
+                let name = result.name(&kind, &definition.name);
                 result
                     .members
                     .entry(kind.clone())
                     .or_default()
                     .insert(name.clone());
+                if first_kinds.contains(kind.as_str()) {
+                    let entry = result
+                        .first
+                        .entry((kind.clone(), name.clone()))
+                        .or_insert((i, definition.range));
+                    if (vfs::ListingPath::new(hir.logical_path()), definition.range)
+                        < (
+                            vfs::ListingPath::new(overlays[entry.0].logical_path()),
+                            entry.1,
+                        )
+                    {
+                        *entry = (i, definition.range);
+                    }
+                }
                 *counts.entry((kind.clone(), name)).or_default() += 1;
                 if definition.name.contains('$') {
                     result
@@ -38,7 +78,7 @@ impl OverlaySymbols {
                     .subtypes
                     .entry((
                         attributes.kind.to_ascii_lowercase(),
-                        attributes.name.to_ascii_lowercase(),
+                        result.name(&attributes.kind, &attributes.name),
                     ))
                     .or_default()
                     .extend(
@@ -53,7 +93,7 @@ impl OverlaySymbols {
             for definition in hir.definitions() {
                 let key = (
                     definition.kind.to_ascii_lowercase(),
-                    definition.name.to_ascii_lowercase(),
+                    result.name(&definition.kind, &definition.name),
                 );
                 if counts.get(&key) == Some(&1)
                     && let Some(template) =
@@ -66,14 +106,23 @@ impl OverlaySymbols {
         result
     }
 
+    pub(crate) fn supplies(&self, path: &text::LogicalPath) -> bool {
+        self.paths.contains(path)
+    }
+    pub(crate) fn registration(&self, kind: &str, name: &str) -> Option<(usize, text::TextRange)> {
+        self.first
+            .get(&(kind.to_ascii_lowercase(), self.name(kind, name)))
+            .copied()
+    }
+
     pub fn member(&self, kind: &str, name: &str) -> bool {
         self.members
             .get(&kind.to_ascii_lowercase())
-            .is_some_and(|names| names.contains(&name.to_ascii_lowercase()))
+            .is_some_and(|names| names.contains(&self.name(kind, name)))
     }
     pub fn subtype(&self, kind: &str, name: &str, subtype: &str) -> bool {
         self.subtypes
-            .get(&(kind.to_ascii_lowercase(), name.to_ascii_lowercase()))
+            .get(&(kind.to_ascii_lowercase(), self.name(kind, name)))
             .is_some_and(|names| names.contains(&subtype.to_ascii_lowercase()))
     }
     /// Outer None permits an index lookup. Some(None) denotes an overriding
@@ -85,7 +134,7 @@ impl OverlaySymbols {
     ) -> Option<Option<Arc<rules::template::Template>>> {
         self.member(kind, name).then(|| {
             self.templates
-                .get(&(kind.to_ascii_lowercase(), name.to_ascii_lowercase()))
+                .get(&(kind.to_ascii_lowercase(), self.name(kind, name)))
                 .cloned()
         })
     }

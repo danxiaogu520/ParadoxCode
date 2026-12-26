@@ -46,7 +46,8 @@
         }
       },
       "include": [
-        "keys__modifier"
+        "keys__modifier",
+        "modifier_religion_flags"
       ],
       "patterns": [
         {
