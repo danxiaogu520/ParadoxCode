@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The GitHub project and VS Code extension now share a compass and braces logo.
 - Platform-specific VS Code packages include the matching language server for Windows x64,
   Linux x64 and ARM64, and macOS Intel and Apple Silicon. They start without a separate
   GitHub download. The universal VSIX retains checksum-verified downloads as a fallback.
