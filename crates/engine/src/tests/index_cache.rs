@@ -1017,9 +1017,15 @@ fn persistent_vanilla_cache_round_trips_and_is_never_rescanned() {
 }
 
 #[test]
-fn vanilla_cache_previews_retain_only_preferred_languages() {
+fn vanilla_cache_retains_the_preview_language_and_command_names() {
     let root = temp_root("preview-retention");
     let vanilla = root.join("vanilla");
+    fs::create_dir_all(vanilla.join("common/estates")).unwrap();
+    fs::write(
+        vanilla.join("common/estates/council.txt"),
+        "estate_council = { icon = 1 }",
+    )
+    .unwrap();
     fs::create_dir_all(vanilla.join("localisation")).expect("fixture directory");
     fs::write(
         vanilla.join("localisation/test_l_english.yml"),
@@ -1028,7 +1034,7 @@ fn vanilla_cache_previews_retain_only_preferred_languages() {
     .expect("English localisation");
     fs::write(
         vanilla.join("localisation/test_l_french.yml"),
-        "l_french:\nfrench_key:0 \"Texte francais\"\n",
+        "l_french:\nfrench_key:0 \"Texte francais\"\n estate_council:0 \"Conseil\"\n",
     )
     .expect("French localisation");
     fs::write(
@@ -1095,6 +1101,29 @@ fn vanilla_cache_previews_retain_only_preferred_languages() {
             .is_some(),
         "dropping a preview must not drop the indexed definition"
     );
+
+    assert!(preview_is_present(&default_preferences, "estate_council"));
+
+    // Production starts from a language-filtered SQL query with raw shards.
+    let path = root.join("cache/vanilla.pdcindex");
+    let snapshot = builder.snapshot();
+    IndexCache::from_snapshot(&snapshot)
+        .unwrap()
+        .save(&path)
+        .unwrap();
+    let lazy = IndexCache::load_cancellable_for_install_with_progress(
+        &path,
+        &WorkspaceScanToken::new(),
+        None,
+        Some(snapshot.rules()),
+        &[],
+    )
+    .unwrap();
+    let mut host = eu4_host();
+    host.install_index_cache(lazy).unwrap();
+    let installed = host.snapshot();
+    assert!(preview_is_present(&installed, "estate_council"));
+    assert!(!preview_is_present(&installed, "french_key"));
 
     let french_preferences = install(vec!["french".to_owned()]);
     assert!(

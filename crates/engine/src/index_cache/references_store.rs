@@ -80,6 +80,76 @@ impl ReferenceIndexStore {
         })
     }
 
+    // A hover reads only the requested definition and its translations. Avoid
+    // mixing an old semantic snapshot with a replaced or removed cache.
+    fn preview_connection(&self) -> Option<rusqlite::Connection> {
+        if cache_stamp(&self.path)? != self.attached_stamp? {
+            return None;
+        }
+        rusqlite::Connection::open_with_flags(
+            &self.path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .ok()
+    }
+
+    pub(crate) fn localisation_references(
+        &self,
+        file: SourceFileId,
+        range: text::TextRange,
+        limit: usize,
+    ) -> Option<Vec<(String, text::TextRange)>> {
+        let connection = self.preview_connection()?;
+        let mut statement = connection
+            .prepare(
+                "SELECT name, range_start, range_end FROM symbol_references
+             WHERE file_id = ? AND kind = 'localisation'
+               AND range_start >= ? AND range_end <= ?
+             ORDER BY range_start, range_end LIMIT ?",
+            )
+            .ok()?;
+        let rows = statement
+            .query_map(
+                rusqlite::params![
+                    super::codec::encode_file_id(file),
+                    range.start(),
+                    range.end(),
+                    i64::try_from(limit).ok()?
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .ok()?;
+        rows.map(|row| {
+            let (name, start, end) = row.ok()?;
+            Some((name, super::codec::decode_range(start, end).ok()?))
+        })
+        .collect()
+    }
+
+    pub(crate) fn localisation_preview(
+        &self,
+        file: SourceFileId,
+        range: text::TextRange,
+    ) -> Option<vfs::LocalisationPreview> {
+        self.preview_connection()?
+            .query_row(
+                "SELECT language, value FROM localisation_previews
+             WHERE file_id = ? AND range_start = ? AND range_end = ?",
+                rusqlite::params![
+                    super::codec::encode_file_id(file),
+                    range.start(),
+                    range.end()
+                ],
+                |row| {
+                    Ok(vfs::LocalisationPreview {
+                        language: row.get(0)?,
+                        value: row.get(1)?,
+                    })
+                },
+            )
+            .ok()
+    }
+
     /// All references for one `(kind, name)` pair, case-insensitive, each
     /// paired with its referencing file id (the row carries it; materialized
     /// references derive it from the owning shard instead).

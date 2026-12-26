@@ -1029,6 +1029,17 @@
           },
           "markdownDescription": "%configuration.diagnostics.severityOverrides.description%"
         },
+        "paradoxcode.localisation.gameColours": {
+          "type": "string",
+          "enum": [
+            "adaptive",
+            "game",
+            "off"
+          ],
+          "default": "adaptive",
+          "scope": "resource",
+          "markdownDescription": "%configuration.localisation.gameColours.description%"
+        },
         "paradoxcode.localisation.preferredLanguages": {
           "type": "array",
           "items": {
@@ -1193,7 +1204,9 @@
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "4.1.1",
     "mocha": "^12.0.1",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   },
   "files": [
     "out/**",

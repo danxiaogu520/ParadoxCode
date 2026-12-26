@@ -1305,7 +1305,7 @@ fn semantic_rules_drive_value_completion_and_hover() {
 }
 
 #[test]
-fn localisation_documents_produce_no_completion_items() {
+fn localisation_prose_headers_and_keys_stay_quiet() {
     let mut host = eu4_host(game::eu4::bootstrap_rules());
     let id = DocumentId::new("file:///tmp/localisation/test.yml");
     let text = "l_english:\nfoo_name:0 \"中文正文 [ROOT.Get]\"\nbar:0 \"\"\nfo";
@@ -1314,7 +1314,6 @@ fn localisation_documents_produce_no_completion_items() {
     let positions = [
         "l_english:".len(),
         text.find("正文").expect("prose") + "正文".len(),
-        text.find("Get").expect("command") + "Get".len(),
         text.len(),
     ];
     for position in positions {

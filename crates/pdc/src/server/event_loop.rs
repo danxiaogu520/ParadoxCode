@@ -150,6 +150,9 @@ impl LspServer {
                     &event_sender,
                     &mut in_flight,
                     self.state == ServerState::ShuttingDown,
+                    in_flight_scan.is_some()
+                        || in_flight_index.is_some()
+                        || in_flight_dependency.is_some(),
                     &mut output,
                 )?;
                 let mut background_busy = !self.pending_parses.is_empty()
@@ -577,6 +580,7 @@ impl LspServer {
                                 &event_sender,
                                 &mut in_flight,
                                 true,
+                                false,
                                 &mut output,
                             )?;
                         }
@@ -704,6 +708,7 @@ impl LspServer {
                         if let Some(prepared) = result.prepared
                             && self.host.commit_prepared_document(prepared)
                         {
+                            self.refresh_localisation_dependents(&result.id);
                             self.schedule_diagnostics_for_document(
                                 result.id,
                                 result.version,

@@ -357,7 +357,10 @@ pub(crate) fn workspace_member_names_cached(
             snapshot
                 .documents()
                 .values()
-                .filter(|document| document.source() == DocumentSource::Overlay)
+                .filter(|document| {
+                    document.source() == DocumentSource::Overlay
+                        && snapshot.source_is_effective(Some(document.id()), None)
+                })
                 .filter_map(|document| document.hir())
                 .flat_map(|hir| hir.definitions())
                 .filter(|definition| {
@@ -432,6 +435,9 @@ fn effective_workspace_member_names_uncached(
         if !completion_overlay_allowed(snapshot) {
             break;
         }
+        if !snapshot.source_is_effective(Some(document.id()), None) {
+            continue;
+        }
         let Some(hir) = document.hir_handle() else {
             continue;
         };
@@ -446,8 +452,17 @@ fn effective_workspace_member_names_uncached(
                 .map(|definition| definition.name.to_string()),
         );
     }
-    names.sort_by(|left, right| ascii_case_cmp(left, right));
-    names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+    if snapshot
+        .ir()
+        .type_by_name(type_name)
+        .is_some_and(|ty| snapshot.ir().type_info(ty).case_sensitive)
+    {
+        names.sort_by(|left, right| ascii_case_cmp(left, right).then_with(|| left.cmp(right)));
+        names.dedup();
+    } else {
+        names.sort_by(|left, right| ascii_case_cmp(left, right));
+        names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+    }
     names
 }
 

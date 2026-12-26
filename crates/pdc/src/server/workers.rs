@@ -1557,6 +1557,50 @@ impl LspServer {
         }
     }
 
+    /// Scripted commands and translated object names can change while the referring
+    /// document stays at the same version. Include removal of the last provider.
+    pub(super) fn refresh_localisation_dependents(&mut self, changed: &DocumentId) {
+        let snapshot = self.host.snapshot();
+        let scripted = snapshot
+            .game_profile()
+            .is_scripted_localisation_path(changed.as_str());
+        let families = snapshot.rules().localisation_name_kinds();
+        let was_source = self.localisation_name_sources.remove(changed);
+        let defines_names = !families.is_empty()
+            && snapshot
+                .document(changed)
+                .and_then(|doc| doc.hir())
+                .is_some_and(|hir| {
+                    hir.localisation_entries().is_empty()
+                        && hir
+                            .definitions()
+                            .iter()
+                            .any(|d| families.iter().any(|family| family.as_ref() == &*d.kind))
+                });
+        if defines_names {
+            self.localisation_name_sources.insert(changed.clone());
+        }
+        let translation = changed.as_str().rsplit_once('.').is_some_and(|(_, ext)| {
+            ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml")
+        });
+        if !scripted && !defines_names && !was_source && !translation {
+            return;
+        }
+        for (id, doc) in snapshot.documents() {
+            if id != changed
+                && let Some(version) = doc.version()
+                && let Some(hir) = doc.hir()
+                && !hir.localisation_entries().is_empty()
+                && hir.references().iter().any(|r| {
+                    &*r.kind == "defined_text"
+                        && (scripted || (r.name.starts_with("Get") && r.name.ends_with("Name")))
+                })
+            {
+                self.schedule_diagnostics_for_document(id.clone(), version, DIAGNOSTIC_DEBOUNCE);
+            }
+        }
+    }
+
     pub(super) fn schedule_diagnostics(&mut self, uri: &str, delay: Duration) {
         let id = DocumentId::new(uri);
         let version = self
@@ -1645,6 +1689,7 @@ impl LspServer {
         event_sender: &mpsc::Sender<TransportEvent>,
         in_flight: &mut BTreeMap<DocumentId, InFlightDiagnostics>,
         force: bool,
+        indexing: bool,
         output: &mut W,
     ) -> Result<(), LspError> {
         let now = Instant::now();
@@ -1669,7 +1714,16 @@ impl LspServer {
             let snapshot = self.host.snapshot();
             let sender = event_sender.clone();
             let cancellation = CancellationToken::new();
-            let ignored_diagnostic_codes = Arc::clone(&self.ignored_diagnostic_codes);
+            let mut ignored_diagnostic_codes = Arc::clone(&self.ignored_diagnostic_codes);
+            // The initial scan and cache commits requeue open overlays. Avoid flashing a
+            // missing-command warning for every yet-to-be-indexed defined_text.
+            if indexing {
+                Arc::make_mut(&mut ignored_diagnostic_codes).insert(
+                    ide::DiagnosticCode::UnknownLocalisationCommand
+                        .as_str()
+                        .to_owned(),
+                );
+            }
             let diagnostic_severity_overrides = Arc::clone(&self.diagnostic_severity_overrides);
             in_flight.insert(
                 id.clone(),

@@ -6,12 +6,14 @@
 //! ordinary `defined_text` symbol family; this module adds the snapshot query and the editor
 //! behaviour that consumes it.
 
+pub(crate) mod branches;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use engine::{AnalysisSnapshot, DocumentSource, SourceFileId};
 use parser::{CstKind, CstNode, FileFormat};
-use text::{TextRange, TextSize};
+use text::TextRange;
 
 use crate::resolution::{
     ResolutionDefinition, effective_localisation_candidate, localisation_language,
@@ -48,7 +50,7 @@ pub fn scripted_localisation_names_with_cancellation(
         .map(|names| names.as_ref().clone())
 }
 
-fn scripted_localisation_names_cached_with_cancellation(
+pub(crate) fn scripted_localisation_names_cached_with_cancellation(
     snapshot: &AnalysisSnapshot,
     cancellation: &CancellationToken,
 ) -> Result<Arc<Vec<String>>, Cancelled> {
@@ -96,7 +98,9 @@ fn scripted_localisation_names_cached_with_cancellation(
         if index & 31 == 0 {
             cancellation.checkpoint()?;
         }
-        if document.source() != DocumentSource::Overlay {
+        if document.source() != DocumentSource::Overlay
+            || !snapshot.source_is_effective(Some(document.id()), None)
+        {
             continue;
         }
         let Some(input) = input_for_document(snapshot, document.id()) else {
@@ -122,11 +126,17 @@ fn scripted_localisation_names_cached_with_cancellation(
     }
 
     names.sort_by(|left, right| {
-        left.to_ascii_lowercase()
-            .cmp(&right.to_ascii_lowercase())
-            .then_with(|| left.cmp(right))
+        crate::support::ascii_case_cmp(left, right).then_with(|| left.cmp(right))
     });
-    names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+    if snapshot
+        .ir()
+        .type_by_name("defined_text")
+        .is_some_and(|id| snapshot.ir().type_info(id).case_sensitive)
+    {
+        names.dedup();
+    } else {
+        names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+    }
     let names = Arc::new(names);
     snapshot.query_cache().insert(
         revision,
@@ -289,42 +299,6 @@ pub fn localisation_search_page_with_cancellation(
     Ok(LocalisationSearchResult { hits, truncated })
 }
 
-/// The `$NAME$` fragment at a position inside a localisation value. The inner
-/// text is either a nested localisation key reference or a placeholder the
-/// displaying context binds (`$WHO$`, `$VAL$` — vanilla binds these in the
-/// engine, not in script). Returns the full fragment including both `$`
-/// delimiters and the inner name; `$$` escapes and fragment bodies with
-/// whitespace or command syntax are rejected.
-pub(crate) fn localisation_key_reference_fragment(
-    input: &ParsedInput,
-    position: TextSize,
-) -> Option<(TextRange, String)> {
-    if input.format != FileFormat::Localisation {
-        return None;
-    }
-    let offset = usize::try_from(position).ok()?.min(input.source.len());
-    if !input.source.is_char_boundary(offset) {
-        return None;
-    }
-    let open = input.source[..offset].rfind('$')?;
-    if input.source[open + 1..offset].contains('$') {
-        return None;
-    }
-    let close = offset + input.source[offset..].find('$')?;
-    let name = input.source.get(open + 1..close)?;
-    if name.is_empty() || name.len() > 128 {
-        return None;
-    }
-    if !name
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '.')
-    {
-        return None;
-    }
-    let range = TextRange::new(u32::try_from(open).ok()?, u32::try_from(close + 1).ok()?)?;
-    Some((range, name.to_owned()))
-}
-
 fn stored_preview<'a>(
     snapshot: &'a AnalysisSnapshot,
     definition: &ResolutionDefinition,
@@ -355,13 +329,27 @@ pub(crate) fn localisation_header(
         return preview.language.clone();
     }
     let location = &definition.location;
-    let (key, parsed) = if let Some(id) = location.document.as_ref() {
+    header_at(
+        snapshot,
+        location.document.as_ref(),
+        location.file,
+        location.range.start(),
+    )
+}
+
+pub(crate) fn header_at(
+    snapshot: &AnalysisSnapshot,
+    document: Option<&engine::DocumentId>,
+    file: Option<SourceFileId>,
+    position: u32,
+) -> Option<String> {
+    let (key, parsed) = if let Some(id) = document {
         (
             format!("loc-headers:document:{}", id.as_str()),
             snapshot.document(id)?.parsed()?,
         )
     } else {
-        let file = location.file?;
+        let file = file?;
         (
             format!("loc-headers:file:{}", file.get()),
             snapshot.file_state(file)?.parsed()?,
@@ -397,7 +385,7 @@ pub(crate) fn localisation_header(
             );
             headers
         });
-    let end = headers.partition_point(|(start, _)| *start <= location.range.start());
+    let end = headers.partition_point(|(start, _)| *start <= position);
     headers[..end].last().map(|(_, header)| header.clone())
 }
 

@@ -564,7 +564,7 @@ fn load_index(
         connection,
         &shards,
         &localisation_ranges,
-        rules.is_some(),
+        rules,
         preferred_localisation_languages,
     )?;
     drop(localisation_ranges);
@@ -857,9 +857,10 @@ fn load_localisation_previews(
     connection: &Connection,
     shards: &BTreeMap<SourceFileId, Arc<FileIndexShard>>,
     localisation_ranges: &FxHashSet<(SourceFileId, TextRange)>,
-    lazy_mode: bool,
+    rules: Option<&rules::RuleSet>,
     preferred_localisation_languages: &[String],
 ) -> Result<LocalisationPreviewMap, IndexCacheError> {
+    let lazy_mode = rules.is_some();
     // In lazy mode the target-language filter the install would apply anyway
     // moves into SQL, so every other language's rows (EU4 vanilla stores four
     // languages) are never read — only the first configured preference loads,
@@ -932,11 +933,48 @@ fn load_localisation_previews(
             .push((range, LocalisationPreview { language, value }));
         rows_loaded = rows_loaded.saturating_add(1);
     }
-    let previews = LocalisationPreviewMap::from_grouped(grouped);
+    let mut previews = LocalisationPreviewMap::from_grouped(grouped);
     if previews.len() != rows_loaded {
         return Err(IndexCacheError::InvalidData(
             "duplicate localisation preview".to_owned(),
         ));
+    }
+    // The primary key allows a few exact lookups for translated commands without
+    // loading all the other languages into a single-language preview cache.
+    if let Some(rules) = rules {
+        let mut lookup = connection.prepare(
+            "SELECT language, value FROM localisation_previews
+             WHERE file_id = ?1 AND range_start = ?2 AND range_end = ?3",
+        )?;
+        let mut extra = Vec::new();
+        for (file, range) in super::command_name_ranges(shards, rules) {
+            let key = (file, range);
+            if previews.get(key).is_some() {
+                continue;
+            }
+            let params = rusqlite::params![
+                super::codec::encode_file_id(file),
+                range.start(),
+                range.end()
+            ];
+            if let Some(preview) = lookup
+                .query_row(params, |row| {
+                    Ok(LocalisationPreview {
+                        language: row.get(0)?,
+                        value: row.get(1)?,
+                    })
+                })
+                .optional()?
+            {
+                if preview.value.is_empty() {
+                    return Err(IndexCacheError::InvalidData(
+                        "localisation preview value is empty".to_owned(),
+                    ));
+                }
+                extra.push((key, preview));
+            }
+        }
+        previews.extend(extra);
     }
     Ok(previews)
 }

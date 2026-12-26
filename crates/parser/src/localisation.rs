@@ -232,36 +232,35 @@ impl<'source> Parser<'source> {
     }
 
     fn parse_quoted(&mut self, start: usize, line_end: usize) -> (u32, Option<u32>) {
+        // The game searches backwards for the closing quote. Translations
+        // often include unescaped quotes around a title in the middle of a
+        // sentence. Keep the last quote, stopping at an explicit trailing
+        // comment so quotes within editor notes never become executable text.
+        let bytes = self.source.as_bytes();
         let mut position = start + 1;
-        let mut closed = false;
+        let mut closing = None;
         while position < line_end {
-            let byte = self.source.as_bytes()[position];
-            if byte == b'"' {
-                position += 1;
-                closed = true;
-                break;
-            }
-            if byte == b'\\' {
-                position += 1;
-                if position < line_end {
-                    position += self.source[position..]
-                        .chars()
-                        .next()
-                        .map_or(1, char::len_utf8);
+            match bytes[position] {
+                b'\\' => position += 2,
+                b'"' => {
+                    position += 1;
+                    closing = Some(position);
+                    if self.source[position..line_end]
+                        .trim_start_matches([' ', '\t'])
+                        .starts_with('#')
+                    {
+                        break;
+                    }
                 }
-            } else {
-                position += self.source[position..]
-                    .chars()
-                    .next()
-                    .map_or(1, char::len_utf8);
+                _ => position += 1,
             }
         }
-        let end = position;
+        let end = closing.unwrap_or(line_end);
         self.tokens.push(SyntaxToken::new(
             TokenKind::Quoted,
             super::range(start, end),
         ));
-        if !closed {
+        if closing.is_none() {
             self.error(
                 SyntaxErrorKind::UnterminatedLocalisationString,
                 start,
@@ -269,7 +268,7 @@ impl<'source> Parser<'source> {
                 "localisation string is missing `\"`",
             );
         }
-        let comment = closed.then(|| self.inline_comment(end, line_end)).flatten();
+        let comment = closing.and_then(|end| self.inline_comment(end, line_end));
         (
             self.node(CstKind::LocalisationString, start, end, 0),
             comment,

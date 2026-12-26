@@ -272,6 +272,23 @@ Encoding management for localisation YML. TXT files support selection conversion
 }
 ```
 
+### `paradoxcode.localisation.gameColours`
+
+Colour text between § codes in localisation values. `adaptive` adjusts the EU4 palette for light and dark themes and respects high contrast. `game` uses the original global colours. `off` keeps theme syntax colours.
+
+```json
+{
+  "default": "adaptive",
+  "enum": [
+    "adaptive",
+    "game",
+    "off"
+  ],
+  "scope": "resource",
+  "type": "string"
+}
+```
+
 ### `paradoxcode.localisation.preferredLanguages`
 
 Localisation language preference. The first entry is the target language: hover previews, mission titles, and localisation search show only its texts, and the Vanilla cache retains only it (english by default). English remains the navigation fallback; later entries are ignored.

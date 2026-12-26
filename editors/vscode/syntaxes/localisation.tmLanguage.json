@@ -25,7 +25,7 @@
       "patterns": [
         {
           "name": "entity.name.type.localisation",
-          "match": "^\\s*\\uFEFF?l_[A-Za-z0-9_]+(?=\\s*:)"
+          "match": "^\uFEFF?[ \\t]*l_[A-Za-z0-9_]+(?=[ \\t]*:[ \\t]*$)"
         }
       ]
     },
@@ -33,7 +33,7 @@
       "patterns": [
         {
           "name": "variable.other.property.localisation",
-          "match": "^\\s*[A-Za-z_][A-Za-z0-9_.-]*(?=\\s*(?::\\s*\\d+)?\\s+\\\")"
+          "match": "^\uFEFF?[ \\t]*[A-Za-z0-9_.$-]+(?=[ \\t]*:|[ \\t]+\")"
         }
       ]
     },
@@ -53,26 +53,29 @@
     "string": {
       "name": "string.quoted.double.localisation",
       "begin": "\"",
-      "end": "\"",
+      "end": "\"(?=[ \\t]*#|[^\"\\r\\n]*$)|$",
       "patterns": [
-        { "name": "variable.parameter.localisation", "match": "\\$[A-Za-z_][A-Za-z0-9_.-]*\\$" },
-        { "name": "markup.other.attribute.localisation", "match": "§[A-Za-z0-9]" },
+        { "include": "#parameter" },
+        { "include": "#tag" },
+        { "name": "constant.character.escape.localisation", "match": "\\[\\[" },
+        { "include": "#scope" },
         { "name": "constant.character.escape.localisation", "match": "\\\\." }
       ]
     },
     "parameter": {
       "patterns": [
-        { "name": "variable.parameter.localisation", "match": "\\$[A-Za-z_][A-Za-z0-9_.-]*\\$" }
+        { "name": "variable.parameter.localisation", "match": "\\$[A-Za-z0-9_.-]+(?:\\|[A-Za-z0-9+%=.-]+)?\\$" }
       ]
     },
     "tag": {
       "patterns": [
-        { "name": "markup.other.attribute.localisation", "match": "§[A-Za-z0-9]" }
+        { "name": "markup.other.attribute.localisation", "match": "§[A-Za-z0-9!]" },
+        { "name": "variable.other.country.localisation", "match": "(?:(?<![A-Za-z0-9])|(?<=§[A-Za-z0-9!]))@[A-Z0-9]{3}(?![A-Za-z0-9_])" }
       ]
     },
     "scope": {
       "patterns": [
-        { "name": "variable.language.scope.localisation", "match": "\\[[^\\]\\r\\n]+\\]" }
+        { "name": "variable.language.scope.localisation", "match": "\\[(?!\\[)[\\p{L}0-9_@.:-]+\\]" }
       ]
     },
     "bare": {

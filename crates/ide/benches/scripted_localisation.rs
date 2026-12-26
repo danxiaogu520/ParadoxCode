@@ -3,7 +3,7 @@
 //! The fixture deliberately contains many ordinary script definitions and only a small
 //! scripted-localisation subtree.  The cold query therefore makes the path-partitioning
 //! optimization visible, while the warm query exercises the snapshot cache used by editor
-//! diagnostics. Completion in localisation prose exercises the intentional empty-result path.
+//! diagnostics. Completion inside a scope chain exercises a prefix window over the same names.
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -53,7 +53,7 @@ fn main() {
         let body = (0..NAMES_PER_FILE)
             .map(|name_index| {
                 format!(
-                    "defined_text = {{ name = Scripted.{file_index:02}.{name_index:03} text = yes }}"
+                    "defined_text = {{ name = Scripted_{file_index:02}_{name_index:03} text = yes }}"
                 )
             })
             .collect::<Vec<_>>()
@@ -86,7 +86,7 @@ fn main() {
     });
 
     let document = DocumentId::new("file:///bench/localisation/scripted.yml");
-    let text = "l_english:\nentry: \"[ROOT.Scripted.00.000] [ROOT.MissingScripted]\"\n";
+    let text = "l_english:\nentry: \"[ROOT.Scripted_00_000] [ROOT.MissingScripted]\"\n";
     host.open_document(
         document.clone(),
         1,
@@ -98,7 +98,7 @@ fn main() {
     let diagnostics_elapsed = timed(|| {
         black_box(diagnostics(&snapshot, &document));
     });
-    let completion_position = u32::try_from(text.find("Scripted.00.000").expect("command") + 13)
+    let completion_position = u32::try_from(text.find("Scripted_00_000").expect("command") + 12)
         .expect("bounded position");
     let completion_elapsed = measured(20, || {
         black_box(complete(&snapshot, &document, completion_position));
@@ -106,7 +106,8 @@ fn main() {
     assert!(
         complete(&snapshot, &document, completion_position)
             .items
-            .is_empty()
+            .iter()
+            .any(|item| item.label == "Scripted_00_000")
     );
 
     println!(
@@ -122,7 +123,7 @@ fn main() {
         names_warm.as_secs_f64() * 1_000.0 / 20.0
     );
     println!(
-        "localisation diagnostics: {:.6} ms\nlocalisation completion (intentional empty): {:.6} ms",
+        "localisation diagnostics: {:.6} ms\nlocalisation command completion: {:.6} ms",
         diagnostics_elapsed.as_secs_f64() * 1_000.0,
         completion_elapsed.as_secs_f64() * 1_000.0 / 20.0
     );

@@ -310,7 +310,7 @@ pub(crate) fn prepare_initialize_candidate(
                 },
             )),
             completion_provider: Some(CompletionOptions {
-                trigger_characters: Some(vec!["=".to_owned(), " ".to_owned(), ":".to_owned()]),
+                trigger_characters: Some(["=", " ", ":", "[", ".", "$", "§", "@"].map(str::to_owned).to_vec()),
                 resolve_provider: Some(true),
                 ..CompletionOptions::default()
             }),

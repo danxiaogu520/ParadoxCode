@@ -90,24 +90,37 @@ pub(crate) fn semantic_data_with_cancellation(
     input: &ParsedInput,
     cancellation: &CancellationToken,
 ) -> Result<SemanticFile, Cancelled> {
+    shared_semantic_data(snapshot, input, cancellation).map(Arc::unwrap_or_clone)
+}
+
+fn shared_semantic_data(
+    snapshot: &AnalysisSnapshot,
+    input: &ParsedInput,
+    cancellation: &CancellationToken,
+) -> Result<Arc<SemanticFile>, Cancelled> {
     cancellation.checkpoint()?;
     // Overlay documents are re-extracted by every query (diagnostics, hover, completion,
     // navigation). The result only depends on the immutable snapshot, so cache it per
     // (revision, document) and share it across all worker threads observing that revision.
     let Some(document) = input.document.as_ref() else {
-        return semantic_data_with_cancellation_uncached(snapshot, input, cancellation);
+        return semantic_data_with_cancellation_uncached(snapshot, input, cancellation)
+            .map(Arc::new);
     };
     let revision = snapshot.revision();
     let key = document.as_str();
     if let Some(cached) = snapshot.query_cache().get::<SemanticFile>(revision, key) {
-        return Ok((*cached).clone());
+        return Ok(cached);
     }
-    let data = semantic_data_with_cancellation_uncached(snapshot, input, cancellation)?;
+    let data = Arc::new(semantic_data_with_cancellation_uncached(
+        snapshot,
+        input,
+        cancellation,
+    )?);
     snapshot.query_cache().insert(
         revision,
         engine::CacheDomain::Documents,
         key.to_owned(),
-        Arc::new(data.clone()),
+        Arc::clone(&data),
     );
     Ok(data)
 }
@@ -153,8 +166,13 @@ fn semantic_data_with_cancellation_uncached(
         if !ir_reference_is_template(snapshot, hir, reference) {
             continue;
         }
+        let kind = if input.format == parser::FileFormat::Localisation {
+            crate::localisation_text::binding_kind(snapshot, &reference.kind, &reference.name)
+        } else {
+            &reference.kind
+        };
         data.references.push(ReferenceInternal {
-            kind: reference.kind.to_string(),
+            kind: kind.to_owned(),
             name: reference.name.clone(),
             range: reference.range,
             document: input.document.clone(),
@@ -615,7 +633,7 @@ pub(crate) fn symbol_candidates_for_hover(
     }
 }
 
-fn sorted_symbol_candidates(
+pub(crate) fn sorted_symbol_candidates(
     snapshot: &AnalysisSnapshot,
     kind: &str,
     name: &str,
@@ -638,15 +656,16 @@ fn sorted_symbol_candidates(
         let Some(input) = input_for_document(snapshot, document.id()) else {
             continue;
         };
-        for definition in semantic_data(snapshot, &input).definitions {
+        let data = shared_semantic_data(snapshot, &input, cancellation)?;
+        for definition in &data.definitions {
             cancellation.checkpoint()?;
             if definition.kind != kind || !same_symbol_name(snapshot, kind, &definition.name, name)
             {
                 continue;
             }
-            let priority = definition_priority(snapshot, &definition);
+            let priority = definition_priority(snapshot, definition);
             candidates.push(ResolutionDefinition {
-                location: definition.symbol.location,
+                location: definition.symbol.location.clone(),
                 selection_range: definition.symbol.selection_range,
                 priority,
             });
@@ -760,7 +779,10 @@ pub(crate) fn is_localisation_replace(path: Option<&LogicalPath>) -> bool {
 /// The ordinary lookup index sorts equal keys by value and lower_bound reads
 /// the first. Replacement entries then update the value in load order. Put
 /// the effective candidate last for navigation, search and previews alike.
-fn order_localisation(snapshot: &AnalysisSnapshot, candidates: &mut [ResolutionDefinition]) {
+pub(crate) fn order_localisation(
+    snapshot: &AnalysisSnapshot,
+    candidates: &mut [ResolutionDefinition],
+) {
     if candidates.len() < 2 {
         return;
     }
@@ -1057,8 +1079,18 @@ pub(crate) fn indexed_reference(
         .source_files()
         .get(&file_id)
         .map(|file| file.logical_path.clone());
+    let kind = if &*reference.kind == "event_target"
+        && path
+            .as_ref()
+            .and_then(|p| snapshot.rules().classify(p))
+            .is_some_and(|file| file.parser == rules::ParserKind::Localisation)
+    {
+        crate::localisation_text::binding_kind(snapshot, &reference.kind, &reference.name)
+    } else {
+        &reference.kind
+    };
     Some(ReferenceInternal {
-        kind: reference.kind.to_string(),
+        kind: kind.to_owned(),
         name: reference.name.to_string(),
         range: reference.range,
         document: None,

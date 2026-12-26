@@ -3,7 +3,46 @@
 use std::collections::BTreeMap;
 
 use super::IndexCacheError;
-use crate::{AnalysisSnapshot, LocalisationPreviewMap, ParsedSource};
+use crate::{AnalysisSnapshot, LocalisationPreviewMap, ParsedSource, SourceFileId};
+use index::FileIndexShard;
+use std::sync::Arc;
+use text::TextRange;
+
+/// Retain translations used by name commands. A fully materialised in-memory
+/// install also needs the output keys of scripted text. A lazy install has
+/// no such references here and looks them up on demand in the cache.
+pub(crate) fn command_name_ranges(
+    shards: &BTreeMap<SourceFileId, Arc<FileIndexShard>>,
+    rules: &rules::RuleSet,
+) -> Vec<(SourceFileId, TextRange)> {
+    let families = rules.localisation_name_kinds();
+    let definitions = || shards.values().flat_map(|shard| &shard.definitions);
+    let mut keys = definitions()
+        .filter(|d| families.iter().any(|f| f.as_ref() == d.kind.as_ref()))
+        .map(|d| d.name.as_ref())
+        .collect::<rustc_hash::FxHashSet<_>>();
+    for shard in shards.values().filter(|s| {
+        !s.references.is_empty()
+            && s.definitions
+                .iter()
+                .any(|d| d.kind.as_ref() == "defined_text")
+    }) {
+        keys.extend(
+            shard
+                .references
+                .iter()
+                .filter(|r| r.kind.as_ref() == "localisation")
+                .map(|r| r.name.as_ref()),
+        );
+    }
+    if keys.is_empty() {
+        return Vec::new();
+    }
+    definitions()
+        .filter(|d| d.kind.as_ref() == "localisation" && keys.contains(d.name.as_ref()))
+        .map(|d| (d.file_id, d.range))
+        .collect()
+}
 
 pub(super) fn collect_localisation_previews(
     snapshot: &AnalysisSnapshot,

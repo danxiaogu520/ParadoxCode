@@ -300,6 +300,7 @@ impl LspServer {
         let uri = params.text_document.uri.as_str().to_owned();
         let id = DocumentId::new(uri.clone());
         self.host.close_document(&id).map_err(document_error)?;
+        self.refresh_localisation_dependents(&id);
         self.invalidate_semantic_tokens(&uri);
         self.pending_parses.remove(&id);
         self.pending_diagnostics.remove(&id);

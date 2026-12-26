@@ -52,8 +52,9 @@ export function shouldTriggerFollowupCompletion(item: CompletionLike): boolean {
 }
 
 /** Adds the editor command used to request a follow-up completion list after insertion. */
-export function attachFollowupCompletionTrigger(item: CompletionLike, documentUri?: string): void {
-    if (!shouldTriggerFollowupCompletion(item) || item.command) {
+export function attachFollowupCompletionTrigger(item: CompletionLike, documentUri?: string, localisation = false): void {
+    const scope = localisation && completionText(item)?.endsWith('.');
+    if ((!scope && !shouldTriggerFollowupCompletion(item)) || item.command) {
         return;
     }
     item.command = {

@@ -22,6 +22,24 @@ pub(crate) fn hover_for_symbol(
     declaration: Option<ResolutionDefinition>,
     cancellation: &CancellationToken,
 ) -> Result<HoverModel, Cancelled> {
+    hover_for_symbol_in_language(
+        snapshot,
+        kind,
+        name,
+        declaration,
+        snapshot.localisation_preview_language(),
+        cancellation,
+    )
+}
+
+pub(super) fn hover_for_symbol_in_language(
+    snapshot: &AnalysisSnapshot,
+    kind: &str,
+    name: &str,
+    declaration: Option<ResolutionDefinition>,
+    language: &str,
+    cancellation: &CancellationToken,
+) -> Result<HoverModel, Cancelled> {
     let mut model = HoverModel::new(format!("### {} {}", kind, code_span(name)));
     if kind == "localisation" {
         let previews = localisation_previews_for_name(snapshot, name, cancellation)?;
@@ -55,7 +73,14 @@ pub(crate) fn hover_for_symbol(
         return Ok(model);
     };
 
-    let previews = symbol_localisation_preview(snapshot, kind, name, &definition, cancellation)?;
+    let (mut previews, truncated) = if kind == "defined_text" {
+        crate::localisation::branches::previews(snapshot, &definition, language, cancellation)?
+    } else {
+        (Vec::new(), false)
+    };
+    if previews.is_empty() {
+        previews = symbol_localisation_preview(snapshot, kind, name, &definition, cancellation)?;
+    }
     let location = definition_selection_location(&definition);
     if matches!(kind, "event" | "mission") {
         model.preview = Some(preview_target(
@@ -68,6 +93,9 @@ pub(crate) fn hover_for_symbol(
         )?);
     }
     model.push_localisation(&previews);
+    if truncated {
+        model.push_section("More branches are available in the script definition.".to_owned());
+    }
     if let Some(summary) = dynamic_definition_summary(snapshot, kind, name) {
         let mut signature = template_signature_hover(snapshot, &summary);
         if snapshot.ir().schemas.is_empty()

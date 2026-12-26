@@ -145,6 +145,10 @@ suite('ParadoxCode VS Code extension host', () => {
       arguments: [{ uri: 'file:///tmp/events/test.txt' }],
     });
 
+    const link = { insertText: 'Monarch.' };
+    attachFollowupCompletionTrigger(link, 'pdcloc:///tmp/localisation/test.yml', true);
+    assert.equal(link.command.command, FOLLOWUP_COMPLETION_TRIGGER_COMMAND);
+
     const block = { insertText: { value: 'country_event = {\n\t$0\n}' } };
     assert.equal(shouldTriggerFollowupCompletion(block), true);
     attachFollowupCompletionTrigger(block);
@@ -233,6 +237,97 @@ suite('ParadoxCode VS Code extension host', () => {
       fs.rmSync(path.join(root, 'missions'), { recursive: true, force: true });
     }
   });
+  test('decoded localisation exposes scoped completions, hover, diagnostics and definitions', async function () {
+    if (!process.env.PDC_COMPLETION_SERVER) this.skip();
+    const root = process.env.PDCLOC_HOST_WORKSPACE;
+    const script = path.join(root, 'customizable_localization', 'pdc_cards.txt');
+    const file = path.join(root, 'localisation', 'replace', 'pdc_cards_l_english.yml');
+    for (const f of [file, script]) fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(script, 'defined_text = { name = GetPdcCard text = { localisation_key = pdc_card } }');
+    const source = 'l_english:\r\n pdc_card:0 "Card"\r\n pdc_tip:0 "提示§O[From.GetPdcCard]§! [Root.Monarch.GetNmae] [Ro]"\r\n';
+    fs.writeFileSync(file, source);
+    const scriptDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(script));
+    const uri = vscode.Uri.file(file).with({ scheme: 'pdcloc' });
+    const doc = await vscode.workspace.openTextDocument(uri);
+    await vscode.window.showTextDocument(doc);
+    assert.equal(doc.languageId, 'localisation');
+    const at = marker => doc.positionAt(doc.getText().indexOf(marker) + marker.length);
+    const until = Date.now() + 15_000;
+    let item;
+    while (Date.now() < until) {
+      const list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, at('From.GetPdc'));
+      item = list?.items.find(i => i.label === 'GetPdcCard');
+      if (item && vscode.languages.getDiagnostics(uri).some(d => doc.getText(d.range) === 'GetNmae')) break;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    assert.ok(item, 'scripted localisation should be available in decoded views');
+    assert.equal(doc.getText(item.range.replacing ?? item.range), 'GetPdcCard');
+    assert.ok(vscode.languages.getDiagnostics(uri).some(d => doc.getText(d.range) === 'GetNmae'));
+    const scopeList = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, at('] [Ro'));
+    const rootScope = scopeList.items.find(i => i.label === 'Root' && i.insertText === 'Root.');
+    assert.equal(rootScope?.command?.command, 'paradoxcode.triggerCompletion');
+    const definitions = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', uri, at('From.GetPdc'));
+    assert.ok(definitions.some(d => (d.uri ?? d.targetUri).fsPath.endsWith('pdc_cards.txt')));
+    const hovers = await vscode.commands.executeCommand('vscode.executeHoverProvider', uri, at('Root.Mon'));
+    const markdown = hovers.flatMap(h => h.contents).map(c => c.value ?? '');
+    assert.ok(markdown.some(s => s.includes('Monarch')), JSON.stringify(markdown));
+    const waitForCallWarning = async expected => {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const found = vscode.languages.getDiagnostics(uri).some(d => doc.getText(d.range) === 'GetPdcCard');
+        if (found === expected) return;
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+      assert.fail('Script edits should refresh diagnostics of the unedited localisation document');
+    };
+    for (const [before, after] of [['GetPdcCard', 'GetPdcDeck'], ['GetPdcDeck', 'GetPdcCard']]) {
+      const edit = new vscode.WorkspaceEdit();
+      const start = scriptDoc.positionAt(scriptDoc.getText().indexOf(before));
+      edit.replace(scriptDoc.uri, new vscode.Range(start, start.translate(0, before.length)), after);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      await waitForCallWarning(after === 'GetPdcDeck');
+    }
+    if (scriptDoc.isDirty) await scriptDoc.save();
+    assert.equal(fs.readFileSync(file, 'utf8'), source, 'display features never change the backing file');
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  });
+
+  test('translated commands follow unsaved name changes in another decoded file', async function () {
+    if (!process.env.PDC_COMPLETION_SERVER) this.skip();
+    const root = process.env.PDCLOC_HOST_WORKSPACE;
+    const script = path.join(root, 'common', 'estates', 'pdc_council.txt');
+    const translation = path.join(root, 'localisation', 'pdc_council_l_english.yml');
+    const usage = path.join(root, 'localisation', 'pdc_council_events_l_english.yml');
+    for (const file of [script, translation]) fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(script, 'estate_pdc_council = { icon = 1 }');
+    fs.writeFileSync(translation, 'l_english:\n estate_pdc_council:0 "议会"\n');
+    fs.writeFileSync(usage, 'l_english:\n pdc_seat:0 "[Root.Get议会Name] [Root.Get内阁Name]"\n');
+    await vscode.workspace.openTextDocument(vscode.Uri.file(script));
+    const open = file => vscode.workspace.openTextDocument(vscode.Uri.file(file).with({ scheme: 'pdcloc' }));
+    const names = await open(translation);
+    const doc = await open(usage);
+    await vscode.window.showTextDocument(doc);
+    async function check(expected) {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const warnings = vscode.languages.getDiagnostics(doc.uri).map(d => doc.getText(d.range));
+        if (warnings.length === 1 && warnings[0] === expected) return;
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+      assert.fail('Expected an unknown-command warning on ' + expected);
+    }
+    await check('Get内阁Name');
+    for (const [from, to] of [['议会', '内阁'], ['内阁', '议会']]) {
+      const start = names.positionAt(names.getText().indexOf(from));
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(names.uri, new vscode.Range(start, start.translate(0, from.length)), to);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      await check('Get' + from + 'Name');
+    }
+    if (names.isDirty) await names.save();
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  });
+
   test('YML modes switch live and preserve game bytes across automatic and manual saves', async function () {
     if (!process.env.PDC_COMPLETION_SERVER) this.skip();
     const folder = path.join(process.env.PDCLOC_HOST_WORKSPACE, 'localisation', 'replace');

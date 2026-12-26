@@ -16,6 +16,7 @@ import { FileTeeDebugChannel } from './debugChannel';
 import { setServerClient } from './serverClient';
 import { LoadedFilesProvider } from './fileExplorer';
 import { localisationSync } from './localisationSync';
+import { localisationColours } from './localisationColours';
 import { SearchPanel } from './searchPanel';
 import { MissionPreviewPanel } from './previewPanel';
 import { parsePreviewTarget } from './eventPreviewPanel';
@@ -652,7 +653,7 @@ function clientMiddleware(getClient: () => LanguageClient): NonNullable<Language
                 }
                 const items = Array.isArray(result) ? result : result.items;
                 for (const item of items) {
-                    attachFollowupCompletionTrigger(item, document.uri.toString());
+                    attachFollowupCompletionTrigger(item, document.uri.toString(), document.languageId === LOCALISATION_LANGUAGE_ID);
                 }
                 return result;
             });
@@ -1539,6 +1540,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // language server lifecycle: register it up front so a pdcloc editor can
     // be restored from a previous session even while pdc is still starting.
     void activateTransparentLocalisation(context, log);
+    context.subscriptions.push(localisationColours(vscode));
 
     const previews = new PreviewManager(context.extensionUri, () => client);
     let restartTask = Promise.resolve();

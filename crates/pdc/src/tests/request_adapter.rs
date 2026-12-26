@@ -716,7 +716,7 @@ fn workspace_diagnostics_filters_by_parser_zone_and_logical_paths() {
 }
 
 #[test]
-fn localisation_documents_publish_no_diagnostics_or_completion() {
+fn localisation_prose_does_not_publish_diagnostics_or_completion() {
     let (root, root_uri) = temp_workspace_dir();
     let localisation = root.join("localisation");
     fs::create_dir_all(&localisation).expect("create localisation directory");
@@ -762,6 +762,66 @@ fn localisation_documents_publish_no_diagnostics_or_completion() {
         "localisation diagnostics must be empty: {diagnostics}"
     );
     fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn localisation_transport_scopes_edits_and_diagnostics_use_utf16() {
+    let (root, root_uri) = temp_workspace_dir();
+    let uri = format!("{root_uri}/localisation/inline_l_english.yml");
+    let line = " test:0 \"🃏中文§O[Root.Monarch.GetNmae]§!\"";
+    let start = line.split_once("GetNmae").unwrap().0.encode_utf16().count();
+    let range = json!({"start":{"line":1,"character":start},"end":{"line":1,"character":start+7}});
+    let input = frames([
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{}}}),
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"localisation","version":1,"text":format!("l_english:\r\n{line}\r\n")}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":uri},"position":{"line":1,"character":start+3}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":uri},"position":{"line":1,"character":start-3}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"textDocument/semanticTokens/range","params":{"textDocument":{"uri":uri},"range":range}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"textDocument/codeAction","params":{"textDocument":{"uri":uri},"range":range,"context":{"diagnostics":[]}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"shutdown","params":{}}),
+        json!({"jsonrpc":"2.0","method":"exit"}),
+    ]);
+    let mut output = Vec::new();
+    eu4_server(InitializeOptions)
+        .unwrap()
+        .run_transport(Cursor::new(input), &mut output)
+        .unwrap();
+    let responses = decode_frames(&output);
+    let result = |id| &responses.iter().find(|r| r["id"] == id).unwrap()["result"];
+    let triggers = result(1)["capabilities"]["completionProvider"]["triggerCharacters"]
+        .as_array()
+        .unwrap();
+    for trigger in ["[", ".", "§", "$"] {
+        assert!(triggers.contains(&json!(trigger)));
+    }
+    let item = result(2)["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["label"] == "GetName")
+        .unwrap();
+    assert_eq!(item["textEdit"], json!({"range":range,"newText":"GetName"}));
+    assert!(
+        result(3)["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("Monarch")
+    );
+    let token = result(4)["data"].as_array().unwrap();
+    assert_eq!(&token[..3], &[json!(1), json!(start), json!(7)]);
+    assert!(result(5).to_string().contains("GetName"), "{}", result(5));
+    assert!(
+        responses
+            .iter()
+            .any(|r| r["method"] == "textDocument/publishDiagnostics"
+                && r["params"]["diagnostics"].as_array().is_some_and(|items| {
+                    items
+                        .iter()
+                        .any(|d| d["code"] == "UnknownLocalisationCommand" && d["range"] == range)
+                }))
+    );
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

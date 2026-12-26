@@ -12,6 +12,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Platform-specific VS Code packages include the matching language server for Windows x64,
   Linux x64 and ARM64, and macOS Intel and Apple Silicon. They start without a separate
   GitHub download. The universal VSIX retains checksum-verified downloads as a fallback.
+- Localisation values support scope-aware completion, hover, navigation and quick fixes.
+  VS Code highlights inline commands and can display EU4 text colours in the editor.
+  Command lookup preserves case, follows translated estate names and checks scripted
+  definitions when a property is missing from the current object.
+  Scripted text hover shows output keys in source order and uses the current
+  translation language when available.
 - EU4 1.37.5 rules cover 95 additional triggers, effects, modifiers and object fields.
   Rule hovers explain scope selection and other behaviors that affect script results.
 - The editor recognizes EU4 interface files and static Lua defines, and reports load-order

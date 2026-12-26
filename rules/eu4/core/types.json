@@ -780,7 +780,9 @@
         }
       }
     },
-    "defined_text": {},
+    "defined_text": {
+      "case_sensitive": true
+    },
     "diplomacy_history": {},
     "diplomatic_action": {},
     "disaster": {

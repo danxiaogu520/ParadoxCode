@@ -87,18 +87,16 @@ fn scripted_localisation_names_follow_indexed_and_overlay_sources() {
 }
 
 #[test]
-fn localisation_documents_produce_no_diagnostics() {
+fn localisation_only_checks_inline_expressions_in_values() {
     let mut host = eu4_host(game::eu4::runtime_rules().expect("first-party rules"));
     let id = DocumentId::new("file:///tmp/localisation/quiet.yml");
-    // This deliberately combines malformed syntax, an unknown command, mixed escape markers,
-    // and an unencodable supplementary-plane character. Localisation remains indexable, but its
-    // editor document must stay free of LSP diagnostics.
+    // No entry key, so none of these markers are part of a localisation value.
     let text = "l_english:\n没有键 [ROOT.MissingScripted] \u{10}\u{1f600}\n";
     host.open_document(id.clone(), 1, text.to_owned(), None)
         .expect("open localisation");
     assert!(
         diagnostics(&host.snapshot(), &id).is_empty(),
-        "localisation documents must not publish diagnostics"
+        "do not diagnose prose outside a localisation value"
     );
 }
 

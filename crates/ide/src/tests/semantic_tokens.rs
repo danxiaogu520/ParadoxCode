@@ -183,7 +183,7 @@ fn quoted_values_stay_strings_and_quoted_keys_stay_properties() {
 }
 
 #[test]
-fn localisation_documents_produce_no_tokens() {
+fn localisation_classifies_headers_and_definitions_but_leaves_prose_to_the_grammar() {
     let mut host = eu4_host(game::eu4::bootstrap_rules());
     let id = DocumentId::new("file:///tmp/localisation/test_l_english.yml");
     host.open_document(
@@ -193,7 +193,14 @@ fn localisation_documents_produce_no_tokens() {
         None,
     )
     .expect("open");
-    assert!(token_spellings(&host, &id, "l_english:\nhello:0 \"Hi\"\n").is_empty());
+    assert_eq!(
+        token_spellings(&host, &id, "l_english:\nhello:0 \"Hi\"\n"),
+        vec![
+            ("l_english".into(), SemanticTokenType::Type, false),
+            ("hello".into(), SemanticTokenType::Property, true),
+            ("0".into(), SemanticTokenType::Number, false),
+        ]
+    );
 }
 
 #[test]

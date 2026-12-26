@@ -1,4 +1,4 @@
-//! Bounded, case-insensitive did-you-mean suggestions.
+//! Bounded did-you-mean suggestions, with optional case-sensitive comparison.
 //!
 //! Suggestions are computed only on an already-invalid value.  The bounded two-row
 //! Levenshtein scan keeps the error path cheap while avoiding noisy fixes for distant or
@@ -13,6 +13,7 @@ const MIN_CANDIDATE_LEN: usize = 3;
 /// Reuses the query and edit-distance rows across a candidate set. Only cells
 /// within `max` of the diagonal can contribute to an accepted distance.
 struct DistanceWorkspace {
+    case_sensitive: bool,
     query: Vec<char>,
     candidate: Vec<char>,
     previous: Vec<usize>,
@@ -20,9 +21,10 @@ struct DistanceWorkspace {
 }
 
 impl DistanceWorkspace {
-    fn new(query: &str) -> Self {
+    fn new(query: &str, case_sensitive: bool) -> Self {
         Self {
-            query: query.chars().map(|ch| ch.to_ascii_lowercase()).collect(),
+            case_sensitive,
+            query: query.chars().map(|ch| fold(ch, case_sensitive)).collect(),
             candidate: Vec::new(),
             previous: Vec::new(),
             current: Vec::new(),
@@ -32,7 +34,7 @@ impl DistanceWorkspace {
     fn distance(&mut self, candidate: &str, max: usize) -> Option<usize> {
         self.candidate.clear();
         self.candidate
-            .extend(candidate.chars().map(|ch| ch.to_ascii_lowercase()));
+            .extend(candidate.chars().map(|ch| fold(ch, self.case_sensitive)));
         let (n, m) = (self.query.len(), self.candidate.len());
         if n.abs_diff(m) > max {
             return None;
@@ -75,9 +77,17 @@ impl DistanceWorkspace {
     }
 }
 
+fn fold(ch: char, case_sensitive: bool) -> char {
+    if case_sensitive {
+        ch
+    } else {
+        ch.to_ascii_lowercase()
+    }
+}
+
 #[cfg(test)]
 fn bounded_distance(a: &str, b: &str, max: usize) -> Option<usize> {
-    DistanceWorkspace::new(a).distance(b, max)
+    DistanceWorkspace::new(a, false).distance(b, max)
 }
 
 /// Returns the unique closest candidate within [`MAX_DISTANCE`].
@@ -89,10 +99,26 @@ pub(crate) fn best_suggestion<'a, I>(key: &str, candidates: I) -> Option<&'a str
 where
     I: IntoIterator<Item = &'a str>,
 {
+    closest(key, candidates, false)
+}
+
+/// Preserve case when ranking distinct command names.
+pub(crate) fn best_spelling<'a>(
+    key: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    closest(key, candidates, true)
+}
+
+fn closest<'a>(
+    key: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+    case_sensitive: bool,
+) -> Option<&'a str> {
     // Candidate sets such as the workspace localisation index reach tens of
     // thousands of entries; the length gate keeps the error path allocation-free
     // for everything that cannot possibly fall within `MAX_DISTANCE`.
-    let mut workspace = DistanceWorkspace::new(key);
+    let mut workspace = DistanceWorkspace::new(key, case_sensitive);
     let key_len = workspace.query.len();
     let mut best: Option<(&'a str, usize)> = None;
     let mut tied = false;
@@ -116,7 +142,9 @@ where
                 tied = false;
             }
             Some((best_candidate, best_distance))
-                if distance == best_distance && !candidate.eq_ignore_ascii_case(best_candidate) =>
+                if distance == best_distance
+                    && candidate != best_candidate
+                    && (case_sensitive || !candidate.eq_ignore_ascii_case(best_candidate)) =>
             {
                 tied = true;
             }
@@ -196,7 +224,7 @@ mod tests {
         }
         words.extend(["country_flag", "COUNTRY_flag", "国é_flag"].map(str::to_owned));
         for a in &words {
-            let mut workspace = DistanceWorkspace::new(a);
+            let mut workspace = DistanceWorkspace::new(a, false);
             for b in &words {
                 let distance = reference_distance(a, b);
                 for max in 0..=4 {
