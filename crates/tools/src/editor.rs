@@ -400,7 +400,6 @@ fn package_contract(root: &Path) -> Result<(), String> {
         "l10n/bundle.l10n.json",
         "l10n/bundle.l10n.zh-cn.json",
         "media/fonts/preview.css",
-        "media/fonts/NOTICE.txt",
         "media/fonts/latin-regular.otf",
         "media/fonts/latin-bold.otf",
         "media/fonts/chinese-body.ttf",
