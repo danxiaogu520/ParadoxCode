@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 324" width="960" height="324" role="img" aria-labelledby="title">
+  <title id="title">An EU4 country event script and an illustrative preview of its localised title, description and option</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#347892"/>
+      <stop offset="1" stop-color="#ffce85"/>
+    </linearGradient>
+    <clipPath id="scene"><rect x="508" y="80" width="400" height="106" rx="3"/></clipPath>
+  </defs>
+  <rect width="960" height="324" rx="16" fill="#071632"/>
+  <path stroke="#2b405b" d="M0 54H450M450 0V324"/>
+  <path fill="#112747" d="M0 141H450V167H0z"/>
+  <g font-family="Consolas, 'Liberation Mono', monospace" font-size="18" fill="#e4edf8">
+    <text x="26" y="34" fill="#f8bf44" font-weight="bold">{ }</text>
+    <text x="78" y="34">events/voyage.txt</text>
+    <text x="26" y="88"><tspan fill="#5de2ce">namespace</tspan> = voyage</text>
+    <text x="26" y="133"><tspan fill="#5de2ce">country_event</tspan> = {</text>
+    <text x="54" y="160">id = <tspan fill="#ffcc66">voyage.1</tspan></text>
+    <text x="54" y="187">title = <tspan fill="#ffcc66">voyage.1.t</tspan></text>
+    <text x="54" y="214">desc = <tspan fill="#ffcc66">voyage.1.d</tspan></text>
+    <text x="54" y="241">is_triggered_only = <tspan fill="#b7afff">yes</tspan></text>
+    <text x="54" y="268"><tspan fill="#5de2ce">option</tspan> = { name = <tspan fill="#ffcc66">voyage.1.a</tspan> }</text>
+    <text x="26" y="295">}</text>
+  </g>
+  <circle cx="450" cy="154" r="17" fill="#0cd0b8"/>
+  <path d="M442 154h16m-7-7 7 7-7 7" stroke="#071632" stroke-width="2.5" fill="none"/>
+  <rect x="488" y="20" width="440" height="284" rx="9" fill="#112747" stroke="#c59b50"/>
+  <g clip-path="url(#scene)">
+    <path fill="url(#sky)" d="M508 80h400v86H508z"/>
+    <circle cx="790" cy="133" r="25" fill="#ffe9a7"/>
+    <path fill="#496c7a" d="M508 111l52 15 32-8 52 32h154l59-26 18 3 33-18v54H508z"/>
+    <path fill="#13677a" d="M508 149h400v37H508z"/>
+    <path fill="#173853" d="M508 104l44 21 14 19 52 14H508zm400 19-35 12-16 15-36 6h87z"/>
+    <path stroke="#6ac3bc" stroke-width="2" d="M540 168h64m-18 10h91m47-13h48m44 10h68m-254-17h35"/>
+    <path stroke="#ffda8a" stroke-width="2" d="M771 152h38m-31 5h25m-22 5h12m-19 9h32m-31 8h14"/>
+    <path fill="#0b233b" d="M653 151l79-2-15 11h-52zM691 86h3v69h-3z"/>
+    <path fill="#fff2cf" d="M688 95q-12 22-39 48l39 3zm10 6q7 28 28 43h-28z"/>
+    <path fill="#ffbd43" d="M694 87l23 5-23 5z"/>
+    <path stroke="#173853" stroke-width="2" fill="none" d="M590 97l8 4 8-4m10 12 6 3 6-3"/>
+  </g>
+  <g text-anchor="middle" font-family="Georgia, serif">
+    <text x="708" y="60" font-size="27" fill="#ffda8a">A New Horizon</text>
+    <text x="708" y="219" font-size="19" fill="#f6f0df">The tide is turning. Our fleet awaits orders.</text>
+    <rect x="574" y="242" width="268" height="41" rx="5" fill="#174865" stroke="#d4ae64"/>
+    <text x="708" y="269" fill="#ffdf99" font-size="20">Set sail!</text>
+  </g>
+</svg>
