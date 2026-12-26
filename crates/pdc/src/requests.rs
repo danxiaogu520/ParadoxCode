@@ -1,3 +1,4 @@
+mod preview;
 mod search;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -355,6 +356,8 @@ impl SnapshotRequestContext {
             "pdc/transcodeEncode" => self.transcode_encode(params),
             "pdc/missionPreview" => self.mission_preview(params),
             "pdc/hoverCard" => self.hover_card(params),
+            "pdc/guiPreview" => self.preview_objects(params, preview::PreviewKind::Gui),
+            "pdc/eventTargets" => self.preview_objects(params, preview::PreviewKind::Events),
             "pdc/eventPreview" => self.event_preview(params),
             "pdc/ruleSearch" => self.rule_search(params),
             "pdc/localisationSearch" => self.localisation_search(params),

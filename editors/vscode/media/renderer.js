@@ -9,7 +9,7 @@
 (function () {
     'use strict';
 
-    const vscode = acquireVsCodeApi();
+    const vscode = window.previewApi || acquireVsCodeApi();
 
     const NODE_WIDTH = 104;
     const NODE_HEIGHT = 122;
@@ -20,14 +20,12 @@
     const ARROW_TILE_HEIGHT = 20;
     const ARROW_TILE_WIDTH = NODE_WIDTH;
 
-    // EMT-style node layout inside a mission cell (world pixels): the mission
-    // icon sits under the frame at (22, 20) in its 59x63 slot, the title is
-    // centered within the frame's lower 96px slot.
-    const EMT_ICON_X = 22;
+    // The 103px frame and 59px icon share the axis of the 104px mission
+    // column. Each ribbon holds one line, starting with the upper ribbon.
     const EMT_ICON_Y = 20;
-    const EMT_TITLE_X = 8;
     const EMT_TITLE_Y = 84;
     const EMT_TITLE_WIDTH = 96;
+    const GROUP_HEIGHT = 18;
 
     function readColors() {
         const styles = getComputedStyle(document.body);
@@ -128,6 +126,9 @@
     let hovered = null; // { kind: 'node'|'group', index, rect }
     let pan = { x: 0, y: 0 };
     let zoom = 1;
+    let fitting = true;
+    let viewWidth = 0;
+    let viewHeight = 0;
     let press = null; // { clientX, clientY, hit, panning, panX, panY }
     let keyboardIndex = -1;
     let options = {
@@ -184,11 +185,15 @@
     });
 
     function resize() {
+        const saved = preview && viewport();
         refreshTheme();
         const dpr = window.devicePixelRatio || 1;
-        canvas.width = Math.round(canvas.clientWidth * dpr);
-        canvas.height = Math.round(canvas.clientHeight * dpr);
+        viewWidth = canvas.clientWidth;
+        viewHeight = canvas.clientHeight;
+        canvas.width = Math.round(viewWidth * dpr);
+        canvas.height = Math.round(viewHeight * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (saved) restoreViewport(saved);
         scheduleDraw();
     }
 
@@ -209,6 +214,7 @@
     }
 
     function fitView() {
+        fitting = true;
         if (!preview || (preview.nodes.length === 0 && preview.groups.length === 0)) {
             pan = { x: 24, y: 24 };
             zoom = 1;
@@ -224,8 +230,8 @@
             }
             minX = Math.min(minX, group.x);
             minY = Math.min(minY, group.y);
-            maxX = Math.max(maxX, group.x + 200);
-            maxY = Math.max(maxY, group.y + 18);
+            maxX = Math.max(maxX, group.x + NODE_WIDTH);
+            maxY = Math.max(maxY, group.y + GROUP_HEIGHT);
         }
         for (const node of preview.nodes) {
             if (!isTreeVisible(node.tree)) {
@@ -244,8 +250,8 @@
         const margin = 48;
         const width = maxX - minX;
         const height = maxY - minY;
-        const zoomX = (canvas.clientWidth - margin * 2) / width;
-        const zoomY = (canvas.clientHeight - margin * 2) / height;
+        const zoomX = Math.max(1, canvas.clientWidth - margin * 2) / width;
+        const zoomY = Math.max(1, canvas.clientHeight - margin * 2) / height;
         zoom = Math.min(zoomX, zoomY, 1.5);
         pan = {
             x: (canvas.clientWidth - width * zoom) / 2 - minX * zoom,
@@ -255,16 +261,45 @@
 
     // Session viewport memory: refreshing the same document must never move
     // the view, and switching between mission files remembers each document's
-    // pan/zoom for the lifetime of the webview. No persistence beyond that —
-    // a rebuilt page (window reload, webview discard) fits, which is expected.
+    // pan/zoom across renderer switches in this preview panel.
     let lastDocumentUri = null;
-    const viewportsByDocument = new Map();
+    const previous = vscode.getState()?.mission;
+    const viewportsByDocument = new Map(previous?.views);
+    function viewport() {
+        return { x: pan.x, y: pan.y, zoom, fitting, width: viewWidth, height: viewHeight };
+    }
+
+    function restoreViewport(saved) {
+        if (!saved || saved.fitting) {
+            fitView();
+            return;
+        }
+        // Keep the same world point under the center after resizing a split
+        // editor or returning from another tab. Older snapshots lack a size.
+        fitting = false;
+        zoom = saved.zoom;
+        pan = {
+            x: saved.x + (viewWidth - (saved.width ?? viewWidth)) / 2,
+            y: saved.y + (viewHeight - (saved.height ?? viewHeight)) / 2,
+        };
+    }
+
+    function saveViewport() {
+        if (!lastDocumentUri) return;
+        viewportsByDocument.set(lastDocumentUri, viewport());
+        vscode.setState({ ...vscode.getState(), mission: {
+            views: [...viewportsByDocument],
+            hidden: [...hiddenByDocument].map(([uri, ids]) => [uri, [...ids]]),
+        } });
+    }
+    window.addEventListener('previewLeave', saveViewport);
+    window.addEventListener('pagehide', saveViewport);
 
     // Series visibility memory, same lifecycle as the viewport map: per
     // document, keyed by tree id (the series block name) so edits that add or
     // remove series keep the hidden set pointing at the right ones. Hidden
     // series keep their canvas position — the gap stays.
-    const hiddenByDocument = new Map();
+    const hiddenByDocument = new Map(previous?.hidden);
     let hiddenTreeIds = new Set();
     let treeIds = []; // tree index -> series id, rebuilt per payload
 
@@ -288,27 +323,23 @@
     // (remembered view, or a fit for a first look). Call after `setPreview`
     // so `fitView` can measure the new payload.
     function switchDocument(documentUri) {
-        if (documentUri === lastDocumentUri) {
-            return;
-        }
-        if (lastDocumentUri !== null) {
-            viewportsByDocument.set(lastDocumentUri, { x: pan.x, y: pan.y, zoom });
+        const changed = documentUri !== lastDocumentUri;
+        if (changed && lastDocumentUri !== null) {
+            viewportsByDocument.set(lastDocumentUri, viewport());
             hiddenByDocument.set(lastDocumentUri, hiddenTreeIds);
         }
-        lastDocumentUri = documentUri;
-        hiddenTreeIds = new Set(hiddenByDocument.get(documentUri) || []);
-        const saved = viewportsByDocument.get(documentUri);
-        if (saved) {
-            pan = { x: saved.x, y: saved.y };
-            zoom = saved.zoom;
-        } else {
-            fitView();
+        if (changed) {
+            lastDocumentUri = documentUri;
+            hiddenTreeIds = new Set(hiddenByDocument.get(documentUri) || []);
         }
+        syncSeriesState();
+        if (changed) restoreViewport(viewportsByDocument.get(documentUri));
     }
 
     // Zooms around the current view center (keyboard and toolbar zoom have no
     // cursor anchor; the wheel handler keeps its own cursor-anchored math).
     function zoomBy(factor) {
+        fitting = false;
         const sx = canvas.clientWidth / 2;
         const sy = canvas.clientHeight / 2;
         const world = toWorld(sx, sy);
@@ -348,6 +379,15 @@
         return width;
     }
 
+    // Labels stay within their column even when the whole tree is zoomed
+    // out. Painting and hit testing must use the same screen-space box.
+    function groupRect(group) {
+        const pos = toScreen(group.x + NODE_WIDTH / 2, group.y);
+        const w = Math.min(groupWidth(group), (NODE_WIDTH - 4) * zoom);
+        const h = GROUP_HEIGHT * Math.min(1, zoom);
+        return { x: pos.x - w / 2, y: pos.y, w, h };
+    }
+
     function externalLabelWidth(label) {
         let width = externalWidths.get(label);
         if (width === undefined) {
@@ -385,6 +425,7 @@
         }
         for (let i = preview.nodes.length - 1; i >= 0; i -= 1) {
             const node = preview.nodes[i];
+            if (!isTreeVisible(node.tree)) continue;
             const pos = toScreen(node.x, node.y);
             const w = NODE_WIDTH * zoom;
             const h = NODE_HEIGHT * zoom;
@@ -394,11 +435,10 @@
         }
         for (let i = 0; i < preview.groups.length; i += 1) {
             const group = preview.groups[i];
-            const pos = toScreen(group.x, group.y);
-            const w = groupWidth(group) * zoom;
-            const h = 20 * zoom;
-            if (sx >= pos.x && sx <= pos.x + w && sy >= pos.y && sy <= pos.y + h) {
-                return { kind: 'group', index: i, node: group, rect: { x: pos.x, y: pos.y, w, h } };
+            if (!isTreeVisible(group.tree)) continue;
+            const rect = groupRect(group);
+            if (sx >= rect.x && sx <= rect.x + rect.w && sy >= rect.y && sy <= rect.y + rect.h) {
+                return { kind: 'group', index: i, node: group, rect };
             }
         }
         return null;
@@ -949,27 +989,27 @@
         if (!preview) {
             return;
         }
-        ctx.font = `11px ${FONT_FAMILY}`;
+        const scale = Math.min(1, zoom);
         for (const group of preview.groups) {
             if (!isTreeVisible(group.tree)) {
                 continue;
             }
-            const width = groupWidth(group);
-            if (!worldRectVisible(group.x, group.y, width, 18)) {
+            if (!worldRectVisible(group.x, group.y, NODE_WIDTH, GROUP_HEIGHT)) {
                 continue;
             }
-            const pos = toScreen(group.x, group.y);
+            const { x, y, w, h } = groupRect(group);
             const hoveredGroup = hovered && hovered.kind === 'group' && hovered.node === group;
             ctx.fillStyle = COLORS.groupBg;
-            roundRect(pos.x, pos.y, width, 18, 4);
+            roundRect(x, y, w, h, 4 * scale);
             ctx.fill();
             ctx.strokeStyle = hoveredGroup ? COLORS.borderSelected : COLORS.border;
             ctx.lineWidth = 1;
             ctx.stroke();
             ctx.fillStyle = COLORS.dim;
-            ctx.textAlign = 'left';
+            ctx.font = `${11 * scale}px ${FONT_FAMILY}`;
+            ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(group.label, pos.x + 8, pos.y + 10);
+            ctx.fillText(group.label, x + w / 2, y + h / 2, w - 12 * scale);
         }
     }
 
@@ -1027,25 +1067,17 @@
             flagHeight: size,
             sysFont: `bold ${size}px ${titleFamily}`,
         };
-        const lineHeight = (font ? font.lineHeight : 18) * zoom;
-        if (textured) {
-            const slotX = pos.x + EMT_TITLE_X * zoom;
-            const slotY = pos.y + EMT_TITLE_Y * zoom;
-            const slotW = EMT_TITLE_WIDTH * zoom;
-            const lines = titleLines(node, label, slotW, layout);
-            lines.forEach((line, index) => {
-                drawStyledLine(line.tokens, slotX + (slotW - line.width) / 2, slotY + index * lineHeight, layout);
-            });
-            return;
-        }
-        const h = NODE_HEIGHT * zoom;
-        const lines = titleLines(node, label, w - 12, layout);
+        const lineHeight = (font && !textured ? font.lineHeight : 18) * zoom;
+        const slotWidth = textured ? EMT_TITLE_WIDTH * zoom : w - 12;
+        const lines = titleLines(node, label, slotWidth, layout);
         const blockHeight = lines.length * lineHeight;
-        const startY = pos.y + h / 2 - blockHeight / 2;
+        const startY = textured
+            ? pos.y + EMT_TITLE_Y * zoom
+            : pos.y + (NODE_HEIGHT * zoom - blockHeight) / 2;
         lines.forEach((line, index) => {
             drawStyledLine(line.tokens, pos.x + (w - line.width) / 2, startY + index * lineHeight, layout);
         });
-        if (title) {
+        if (!textured && title) {
             ctx.fillStyle = COLORS.dim;
             ctx.font = `${Math.max(8, 9 * zoom)}px ${FONT_FAMILY}`;
             ctx.textAlign = 'center';
@@ -1060,8 +1092,10 @@
         const w = NODE_WIDTH * zoom;
         const h = NODE_HEIGHT * zoom;
         const isHovered = hovered && hovered.kind === 'node' && hovered.index === i;
-        drawImageWorld(textureImage(node.icon), node.x + EMT_ICON_X, node.y + EMT_ICON_Y);
-        drawImageWorld(frame, node.x, node.y);
+        const centerX = node.x + NODE_WIDTH / 2;
+        const icon = textureImage(node.icon);
+        if (icon) drawImageWorld(icon, centerX - icon.naturalWidth / 2, node.y + EMT_ICON_Y);
+        drawImageWorld(frame, centerX - frame.naturalWidth / 2, node.y);
         if (isHovered || (options.showDiagnostics && (node.hasError || node.hasWarning))) {
             ctx.strokeStyle = isHovered ? COLORS.borderSelected : nodeColor(node);
             ctx.lineWidth = isHovered ? 3 : 2;
@@ -1280,6 +1314,7 @@
     }
 
     function centerMission(index) {
+        fitting = false;
         const node = preview.nodes[index];
         pan.x = canvas.clientWidth / 2 - (node.x + NODE_WIDTH / 2) * zoom;
         pan.y = canvas.clientHeight / 2 - (node.y + NODE_HEIGHT / 2) * zoom;
@@ -1516,7 +1551,6 @@
             setPreview(message.payload);
             switchDocument(message.payload.documentUri);
             setFileBadge(message.payload.documentUri);
-            syncSeriesState();
             keyboardIndex = -1;
             if (Number.isInteger(message.focusMission) && preview.nodes[message.focusMission]) {
                 hiddenTreeIds.delete(treeIds[preview.nodes[message.focusMission].tree]);
@@ -1582,6 +1616,7 @@
                 press.panning = true;
             }
             if (press.panning) {
+                fitting = false;
                 pan.x = press.panX + dx;
                 pan.y = press.panY + dy;
                 scheduleDraw();
@@ -1611,6 +1646,7 @@
 
     canvas.addEventListener('wheel', (event) => {
         event.preventDefault();
+        fitting = false;
         const rect = canvas.getBoundingClientRect();
         const sx = event.clientX - rect.left;
         const sy = event.clientY - rect.top;

@@ -99,6 +99,47 @@ Definition hovers show available localisation in a **Field** and **Text** table.
 field to open its localisation entry or **Defined in** at the bottom to open the symbol.
 Localisation used by a script effect or trigger can be inspected by hovering that reference.
 
+## Preview
+
+Use **ParadoxCode: Open Preview to the Side** from the Command Palette or the preview icon in the
+editor title bar. One panel hosts **GUI Preview**, **Mission Tree Preview** and **Event Preview**.
+Switch tabs to revisit a source or use the folder button to choose a file. The preview follows
+supported editors until you pin it. The refresh button works in all three tabs.
+Set `paradoxcode.preview.refreshMode` to `always`, `onSave` or `manual` to control updates.
+Use the language server built with this extension for GUI layout and event enumeration.
+
+### GUI Preview
+
+Open **GUI Preview** and choose a country **TAG**. The second menu lists matching windows
+and other files in the indexed mod. Entries marked ↗ switch files inside the same preview.
+With a `.gui` file open, **Follow selection** follows the caret between country panels.
+Choose **Entire file** to browse all top-level windows, including shared controls. A tag
+from a `common/custom_gui` potential takes priority over a country code in a widget name.
+Detection is heuristic, so the full window and manual visibility controls remain available.
+
+**Simulated state** provides page, layer and progress controls inferred from the current
+window. **Controls** lists the widget tree, **Script conditions** and additional selectors.
+Use the tree checkboxes to override visibility and **Reset state** to clear those overrides.
+The viewer interprets common tag, flag, war, building, variable, modifier and frame conditions.
+It never executes effects or reads a save. It treats unsupported conditions as unknown.
+Values requiring the running game are listed under **Dynamic values** in the footer.
+
+Select a resolution to set the preview canvas size. Use the wheel to zoom, drag to pan,
+or choose **Fit** to center the visible content. Hover a control to see its path and geometry.
+Search by name, type, sprite, localisation key or text. Select a control in the list or on the
+canvas to open its source. **Bounds** toggles outlines.
+
+The preview reads sprites from the configured game and mod directories. Save
+`.gfx` changes to rebuild the sprite catalog. The footer lists unresolved keys and missing
+textures. **Matched by filename** identifies a unique replacement found in a sibling mod
+texture folder when the declared path was missing. All preview adjustments are local to the
+panel and leave the mod unchanged.
+
+### Event Preview
+
+Open a file under `events/` to preview the event at the caret. The selector lists the file’s
+country and province events. Use the source button beside it to jump to the event declaration.
+
 Hover an event definition or reference and choose **Preview Event** to open its game-style window beside the editor. The preview follows that event while you edit its script or localisation. Click its title, description or option text to open the corresponding localisation entry. Conditional descriptions link to their script. The window grows with the description and scrolls when it exceeds the panel. Artwork is shown when available.
 
 Event and mission previews render EU4 colour codes, `\n` line breaks and inline country flags
@@ -111,7 +152,7 @@ remappings from Chinese font mods. Missing glyphs still use local fonts.
 
 Hover a mission or a prerequisite in `required_missions` and choose **Locate in Mission Tree** to open its definition file and center the node, including a node in a hidden series. Sprite and texture references keep their inline image previews. The existing `hover.eventCard` and `hover.missionCard` preferences control the respective hover links.
 
-## Mission Preview
+### Mission Tree Preview
 
 Open a mission file under `common/missions` or `missions`, then choose **Open Mission Tree Preview
 to the Side**. The preview supports live refresh, source navigation, texture-backed nodes, keyboard

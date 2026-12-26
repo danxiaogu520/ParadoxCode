@@ -53,6 +53,17 @@ function withData(header, data) {
 // --- DDS: uncompressed -----------------------------------------------------
 
 {
+    const header = withData(ddsHeader(1, 1, DDPF_FOURCC, 'DX10'), Buffer.alloc(20));
+    header.writeUInt32LE(91, 128);
+    const bgra = assets.decodeDds(withData(header, [56, 34, 12, 78]));
+    assert.deepEqual([...bgra.pixels], [12, 34, 56, 78]);
+    assert.throws(() => assets.decodeDds(header.subarray(0, 147)), /truncated DX10/);
+    assert.throws(() => assets.decodeDds(header), /truncated pixel/);
+    header.writeUInt32LE(28, 128);
+    assert.deepEqual([...assets.decodeDds(withData(header, [56, 34, 12, 78])).pixels], [56, 34, 12, 78]);
+}
+
+{
     // 2x1 BGRA32: red + translucent green, like the Rust round-trip case.
     const bytes = withData(ddsHeader(2, 1, 0x40 | DDPF_ALPHAPIXELS, null), [0, 0, 255, 255, 0, 255, 0, 128]);
     const image = assets.decodeDds(bytes);
@@ -169,6 +180,16 @@ function tgaHeader(width, height, bpp, descriptor) {
     assert.deepEqual([...opaque.pixels], [30, 20, 10, 255]);
     assert.throws(() => assets.decodeTga(tgaHeader(2, 2, 32, 0)), /truncated pixel data/);
     assert.throws(() => assets.decodeTga(Buffer.alloc(4)), /missing TGA header/);
+
+    const icon = assets.decodeTga(withData(tgaHeader(2, 1, 16, 1), [0x00, 0xfc, 0xe0, 0x03]));
+    assert.deepEqual([...icon.pixels], [255, 0, 0, 255, 0, 255, 0, 0]);
+    // Two red pixels in a run and one raw blue pixel, stored right to left.
+    const rle = tgaHeader(3, 1, 24, 0x30);
+    rle[2] = 10;
+    const right = assets.decodeTga(withData(rle, [0x81, 0, 0, 255, 0, 255, 0, 0]));
+    assert.deepEqual([...right.pixels], [0, 0, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255]);
+    assert.throws(() => assets.decodeTga(withData(rle, [0x83, 0, 0, 255])), /packet length/);
+    assert.throws(() => assets.decodeTga(withData(rle, [0x02, 0, 0, 255])), /packet length/);
 }
 
 // --- decodeAtlasImage dispatch -------------------------------------------------
@@ -256,6 +277,16 @@ function tgaHeader(width, height, bpp, descriptor) {
     assert.equal(assets.parseGfxSprites('spriteType = { name = s texturefile = "s.dds" noOfFrames = 0 }')[0].frames, undefined);
 
     assert.equal(assets.normalizeTexturePath('../evil.dds'), '');
+    assert.equal(assets.normalizeTexturePath('gfx/sub/..'), '');
+    const more = assets.parseGfxSprites([
+        '# spriteType = { name = ignored texturefile = a.dds }',
+        'textSpriteType = { name = button_type_4 textureFile = button.tga }',
+        'progressBarType = { name = power texturefile1 = a.tga texturefile2 = b.dds size = { x = 80 y = 9 } horizontal = no }',
+    ].join('\n'));
+    assert.deepEqual(more.map(s => s.name), ['button_type_4', 'power']);
+    assert.deepEqual(more[1].size, { width: 80, height: 9 });
+    assert.equal(more[1].trackFile, 'b.dds');
+    assert.equal(more[1].vertical, true);
     assert.equal(assets.normalizeTexturePath('C:\\evil.dds'), '');
     assert.equal(assets.normalizeTexturePath('C:/evil.dds'), '');
     assert.equal(assets.normalizeTexturePath('/absolute/evil.dds'), 'absolute/evil.dds');
@@ -384,6 +415,13 @@ function tgaHeader(width, height, bpp, descriptor) {
         // Mod definitions replace vanilla ones for the same sprite name; the
         // nested interface/assets directory is part of the index.
         assert.equal(store.spriteTexture('shared_icon')?.textureFile, 'gfx/interface/mod.dds');
+        assert.equal(store.spriteTexture('Shared_ICON')?.textureFile, 'gfx/interface/mod.dds');
+        const pngFile = join(modRoot, 'gfx', 'interface', 'png.dds');
+        const png = assets.encodePng(assets.decodeAtlasImage(green));
+        writeFileSync(pngFile, png);
+        const passed = await store.textureFile(pngFile);
+        assert.equal(passed.url, 'data:image/png;base64,' + png.toString('base64'));
+        assert.deepEqual([passed.width, passed.height], [4, 1]);
         assert.equal(store.spriteTexture('mod_only')?.frames, 2);
         assert.equal(store.spriteTexture('game_only')?.textureFile, 'gfx/interface/game.dds');
         // Texture resolution prefers the mod root, then the game root.
@@ -391,6 +429,17 @@ function tgaHeader(width, height, bpp, descriptor) {
         assert.equal(store.resolveTexture('gfx/interface/game.dds'), join(gameRoot, 'gfx', 'interface', 'game.dds'));
         assert.equal(store.resolveTexture('gfx/interface/missing.dds'), undefined);
         assert.equal(store.resolveTexture('../escape.dds'), undefined);
+        // Only a unique sibling in the mod is eligible for GUI recovery.
+        const sibling = join(modRoot, 'gfx', 'interface', 'mechanics');
+        mkdirSync(sibling, { recursive: true });
+        writeFileSync(join(sibling, 'unique.dds'), green);
+        writeFileSync(join(sibling, 'ambiguous.dds'), red);
+        const second = join(modRoot, 'gfx', 'interface', 'alternate');
+        mkdirSync(second, { recursive: true });
+        writeFileSync(join(second, 'ambiguous.dds'), green);
+        assert.equal(store.alternateGuiTexture('gfx/interface/old/unique.dds'), join(sibling, 'unique.dds'));
+        assert.equal(store.alternateGuiTexture('gfx/interface/old/ambiguous.dds'), undefined);
+        assert.equal(store.alternateGuiTexture('gfx/interface/../unique.dds'), undefined);
         // Extension drift mirrors the server catalog: a `.dds` reference
         // whose file ships as `.tga` (and vice versa) resolves, and an exact
         // game-root hit beats a drifted mod-root hit.

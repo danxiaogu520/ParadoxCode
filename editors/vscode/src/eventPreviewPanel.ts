@@ -14,6 +14,7 @@ import {
 } from './gameAssets';
 import { EVENT_DESC_COLORS, isPreviewLocation, parseHoverCardResponse, parseLocFormat, type HoverCardWire } from './hoverCards';
 import { MissionPreviewPanel } from './previewPanel';
+import type { PreviewFrame } from './previewShell';
 import { previewFontFamily, useGameFonts } from './previewFonts';
 import { openTextDocumentForNavigation } from './transparentLoc';
 
@@ -297,6 +298,10 @@ async function eventPage(card: HoverCardWire, generation: number, uri: string, w
 <link rel="stylesheet" href="${escapeHtml(fontStyle.toString())}">
 <style>
 body{font-family:${previewFontFamily(config)};max-width:564px;margin:1em auto;padding:0 1em}
+article.fallback{border:1px solid var(--vscode-panel-border);border-radius:5px;background:var(--vscode-editorWidget-background);padding:16px 0}
+article.fallback .event-options{width:90.78%;gap:6px}
+article.fallback .event-option:not(.textured){background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:3px}
+.missing-picture{color:var(--vscode-descriptionForeground);font:var(--vscode-font-size) var(--vscode-font-family);overflow-wrap:anywhere}
 .event-content{position:relative;isolation:isolate;display:flow-root}
 .event-chrome{position:absolute;z-index:-1;inset:0;display:flex;flex-direction:column;pointer-events:none}
 .chrome-top{flex:none}
@@ -326,7 +331,7 @@ button:hover{text-decoration:underline}
 button:hover .bm-ready{outline:1px dashed currentColor;outline-offset:2px}
 button:focus-visible{outline:2px solid var(--vscode-focusBorder)}
 </style></head><body data-event="${eventKey}">
-<article>
+<article class="${top || middle || bottom ? '' : 'fallback'}">
 <div class="event-content">
 <div class="event-chrome" aria-hidden="true">
 ${top ? `<div class="chrome-top" style="${cap(top)}"></div>` : ''}
@@ -334,7 +339,8 @@ ${middle ? `<div class="chrome-middle" style="${chrome(middle, 'repeat-y')}"></d
 </div>
 <header class="event-header${top ? ' textured' : ''}">
 <h2>${button(title, source(event.titleKey), titleBmId)}</h2>
-${picture ? `<img class="picture" width="${picture.width}" height="${picture.height}" alt="" src="${picture.url}">` : ''}
+${picture ? `<img class="picture" width="${picture.width}" height="${picture.height}" alt="" src="${picture.url}">`
+    : event.picture ? `<p class="missing-picture">${escapeHtml(vscode.l10n.t('Picture unavailable ({0})', event.picture))}</p>` : ''}
 </header>
 <p class="event-desc${middle ? ' textured' : ''}">${button(desc, source(event.descKey), descBmId)}</p>
 <div class="event-options">${options.map((option, i) =>
@@ -344,93 +350,56 @@ ${bottom ? `<div aria-hidden="true" style="${cap(bottom)}"></div>` : ''}
 </article>
 ${event.conditionalDesc ? `<p>${button(parseLocFormat(vscode.l10n.t('Conditional description — open script')), event.conditionalDesc)}</p>` : ''}
 <script nonce="${nonce}">
-const vscode=acquireVsCodeApi();
+const vscode=window.previewApi;
 const eventKey=document.body.dataset.event;
 const saved=vscode.getState();
 const restoreScroll=()=>{if(saved?.eventKey===eventKey) window.scrollTo(0,saved.scrollTop);};
-window.addEventListener('scroll',()=>vscode.setState({eventKey,scrollTop:window.scrollY}),{passive:true});
+window.addEventListener('scroll',()=>vscode.setState({...vscode.getState(),eventKey,scrollTop:window.scrollY}),{passive:true});
 document.addEventListener('click',e=>{
     const button=e.target.closest('button[data-index]');
     if(button) vscode.postMessage({generation:${generation},index:Number(button.dataset.index)});
 });
 ${bitmapScript}
 </script></body></html>`;
-    return { html, locations };
+    return { html, locations, nonce };
 }
 
-/** A single explicitly opened preview, pinned to an event identity across document edits. */
+/** Event content and source links. The preview manager owns the panel and refresh policy. */
 export class EventPreviewPanel {
-    private panel?: vscode.WebviewPanel;
-    private target?: PreviewTarget;
     private request?: vscode.CancellationTokenSource;
-    private timer?: ReturnType<typeof setTimeout>;
     private locations: Location[] = [];
     private generation = 0;
-    private dirty = false;
-    private listeners: vscode.Disposable[] = [];
-
+    private readonly listener: vscode.Disposable;
     private readonly fontRoot: vscode.Uri;
 
-    constructor(private readonly client: () => LanguageClient | undefined, extensionUri: vscode.Uri) {
+    constructor(private readonly client: () => LanguageClient | undefined, extensionUri: vscode.Uri,
+        private readonly panel: vscode.WebviewPanel, private readonly frame: PreviewFrame) {
         this.fontRoot = vscode.Uri.joinPath(extensionUri, 'media', 'fonts');
+        this.listener = frame.listen<{ generation: number; index: number }>(async message => {
+            if (message?.generation !== this.generation || !Number.isSafeInteger(message.index)) return;
+            const loc = this.locations[message.index];
+            if (!loc) return;
+            const doc = await openTextDocumentForNavigation(vscode.Uri.parse(loc.uri));
+            if (message.generation !== this.generation) return;
+            const { line, character } = loc.range.start;
+            const position = new vscode.Position(line, character);
+            await vscode.window.showTextDocument(doc, {
+                viewColumn: vscode.window.visibleTextEditors.find(e => e.viewColumn !== panel.viewColumn)?.viewColumn
+                    ?? vscode.ViewColumn.One,
+                selection: new vscode.Range(position, position),
+            });
+        });
     }
 
-    async show(target: PreviewTarget): Promise<void> {
-        this.invalidate();
-        this.target = target;
-        if (!this.panel) {
-            const panel = vscode.window.createWebviewPanel('paradoxcode.eventPreview', target.id,
-                { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, { enableScripts: true, localResourceRoots: [this.fontRoot] });
-            this.panel = panel;
-            panel.onDidDispose(() => this.clear());
-            this.listeners.push(panel.onDidChangeViewState(() => {
-                if (panel.visible && this.dirty) this.schedule();
-            }), panel.webview.onDidReceiveMessage(async message => {
-                if (message?.generation !== this.generation || !Number.isSafeInteger(message.index)) return;
-                const loc = this.locations[message.index];
-                if (!loc) return;
-                const doc = await openTextDocumentForNavigation(vscode.Uri.parse(loc.uri));
-                const { line, character } = loc.range.start;
-                const position = new vscode.Position(line, character);
-                await vscode.window.showTextDocument(doc, { viewColumn: vscode.window.visibleTextEditors.find(e => e.viewColumn !== panel.viewColumn)?.viewColumn
-                    ?? vscode.ViewColumn.One, selection: new vscode.Range(position, position) });
-            }), vscode.workspace.onDidChangeTextDocument(e => {
-                if (e.contentChanges.length && (e.document.uri.toString() === this.target?.location.uri || e.document.languageId === 'localisation')) this.schedule();
-            }));
-        } else {
-            this.panel.reveal(this.panel.viewColumn, true);
-        }
-        this.panel.title = target.id;
-        this.panel.webview.html = escapeHtml(vscode.l10n.t('Loading event preview…'));
-        await this.refresh();
-    }
-
-    /** Refreshes the open preview when preview/game-directory settings change. */
-    refreshForSettings(): void {
-        if (this.panel && this.target) {
-            this.schedule();
-        }
-    }
-
-    private invalidate(): void {
+    cancel(): void {
         this.generation++;
         this.request?.cancel();
-        clearTimeout(this.timer);
         this.locations = [];
     }
 
-    private schedule(): void {
-        this.invalidate();
-        this.dirty = true;
-        if (this.panel?.visible) this.timer = setTimeout(() => { void this.refresh(); }, 180);
-    }
-
-    private async refresh(): Promise<void> {
+    async show(target: PreviewTarget): Promise<void> {
         const panel = this.panel;
-        const target = this.target;
-        if (!panel || !target) return;
-        this.invalidate();
-        this.dirty = false;
+        this.cancel();
         const generation = this.generation;
         const request = new vscode.CancellationTokenSource();
         this.request = request;
@@ -446,22 +415,17 @@ export class EventPreviewPanel {
             const page = await eventPage(card, generation, target.location.uri, panel.webview, this.fontRoot);
             if (generation !== this.generation) return;
             this.locations = page.locations;
-            panel.webview.html = page.html;
+            panel.webview.html = this.frame.render(page.html, page.nonce);
         } catch (error) {
-            if (generation === this.generation) panel.webview.html = escapeHtml(error instanceof Error ? error.message : String(error));
+            if (generation === this.generation) panel.webview.html = this.frame.render(escapeHtml(error instanceof Error ? error.message : String(error)));
         } finally {
             if (this.request === request) this.request = undefined;
             request.dispose();
         }
     }
 
-    private clear(): void {
-        this.invalidate();
-        this.panel = undefined;
-        this.target = undefined;
-        this.dirty = false;
-        for (const listener of this.listeners.splice(0)) listener.dispose();
+    dispose(): void {
+        this.cancel();
+        this.listener.dispose();
     }
-
-    dispose(): void { this.panel?.dispose(); }
 }

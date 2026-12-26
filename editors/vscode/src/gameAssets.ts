@@ -74,6 +74,14 @@ export function decodeDds(bytes: Uint8Array): DecodedImage {
     const formatFlags = view.getUint32(80, true);
     if ((formatFlags & DDPF_FOURCC) !== 0) {
         const fourcc = String.fromCharCode(...bytes.subarray(84, 88));
+        if (fourcc === 'DX10') {
+            if (bytes.length < 148) throw new AssetDecodeError('truncated DX10 header');
+            const format = view.getUint32(128, true);
+            // R8G8B8A8 and B8G8R8A8, including their sRGB variants. The
+            // image starts after the extra 20-byte DDS_HEADER_DXT10.
+            if (![28, 29, 87, 91].includes(format)) throw new AssetDecodeError('unsupported DX10 format');
+            return decodeUncompressedDds(view, bytes, width, height, pitch, formatFlags, format);
+        }
         const blockBytes = fourcc === 'DXT1' ? 8 : fourcc === 'DXT3' || fourcc === 'DXT5' ? 16 : 0;
         if (blockBytes === 0) {
             throw new AssetDecodeError('unsupported fourcc (only DXT1/3/5)');
@@ -98,8 +106,10 @@ function decodeUncompressedDds(
     height: number,
     pitch: number,
     formatFlags: number,
+    dxgi?: number,
 ): DecodedImage {
-    const bitCount = view.getUint32(88, true);
+    const bitCount = dxgi ? 32 : view.getUint32(88, true);
+    const offset = dxgi ? 148 : 128;
     const rMask = view.getUint32(92, true);
     const gMask = view.getUint32(96, true);
     const bMask = view.getUint32(100, true);
@@ -112,7 +122,7 @@ function decodeUncompressedDds(
     if (stride < width * bytesPerPixel) {
         throw new AssetDecodeError('invalid stride');
     }
-    if (bytes.length - 128 < stride * height) {
+    if (bytes.length - offset < stride * height) {
         throw new AssetDecodeError('truncated pixel data');
     }
     // An 8-bit contiguous mask maps directly to a byte offset within the pixel.
@@ -122,10 +132,11 @@ function decodeUncompressedDds(
         }
         return Math.log2(mask & -mask) / 8;
     };
-    const r = channel(rMask);
-    const g = channel(gMask);
-    const b = channel(bMask);
-    const a = channel(aMask) !== -1
+    const bgra = dxgi === 87 || dxgi === 91;
+    const r = dxgi ? (bgra ? 2 : 0) : channel(rMask);
+    const g = dxgi ? 1 : channel(gMask);
+    const b = dxgi ? (bgra ? 0 : 2) : channel(bMask);
+    const a = dxgi ? 3 : channel(aMask) !== -1
         ? channel(aMask)
         : (formatFlags & DDPF_ALPHAPIXELS) !== 0 && bitCount === 32
             ? 3
@@ -134,7 +145,7 @@ function decodeUncompressedDds(
         throw new AssetDecodeError('missing or non-8-bit color masks');
     }
     const pixels = new Uint8Array(width * height * 4);
-    const data = bytes.subarray(128);
+    const data = bytes.subarray(offset);
     for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
             const source = y * stride + x * bytesPerPixel;
@@ -287,8 +298,8 @@ function decodeDxt5Block(block: Uint8Array): number[] {
 // --- TGA ------------------------------------------------------------------
 
 /**
- * Decodes an uncompressed true-color TGA (image type 2, 24/32 bpp) to RGBA8 —
- * the format of the vanilla bitmap-font atlases such as `vic_18.tga`.
+ * Decodes true-color TGA to RGBA8. Font atlases typically use type 2,
+ * while building icons also use RLE packets (type 10).
  */
 export function decodeTga(bytes: Uint8Array): DecodedImage {
     if (bytes.length < 18) {
@@ -301,34 +312,55 @@ export function decodeTga(bytes: Uint8Array): DecodedImage {
     const height = bytes[14] | (bytes[15] << 8);
     const bpp = bytes[16];
     const descriptor = bytes[17];
-    if (cmapType !== 0 || imageType !== 2) {
-        throw new AssetDecodeError('unsupported TGA variant (only uncompressed true-color)');
+    if (cmapType !== 0 || (imageType !== 2 && imageType !== 10)) {
+        throw new AssetDecodeError('unsupported TGA variant (only true-color)');
     }
     if (width === 0 || height === 0 || width > MAX_TEXTURE_DIMENSION || height > MAX_TEXTURE_DIMENSION) {
         throw new AssetDecodeError('invalid texture dimensions');
     }
-    const bytesPerPixel = bpp === 32 ? 4 : bpp === 24 ? 3 : 0;
+    const bytesPerPixel = bpp === 32 ? 4 : bpp === 24 ? 3 : bpp === 16 ? 2 : 0;
     if (bytesPerPixel === 0) {
-        throw new AssetDecodeError('unsupported bit depth (only 24/32-bit)');
+        throw new AssetDecodeError('unsupported TGA bit depth (only 16/24/32-bit)');
     }
     const data = bytes.subarray(18 + idLength);
-    if (data.length < width * height * bytesPerPixel) {
+    const count = width * height;
+    if (imageType === 2 && data.length < count * bytesPerPixel) {
         throw new AssetDecodeError('truncated pixel data');
     }
-    // Descriptor bit 5 selects the row order: set = top-left origin (no flip),
-    // clear = bottom-left origin (rows stored bottom-up).
     const topDown = (descriptor & 0x20) !== 0;
-    const pixels = new Uint8Array(width * height * 4);
-    for (let y = 0; y < height; y += 1) {
-        const sourceY = topDown ? y : height - 1 - y;
-        for (let x = 0; x < width; x += 1) {
-            const source = (sourceY * width + x) * bytesPerPixel;
-            const target = (y * width + x) * 4;
+    const rightToLeft = (descriptor & 0x10) !== 0;
+    const pixels = new Uint8Array(count * 4);
+    let offset = 0;
+    let pixel = 0;
+    while (pixel < count) {
+        const header = imageType === 10 ? data[offset++] : 0;
+        const repeat = (header & 0x80) !== 0;
+        const length = imageType === 10 ? (header & 0x7f) + 1 : count;
+        const end = offset + (repeat ? 1 : length) * bytesPerPixel;
+        if (end > data.length || pixel + length > count) {
+            throw new AssetDecodeError('invalid TGA packet length');
+        }
+        for (let i = 0; i < length; i++, pixel++) {
+            const x = pixel % width;
+            const y = Math.floor(pixel / width);
+            const source = offset + (repeat ? 0 : i * bytesPerPixel);
+            const target = ((topDown ? y : height - 1 - y) * width + (rightToLeft ? width - 1 - x : x)) * 4;
+            if (bpp === 16) {
+                // Vanilla building icons use little-endian A1R5G5B5.
+                const word = data[source] | (data[source + 1] << 8);
+                for (let c = 0; c < 3; c++) {
+                    const channel = (word >> (10 - c * 5)) & 31;
+                    pixels[target + c] = (channel << 3) | (channel >> 2);
+                }
+                pixels[target + 3] = !(descriptor & 15) || (word & 0x8000) ? 255 : 0;
+                continue;
+            }
             pixels[target] = data[source + 2];
             pixels[target + 1] = data[source + 1];
             pixels[target + 2] = data[source];
             pixels[target + 3] = bpp === 32 ? data[source + 3] : 255;
         }
+        offset = end;
     }
     return { width, height, pixels };
 }
@@ -518,6 +550,11 @@ export interface SpriteEntry {
     textureFile: string;
     /** `noOfFrames` when the spriteType declares a horizontal frame strip. */
     frames?: number;
+    /** Empty track and display properties for a progress bar. */
+    trackFile?: string;
+    progress?: boolean;
+    vertical?: boolean;
+    size?: { width: number; height: number };
 }
 
 /** One sprite of the merged index plus the root kind that provided it. */
@@ -587,7 +624,7 @@ export function normalizeTexturePath(value: string): string {
     while (cleaned.startsWith('/')) {
         cleaned = cleaned.slice(1);
     }
-    if (cleaned.startsWith('..') || cleaned.includes('\0') || cleaned[1] === ':') {
+    if (cleaned.split('/').includes('..') || cleaned.includes('\0') || cleaned[1] === ':') {
         return '';
     }
     return cleaned;
@@ -649,14 +686,11 @@ function probeFile(root: string, relative: string): string | undefined {
     }
 }
 
-/**
- * Parses one `.gfx` file and returns its `spriteType` entries in source
- * order. Brace matching keeps the scan tolerant of stray quotes and comments;
- * blocks without both `name` and `texturefile` are dropped.
- */
+/** Read drawable sprite definitions in source order. */
 export function parseGfxSprites(source: string): SpriteEntry[] {
     const entries: SpriteEntry[] = [];
-    const blockStart = /(?:^|[\s{])spriteType\s*=\s*\{/g;
+    source = stripGfxComments(source);
+    const blockStart = /\b((?:text|frameAnimated)?spriteType|progressBarType)\s*=\s*\{/gi;
     let match: RegExpExecArray | null;
     while ((match = blockStart.exec(source)) !== null) {
         const open = source.indexOf('{', match.index + match[0].length - 1);
@@ -675,8 +709,9 @@ export function parseGfxSprites(source: string): SpriteEntry[] {
         }
         const block = source.slice(open + 1, close - 1);
         blockStart.lastIndex = close;
-        const name = block.match(/\bname\s*=\s*(?:"([^"]+)"|([A-Za-z0-9_.\-]+))/);
-        const texture = block.match(/\btexturefile\s*=\s*(?:"([^"]+)"|(\S+))/);
+        const type = match[1].toLowerCase();
+        const name = block.match(/\bname\s*=\s*(?:"([^"]+)"|([A-Za-z0-9_.\-]+))/i);
+        const texture = block.match(/\btexturefile1?\s*=\s*(?:"([^"]+)"|([^\s{}"]+))/i);
         const frames = block.match(/\bnoofframes\s*=\s*"?(\d+)/i);
         const nameValue = name?.[1] ?? name?.[2];
         const textureValue = texture?.[1] ?? texture?.[2];
@@ -684,11 +719,25 @@ export function parseGfxSprites(source: string): SpriteEntry[] {
         if (nameValue && textureValue) {
             const normalized = normalizeTexturePath(textureValue);
             if (normalized !== '') {
-                entries.push({
+                const entry: SpriteEntry = {
                     name: nameValue,
                     textureFile: normalized,
                     frames: framesValue !== undefined && framesValue > 0 ? framesValue : undefined,
-                });
+                };
+                if (type === 'progressbartype') {
+                    entry.progress = true;
+                    const second = block.match(/\btexturefile2\s*=\s*(?:"([^"]+)"|([^\s{}"]+))/i);
+                    const track = normalizeTexturePath(second?.[1] ?? second?.[2] ?? '');
+                    if (track) entry.trackFile = track;
+                    if (/\bhorizontal\s*=\s*"?(?:no|0)\b/i.test(block)) entry.vertical = true;
+                    const size = block.match(/\bsize\s*=\s*\{([^}]*)\}/i)?.[1];
+                    const width = Number(size?.match(/\bx\s*=\s*(\d+)/i)?.[1]);
+                    const height = Number(size?.match(/\by\s*=\s*(\d+)/i)?.[1]);
+                    if (width > 0 && height > 0 && width <= MAX_TEXTURE_DIMENSION && height <= MAX_TEXTURE_DIMENSION) {
+                        entry.size = { width, height };
+                    }
+                }
+                entries.push(entry);
             }
         }
     }
@@ -1185,6 +1234,8 @@ export class GameAssetStore {
     /** Mod roots (explicit mod directory, then workspace folders). */
     private readonly modRoots: readonly string[];
     private spriteIndex: Map<string, CataloguedSprite> | undefined;
+    private foldedSpriteIndex: Map<string, CataloguedSprite> | undefined;
+    private readonly alternateTextures = new Map<string, string | undefined>();
     private vanillaFontIndex: Map<string, BitmapFontEntry> | undefined;
     private modFontIndex: Map<string, BitmapFontEntry> | undefined;
     private chineseFontIndex: Map<string, BitmapFontEntry> | undefined;
@@ -1254,9 +1305,11 @@ export class GameAssetStore {
 
     /** Looks one sprite name up in the merged mod + game sprite index. */
     public spriteTexture(name: string): SpriteEntry | undefined {
-        const index = this.spriteIndex ?? this.loadSpriteIndex();
-        this.spriteIndex = index;
-        return index.get(name);
+        const index = this.spriteCatalog();
+        const exact = index.get(name);
+        if (exact) return exact;
+        this.foldedSpriteIndex ??= new Map([...index].map(([key, entry]) => [key.toLowerCase(), entry]));
+        return this.foldedSpriteIndex.get(name.toLowerCase());
     }
 
     /** The whole merged sprite index with the providing root kind attached.
@@ -1352,6 +1405,32 @@ export class GameAssetStore {
         return undefined;
     }
 
+    /** Preview-only recovery for a misplaced texture in a sibling interface
+     * folder. Never substitute an ambiguous file or follow directory links. */
+    public alternateGuiTexture(texturePath: string): string | undefined {
+        const normalized = normalizeTexturePath(texturePath);
+        if (!/^gfx\/interface\/[^/]+\/[^/]+\.(?:dds|tga|png)$/i.test(normalized)) return undefined;
+        const filename = path.basename(normalized);
+        if (this.alternateTextures.has(filename)) return this.alternateTextures.get(filename);
+        const matches = new Set<string>();
+        for (const root of new Set(this.modRoots)) {
+            const base = path.join(root, 'gfx', 'interface');
+            try {
+                const folders = fs.readdirSync(base, { withFileTypes: true });
+                for (const folder of folders) {
+                    if (!folder.isDirectory()) continue;
+                    const candidate = path.join(base, folder.name, filename);
+                    if (fs.lstatSync(candidate, { throwIfNoEntry: false })?.isFile()) matches.add(candidate);
+                }
+            } catch {
+                // This mod has no readable interface directory.
+            }
+        }
+        const result = matches.size === 1 ? [...matches][0] : undefined;
+        this.alternateTextures.set(filename, result);
+        return result;
+    }
+
     /** Decodes the flags referenced by localisation, using the normal texture lookup and cache. */
     public async flagUrls(tags: ReadonlySet<string>): Promise<Map<string, string>> {
         const urls = new Map<string, string>();
@@ -1387,6 +1466,16 @@ export class GameAssetStore {
             return undefined;
         }
         try {
+            // A mod may ship PNG bytes with a .dds extension. Keep the
+            // original PNG for the webview, subject to the same size limits.
+            const png = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            if (png.length >= 33 && png.toString('hex', 0, 16) === '89504e470d0a1a0a0000000d49484452') {
+                const width = png.readUInt32BE(16), height = png.readUInt32BE(20);
+                if (!width || !height || width > MAX_TEXTURE_DIMENSION || height > MAX_TEXTURE_DIMENSION) return undefined;
+                const image = { url: 'data:image/png;base64,' + png.toString('base64'), width, height };
+                this.textureFileCache.set(file, { modified, image });
+                return image;
+            }
             const decoded = decodeAtlasImage(bytes);
             const image: TextureImageData = {
                 url: pngDataUrl(decoded),

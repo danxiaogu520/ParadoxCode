@@ -96,15 +96,16 @@ await third;
 assert.equal(messages.filter(message => message.type === 'preview').length, 1, 'edited documents reject stale previews');
 console.log('mission preview discovery and cancellation checks passed');
 
-export function createRenderer(script) {
+export function createRenderer(script, imageSizes = {}) {
     let measures = 0;
     const painted = [];
     const images = [];
+    const posted = [];
     const handlers = new Map();
     const frames = [];
     const canvasContext = new Proxy({
         measureText: text => { measures++; return { width: text.length * 7 }; },
-        fillText: (...args) => painted.push([...args, canvasContext.font]),
+        fillText: (text, x, y) => painted.push([text, x, y, canvasContext.font, canvasContext.textAlign]),
         drawImage: (...args) => images.push(args),
     }, { get: (target, name) => target[name] ?? (() => {}) });
     class Element {
@@ -138,25 +139,37 @@ export function createRenderer(script) {
         addEventListener: (name, callback) => handlers.set(name, callback),
     };
     runInNewContext(script, { window, document: doc,
-        acquireVsCodeApi: () => ({ postMessage() {}, getState: () => ({}), setState() {} }),
+        acquireVsCodeApi: () => ({ postMessage: message => posted.push(message), getState: () => ({}), setState() {} }),
         getComputedStyle: element => ({
             fontFamily: element.style?.fontFamily?.replace('var(--vscode-font-family, sans-serif)', 'sans-serif') || 'sans-serif',
             color: '#ffffff', getPropertyValue: () => '',
         }),
         Image: class {
             complete = true;
-            naturalWidth = 32;
-            naturalHeight = 32;
+            get width() { return imageSizes[this.src]?.[0] ?? 32; }
+            get height() { return imageSizes[this.src]?.[1] ?? 32; }
+            get naturalWidth() { return this.width; }
+            get naturalHeight() { return this.height; }
         },
     });
     const flush = () => { while (frames.length) frames.shift()(); };
     flush();
     return {
         click: id => { elements.get(id).events.get('click')({}); flush(); },
+        clickAt(clientX, clientY) {
+            elements.get('tree').events.get('mousedown')({ clientX, clientY });
+            handlers.get('mouseup')();
+        },
         message: data => { handlers.get('message')({ data }); flush(); },
-        resize: () => { handlers.get('resize')(); flush(); },
+        resize(width, height) {
+            const tree = elements.get('tree');
+            tree.clientWidth = width ?? tree.clientWidth;
+            tree.clientHeight = height ?? tree.clientHeight;
+            handlers.get('resize')();
+            flush();
+        },
         fontsLoaded: () => { handlers.get('loadingdone')(); flush(); },
-        painted, images, get measures() { return measures; },
+        painted, images, posted, get measures() { return measures; },
     };
 }
 
@@ -186,6 +199,54 @@ const beforeLoad = view.measures;
 view.fontsLoaded();
 assert.ok(view.measures - beforeLoad >= firstMeasurements, 'loaded web fonts replace cached fallback widths');
 console.log('mission preview title layout checks passed');
+
+// The game frame has two separate ribbons. A short title belongs on the
+// upper one, level with the first line of its two-line neighbor.
+{
+    const tree = createRenderer(readFileSync(join(extension, 'media/renderer.js'), 'utf8'),
+        { frame: [103, 123], icon: [59, 63] });
+    const groups = ['left', 'right'].map((label, tree) => ({ label, tree, x: 16 + 104 * tree, y: 26 }));
+    const pair = groups.map(({ tree, x }) => ({
+        ...nodes[tree], tree, x, y: 56, icon: 'mission_icon',
+        title: { value: tree ? '在那黄沙与狂\\n风之中' : '往日之影' },
+    }));
+    tree.message({ type: 'assets', textures: { GFX_mission_icons_frame: 'frame', mission_icon: 'icon' } });
+    tree.message({ type: 'preview', payload: { ...payload, groups, nodes: pair } });
+    function checkAlignment(center, zoom) {
+        const near = (a, b) => assert.ok(Math.abs(a - b) < 0.001, String(a) + ' != ' + b);
+        const left = center - 52 * zoom;
+        const right = center + 52 * zoom;
+        const line = label => tree.painted.find(([text]) => text === label);
+        const textCenter = label => line(label)[1] + label.length * 7 / 2;
+        near(line('left')[1], left);
+        near(line('right')[1], right);
+        assert.equal(line('left')[4], 'center');
+        near(textCenter('往日之影'), left);
+        near(textCenter('在那黄沙与狂'), right);
+        near(textCenter('风之中'), right);
+        near(line('往日之影')[2], line('在那黄沙与狂')[2]);
+        near(line('风之中')[2] - line('往日之影')[2], 18 * zoom);
+        assert.equal(tree.images.length, 4);
+        tree.images.forEach(([, x, , w], index) => near(x + w / 2, index < 2 ? left : right));
+        near(line('往日之影')[2] - tree.images[1][2], (84 + 13) * zoom);
+        tree.clickAt(left + 28, line('left')[2]);
+        assert.equal(tree.posted.at(-1).type, 'openGroup');
+        const count = tree.posted.length;
+        tree.clickAt(left + 32, line('left')[2]);
+        assert.equal(tree.posted.length, count, 'the label hit box stops at the painted edge');
+        tree.painted.length = tree.images.length = 0;
+    }
+    checkAlignment(800, 1.5);
+    tree.resize(304, 420);
+    checkAlignment(152, 1);
+    tree.click('zoom-in');
+    checkAlignment(152, 1.15);
+    tree.resize(600, 420);
+    checkAlignment(300, 1.15);
+    tree.click('fit');
+    checkAlignment(300, 1.5);
+    console.log('mission preview column and ribbon alignment checks passed');
+}
 
 const focusPayload = { ...payload, nodes: [{ ...nodes[0], x: 3000, title: { value: 'Zed' } }],
     groups: [{ tree: 0, label: 'branch', x: 0, y: 0 }] };
@@ -249,7 +310,7 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     };
     runInNewContext(readFileSync(join(extension, 'out/eventPreviewPanel.js'), 'utf8'),
         { exports, require: imports, setTimeout, clearTimeout });
-    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext');
+    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext', panel, { render: html => html, listen: panel.webview.onDidReceiveMessage });
     await controller.show({ kind: 'event', id: 'a.1', location: eventLocation });
     assert.ok(panel.webview.html.includes('font-src https://preview.test;'));
     assert.ok(panel.webview.html.includes('href="https://preview.test/ext/media/fonts/preview.css"'));
@@ -275,7 +336,7 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     assert.ok(panel.webview.html.includes('repeat-y'), 'long events keep their game background');
     assert.ok(panel.webview.html.indexOf('Last description line') < panel.webview.html.indexOf('Continue'));
     controller.dispose();
-    assert.equal(received.edit, undefined);
+    assert.equal(received.message, undefined);
 }
 
 // Exercise event preview game-font selection (vanilla vic_29s / vic_18_black / vic_18
@@ -355,7 +416,7 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     };
     runInNewContext(readFileSync(join(extension, 'out/eventPreviewPanel.js'), 'utf8'),
         { exports, require: imports, setTimeout, clearTimeout });
-    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext');
+    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext', panel, { render: html => html, listen: panel.webview.onDidReceiveMessage });
 
     // 1. English event uses vic_29s (shaded) for title and vic_18 for desc/options, without decoding Chinese fonts.
     await controller.show({ kind: 'event', id: 'font.1', location: eventLocation });

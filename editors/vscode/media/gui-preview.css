@@ -1,0 +1,190 @@
+@import url("./fonts/preview.css");
+
+html, body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    color: var(--vscode-foreground);
+    background: var(--vscode-editor-background);
+}
+body {
+    display: flex;
+    flex-direction: column;
+    --border: var(--vscode-panel-border, var(--vscode-widget-border, transparent));
+}
+[hidden] { display: none !important; }
+button, input, select {
+    font: inherit;
+    color: inherit;
+    box-sizing: border-box;
+    border-radius: 3px;
+}
+button {
+    background: transparent;
+    cursor: pointer;
+    border: 0;
+}
+button:hover { background: var(--vscode-toolbar-hoverBackground); }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#gui-tools, #simulation {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 9px;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+}
+#gui-tools button, #simulation button { min-height: 24px; padding: 2px 6px; }
+.view-tools { display: flex; align-items: center; gap: 4px; }
+#gui-tools button[aria-pressed="true"] {
+    color: var(--vscode-inputOption-activeForeground);
+    background: var(--vscode-inputOption-activeBackground);
+    outline: 1px solid var(--vscode-inputOption-activeBorder);
+    outline-offset: -1px;
+}
+select {
+    padding: 2px 4px;
+    background: var(--vscode-dropdown-background);
+    color: var(--vscode-dropdown-foreground);
+    border: 1px solid var(--vscode-dropdown-border, transparent);
+}
+#roots { flex: 1; min-width: 120px; text-overflow: ellipsis; }
+#tag-picker, #choices, #simulation label, #conditions label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+#tag-picker { font-weight: 600; }
+#tags { min-width: 92px; max-width: min(42vw, 190px); font-weight: normal; }
+#simulation { font-size: 12px; gap: 14px; background: var(--vscode-sideBar-background); }
+#simulation > span, #reset { color: var(--vscode-descriptionForeground); }
+#choices { flex-wrap: wrap; gap: 12px; }
+#choices:empty { display: none; }
+#choices select { max-width: 160px; }
+#reset { margin-left: auto; }
+#more { color: var(--vscode-textLink-foreground); }
+#progress, #simulation input, #conditions input { accent-color: var(--vscode-focusBorder); cursor: pointer; }
+#percent { width: 4ch; font-variant-numeric: tabular-nums; }
+#parameters { padding: 4px 8px 8px; border-bottom: 1px solid var(--border); }
+#parameters summary { cursor: pointer; }
+#conditions { max-height: 28vh; overflow: auto; font-size: 12px; }
+#conditions label { margin-top: 7px; overflow-wrap: anywhere; }
+#conditions select { max-width: 55%; }
+#zoom { min-width: 50px; font-variant-numeric: tabular-nums; }
+main {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+aside {
+    display: flex;
+    flex-direction: column;
+    width: clamp(135px, 27%, 290px);
+    max-width: 50%;
+    border-right: 1px solid var(--border);
+    background: var(--vscode-sideBar-background);
+}
+#filter {
+    min-width: 0;
+    margin: 7px;
+    padding: 4px 6px;
+    border: 1px solid var(--vscode-input-border, transparent);
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+}
+#outline { overflow: auto; flex: 1; }
+.row {
+    display: flex;
+    gap: 3px;
+    align-items: center;
+    min-height: 25px;
+}
+.row input { flex: none; accent-color: var(--vscode-focusBorder); cursor: pointer; }
+.row button {
+    flex: 1;
+    padding: 4px 6px 4px 0;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.row:hover { background: var(--vscode-list-hoverBackground); }
+.row button:hover { background: none; }
+.row.selected {
+    background: var(--vscode-list-activeSelectionBackground);
+    color: var(--vscode-list-activeSelectionForeground);
+}
+#viewport {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    background-color: var(--vscode-editor-background);
+    background-image: radial-gradient(var(--vscode-panel-border) 1px, transparent 1px);
+    background-size: 12px 12px;
+}
+#viewport:active { cursor: grabbing; }
+#empty-state, #notice {
+    padding: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--vscode-descriptionForeground);
+}
+#empty-state { position: relative; }
+#empty-state button { color: var(--vscode-textLink-foreground); padding: 4px; }
+#screen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: top left;
+    outline: var(--line) solid var(--vscode-descriptionForeground);
+    background: #222730;
+    color: #f5ebd6;
+}
+.widget {
+    position: absolute;
+    display: block;
+    overflow: hidden;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    line-height: 1.15;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.widget.placeholder {
+    background: #414c59;
+    border: var(--line) solid #91a8c2;
+}
+#screen.isolated { outline: none; background: none; }
+.widget img { position: absolute; left: 0; top: 0; height: 100%; width: 100%; pointer-events: none; }
+.widget span { position: relative; text-shadow: 1px 1px 2px black; }
+.widget.textbox { display: flex; flex-direction: column; justify-content: flex-start; }
+.widget .single { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#screen:not(.bounds) .pass-through { pointer-events: none; }
+.bounds .widget { outline: var(--line) dashed #9aa9bd99; }
+#screen .widget:hover, #screen .widget.selected {
+    outline: calc(2 * var(--line)) solid #5acbff;
+    outline-offset: calc(-1 * var(--line));
+}
+#screen .widget:hover { background-color: #5acbff22; }
+footer {
+    flex: none;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 5px 8px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+}
+footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#file { max-width: 30%; }
+#info { flex: 1; font-variant-numeric: tabular-nums; }
+#missing, #unresolved, #alternate { color: var(--vscode-editorWarning-foreground); }
