@@ -600,6 +600,13 @@
       }
     },
     "government_ranks_body": {
+      "forms": [
+        {
+          "patterns": {
+            "0": "0..10"
+          }
+        }
+      ],
       "include": [
         "keys__modifier",
         "modifier_religion_flags",
@@ -608,7 +615,7 @@
       "patterns": [
         {
           "body": "modifier",
-          "card": "0..10",
+          "card": "0..1",
           "key": "int[1..10]",
           "scope": {
             "set": {
@@ -1705,10 +1712,17 @@
       "items": "ref<government_mechanic>"
     },
     "government_reform_body__conditional__states_general_mechanic": {
+      "forms": [
+        {
+          "patterns": {
+            "0": "2"
+          }
+        }
+      ],
       "patterns": [
         {
           "body": "modifier",
-          "card": "2..2",
+          "card": "0..1",
           "key": "def<states_general_faction>",
           "scope": {
             "set": {

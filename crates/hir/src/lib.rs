@@ -10,7 +10,7 @@ use text::LogicalPath;
 
 pub mod analysis;
 pub mod block_checking;
-mod cardinality;
+pub mod cardinality;
 pub mod checking;
 mod collector;
 mod incremental;

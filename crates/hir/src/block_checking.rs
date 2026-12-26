@@ -1,7 +1,7 @@
 //! Whole-container overload selection, shared by ordinary lowering and Template instances.
 use crate::analysis::{Analysis, AnalysisCoverage, AnalysisLimit, ResidualReason, Validation};
 use crate::{HirProperty, ScopeState};
-use rules::ir::{FieldId, FieldValue, Matcher, RulesIr, SchemaId, Shape, SymbolFacts};
+use rules::ir::{FieldId, FieldValue, RulesIr, SchemaId, Shape, SymbolFacts};
 use std::collections::BTreeMap;
 use text::TextRange;
 
@@ -224,7 +224,7 @@ fn check<E>(
                     crate::query::PropertyQueryContext::from_indices(props, &context.indices)
                         .with_unknown_ranges(unknown_ranges)
                         .defer_templates(template_text);
-                let mut counts = BTreeMap::<(usize, String), u32>::new();
+                let mut occurrences = crate::cardinality::BlockOccurrences::default();
                 let mut partial = hole(context.range);
                 for index in &context.indices {
                     checkpoint()?;
@@ -369,24 +369,13 @@ fn check<E>(
                         }
                     }
                     if let Some(field) = selected {
-                        *counts
-                            .entry((field.index(), property.key.to_ascii_lowercase()))
-                            .or_default() += 1;
+                        occurrences.record(field, property);
                     }
                 }
                 let schema = ir.schema(context.schema);
                 if !partial && !schema.forms.is_empty() {
-                    let outcome = ir.match_forms(
-                        &schema.forms,
-                        |id| {
-                            counts
-                                .iter()
-                                .filter(|((field, _), _)| *field == id.index())
-                                .map(|(_, count)| *count)
-                                .sum()
-                        },
-                        &query_context,
-                    );
+                    let outcome =
+                        ir.match_forms(&schema.forms, |id| occurrences.count(id), &query_context);
                     match outcome {
                         rules::ir::FormMatch::Mismatch => {
                             add(&mut nodes, target, Node::Value(Validation::Invalid));
@@ -397,59 +386,11 @@ fn check<E>(
                         rules::ir::FormMatch::Match => {}
                     }
                 }
-                let families = crate::cardinality::families(ir, context.schema);
-                for family in families.iter() {
-                    let applicable = family
-                        .iter()
-                        .copied()
-                        .filter(|id| {
-                            crate::checking::field_scope_validation(ir, *id, &context.state)
-                                == Validation::Valid
-                        })
-                        .collect::<Vec<_>>();
-                    if applicable.is_empty() {
-                        continue;
-                    }
-                    let minimum = applicable
-                        .iter()
-                        .map(|id| ir.field(*id).card.min)
-                        .max()
-                        .unwrap_or(0);
-                    let maximum = if applicable.iter().any(|id| ir.field(*id).card.max.is_none()) {
-                        None
-                    } else {
-                        applicable
-                            .iter()
-                            .filter_map(|id| ir.field(*id).card.max)
-                            .max()
-                    };
-                    let key = ir.field(family[0]).key;
-                    let exact = matches!(ir.matcher(key), Matcher::Literal(_));
-                    let names = counts
-                        .keys()
-                        .filter(|(id, _)| family.iter().any(|field| field.index() == *id))
-                        .map(|(_, name)| name.clone())
-                        .collect::<std::collections::BTreeSet<_>>();
-                    let quota = |name: Option<&str>| {
-                        let count = counts
-                            .iter()
-                            .filter(|((id, key), _)| {
-                                family.iter().any(|field| field.index() == *id)
-                                    && name.is_none_or(|name| key == name)
-                            })
-                            .map(|(_, count)| *count)
-                            .sum::<u32>();
-                        (count < minimum && !partial) || maximum.is_some_and(|max| count > max)
-                    };
-                    if exact {
-                        if quota(None) {
-                            add(&mut nodes, target, Node::Value(Validation::Invalid));
-                        }
-                    } else if names.iter().any(|name| quota(Some(name)))
-                        || names.is_empty() && minimum > 0 && !partial
-                    {
-                        add(&mut nodes, target, Node::Value(Validation::Invalid));
-                    }
+                if !occurrences
+                    .violations(ir, context.schema, &context.state, partial)
+                    .is_empty()
+                {
+                    add(&mut nodes, target, Node::Value(Validation::Invalid));
                 }
             }
         }

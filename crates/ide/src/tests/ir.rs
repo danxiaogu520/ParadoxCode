@@ -3391,6 +3391,90 @@ fn ir_scope_values_use_the_enclosing_register_state() {
 }
 
 #[test]
+fn repeated_variable_names_restart_per_block_and_keep_excess_references() {
+    let mut host = host();
+    let source = "test = {
+        set_variable = { which = origin value = 2 }
+        set_variable = { which = target WHICH = origin which = extra }
+        change_variable = { which = second which = origin }
+        random_variable = { which = third which = origin }
+        hidden_effect = { set_variable = { which = nested which = origin } }
+    }";
+    let id = open(&mut host, "common/scripted_effects/ordinal.txt", source);
+    let snapshot = host.snapshot();
+    let hir = snapshot.document(&id).unwrap().hir().unwrap();
+    let defs = hir
+        .definitions()
+        .iter()
+        .filter(|d| d.kind.as_ref() == "variable")
+        .map(|d| d.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(defs, ["origin", "target", "second", "third", "nested"]);
+    let mut refs = hir
+        .references()
+        .iter()
+        .filter(|r| r.kind.as_ref() == "variable")
+        .collect::<Vec<_>>();
+    refs.sort_by_key(|r| r.range.start());
+    let names = refs
+        .iter()
+        .map(|r| {
+            assert_eq!(
+                &source[r.range.start() as usize..r.range.end() as usize],
+                r.name
+            );
+            r.name.as_str()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["origin", "extra", "origin", "origin", "origin"]);
+    let first = source.find("origin").unwrap() as u32;
+    let last = source.rfind("origin").unwrap() as u32;
+    let targets = definition(&snapshot, &id, last + 1);
+    assert_eq!(targets.len(), 1, "{targets:?}");
+    assert_eq!(targets[0].range.start(), first);
+    let uses = crate::references(&snapshot, &id, first + 1, false);
+    assert_eq!(uses.len(), 4, "{uses:?}");
+    assert!(
+        diagnostics(&snapshot, &id)
+            .iter()
+            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("at most 2"))
+    );
+}
+
+#[test]
+fn export_target_aliases_share_one_total_in_each_physical_block() {
+    let mut host = host();
+    for (index, (args, valid)) in [
+        ("which = target", true),
+        ("variable_name = target", true),
+        ("", false),
+        ("which = a variable_name = b", false),
+        ("variable_name = b which = a", false),
+        ("which = a WHICH = b", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = open(
+            &mut host,
+            &format!("common/scripted_effects/export-{index}.txt"),
+            &format!(
+                "test = {{ export_to_variable = {{ {args} value = 12 }} export_to_variable = {{ which = other value = 1 }} }}"
+            ),
+        );
+        let issues = diagnostics(&host.snapshot(), &id);
+        assert_eq!(
+            issues
+                .iter()
+                .filter(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("forms"))
+                .count(),
+            usize::from(!valid),
+            "{args}: {issues:#?}"
+        );
+    }
+}
+
+#[test]
 fn ir_block_forms_preserve_alternative_variable_operands() {
     let mut host = host();
     for (name, source) in [

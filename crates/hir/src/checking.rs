@@ -823,7 +823,7 @@ pub fn check_fragment<E>(
     let mut selector_reported = std::collections::BTreeSet::new();
     let form_index =
         std::cell::LazyCell::new(|| crate::query::PropertyQueryIndex::new(hir.properties()));
-    let mut counts = std::collections::BTreeMap::<(text::TextRange, usize), u32>::new();
+    let mut blocks = std::collections::BTreeMap::<_, crate::cardinality::BlockOccurrences>::new();
     for property in hir.properties() {
         if source.unresolved_bindings.iter().any(|range| {
             range.start() <= property.key_range.start() && property.key_range.end() <= range.end()
@@ -1124,7 +1124,10 @@ pub fn check_fragment<E>(
                 container: parent.range,
             });
         }
-        *counts.entry((parent.range, selected.index())).or_default() += 1;
+        blocks
+            .entry((parent.range, parent.schema))
+            .or_default()
+            .record(selected, property);
     }
     for context in hir.schema_facts() {
         if source.unresolved_bindings.iter().any(|range| {
@@ -1147,17 +1150,17 @@ pub fn check_fragment<E>(
             coverage.residuals.insert(ResidualReason::Binding);
         }
         let schema = ir.schema(context.schema);
-        if !source.has_hole(context.range)
-            && !source.has_unresolved_structure(context.range)
+        let empty = crate::cardinality::BlockOccurrences::default();
+        let occurrences = blocks
+            .get(&(context.range, context.schema))
+            .unwrap_or(&empty);
+        let partial =
+            source.has_hole(context.range) || source.has_unresolved_structure(context.range);
+        if !partial
             && !schema.forms.is_empty()
             && ir.match_forms(
                 &schema.forms,
-                |id| {
-                    counts
-                        .get(&(context.range, id.index()))
-                        .copied()
-                        .unwrap_or(0)
-                },
+                |id| occurrences.count(id),
                 &form_index
                     .in_container(context.range)
                     .with_unknown_ranges(&query_unknown)
@@ -1172,41 +1175,18 @@ pub fn check_fragment<E>(
                 container: context.range,
             });
         }
-        let families = crate::cardinality::families(ir, context.schema);
-        for ids in families.iter() {
-            let minimum = ids
-                .iter()
-                .map(|id| ir.field(*id).card.min)
-                .max()
-                .unwrap_or(0);
-            let maximum = if ids.iter().any(|id| ir.field(*id).card.max.is_none()) {
-                None
-            } else {
-                ids.iter().filter_map(|id| ir.field(*id).card.max).max()
-            };
-            let count = ids
-                .iter()
-                .map(|id| {
-                    counts
-                        .get(&(context.range, id.index()))
-                        .copied()
-                        .unwrap_or(0)
-                })
-                .sum::<u32>();
-            if (count < minimum
-                && !source.has_hole(context.range)
-                && !source.has_unresolved_structure(context.range))
-                || maximum.is_some_and(|max| count > max)
-            {
-                result.push(ConstraintEvidence {
-                    severity: rules::source::Severity::Error,
-                    kind: IssueKind::Cardinality,
-                    range: text::TextRange::empty(context.range.start()),
-                    explanation: format!("container field count for `{}` violates its rule: found {count}, minimum {minimum}{}",
-                        matcher_key_label(ir,ir.field(ids[0]).key),maximum.map_or(String::new(),|maximum|format!(", maximum {maximum}"))),
-                    container: context.range,
-                });
-            }
+        for issue in occurrences.violations(ir, context.schema, &context.state, partial) {
+            let label = matcher_key_label(ir, ir.field(issue.field).key);
+            let max = issue
+                .maximum
+                .map_or(String::new(), |max| format!(", maximum {max}"));
+            result.push(ConstraintEvidence {
+                severity: rules::source::Severity::Error,
+                kind: IssueKind::Cardinality,
+                range: text::TextRange::empty(context.range.start()),
+                explanation: format!("container field count for `{label}` violates its rule: found {}, minimum {}{max}",issue.count,issue.minimum),
+                container: context.range,
+            });
         }
     }
     result.extend(control_lints(ir, hir, facts, Some(source), checkpoint)?);

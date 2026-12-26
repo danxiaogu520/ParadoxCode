@@ -483,10 +483,19 @@ fn descend(
             collect_matcher_refs(ir, matcher, &item.value, item.range, facts, out);
         }
     }
+    // A root whose definition depends on earlier siblings is not self-contained.
+    let ordered_root = out.root_memo.is_some()
+        && indices.first().is_some_and(|i| props[*i].top_level)
+        && ir
+            .fields(schema)
+            .iter()
+            .any(|id| ir.field(*id).repeat_as_reference);
+    let mut ordinals = crate::cardinality::KeyOccurrences::default();
+    let mut next_sibling = 0;
     for (position, index) in indices.iter().copied().enumerate() {
         out.query_context = query_context.clone();
         let p = &props[index];
-        let root_memo = if p.top_level && !needs_query {
+        let root_memo = if p.top_level && !needs_query && !ordered_root {
             out.root_memo.clone()
         } else {
             None
@@ -767,6 +776,18 @@ fn descend(
                 }),
             });
         }
+        // Advance only on demand. Include siblings replayed from a prefix memo,
+        // without counting children or counting one property per overload.
+        let mut ordinal = 1;
+        if candidates
+            .iter()
+            .any(|id| ir.field(*id).repeat_as_reference)
+        {
+            for sibling in &indices[next_sibling..=position] {
+                ordinal = ordinals.record(&props[*sibling]);
+            }
+            next_sibling = position + 1;
+        }
         if fork {
             out.fork_generation += 1;
             // Branches read definition ancestry and the current query context,
@@ -817,6 +838,7 @@ fn descend(
                     &mut branch_seen,
                     branch_self_schema,
                     scalar_symbol_fields.as_ref(),
+                    ordinal,
                     id,
                 );
                 branches.push(branch);
@@ -902,6 +924,7 @@ fn descend(
                     seen,
                     branch_self_schema,
                     scalar_symbol_fields.as_ref(),
+                    ordinal,
                     id,
                 );
             }
@@ -939,6 +962,7 @@ fn lower_field_candidate(
     seen: &mut std::collections::BTreeSet<(u32, u32)>,
     branch_self_schema: Option<SchemaId>,
     scalar_symbol_fields: Option<&Vec<FieldId>>,
+    ordinal: u32,
     id: FieldId,
 ) {
     let p = &props[index];
@@ -995,18 +1019,7 @@ fn lower_field_candidate(
         && let Some(scalar) = &p.scalar
         && let Matcher::Def { type_id, subtype } = ir.matcher(matcher)
     {
-        // Source order matters for fields whose first use names a destination.
-        // Stop at the enclosing property, even when a sibling block has the
-        // same path as this one.
-        if field.repeat_as_reference
-            && props[..index]
-                .iter()
-                .rev()
-                .take_while(|prior| prior.path.len() >= p.path.len())
-                .any(|prior| {
-                    prior.path.len() == p.path.len() && prior.key.eq_ignore_ascii_case(&p.key)
-                })
-        {
+        if field.repeat_as_reference && ordinal > 1 {
             out.references.push(HirReference {
                 kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
                 name: ir

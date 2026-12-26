@@ -279,7 +279,9 @@ A schema combines exact `fields`, ordered `patterns`, `items` for list blocks,
 
 For a scalar `def<T>` field, `repeat_as_reference: true` treats the first
 occurrence as a definition and each following sibling with the same key as
-a reference to `T`. The order restarts in each block.
+a reference to `T`. The order restarts in each physical block and ignores
+nested keys. Excess occurrences retain their symbol roles even when they
+violate `card` or `forms`.
 
 A field can set `at_suffix` to a scalar type expression. A nonempty name
 followed by `@` is checked against that expression after the separator.
@@ -357,6 +359,16 @@ A `fields` entry or `patterns` element uses the generated
 [FieldSpec reference](SOURCE-REFERENCE.md#fieldspec). `card` is explicit and mandatory:
 cardinality determines missing-required and repeated-entry diagnostics, so a guessed default
 would change script interpretation. Exact field defaults belong to the source model.
+
+For applicable overloads of a key, the effective minimum is the greatest
+lower bound and the maximum is the greatest upper bound (including unbounded).
+The minimum counts the whole family. The maximum applies separately to each
+actual key, folded in ASCII. For example, a pattern with `card: "0..1"`
+accepts two different names and rejects a repeated name. To require exactly
+one entry across all names, add `"forms": [{"patterns": {"0": "1"}}]` for
+the first pattern. Counts include excess entries and exclude nested blocks.
+An incomplete block defers missing-entry diagnostics but can still exceed a
+known maximum.
 
 **Field payloads.** Use `value` for a type expression, `body` for a schema
 name and `list` for bare elements. A schema written as `{ "list": expr }`

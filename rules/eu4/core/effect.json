@@ -13785,9 +13785,16 @@
           "value": "alias<export_scope>"
         }
       },
+      "forms": [
+        {
+          "patterns": {
+            "0": "1"
+          }
+        }
+      ],
       "patterns": [
         {
-          "card": "1",
+          "card": "0..1",
           "key": "enum<which_varname>",
           "value": "def<variable>"
         }
