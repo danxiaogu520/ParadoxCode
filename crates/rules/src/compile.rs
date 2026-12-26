@@ -1456,6 +1456,18 @@ impl<'a> Checker<'a> {
                 Some("default cannot depend on a template parameter")
             } else {
                 match self.literal_matches(field, value, true) {
+                    Some(true)
+                        if field.decimal_places.is_some_and(|places| {
+                            !matches!(
+                                crate::ir::read_decimal(value, places),
+                                Some(crate::ir::DecimalRead::Exact(_))
+                            )
+                        }) =>
+                    {
+                        Some(
+                            "default must be exactly representable at the declared decimal precision",
+                        )
+                    }
                     Some(true) => None,
                     Some(false) => Some("default does not match the field type or bounds"),
                     None => {
@@ -3218,6 +3230,29 @@ mod tests {
                 .all(|diagnostic| diagnostic.code == DiagnosticCode::Parse
                     && diagnostic.pointer.starts_with("/schemas/s/forms/"))
         );
+    }
+
+    #[test]
+    fn defaults_must_survive_decimal_conversion() {
+        let ds = run(&[(
+            "defaults.json",
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "schemas":{"s":{"fields":{
+                "exact":{"value":"float","card":"1","decimal_places":0,"default":"30.0"},
+                "loss":{"value":"float","card":"1","decimal_places":0,"default":"30.5"},
+                "exp":{"value":"float","card":"1","decimal_places":3,"default":"1e2"}
+            }}}
+        }"#,
+        )]);
+        assert_eq!(errors(&ds).len(), 2, "{ds:?}");
+        for name in ["loss", "exp"] {
+            assert!(
+                ds.iter()
+                    .any(|d| d.pointer == format!("/schemas/s/fields/{name}/default")
+                        && d.message.contains("exactly representable"))
+            );
+        }
     }
 
     #[test]

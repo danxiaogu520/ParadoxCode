@@ -292,9 +292,17 @@ a scope. A known numeric reference below this threshold warns that execution
 will use the scope reader. For example, EU4 `trading_policy_in_node.node`
 accepts literal province IDs starting at 2.
 
-A field with `decimal_places` declares a fixed-point reader. Nonzero
-fractional digits beyond that precision and exponent notation produce a
-warning. A `float[min..max]` range constrains the representable values.
+A numeric field can use `decimal_places` to describe how many fractional
+digits its reader keeps. For example, `"decimal_places": 0` reads `30.5` as
+`30`, and `"decimal_places": 3` reads `-0.1239` as `-0.123`. Type and range
+checks apply to the original input. Conversion follows repeat selection
+and never changes explicit sibling values or occurrence counts. Each
+written value can still produce a precision warning. Extra trailing zeros
+are harmless. Exponent notation has no inferred converted value and warns
+when allowed by the input type. Defaults must be exactly representable.
+Non-numeric alternatives keep their usual meaning.
+
+A `float[min..max]` range constrains the representable values.
 
 `forms` expresses alternative combinations of direct-field counts and scalar values. Every
 declared field keeps its ordinary type, scope and cardinality checks; the block

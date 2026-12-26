@@ -659,7 +659,15 @@ pub fn scalar_reader_warning(
     else {
         return None;
     };
-    let message = reader_message(ir, ir.field(field), value, state, facts, context)?;
+    let message = reader_message(
+        ir,
+        ir.field(field),
+        value,
+        read.decimal(ir),
+        state,
+        facts,
+        context,
+    )?;
     Some((range, message))
 }
 
@@ -667,6 +675,7 @@ fn reader_message(
     ir: &RulesIr,
     field: &rules::ir::Field,
     value: &str,
+    decimal: Option<rules::ir::DecimalRead<'_>>,
     state: &ScopeState,
     facts: &dyn SymbolFacts,
     context: &impl QueryContext,
@@ -693,19 +702,24 @@ fn reader_message(
             "this reader ignores literal IDs below {min} and resolves a scope instead"
         ));
     }
-    let places = field.decimal_places?;
-    if !value.parse::<f64>().is_ok_and(f64::is_finite) {
-        return None;
-    }
-    let reason = if value.contains(['e', 'E']) {
-        "this fixed-point reader does not accept exponent notation".to_owned()
-    } else if value
-        .split_once('.')
-        .is_some_and(|(_, fraction)| fraction.trim_end_matches('0').len() > usize::from(places))
-    {
-        format!("this fixed-point reader keeps only the first {places} fractional digits")
-    } else {
-        return None;
+    use rules::ir::DecimalRead;
+    let reason = match decimal? {
+        DecimalRead::Exact(_) => return None,
+        DecimalRead::UnsupportedExponent if field.decimal_places == Some(0) => {
+            "this integer reader does not accept exponent notation".to_owned()
+        }
+        DecimalRead::UnsupportedExponent => {
+            "this fixed-point reader does not accept exponent notation".to_owned()
+        }
+        DecimalRead::Truncated {
+            value: integer,
+            places: 0,
+        } => {
+            format!("this integer reader uses `{integer}`")
+        }
+        DecimalRead::Truncated { places, .. } => {
+            format!("this fixed-point reader keeps only the first {places} fractional digits")
+        }
     };
     Some(format!("`{value}` loses precision because {reason}"))
 }

@@ -422,7 +422,69 @@ pub struct ScalarRead<'a> {
     pub origin: Option<ScalarOrigin>,
 }
 
+/// Numeric interpretation of a decimal reader. The original spelling and
+/// provenance remain on ScalarRead, including when the result is unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecimalRead<'a> {
+    Exact(&'a str),
+    Truncated { value: &'a str, places: u8 },
+    UnsupportedExponent,
+}
+
+pub(crate) fn read_decimal(raw: &str, places: u8) -> Option<DecimalRead<'_>> {
+    // Union fields can also contain non-numeric alternatives.
+    if !raw.parse::<f64>().is_ok_and(f64::is_finite) {
+        return None;
+    }
+    if raw.contains(['e', 'E']) {
+        return Some(DecimalRead::UnsupportedExponent);
+    }
+    let Some((whole, fraction)) = raw.split_once('.') else {
+        return Some(DecimalRead::Exact(raw));
+    };
+    let n = usize::from(places);
+    if fraction.trim_end_matches('0').len() <= n {
+        return Some(DecimalRead::Exact(raw));
+    }
+    // Slice decimal digits directly to avoid binary rounding at boundaries.
+    let value = if n == 0 {
+        match whole {
+            "" | "+" | "-" => "0",
+            _ => whole,
+        }
+    } else {
+        &raw[..whole.len() + 1 + n]
+    };
+    Some(DecimalRead::Truncated { value, places })
+}
+
 impl<'a> ScalarRead<'a> {
+    /// Convert only a selected numeric input with a declared precision.
+    pub fn decimal(self, ir: &RulesIr) -> Option<DecimalRead<'a>> {
+        let crate::query::SiblingValue::Scalar(raw) = self.value else {
+            return None;
+        };
+        let (ScalarOrigin::Explicit { field, .. } | ScalarOrigin::Default(field)) = self.origin?;
+        let field = ir.field(field);
+        let places = field.decimal_places?;
+        let FieldValue::Scalar(matcher) = field.value else {
+            return None;
+        };
+        // Occurrence checks also see invalid values and non-numeric union branches.
+        // Only a matching numeric branch has a meaningful precision.
+        fn accepts(ir: &RulesIr, matcher: MatcherId, raw: &str) -> bool {
+            match ir.matcher(matcher) {
+                Matcher::Float { decimal, min, max } => float_matches(raw, *decimal, *min, *max),
+                Matcher::Union(parts) => parts.iter().any(|part| accepts(ir, *part, raw)),
+                _ => false,
+            }
+        }
+        if !accepts(ir, matcher, raw) {
+            return None;
+        }
+        read_decimal(raw, places)
+    }
+
     /// Validation checks each written occurrence, even if a later one supersedes it.
     pub fn occurrence(field: FieldId, value: &'a str, range: text::TextRange) -> Self {
         Self {
@@ -2144,6 +2206,39 @@ impl RulesIr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimal_read_preserves_exact_inputs_and_truncates_without_rounding() {
+        use DecimalRead::*;
+        for (raw, places, expected) in [
+            ("30.5", 0, "30"),
+            ("50.5", 0, "50"),
+            ("-.5", 0, "0"),
+            ("-0.1239", 3, "-0.123"),
+            ("1.0019999999999999999", 3, "1.001"),
+            ("0.0009", 3, "0.000"),
+        ] {
+            assert_eq!(
+                read_decimal(raw, places),
+                Some(Truncated {
+                    value: expected,
+                    places
+                })
+            );
+        }
+        for (raw, places) in [
+            ("30.000", 0),
+            ("-2147483.648", 3),
+            ("0.123000", 3),
+            ("1.1", 255),
+        ] {
+            assert_eq!(read_decimal(raw, places), Some(Exact(raw)));
+        }
+        assert_eq!(read_decimal("1e3", 3), Some(UnsupportedExponent));
+        for raw in ["NaN", "inf", "modifier:foo", "$V$", "", "1.2x"] {
+            assert_eq!(read_decimal(raw, 3), None);
+        }
+    }
 
     #[test]
     fn form_values_use_direct_sibling_evidence_and_preserve_unknowns() {

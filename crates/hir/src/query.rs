@@ -419,6 +419,54 @@ mod tests {
     }
 
     #[test]
+    fn decimal_conversion_follows_selection_and_preserves_provenance() {
+        use rules::ir::{DecimalRead, ScalarOrigin};
+        let source = serde_json::from_str(
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "schemas":{"s":{"fields":{
+                "a":{"value":"float[0..100]","card":"0..1","decimal_places":0,"repeat":"last","default":"0"},
+                "b":{"value":"float","card":"0..*","decimal_places":3,"repeat":"first"}
+            }}}
+        }"#,
+        ).unwrap();
+        let ir = rules::lower::lower(&[("read.json".into(), source)], Default::default()).unwrap();
+        let schema = ir.schema_by_name("s").unwrap();
+        let id = |name| ir.lookup_exact(schema, name, Shape::Scalar).next().unwrap();
+        let empty = PropertyQueryContext::in_container(&[], TextRange::empty(0));
+        let omitted = ir.read_scalar(id("a"), &empty, &NoSymbolFacts);
+        assert_eq!(omitted.origin, Some(ScalarOrigin::Default(id("a"))));
+        assert_eq!(omitted.decimal(&ir), Some(DecimalRead::Exact("0")));
+        let hir = lower(&ir, "a = 31 a = 30.5 b = -0.1234 b = 6", "s");
+        let props = hir.properties();
+        let ctx = PropertyQueryContext::for_property(props, &props[0]);
+        for (name, index, raw, value, places) in
+            [("a", 1, "30.5", "30", 0), ("b", 2, "-0.1234", "-0.123", 3)]
+        {
+            let field = id(name);
+            let read = ir.read_scalar(field, &ctx, &NoSymbolFacts);
+            assert_eq!(
+                read.origin,
+                Some(ScalarOrigin::Explicit {
+                    field,
+                    range: Some(props[index].scalar.as_ref().unwrap().range)
+                })
+            );
+            assert_eq!(read.value, SiblingValue::Scalar(raw));
+            assert_eq!(
+                read.decimal(&ir),
+                Some(DecimalRead::Truncated { value, places })
+            );
+            assert_eq!(ir.effective_scalar(field, &ctx, &NoSymbolFacts), read.value);
+        }
+        let hir = lower(&ir, "a = 30.5 a = 100.5", "s");
+        let ctx = PropertyQueryContext::for_property(hir.properties(), &hir.properties()[0]);
+        let invalid = ir.read_scalar(id("a"), &ctx, &NoSymbolFacts);
+        assert_eq!(invalid.value, SiblingValue::Invalid);
+        assert_eq!(invalid.decimal(&ir), None);
+    }
+
+    #[test]
     fn defaults_require_proven_absence_and_keep_explicit_provenance() {
         use rules::ir::{FormMatch, ScalarOrigin};
         let source = serde_json::from_str(

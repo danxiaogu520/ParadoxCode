@@ -14312,6 +14312,7 @@
         },
         "loyalty": {
           "card": "0..1",
+          "decimal_places": 0,
           "default": "0",
           "repeat": "last",
           "value": "float[0.0..100.0]"
