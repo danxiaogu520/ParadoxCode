@@ -110,7 +110,7 @@ impl<'a> Dictionary<'a> {
 pub struct Vocabulary<'a> {
     /// Terminal built-in text commands.
     pub commands: Dictionary<'a>,
-    /// Symbol kinds supplying Get<translated name>Name commands.
+    /// Symbol kinds supplying `Get<translated name>Name` commands.
     pub name_commands: Dictionary<'a>,
     /// Scope selectors.
     pub scopes: Dictionary<'a>,
