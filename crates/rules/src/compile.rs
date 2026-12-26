@@ -1201,9 +1201,24 @@ impl<'a> Checker<'a> {
     }
 
     fn check_block_form_specs(&mut self, at: &At, block: &crate::source::BlockSchema) {
+        // The schema's own declaration takes precedence over an included field.
+        let lookup = |key: &str| {
+            block
+                .fields
+                .iter()
+                .chain(
+                    block
+                        .include
+                        .iter()
+                        .filter_map(|name| self.mixins.get(name))
+                        .flat_map(|mixin| &mixin.value.fields),
+                )
+                .find(|(name, _)| name.eq_ignore_ascii_case(key))
+                .map(|(_, field)| field)
+        };
         for (index, form) in block.forms.iter().enumerate() {
             let at = at.child("forms").index(index);
-            if form.fields.is_empty() && form.patterns.is_empty() {
+            if form.fields.is_empty() && form.patterns.is_empty() && form.values.is_empty() {
                 report_parse(
                     &mut self.diagnostics,
                     &at,
@@ -1211,22 +1226,33 @@ impl<'a> Checker<'a> {
                     "a block form must constrain at least one field or pattern".into(),
                 );
             }
+            let mut seen = BTreeSet::new();
+            for (key, expected) in &form.values {
+                let path = at.child("values").child(key);
+                let error = if !seen.insert(key.to_ascii_lowercase()) {
+                    Some("duplicate form selector")
+                } else if form.fields.iter().any(|(name, bounds)| {
+                    name.eq_ignore_ascii_case(key)
+                        && parse_card(bounds).is_ok_and(|(min, max)| min > 1 || max == Some(0))
+                }) {
+                    Some("form value requires exactly one occurrence")
+                } else if let Some(overloads) = lookup(key) {
+                    self.check_form_value(overloads, expected)
+                } else {
+                    Some("form value names an undeclared field")
+                };
+                if let Some(message) = error {
+                    report_parse(
+                        &mut self.diagnostics,
+                        &path,
+                        None,
+                        format!("{message}: `{key}` = `{expected}`"),
+                    );
+                }
+            }
             for (key, card) in &form.fields {
                 let at = at.child("fields").child(key);
-                let exists = block
-                    .fields
-                    .keys()
-                    .any(|name| name.eq_ignore_ascii_case(key))
-                    || block.include.iter().any(|name| {
-                        self.mixins.get(name).is_some_and(|mixin| {
-                            mixin
-                                .value
-                                .fields
-                                .keys()
-                                .any(|name| name.eq_ignore_ascii_case(key))
-                        })
-                    });
-                if !exists {
+                if lookup(key).is_none() {
                     report_parse(
                         &mut self.diagnostics,
                         &at,
@@ -1257,6 +1283,49 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    fn check_form_value(&self, overloads: &FieldOverloads, expected: &str) -> Option<&'static str> {
+        let field = match overloads {
+            FieldOverloads::One(field) => field.as_ref(),
+            FieldOverloads::Many(fields) if fields.len() == 1 => &fields[0],
+            FieldOverloads::Many(_) => return Some("form selector cannot be overloaded"),
+        };
+        if !matches!(parse_card(&field.card), Ok((_, Some(1)))) {
+            return Some("form selector must permit at most one occurrence");
+        }
+        let expr = field
+            .value
+            .as_ref()
+            .and_then(|value| self.aliases.parse(value).ok());
+        let valid = match expr.as_ref().map(|e| e.alternatives.as_slice()) {
+            Some(
+                [
+                    Primary::Scalar {
+                        kind: expr::ScalarKind::Bool,
+                        ..
+                    },
+                ],
+            ) => expected.eq_ignore_ascii_case("yes") || expected.eq_ignore_ascii_case("no"),
+            Some([Primary::Enum(arg)]) => first_name(arg)
+                .and_then(|name| self.enums.get(&name))
+                .is_some_and(|info| {
+                    let exact =
+                        matches!(info.value, EnumSpec::Localised(spec) if spec.case_sensitive);
+                    info.value.members().iter().any(|member| {
+                        if exact {
+                            member == expected
+                        } else {
+                            member.eq_ignore_ascii_case(expected)
+                        }
+                    })
+                }),
+            Some([Primary::Literal(parts)]) => {
+                matches!(parts.as_slice(), [expr::LiteralPart::Text(lit)] if lit.eq_ignore_ascii_case(expected))
+            }
+            _ => return Some("form selector requires a bool, enum or literal field"),
+        };
+        (!valid).then_some("invalid form literal")
     }
 
     fn collect_schema_fields(
@@ -3041,6 +3110,34 @@ mod tests {
                 .all(|diagnostic| diagnostic.code == DiagnosticCode::Parse
                     && diagnostic.pointer.starts_with("/schemas/s/forms/"))
         );
+    }
+
+    #[test]
+    fn form_values_reject_invalid_targets_literals_and_bounds() {
+        let diagnostics = run(&[(
+            "forms.json",
+            r#"{
+          "files":{"test":{"path":"test","root":"s"}},
+          "enums":{"mode":{"case_sensitive":true,"members":["A","B"]}},
+          "schemas":{"s":{
+            "fields":{"flag":{"value":"bool","card":"0..1"},"mode":{"value":"enum<mode>","card":"1"},
+              "many":{"value":"bool","card":"0..*"},"child":{"body":"s","card":"0..1"},
+              "mixed":[{"value":"bool","card":"0..1"},{"body":"s","card":"0..1"}]},
+            "forms":[{"values":{"missing":"yes"}},{"values":{"flag":"maybe"}},
+              {"values":{"mode":"a"}},{"values":{"many":"no"}},{"values":{"child":"ok"}},
+              {"values":{"mixed":"yes"}},{"values":{"FLAG":"no"},"fields":{"flag":"0"}},
+              {"values":{"flag":"no","FLAG":"yes"}}]
+          }}
+        }"#,
+        )]);
+        for index in 0..8 {
+            assert!(
+                diagnostics.iter().any(|d| d.severity == Severity::Error
+                    && d.pointer
+                        .starts_with(&format!("/schemas/s/forms/{index}/values/"))),
+                "{diagnostics:#?}"
+            );
+        }
     }
 
     #[test]

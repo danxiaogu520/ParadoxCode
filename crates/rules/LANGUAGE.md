@@ -294,7 +294,7 @@ A field with `decimal_places` declares a fixed-point reader. Nonzero
 fractional digits beyond that precision and exponent notation produce a
 warning. A `float[min..max]` range constrains the representable values.
 
-`forms` expresses alternative combinations of direct-field counts. Every
+`forms` expresses alternative combinations of direct-field counts and scalar values. Every
 declared field keeps its ordinary type, scope and cardinality checks; the block
 must additionally satisfy at least one complete form. A form names exact fields
 case-insensitively in `fields`, and written pattern indices in `patterns`:
@@ -321,6 +321,35 @@ omitted from a form retain their ordinary bounds. Empty forms, undeclared
 field/pattern targets and invalid bounds are compile errors, so bake refuses
 them. The compiler resolves constraints to field ids; runtime does not know
 game command names.
+
+A form can also require a literal value on a direct scalar field. For example,
+a numeric threshold is required when the switch is absent, optional for
+`no`, and excluded for `yes`.
+
+```json
+{
+  "fields": {
+    "use_limit": { "value": "bool", "card": "0..1" },
+    "threshold": { "value": "int", "card": "0..1" }
+  },
+  "forms": [
+    { "fields": { "use_limit": "0", "threshold": "1" } },
+    { "values": { "use_limit": "no" } },
+    { "values": { "use_limit": "yes" }, "fields": { "threshold": "0" } }
+  ]
+}
+```
+
+Every entry in `values` requires one occurrence. An absent field fails
+that alternative. Use `fields` with a count of zero to test absence explicitly.
+Keys resolve case-insensitively after includes and overrides. Selectors must
+have a single declaration with maximum count one and a boolean, enum or
+constant literal matcher. Values are strings checked against that matcher,
+including enum case sensitivity. Repeated, invalid or unresolved selectors
+defer the literal test while ordinary field diagnostics still apply. Within
+a form, any definite failure rules it out. A block fails the forms check
+only when every alternative is ruled out. This check does not change field
+dispatch, binding or execution order.
 
 ### 3.1 Field specifications
 
@@ -485,7 +514,7 @@ Field declarations are available regardless of sibling field values; an explicit
 `valuesof` matcher may depend on a same-container selector (§2.3). There is
 no field `when`/`unless` syntax, subtype `when` predicate, or conditional binding
 selection. Type, shape, scope and cardinality checks still apply. Structural
-alternatives based on field counts use `forms` (§3); script control flow is
+alternatives based on direct counts and scalar values use `forms` (§3); script control flow is
 specified separately by `control` (§9).
 
 Every localisation/icon binding is declared at the type level and available

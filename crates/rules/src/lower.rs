@@ -1009,7 +1009,19 @@ impl<'a> Lowering<'a> {
                                 counts.push((Box::new([*id]), card(bounds)));
                             }
                         }
+                        let values = form
+                            .values
+                            .iter()
+                            .map(|(key, expected)| {
+                                let name = self.strings.intern_folded(key);
+                                crate::ir::FormValue {
+                                    field: exact[&name][0],
+                                    expected: self.strings.intern_verbatim(expected),
+                                }
+                            })
+                            .collect();
                         crate::ir::BlockForm {
+                            values,
                             counts: counts.into_boxed_slice(),
                         }
                     })

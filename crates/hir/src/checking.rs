@@ -821,6 +821,8 @@ pub fn check_fragment<E>(
         }
     }
     let mut selector_reported = std::collections::BTreeSet::new();
+    let form_index =
+        std::cell::LazyCell::new(|| crate::query::PropertyQueryIndex::new(hir.properties()));
     let mut counts = std::collections::BTreeMap::<(text::TextRange, usize), u32>::new();
     for property in hir.properties() {
         if source.unresolved_bindings.iter().any(|range| {
@@ -1148,20 +1150,19 @@ pub fn check_fragment<E>(
         if !source.has_hole(context.range)
             && !source.has_unresolved_structure(context.range)
             && !schema.forms.is_empty()
-            && !schema.forms.iter().any(|form| {
-                form.counts.iter().all(|(ids, card)| {
-                    let n = ids
-                        .iter()
-                        .map(|id| {
-                            counts
-                                .get(&(context.range, id.index()))
-                                .copied()
-                                .unwrap_or(0)
-                        })
-                        .sum::<u32>();
-                    n >= card.min && card.max.is_none_or(|max| n <= max)
-                })
-            })
+            && ir.match_forms(
+                &schema.forms,
+                |id| {
+                    counts
+                        .get(&(context.range, id.index()))
+                        .copied()
+                        .unwrap_or(0)
+                },
+                &form_index
+                    .in_container(context.range)
+                    .with_unknown_ranges(&query_unknown)
+                    .defer_templates(true),
+            ) == rules::ir::FormMatch::Mismatch
         {
             result.push(ConstraintEvidence {
                 severity: rules::source::Severity::Error,

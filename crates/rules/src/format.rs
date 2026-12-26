@@ -46,7 +46,11 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                 defaults(
                     form,
                     expanded,
-                    &[("fields", json!({})), ("patterns", json!({}))],
+                    &[
+                        ("fields", json!({})),
+                        ("patterns", json!({})),
+                        ("values", json!({})),
+                    ],
                 );
             }
             defaults(

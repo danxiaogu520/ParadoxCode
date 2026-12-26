@@ -210,7 +210,7 @@ pub struct BlockSchema {
     /// Type expression for bare values in this block (list blocks).
     #[serde(default)]
     pub items: Option<String>,
-    /// Alternative combinations of direct-field occurrence bounds. At least
+    /// Alternative combinations of direct-field counts and values. At least
     /// one complete form must match; ordinary field bounds still apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forms: Vec<BlockForm>,
@@ -231,6 +231,9 @@ pub struct BlockForm {
     /// Exact fields are excluded from pattern counts by normal dispatch.
     #[serde(default)]
     pub patterns: BTreeMap<String, String>,
+    /// Required literal values of single, direct scalar fields.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<String, String>,
 }
 
 /// One exact key's field spec, or several shape overloads of it.

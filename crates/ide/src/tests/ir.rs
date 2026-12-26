@@ -3449,11 +3449,54 @@ fn ir_block_forms_preserve_alternative_variable_operands() {
 }
 
 #[test]
-fn ir_block_forms_preserve_estate_loyalty_alternatives() {
+fn ir_block_forms_pair_iterator_options() {
     let mut host = host();
-    for (index, source) in ["loyalty = 30", "higher_than_influence = yes"]
+    for name in ["area", "region", "random_owned_province"] {
+        for (index, (args, invalid)) in [
+            ("", false),
+            ("type = random", true),
+            ("amount = 2", true),
+            ("type = random_repeating amount = 2", false),
+        ]
         .into_iter()
         .enumerate()
+        {
+            let id = open(
+                &mut host,
+                &format!("common/scripted_effects/pair-{name}-{index}.txt"),
+                &format!("test = {{ {name} = {{ {args} }} }}"),
+            );
+            let issues = diagnostics(&host.snapshot(), &id);
+            assert_eq!(
+                issues
+                    .iter()
+                    .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("forms")),
+                invalid,
+                "{name} {args}: {issues:#?}"
+            );
+            assert!(
+                !issues.iter().any(|d| matches!(
+                    d.code,
+                    DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
+                )),
+                "{name} {args}: {issues:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ir_block_forms_preserve_estate_loyalty_alternatives() {
+    let mut host = host();
+    for (index, source) in [
+        "loyalty = 30",
+        "higher_than_influence = yes",
+        "higher_than_influence = no",
+        "loyalty = 30 higher_than_influence = NO less_than = yes",
+        "higher_than_influence = no loyalty = 30",
+    ]
+    .into_iter()
+    .enumerate()
     {
         let id = open(
             &mut host,
@@ -3463,13 +3506,53 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
         assert!(
             !diagnostics(&host.snapshot(), &id)
                 .iter()
-                .any(|diagnostic| diagnostic.code == DiagnosticCode::Cardinality),
+                .any(|diagnostic| matches!(
+                    diagnostic.code,
+                    DiagnosticCode::Cardinality
+                        | DiagnosticCode::InvalidValue
+                        | DiagnosticCode::UnknownKey
+                )),
             "valid form rejected: {source}"
         );
     }
-    for (index, source) in ["", "loyalty = 30 higher_than_influence = yes"]
+    for (index, selector) in ["maybe", "$MODE$", "yes higher_than_influence = no"]
         .into_iter()
         .enumerate()
+    {
+        let id = open(
+            &mut host,
+            &format!("common/scripted_triggers/estate-unknown-{index}.txt"),
+            &format!(
+                "test = {{ estate_loyalty = {{ estate = all loyalty = 30 higher_than_influence = {selector} }} }}"
+            ),
+        );
+        let issues = diagnostics(&host.snapshot(), &id);
+        assert!(
+            !issues.iter().any(|d| d.message.contains("forms")),
+            "{selector}: {issues:#?}"
+        );
+        if index == 0 {
+            assert!(
+                issues
+                    .iter()
+                    .any(|d| d.code == DiagnosticCode::InvalidValue),
+                "{issues:#?}"
+            );
+        }
+        if index == 2 {
+            assert!(
+                issues.iter().any(|d| d.code == DiagnosticCode::Cardinality),
+                "{issues:#?}"
+            );
+        }
+    }
+    for (index, source) in [
+        "",
+        "loyalty = 30 higher_than_influence = yes",
+        "higher_than_influence = yes loyalty = 30",
+    ]
+    .into_iter()
+    .enumerate()
     {
         let id = open(
             &mut host,

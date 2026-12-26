@@ -375,25 +375,27 @@ fn check<E>(
                     }
                 }
                 let schema = ir.schema(context.schema);
-                if !partial
-                    && !schema.forms.is_empty()
-                    && !schema.forms.iter().any(|form| {
-                        form.counts.iter().all(|(ids, card)| {
-                            let count = ids
+                if !partial && !schema.forms.is_empty() {
+                    let outcome = ir.match_forms(
+                        &schema.forms,
+                        |id| {
+                            counts
                                 .iter()
-                                .map(|id| {
-                                    counts
-                                        .iter()
-                                        .filter(|((field, _), _)| *field == id.index())
-                                        .map(|(_, count)| *count)
-                                        .sum::<u32>()
-                                })
-                                .sum::<u32>();
-                            count >= card.min && card.max.is_none_or(|max| count <= max)
-                        })
-                    })
-                {
-                    add(&mut nodes, target, Node::Value(Validation::Invalid));
+                                .filter(|((field, _), _)| *field == id.index())
+                                .map(|(_, count)| *count)
+                                .sum()
+                        },
+                        &query_context,
+                    );
+                    match outcome {
+                        rules::ir::FormMatch::Mismatch => {
+                            add(&mut nodes, target, Node::Value(Validation::Invalid));
+                        }
+                        rules::ir::FormMatch::Unknown => {
+                            add(&mut nodes, target, Node::Value(Validation::Unknown));
+                        }
+                        rules::ir::FormMatch::Match => {}
+                    }
                 }
                 let families = crate::cardinality::families(ir, context.schema);
                 for family in families.iter() {

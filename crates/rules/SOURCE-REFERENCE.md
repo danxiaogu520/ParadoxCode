@@ -45,6 +45,7 @@ alternatives without weakening the requirements of every branch.
 | --- | --- | --- | --- | --- |
 | `fields` | no | `{}` | `{"additionalProperties":{"type":"string"},"type":"object"}` | Exact field names and their occurrence bounds in this form. |
 | `patterns` | no | `{}` | `{"additionalProperties":{"type":"string"},"type":"object"}` | Written pattern indices and their total occurrence bounds in this form. Exact fields are excluded from pattern counts by normal dispatch. |
+| `values` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Required literal values of single, direct scalar fields. |
 
 ## BlockSchema
 
@@ -54,7 +55,7 @@ The full description of one block.
 | --- | --- | --- | --- | --- |
 | `field_key_loc` | no | — | `{"type":["string","null"]}` | Optional localisation template for its own exact keys. `$` preserves the spelling and `${upper}` uppercases it. |
 | `fields` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/FieldOverloads"},"type":"object"}` | Exact keys, hash lookup. |
-| `forms` | no | — | `{"items":{"$ref":"#/$defs/BlockForm"},"type":"array"}` | Alternative combinations of direct-field occurrence bounds. At least one complete form must match; ordinary field bounds still apply. |
+| `forms` | no | — | `{"items":{"$ref":"#/$defs/BlockForm"},"type":"array"}` | Alternative combinations of direct-field counts and values. At least one complete form must match; ordinary field bounds still apply. |
 | `include` | no | `[]` | `{"items":{"type":"string"},"type":"array"}` | Mixin names, expanded at compile time. |
 | `items` | no | `null` | `{"type":["string","null"]}` | Type expression for bare values in this block (list blocks). |
 | `open` | no | — | `{"type":"boolean"}` | Whether undeclared keys are allowed; defaults to false. |

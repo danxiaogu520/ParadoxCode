@@ -7571,6 +7571,12 @@
     },
     "effect__area": {
       "fields": {
+        "amount": {
+          "card": "0..1",
+          "doc": "Number of provinces to select. Specify together with type.",
+          "override": true,
+          "value": "int[1..]"
+        },
         "else": {
           "body": "effect",
           "card": "0..*",
@@ -7602,8 +7608,28 @@
           "card": "0..*",
           "doc": "Switches the block's scope to the current scope; block contents are effects.",
           "override": true
+        },
+        "type": {
+          "card": "0..1",
+          "doc": "Select provinces with random or random_repeating. Specify together with amount.",
+          "override": true,
+          "value": "enum<random_repeating>"
         }
       },
+      "forms": [
+        {
+          "fields": {
+            "amount": "0",
+            "type": "0"
+          }
+        },
+        {
+          "fields": {
+            "amount": "1",
+            "type": "1"
+          }
+        }
+      ],
       "include": [
         "keys__effect"
       ],
@@ -17882,7 +17908,7 @@
       "fields": {
         "amount": {
           "card": "0..1",
-          "doc": "How many provinces to apply the effect, implies 'type = random' unless explicitly set",
+          "doc": "Number of provinces to select. Specify together with type.",
           "override": true,
           "value": "int[1..]"
         },
@@ -17920,11 +17946,25 @@
         },
         "type": {
           "card": "0..1",
-          "doc": "Apply effect to random provinces in the area, use combined with amount",
+          "doc": "Select provinces with random or random_repeating. Specify together with amount.",
           "override": true,
           "value": "enum<random_repeating>"
         }
       },
+      "forms": [
+        {
+          "fields": {
+            "amount": "0",
+            "type": "0"
+          }
+        },
+        {
+          "fields": {
+            "amount": "1",
+            "type": "1"
+          }
+        }
+      ],
       "include": [
         "keys__effect"
       ],
@@ -19498,7 +19538,7 @@
       "fields": {
         "amount": {
           "card": "0..1",
-          "doc": "How many provinces to apply the effect, implies 'type = random' unless explicitly set",
+          "doc": "Number of provinces to select. Specify together with type.",
           "override": true,
           "value": "int"
         },
@@ -19536,11 +19576,25 @@
         },
         "type": {
           "card": "0..1",
-          "doc": "Apply effect to random provinces in the region, use combined with amount",
+          "doc": "Select provinces with random or random_repeating. Specify together with amount.",
           "override": true,
           "value": "enum<random_repeating>"
         }
       },
+      "forms": [
+        {
+          "fields": {
+            "amount": "0",
+            "type": "0"
+          }
+        },
+        {
+          "fields": {
+            "amount": "1",
+            "type": "1"
+          }
+        }
+      ],
       "include": [
         "keys__effect"
       ],

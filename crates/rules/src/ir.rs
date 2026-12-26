@@ -371,11 +371,96 @@ pub struct Schema {
     pub open: bool,
 }
 
-/// One alternative conjunction of direct-field occurrence bounds.
+/// One alternative conjunction of direct-field counts and literal tests.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockForm {
     /// Each clause counts occurrences selected by any of these field ids.
     pub counts: Box<[(Box<[FieldId]>, Card)]>,
+    /// Required values of unambiguous, single-occurrence fields.
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    pub values: Box<[FormValue]>,
+}
+
+/// A literal test resolved against the effective schema after includes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FormValue {
+    /// The single scalar field selected by the exact key.
+    pub field: FieldId,
+    /// Validated literal spelling in the rule string table.
+    pub expected: Symbol,
+}
+
+/// Only a definite mismatch should produce a form diagnostic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormMatch {
+    Match,
+    Mismatch,
+    Unknown,
+}
+
+impl RulesIr {
+    /// Alternatives are disjunctive. A false clause defeats an unknown one.
+    pub fn match_forms(
+        &self,
+        forms: &[BlockForm],
+        mut count: impl FnMut(FieldId) -> u32,
+        context: &impl crate::query::QueryContext,
+    ) -> FormMatch {
+        use crate::query::SiblingValue;
+        let mut result = FormMatch::Mismatch;
+        'alternative: for form in forms {
+            for (ids, card) in &form.counts {
+                let n = ids
+                    .iter()
+                    .copied()
+                    .map(&mut count)
+                    .fold(0u32, u32::saturating_add);
+                if n < card.min || card.max.is_some_and(|max| n > max) {
+                    continue 'alternative;
+                }
+            }
+            let mut unknown = false;
+            for test in &form.values {
+                let field = self.field(test.field);
+                let (Matcher::Literal(name), FieldValue::Scalar(matcher)) =
+                    (self.matcher(field.key), field.value)
+                else {
+                    return FormMatch::Unknown;
+                };
+                let actual = match context.sibling(self.strings.resolve(*name)) {
+                    SiblingValue::Missing => continue 'alternative,
+                    SiblingValue::Scalar(value)
+                        if self.scalar_matches(matcher, value, &NoSymbolFacts) =>
+                    {
+                        value
+                    }
+                    _ => {
+                        unknown = true;
+                        continue;
+                    }
+                };
+                let expected = self.strings.resolve(test.expected);
+                let exact = matches!(self.matcher(matcher), Matcher::Enum { id } if self.enum_info(*id).case_sensitive);
+                let matches = if exact {
+                    actual == expected
+                } else {
+                    actual.eq_ignore_ascii_case(expected)
+                };
+                if !matches {
+                    continue 'alternative;
+                }
+            }
+            if !unknown {
+                return FormMatch::Match;
+            }
+            result = FormMatch::Unknown;
+        }
+        if forms.is_empty() {
+            FormMatch::Match
+        } else {
+            result
+        }
+    }
 }
 
 /// One field specification.
@@ -1962,6 +2047,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn form_values_use_direct_sibling_evidence_and_preserve_unknowns() {
+        use crate::query::{QueryContext, SiblingValue};
+        struct Context(SiblingValue<'static>);
+        impl QueryContext for Context {
+            fn sibling(&self, name: &str) -> SiblingValue<'_> {
+                match name {
+                    "flag" => self.0,
+                    "mode" => SiblingValue::Scalar("B"),
+                    "kind" => SiblingValue::Scalar("X"),
+                    _ => panic!("unexpected selector {name}"),
+                }
+            }
+        }
+        let source = serde_json::from_str(
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "mixins":{"shared":{"fields":{"flag":{"value":"bool","card":"0..1"}}}},
+            "enums":{"mode":{"case_sensitive":true,"members":["B","b"]}},
+            "schemas":{"s":{"include":["shared"],"fields":{
+              "mode":{"value":"enum<mode>","card":"1"},"kind":{"value":"'x'","card":"1"}},
+              "forms":[{"values":{"FLAG":"yes","mode":"B","kind":"x"}},
+                       {"values":{"flag":"no","mode":"b"}}]}}
+        }"#,
+        )
+        .unwrap();
+        let ir = crate::lower::lower(&[("forms.json".into(), source)], Default::default()).unwrap();
+        let forms = &ir.schema(ir.schema_by_name("s").unwrap()).forms;
+        let check = |value| ir.match_forms(forms, |_| 1, &Context(value));
+        assert_eq!(check(SiblingValue::Scalar("YES")), FormMatch::Match);
+        assert_eq!(check(SiblingValue::Scalar("no")), FormMatch::Mismatch);
+        assert_eq!(check(SiblingValue::Missing), FormMatch::Mismatch);
+        for value in [
+            SiblingValue::Duplicate,
+            SiblingValue::Invalid,
+            SiblingValue::Deferred,
+            SiblingValue::Scalar("maybe"),
+        ] {
+            assert_eq!(check(value), FormMatch::Unknown);
+        }
+    }
+
+    #[test]
     fn allocation_free_register_chains_match_the_original_folding() {
         let mut ir = RulesIr::empty();
         fn old<'a>(
@@ -2181,6 +2308,7 @@ mod tests {
             .next()
             .unwrap();
         reordered.schemas[0].forms = vec![BlockForm {
+            values: Box::default(),
             counts: vec![(
                 vec![alpha].into_boxed_slice(),
                 Card {

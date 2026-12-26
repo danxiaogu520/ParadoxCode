@@ -14298,6 +14298,12 @@
         },
         "higher_than_influence": {
           "card": "0..1",
+          "doc": "Use influence as the threshold when yes. With no, loyalty defaults to zero if omitted.",
+          "value": "bool"
+        },
+        "less_than": {
+          "card": "0..1",
+          "doc": "Use a strict lower-than comparison against the selected threshold.",
           "value": "bool"
         },
         "loyalty": {
@@ -14313,9 +14319,16 @@
           }
         },
         {
+          "values": {
+            "higher_than_influence": "no"
+          }
+        },
+        {
           "fields": {
-            "higher_than_influence": "1",
             "loyalty": "0"
+          },
+          "values": {
+            "higher_than_influence": "yes"
           }
         }
       ]

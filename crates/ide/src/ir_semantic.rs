@@ -1408,16 +1408,17 @@ fn schema_diagnostics_at_depth(
                 && fact.range.end() as usize == hir.syntax().source().len());
         if !partial
             && !schema.forms.is_empty()
-            && !schema.forms.iter().any(|form| {
-                form.counts.iter().all(|(ids, card)| {
-                    let count = ids
-                        .iter()
-                        .filter_map(|id| direct_counts.get(&(fact.range, *id)))
+            && ir.match_forms(
+                &schema.forms,
+                |id| {
+                    direct_counts
+                        .get(&(fact.range, id))
+                        .into_iter()
                         .flat_map(|counts| counts.values())
-                        .fold(0_u32, |total, (count, _)| total.saturating_add(*count));
-                    count >= card.min && card.max.is_none_or(|max| count <= max)
-                })
-            })
+                        .fold(0_u32, |total, (count, _)| total.saturating_add(*count))
+                },
+                &query_index.in_container(fact.range).defer_templates(true),
+            ) == rules::ir::FormMatch::Mismatch
         {
             let forms = schema
                 .forms
@@ -1437,6 +1438,10 @@ fn schema_diagnostics_at_depth(
                             };
                             format!("`{name}` × {bounds}")
                         })
+                        .chain(form.values.iter().map(|test| {
+                            let name = matcher_key_name(ir, ir.field(test.field).key);
+                            format!("`{name} = {}`", ir.strings.resolve(test.expected))
+                        }))
                         .collect::<Vec<_>>()
                         .join(", ")
                 })
