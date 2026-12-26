@@ -9,6 +9,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Platform-specific VS Code packages include the matching language server for Windows x64,
+  Linux x64 and ARM64, and macOS Intel and Apple Silicon. They start without a separate
+  GitHub download. The universal VSIX retains checksum-verified downloads as a fallback.
 - EU4 1.37.5 rules cover 95 additional triggers, effects, modifiers and object fields.
   Rule hovers explain scope selection and other behaviors that affect script results.
 - The editor recognizes EU4 interface files and static Lua defines, and reports load-order

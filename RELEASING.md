@@ -78,8 +78,25 @@ The read-only candidate workflow:
    Lightweight `tools --no-default-features` packaging does not compile HIR/IDE
    or embed game rules a second time.
 4. Downloads the original CI VSIX, verifies its producer and digest, and reuses those exact bytes.
-5. Verifies the complete inventory, archive contracts, VSIX identity and release notes. Seals
+5. Adds the verified native executable and target metadata to a copy of the CI package for
+   each platform. The universal package stays unchanged. To reproduce a platform package locally,
+   run `cargo run --locked -p tools --no-default-features -- ci platform-vsix --vsix BASE.vsix --directory SERVER_DIR --target RUST_TRIPLE`
+   with the matching archive and checksum in SERVER_DIR. The result goes under `target/`.
+6. Verifies the complete inventory, archive contracts, VSIX identity and release notes. Seals
    `candidate.json` with source/tree/policy, CI origin, producer run/attempt, sizes and SHA-256.
+7. Runs **Offline VSIX** on all five native runners against that sealed artifact. Each job
+   checks the package digest, installs the VSIX with the VS Code CLI in an empty profile and
+   checks the running client's executable path, analyzer version, embedded rules and diagnostics.
+   Provisioning downloads VS Code and test dependencies first. During installation and startup,
+   the test directs HTTP(S) traffic to an unavailable local proxy and disables server downloads.
+   Promotion requires the whole candidate run to succeed. If a test fails, rerun the entire
+   candidate workflow so the artifact and all tests share the same attempt number.
+
+To reproduce one job locally, extract the candidate artifact to `target/candidate`, install the
+locked dependencies with `npm ci --prefix editors/vscode`, then run
+`node editors/vscode/test/offline-vsix.mjs target/candidate win32-x64` with the native platform
+name. On headless Linux, prefix the command with `xvfb-run -a`. Set `PDC_VSCODE_EXECUTABLE`
+to a local VS Code executable to skip downloading the editor.
 
 The sealed `release-candidate-ATTEMPT` Actions artifact retains the complete public payload
 and notes for 90 days. No formal tag or GitHub Release is created during candidate preparation.
@@ -123,9 +140,9 @@ CI suite. Published releases, assets and formal tags are never replaced.
 
 After GitHub promotion succeeds, select **Review deployments** in that Actions run. Check the
 version and immutable Release linked by the `marketplace` deployment, then approve it.
-The Marketplace job downloads the Release VSIX, checks its SHA-256 against the promoted candidate,
-and uploads that package with Trusted Publishing. The job succeeds once the public Marketplace
-API confirms the exact stable version of `paradoxcode.paradoxcode-vscode`. Its summary records
+The Marketplace job checks all five platform VSIX digests against the promoted candidate
+and uploads missing platforms with Trusted Publishing. The job succeeds once the public Marketplace
+API confirms all five platforms for the exact stable version of `paradoxcode.paradoxcode-vscode`. Its summary records
 the version, package digest, public listing and whether a package was uploaded. Public visibility
 is checked for up to 15 minutes after upload; a successful upload is not proof that the version
 is already visible.
@@ -152,12 +169,13 @@ is already visible.
   You can also start a fresh Release run with the same candidate and `marketplace_verify_only`
   checked. If the dashboard shows pending validation, wait for it to finish. Start a fresh upload
   only after confirming no publication was accepted or remains pending.
-- For manual Marketplace recovery, download the exact Release VSIX and verify it against the
+- For manual Marketplace recovery, repeat these steps for each missing platform VSIX and verify it against the
   immutable Release's recorded SHA-256. Substitute the intended version and run from the repository.
 
   ```sh
   tag=vX.Y.Z
-  vsix="paradoxcode-vscode-${tag#v}.vsix"
+  platform=win32-x64 # or linux-x64, linux-arm64, darwin-x64, darwin-arm64
+  vsix="paradoxcode-vscode-${tag#v}-$platform.vsix"
   gh release download "$tag" --pattern "$vsix"
   digest=$(gh api "repos/danxiaogu520/ParadoxCode/releases/tags/$tag" --jq \
     "select(.immutable and (.draft | not) and (.prerelease | not)) | .assets[] | select(.name == \"$vsix\") | .digest")
@@ -170,11 +188,12 @@ is already visible.
 
 ## Verify public delivery
 
-1. Confirm the promotion job succeeded, the public Release is immutable and all eleven assets
-   match the sealed inventory: five server archives, five checksum files and the VSIX.
+1. Confirm the promotion job succeeded, the public Release is immutable and all sixteen assets
+   match the sealed inventory: five server archives, five checksum files, five platform packages and the universal VSIX.
 2. Download and verify the published files. From a separate VS Code profile with an empty server
-   cache, install the VSIX and check automatic download, checksum-backed startup, completion and
-   actual editor diagnostics.
+   cache and no server on PATH, install the matching platform VSIX and check offline startup,
+   completion and diagnostics. Test automatic download and checksum verification separately
+   with the universal VSIX.
 3. Confirm the Marketplace job verified the public version. Install that Marketplace version in
    another clean profile and repeat the delivery checks.
 4. Record public links and verification outcomes in the release issue or local acceptance record.

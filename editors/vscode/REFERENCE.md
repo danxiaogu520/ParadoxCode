@@ -466,7 +466,7 @@ Controls whether the matching pdc release may be downloaded when no server is fo
   "enumDescriptions": [
     "Download and checksum-verify the matching server automatically.",
     "Ask before downloading; offer install, binary selection, or output actions.",
-    "Never download automatically; use serverPath, the cache, or PATH."
+    "Never download automatically; use serverPath, the bundled server, the cache, or PATH."
   ],
   "type": "string"
 }
@@ -486,7 +486,7 @@ Advanced: directory for checksum-verified pdc downloads. Empty uses VS Code glob
 
 ### `paradoxcode.serverPath`
 
-Path to the pdc server binary. When empty, ParadoxCode checks the downloaded cache and PATH.
+Path to the pdc server binary. When empty, ParadoxCode checks the bundled server, download cache, then PATH.
 
 ```json
 {

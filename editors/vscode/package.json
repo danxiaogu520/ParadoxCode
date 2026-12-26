@@ -22,7 +22,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "ParadoxCode downloads and runs the checksum-verified pdc binary for the current platform."
+      "description": "ParadoxCode runs the bundled or downloaded ParadoxCode server for the current platform."
     }
   },
   "categories": [

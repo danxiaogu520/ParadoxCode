@@ -5,6 +5,7 @@ mod promotion;
 mod smoke;
 #[cfg(test)]
 mod tests;
+mod vsix;
 
 use crate::{args::Args, process, release, report};
 use serde::{Deserialize, Serialize};
@@ -191,6 +192,8 @@ fn policy(root: &Path) -> Result<String, String> {
             "editors/vscode/package.json",
             "editors/vscode/package-lock.json",
             "editors/vscode/server-distribution.json",
+            "editors/vscode/test/offline-vsix.mjs",
+            "editors/vscode/test/offline-probe.cjs",
         ],
     )?;
     let mut bytes = Vec::new();
@@ -220,6 +223,8 @@ fn policy_at(root: &Path, revision: &str) -> Result<String, String> {
             "editors/vscode/package.json",
             "editors/vscode/package-lock.json",
             "editors/vscode/server-distribution.json",
+            "editors/vscode/test/offline-vsix.mjs",
+            "editors/vscode/test/offline-probe.cjs",
         ],
     )?;
     let mut bytes = Vec::new();
@@ -403,6 +408,7 @@ pub fn execute(command: &str, args: &Args) -> Result<String, String> {
         "candidate-vsix" => github::candidate_vsix(&root, args),
         "seal-candidate" => promotion::seal(&root, args),
         "promote" => promotion::promote(&root, args),
+        "platform-vsix" => vsix::local(&root, args),
         "candidate-smoke" => smoke::run(&root, args),
         "production-audit" => {
             production_audit(&root)?;

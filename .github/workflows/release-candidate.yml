@@ -65,21 +65,26 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
+      matrix: &native-platforms
         include:
           - runner: ubuntu-24.04
+            platform: linux-x64
             target: x86_64-unknown-linux-gnu
             binary: paradoxcode
           - runner: ubuntu-24.04-arm
+            platform: linux-arm64
             target: aarch64-unknown-linux-gnu
             binary: paradoxcode
           - runner: macos-15-intel
+            platform: darwin-x64
             target: x86_64-apple-darwin
             binary: paradoxcode
           - runner: macos-15
+            platform: darwin-arm64
             target: aarch64-apple-darwin
             binary: paradoxcode
           - runner: windows-2025
+            platform: win32-x64
             target: x86_64-pc-windows-msvc
             binary: paradoxcode.exe
     runs-on: ${{ matrix.runner }}
@@ -166,3 +171,35 @@ jobs:
           path: target/candidate/*
           retention-days: 90
           if-no-files-found: error
+
+  offline-vsix:
+    name: Offline VSIX / ${{ matrix.platform }}
+    needs: [resolve, seal]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: *native-platforms
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.resolve.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: target/candidate
+      - run: npm ci --prefix editors/vscode --ignore-scripts --no-audit --no-fund
+      - name: Install sealed VSIX and exercise its bundled server without downloads
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          args=(node editors/vscode/test/offline-vsix.mjs target/candidate "$PLATFORM")
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a "${args[@]}"
+          else
+            "${args[@]}"
+          fi

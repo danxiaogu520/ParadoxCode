@@ -10,7 +10,7 @@ use std::fs;
 
 use std::path::Path;
 
-const HELP: &str = "tools ci conclusion|cancel-matrix-failed (NEEDS_JSON environment)\ntools ci autosync (GH_TOKEN/GITHUB_REPOSITORY/GITHUB_REPOSITORY_OWNER/PR_NUMBER environment)\ntools ci plan|receipt|candidate-plan|candidate-smoke|candidate-vsix|seal-candidate|promote|production-audit\ntools ci verify-extension-version --version VERSION\ntools ci typos|workflow-lint\ntools fuzz smoke [--runs N] [--seed N] [--target TARGET]";
+const HELP: &str = "tools ci conclusion|cancel-matrix-failed (NEEDS_JSON environment)\ntools ci autosync (GH_TOKEN/GITHUB_REPOSITORY/GITHUB_REPOSITORY_OWNER/PR_NUMBER environment)\ntools ci plan|receipt|candidate-plan|candidate-smoke|platform-vsix|candidate-vsix|seal-candidate|promote|production-audit\ntools ci verify-extension-version --version VERSION\ntools ci typos|workflow-lint\ntools fuzz smoke [--runs N] [--seed N] [--target TARGET]";
 
 fn env(name: &str) -> Result<String, String> {
     std::env::var(name)
@@ -113,7 +113,7 @@ fn autosync() -> Result<String, String> {
             "--repo",
             &repo,
             "--json",
-            "author,isDraft,isCrossRepository,autoMergeRequest",
+            "author,isDraft,isCrossRepository",
         ]) {
             Ok(value) => value,
             Err(error) => {
@@ -128,16 +128,6 @@ fn autosync() -> Result<String, String> {
             || metadata["isCrossRepository"] == true
         {
             eprintln!("PR #{number}: skipped by owner/draft/fork policy");
-
-            continue;
-        }
-
-        if metadata["autoMergeRequest"].is_null()
-            && let Err(error) = gh(&[
-                "pr", "merge", &number, "--repo", &repo, "--auto", "--squash",
-            ])
-        {
-            eprintln!("PR #{number}: {error}");
 
             continue;
         }
@@ -280,7 +270,9 @@ pub fn execute(group: &str, arguments: &[String]) -> Result<String, String> {
 
         "autosync" => autosync(),
         "plan" | "receipt" | "candidate-plan" | "candidate-vsix" | "seal-candidate" | "promote"
-        | "production-audit" | "candidate-smoke" => crate::delivery::execute(name, &args),
+        | "production-audit" | "platform-vsix" | "candidate-smoke" => {
+            crate::delivery::execute(name, &args)
+        }
         "verify-extension-version" => {
             let version = args.required("--version")?;
 

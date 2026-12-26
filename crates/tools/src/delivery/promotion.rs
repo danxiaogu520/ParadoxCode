@@ -162,6 +162,20 @@ fn asset_inventory(root: &Path, directory: &Path, version: &str) -> Result<Vec<A
         .join(format!("paradoxcode-vscode-{version}.vsix"));
     verify_vsix(&vsix, version)?;
     let mut paths = report::files(&server)?;
+    for target in &artifacts {
+        let path = directory
+            .join("extension")
+            .join(vsix::name(version, vsix::platform(target)?));
+        let bytes = vsix::package(
+            &vsix,
+            &server.join(target.archive_name(version)),
+            target,
+            limits.executable_bytes,
+        )
+        .map_err(|e| e.to_string())?;
+        fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        paths.push(path);
+    }
     paths.push(vsix);
     let mut assets = paths
         .iter()
@@ -169,7 +183,7 @@ fn asset_inventory(root: &Path, directory: &Path, version: &str) -> Result<Vec<A
         .collect::<Result<Vec<_>, _>>()?;
     assets.sort_by(|a, b| a.name.cmp(&b.name));
     require(
-        assets.len() == 2 * artifacts.len() + 1,
+        assets.len() == 3 * artifacts.len() + 1,
         "candidate inventory is incomplete",
     )?;
     Ok(assets)
@@ -257,6 +271,7 @@ fn expected_assets(root: &Path, version: &str) -> Result<BTreeSet<String>, Strin
     let (_, targets) = release::load_contract(root).map_err(|e| e.to_string())?;
     let mut names = BTreeSet::from([format!("paradoxcode-vscode-{version}.vsix")]);
     for target in targets {
+        names.insert(vsix::name(version, vsix::platform(&target)?));
         names.insert(target.archive_name(version));
         names.insert(target.checksum_name(version));
     }
@@ -332,6 +347,18 @@ pub(super) fn verify_candidate(
             &limits,
         )
         .map_err(|e| e.to_string())?;
+        let path = directory.join(vsix::name(&candidate.version, vsix::platform(&target)?));
+        let expected = vsix::package(
+            &directory.join(format!("paradoxcode-vscode-{}.vsix", candidate.version)),
+            &directory.join(target.archive_name(&candidate.version)),
+            &target,
+            limits.executable_bytes,
+        )
+        .map_err(|e| e.to_string())?;
+        require(
+            report::file_hash(&path)? == report::hash(&expected),
+            "platform VSIX differs from CI extension or verified server",
+        )?;
     }
     Ok(())
 }
@@ -512,10 +539,24 @@ pub(super) fn promote(root: &Path, args: &Args) -> Result<String, String> {
         ],
     )?;
     let tag = format!("v{}", candidate.version);
-    let vsix = candidate_vsix_asset(&candidate.assets, &candidate.version)?;
+    let (_, targets) = release::load_contract(root).map_err(|e| e.to_string())?;
+    let mut hashes = std::collections::BTreeMap::new();
+    for target in &targets {
+        let platform = vsix::platform(target)?;
+        let name = vsix::name(&candidate.version, platform);
+        let asset = candidate
+            .assets
+            .iter()
+            .find(|a| a.name == name)
+            .ok_or("missing platform VSIX")?;
+        hashes.insert(platform, &asset.sha256);
+    }
     let marketplace_inputs = &[
         ("release_tag", tag.clone()),
-        ("vsix_sha256", vsix.sha256.clone()),
+        (
+            "vsix_sha256",
+            serde_json::to_string(&hashes).map_err(|e| e.to_string())?,
+        ),
     ];
     let release_path = format!("repos/{repository}/releases/tags/{tag}");
     let notes =

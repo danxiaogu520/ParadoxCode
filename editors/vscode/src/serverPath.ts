@@ -30,3 +30,16 @@ export function findExecutableOnPath(name: string): string | undefined {
     }
     return undefined;
 }
+
+/** Only use the executable for the extension host's OS and architecture. */
+export function bundledServerPath(extensionPath: string): string | undefined {
+    const binary = process.platform === 'win32' ? 'paradoxcode.exe' : 'paradoxcode';
+    const file = path.join(extensionPath, 'bin', `${process.platform}-${process.arch}`, binary);
+    try {
+        if (!fs.statSync(file).isFile()) return undefined;
+        fs.accessSync(file, fs.constants.X_OK);
+        return file;
+    } catch {
+        return undefined;
+    }
+}

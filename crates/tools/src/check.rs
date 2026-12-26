@@ -139,6 +139,8 @@ pub fn check_project_policy(root: &Path) -> Vec<CheckResult> {
             candidate.contains("ci candidate-plan") && candidate.contains("ci production-audit")
                 && candidate.contains("ci candidate-smoke")
                 && candidate.contains("ci candidate-vsix") && candidate.contains("ci seal-candidate")
+                && candidate.contains("offline-vsix:")
+                && candidate.contains("editors/vscode/test/offline-vsix.mjs")
                 && !candidate.contains("contents: write") && !candidate.contains("git tag"),
             "candidate preparation precedes irreversible publication",
             "candidate workflow must verify source/audit/full payload with read-only GitHub permissions",

@@ -160,8 +160,9 @@ cache before validating changed parser or analyzer behavior.
 
 Open an issue for substantial work to record the problem, accepted scope, and deferred work.
 Keep refactors, behavior changes, and release/process work independently reviewable.
-Use draft PRs while implementation or review evidence is incomplete: the
-[autosync workflow](.github/workflows/pr-autosync.yml) enables auto-merge for eligible maintainer PRs.
+Use draft PRs while implementation or review evidence is incomplete. The
+[autosync workflow](.github/workflows/pr-autosync.yml) refreshes eligible maintainer branches
+against main. Maintainers merge PRs manually after the required checks pass.
 
 Use Conventional Commit subjects for commits and PR titles: `type(scope): summary`.
 Use `!` and a `BREAKING CHANGE:` trailer for breaking changes. Explain the concrete problem,
