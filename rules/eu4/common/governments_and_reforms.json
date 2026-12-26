@@ -1091,19 +1091,17 @@
           "override": true,
           "value": "int"
         },
-        "nation_designer_trigger": [
-          {
-            "body": "trigger",
-            "card": "0..1",
-            "override": true,
-            "scope": {
-              "set": {
-                "root": "country",
-                "this": "country"
-              }
+        "nation_designer_trigger": {
+          "body": "trigger",
+          "card": "0..1",
+          "override": true,
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
             }
           }
-        ],
+        },
         "native_mechanic": {
           "card": "0..1",
           "override": true,

@@ -591,12 +591,9 @@
       ]
     },
     "modifier_rule": {
-      "fields": {
-        "modifier": {
-          "body": "modifier_rule__modifier",
-          "card": "0..*"
-        }
-      }
+      "include": [
+        "keys__modifier_rule"
+      ]
     },
     "modifier_rule__modifier": {
       "fields": {

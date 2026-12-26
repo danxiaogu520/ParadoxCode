@@ -196,7 +196,7 @@ impl Number {
     }
 }
 
-/// The `<...>` argument of `ref` / `def` / `enum` / `scope` / `quoted`.
+/// The `<...>` argument of `ref` / `def` / `enum` / `scope`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Argument {
     /// `event`, `event.country`, `event.$S`: a dotted path of names and parameters.

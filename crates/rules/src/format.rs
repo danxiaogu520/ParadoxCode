@@ -175,6 +175,9 @@ fn fields(value: &mut Value, expanded: bool) {
         .into_iter()
         .flat_map(|m| m.values_mut())
     {
+        if let Some([only]) = overloads.as_array_mut().map(Vec::as_mut_slice) {
+            *overloads = only.take();
+        }
         if let Some(overloads) = overloads.as_array_mut() {
             for spec in overloads {
                 field(spec, expanded);
@@ -275,6 +278,30 @@ mod tests {
     use super::*;
     use crate::ir::GameConfig;
     use crate::{GameProfile, lower};
+
+    #[test]
+    fn singleton_overloads_format_as_plain_fields() {
+        let spec = json!({"value": "bool", "card": "0..1", "override": true});
+        let source: RuleFile = serde_json::from_value(json!({
+            "schemas": {"s": {"fields": {"foo": [spec]}}},
+            "mixins": {"m": {"fields": {"bar": [spec]}}}
+        }))
+        .unwrap();
+        for expanded in [false, true] {
+            let rendered = render(&source, expanded).unwrap();
+            let value: Value = serde_json::from_str(&rendered).unwrap();
+            for field in [
+                &value["schemas"]["s"]["fields"]["foo"],
+                &value["mixins"]["m"]["fields"]["bar"],
+            ] {
+                assert_eq!(field["value"], "bool");
+                assert_eq!(field["card"], "0..1");
+                assert_eq!(field["override"], true);
+            }
+            let parsed = serde_json::from_str(&rendered).unwrap();
+            assert_eq!(render(&parsed, expanded).unwrap(), rendered);
+        }
+    }
 
     #[test]
     fn formatting_preserves_ir_and_order_in_both_modes() {

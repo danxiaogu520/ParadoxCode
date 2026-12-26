@@ -581,3 +581,30 @@ fn modifier_labels_follow_the_registered_keys_including_nonstandard_spellings() 
         }
     }
 }
+
+#[test]
+fn core_fields_share_their_mixin_origins_and_overload_order() {
+    let ir = ir();
+    for name in ["trigger", "effect", "modifier", "modifier_rule"] {
+        let core = ir.schema(schema(ir, name));
+        let prefix = format!("/mixins/keys__{name}/fields/");
+        assert!(!core.exact.is_empty());
+        for (key, fields) in &core.exact {
+            for (index, &field) in fields.iter().enumerate() {
+                let origin = ir.provenance_of(field).expect("core field origin");
+                let pointer = ir.strings().resolve(origin.pointer);
+                let path = pointer.strip_prefix(&prefix).unwrap_or_else(|| {
+                    panic!("{name} field should come from its shared mixin: {pointer}")
+                });
+                let (spelling, overload) = path.split_once('/').unwrap_or((path, ""));
+                let spelling = spelling.replace("~1", "/").replace("~0", "~");
+                assert_eq!(ir.strings().lookup_folded(&spelling), Some(*key));
+                if fields.len() == 1 {
+                    assert_eq!(overload, "", "{pointer}");
+                } else {
+                    assert_eq!(overload, index.to_string(), "{pointer}");
+                }
+            }
+        }
+    }
+}

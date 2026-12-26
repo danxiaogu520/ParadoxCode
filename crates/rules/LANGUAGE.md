@@ -81,7 +81,7 @@ kind      = "int" | "float" | "bool" ;
 selector  = name | literal | "sibling" "<" name ">" ;
 prim      = "scalar" | "int" | "float" | "decimal" | "bool" | "date" | "loc" | "link" | "opaque" ;
 range     = "[" [ number ] ".." [ number ] "]" ;
-ctor      = "ref" | "def" | "enum" | "scope" | "quoted" ;
+ctor      = "ref" | "def" | "enum" | "scope" ;
 arg       = name [ "." name ]            (* ref<event.country>：类型.subtype *)
           | name "strip_prefix" name     (* ref<estate strip_prefix estate_>：去掉词缀 *)
           | param ;
@@ -832,7 +832,8 @@ precise validation is `rulec`'s job (an accepted trade-off).
   and prints diagnostics as text. Editors may call it directly.
 - `rulec fmt <source-dir>` writes the canonical form of the declared language
   source files: two-space JSON, sorted object keys, and omitted defaults.
-  It preserves overload, pattern, and enum-member order, declaration names,
+  Both formatting modes write a single overload as a field object.
+  They preserve overload, pattern, and enum-member order, declaration names,
   literal values, and schema shorthands. Configuration files are not rewritten.
 - `rulec fmt <source-dir> --expanded` mechanically spells out defaults on the
   source structures. Absent optional mechanisms remain `null`; required
@@ -876,7 +877,7 @@ script keys, scopes, definitions or references.
 
 | Diagnostic | Severity | Trigger |
 |---|---|---|
-| Parse error | error | An illegal identifier or number; a range after a primitive other than `int`/`float`; non-whole `int` bounds or a lower bound above its upper bound; an invalid escape; an unterminated literal or hole; an invalid `arg`; an empty union branch; a union mixing scalar and quoted branches (§2); a malformed link-key template, schema reference, `card`, or `def` name; a missing `card`; a `script` files entry without `root`; a `map` without exactly one of `value`/`body`; a trait binding without exactly one of `loc`/`sprite` |
+| Parse error | error | An illegal identifier or number; a range after a primitive other than `int`/`float`; non-whole `int` bounds or a lower bound above its upper bound; an invalid escape; an unterminated literal or hole; an invalid `arg`; an empty union branch; a malformed link-key template, schema reference, `card`, or `def` name; a missing `card`; a `script` files entry without `root`; a `map` without exactly one of `value`/`body`; a trait binding without exactly one of `loc`/`sprite` |
 | `CardLint` | warning / info | `card` is `0..0` (warning: disables the field rather than bounding it), `N..N` (info: a fixed-length tuple better written as `list` plus the arity), or two overloads of one key disagree on the upper bound (info) |
 | `DuplicateName` | error | A schema, mixin, alias, type, enum, trait, files entry, or scope declaration is defined twice (§1) |
 | `UndefinedReference` | error | A referenced schema, type, enum, mixin, trait, or alias is not defined (§2.4, check 1) |
