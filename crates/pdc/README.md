@@ -26,13 +26,21 @@ a BOM, and Windows-1252 as the EU4 fallback. `pdc/formatWorkspace` writes script
 back in their original encoding. For open documents, send the editor's decoded
 Unicode text through the standard LSP document notifications.
 
-## On-demand event and mission previews
+## On-demand GUI, event and mission previews
 
 A resolved event or mission can add a `pdcPreview` field to a standard hover result. It carries
 the symbol kind, ID, localised title when available, and the definition location and logical path.
 The editor opens the corresponding mission tree or explicitly requests `pdc/eventPreview` with
 `textDocument` and the event ID. The event response includes the effective localisation source
 locations. Direct sprite or texture hovers can use `pdc/hoverCard` with `textureOnly: true`.
+
+Send the current buffer as `text` to `pdc/eventTargets` to list top-level event IDs and their
+source ranges. Nested event calls are excluded. With the same input, `pdc/guiPreview` returns
+controls in source order with parent indices, layout properties, localisation and source ranges.
+To browse country-specific windows, also pass the document `uri` and set `catalog` to `true`.
+The response then contains `nodes`, `sources` and `countries`. The client can use the returned
+conditions to simulate visibility without executing script effects. See the
+[preview guide](../../editors/vscode/README.md#preview) for the supported interactions.
 
 ## Editor transcoding
 

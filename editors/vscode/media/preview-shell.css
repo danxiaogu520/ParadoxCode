@@ -1,0 +1,99 @@
+body[data-preview] {
+    --bar: 38px;
+    box-sizing: border-box;
+    padding-top: var(--bar);
+}
+body[data-preview="event"] { box-sizing: content-box; }
+body[data-preview="event"]:has(#event-tools) { padding-top: calc(var(--bar) + 36px); }
+#preview-nav, #event-tools {
+    position: fixed;
+    z-index: 10;
+    inset: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    box-sizing: border-box;
+    height: var(--bar);
+    padding: 0 6px;
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+    font: var(--vscode-font-size, 13px) var(--vscode-font-family, sans-serif);
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.preview-spacer { flex: 1; }
+#preview-nav button span { overflow: hidden; text-overflow: ellipsis; }
+#preview-nav button:not([data-kind]) { flex: none; }
+#preview-nav button, #event-tools button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    height: 26px;
+    padding: 0 5px;
+    color: var(--vscode-descriptionForeground);
+    background: transparent;
+    font: inherit;
+    border: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    text-decoration: none;
+}
+#preview-nav button[data-kind] {
+    height: 100%;
+    border-radius: 0;
+    padding: 0 9px;
+    min-width: 0;
+    border-block: 2px solid transparent;
+}
+#preview-nav button:hover, #event-tools button:hover, #preview-nav #preview-pin[aria-pressed="true"] {
+    color: var(--vscode-foreground);
+    background: var(--vscode-toolbar-hoverBackground);
+}
+#preview-nav button[aria-pressed="true"] {
+    color: var(--vscode-tab-activeForeground, var(--vscode-foreground));
+    border-bottom-color: var(--vscode-focusBorder);
+}
+#preview-nav #preview-pin[aria-pressed="true"] { color: var(--vscode-textLink-foreground); }
+#preview-nav button:focus-visible, #event-tools :focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -2px;
+}
+#event-tools {
+    top: var(--bar);
+    height: 36px;
+    gap: 6px;
+    padding: 0 12px;
+    background: var(--vscode-editor-background);
+}
+#event-tools select {
+    min-width: 110px;
+    max-width: 55vw;
+    padding: 3px 5px;
+    color: var(--vscode-dropdown-foreground);
+    background: var(--vscode-dropdown-background);
+    border: 1px solid var(--vscode-dropdown-border, transparent);
+    font: inherit;
+}
+#event-tools span {
+    color: var(--vscode-descriptionForeground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#preview-notice {
+    margin: 2em auto;
+    padding: 0 1em;
+    max-width: 45em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--vscode-descriptionForeground);
+    line-height: 1.55;
+}
+@media (max-width: 450px) {
+    #preview-nav button[data-kind] { padding: 0 5px; }
+    #preview-nav { font-size: 12px; gap: 0; }
+    #preview-nav button:not([data-kind]) { padding-inline: 3px; }
+}

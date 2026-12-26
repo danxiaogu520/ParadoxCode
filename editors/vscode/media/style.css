@@ -28,12 +28,13 @@ body {
 .toolbar {
     position: fixed;
     z-index: 3;
-    top: 8px;
+    top: calc(var(--bar) + 8px);
     left: 8px;
     right: 8px;
     display: flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
     pointer-events: none;
 }
 
@@ -76,7 +77,7 @@ summary:focus-visible {
     border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
     border-radius: 3px;
     padding: 3px 8px;
-    width: 200px;
+    width: clamp(64px, 30vw, 200px);
     background: var(--vscode-input-background);
     color: var(--vscode-input-foreground);
     font: inherit;
@@ -253,7 +254,7 @@ summary:focus-visible {
 
 .status {
     position: fixed;
-    top: 48px;
+    top: calc(var(--bar) + 48px);
     left: 8px;
     right: 8px;
     padding: 6px 10px;
@@ -270,4 +271,13 @@ summary:focus-visible {
 
 .status.visible {
     display: block;
+}
+
+@media (max-width: 560px) {
+    .toolbar .file { display: none; }
+    .toolbar button, .toolbar summary { padding-inline: 5px; }
+    .search { flex: 1; min-width: 0; }
+    #search { box-sizing: border-box; width: 100%; }
+    #search-results { left: auto; right: -30px; width: min(300px, 60vw); }
+    .series-list summary { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
 }

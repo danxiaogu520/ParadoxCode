@@ -18,7 +18,8 @@ import { LoadedFilesProvider } from './fileExplorer';
 import { localisationSync } from './localisationSync';
 import { SearchPanel } from './searchPanel';
 import { MissionPreviewPanel } from './previewPanel';
-import { EventPreviewPanel, parsePreviewTarget } from './eventPreviewPanel';
+import { parsePreviewTarget } from './eventPreviewPanel';
+import { PreviewManager, previewKind } from './previewManager';
 import { MissionIconPickerPanel } from './iconPickerPanel';
 import {
     PDCLOC_SCHEME,
@@ -173,31 +174,10 @@ let missingServerWarningShown = false;
 let clientStartSequence = 0;
 let serverReady = false;
 
-/** Debounce helper: `delay` ms after the last call, then run once. */
-function debounce(fn: () => void, delay: number): () => void {
-    let timer: NodeJS.Timeout | undefined;
-    return () => {
-        if (timer !== undefined) {
-            clearTimeout(timer);
-        }
-        timer = setTimeout(fn, delay);
-    };
-}
-
-function isEu4Document(document: vscode.TextDocument): boolean {
-    return document.languageId === EU4_LANGUAGE_ID;
-}
-
-function isMissionDocument(document: vscode.TextDocument | undefined): boolean {
-    if (!document || !isEu4Document(document)) {
-        return false;
-    }
-    return /[\\/]common[\\/]missions[\\/].+\.txt$/i.test(document.uri.fsPath)
-        || /[\\/]missions[\\/].+\.txt$/i.test(document.uri.fsPath);
-}
-
-function updateMissionContext(document: vscode.TextDocument | undefined): void {
-    void vscode.commands.executeCommand('setContext', 'paradoxcodeMissionFile', isMissionDocument(document));
+function updatePreviewContext(document: vscode.TextDocument | undefined): void {
+    const kind = previewKind(document);
+    void vscode.commands.executeCommand('setContext', 'paradoxcodeMissionFile', kind === 'mission');
+    void vscode.commands.executeCommand('setContext', 'paradoxcodePreviewFile', !!kind);
 }
 
 function setVanillaContext(ready: boolean): void {
@@ -653,13 +633,6 @@ export function relativeDiagnosticPath(uri: vscode.Uri): string {
         return real.fsPath.replace(/\\/g, '/');
     }
     return pathRelative(folder.uri.fsPath, real.fsPath);
-}
-
-function previewRefreshMode(): 'always' | 'onSave' | 'manual' {
-    const value = vscode.workspace
-        .getConfiguration('paradoxcode.preview')
-        .get<string>('refreshMode', 'always');
-    return value === 'onSave' || value === 'manual' ? value : 'always';
 }
 
 /** Reads the completion sprite-preview switch (on unless opted out). */
@@ -1279,7 +1252,7 @@ function triggerFollowupCompletion(argument?: unknown): void {
     }, 0);
 }
 
-async function startClient(context: vscode.ExtensionContext, loadedFiles?: LoadedFilesProvider): Promise<void> {
+async function startClient(context: vscode.ExtensionContext, loadedFiles?: LoadedFilesProvider, previews?: PreviewManager): Promise<void> {
     const sequence = ++clientStartSequence;
     setServerReady(false);
     setVanillaContext(false);
@@ -1335,6 +1308,7 @@ async function startClient(context: vscode.ExtensionContext, loadedFiles?: Loade
                 return;
             }
             handleServerReady(currentClient, loadedFiles);
+            void previews?.refresh();
         });
         updateStatus(currentClient.state);
         currentClient.start();
@@ -1566,12 +1540,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // be restored from a previous session even while pdc is still starting.
     void activateTransparentLocalisation(context, log);
 
-    const refresh = debounce(() => {
-        if (previewRefreshMode() === 'always') {
-            void MissionPreviewPanel.refresh(client);
-        }
-    }, 150);
-    const eventPreview = new EventPreviewPanel(() => client, context.extensionUri);
+    const previews = new PreviewManager(context.extensionUri, () => client);
     let restartTask = Promise.resolve();
     const restart = () => {
         restartTask = restartTask
@@ -1581,33 +1550,34 @@ export function activate(context: vscode.ExtensionContext): void {
             })
             .then(async () => {
                 await stopClient(loadedFilesProvider);
-                await startClient(context, loadedFilesProvider);
-                await MissionPreviewPanel.refresh(client);
-                eventPreview.refreshForSettings();
+                await startClient(context, loadedFilesProvider, previews);
+                await previews.refresh();
             });
     };
 
-    context.subscriptions.push(eventPreview,
+    context.subscriptions.push(previews,
+        vscode.commands.registerCommand('paradoxcode.showPreview', () => previews.show()),
+        vscode.commands.registerCommand('paradoxcode.showGuiPreview', () => previews.show('gui')),
+        vscode.commands.registerCommand('paradoxcode.showEventPreview', () => previews.show('event')),
+        vscode.commands.registerCommand('paradoxcode.refreshPreview', () => previews.refresh()),
         vscode.commands.registerCommand(OPEN_HOVER_LOCALISATION, openHoverLocalisation),
         vscode.commands.registerCommand('paradoxcode.previewEvent', async (value: unknown) => {
             const target = parsePreviewTarget(value);
-            if (target?.kind === 'event') await eventPreview.show(target);
+            if (target?.kind === 'event') await previews.show('event', target);
         }),
         vscode.commands.registerCommand('paradoxcode.locateMission', async (value: unknown) => {
             const target = parsePreviewTarget(value);
             if (target?.kind !== 'mission') return;
             const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(target.location.uri));
             await vscode.window.showTextDocument(document, { preview: true, preserveFocus: false });
-            MissionPreviewPanel.show(context.extensionUri, client, target);
+            await previews.show('mission', target);
         }),
     );
     searchPanel = new SearchPanel(context.extensionUri, () => client, () => serverReady);
     context.subscriptions.push(
         searchPanel,
         vscode.commands.registerCommand('paradoxcode.openSearch', () => searchPanel?.show()),
-        vscode.commands.registerCommand('paradoxcode.showMissionPreview', () => {
-            MissionPreviewPanel.show(context.extensionUri, client);
-        }),
+        vscode.commands.registerCommand('paradoxcode.showMissionPreview', () => previews.show('mission')),
         vscode.commands.registerCommand(FOLLOWUP_COMPLETION_TRIGGER_COMMAND, triggerFollowupCompletion),
         vscode.commands.registerCommand('paradoxcode.openOutput', () => log.show(true)),
         vscode.commands.registerCommand('paradoxcode.toggleDebug', () => toggleDebugMode()),
@@ -1634,29 +1604,12 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('paradoxcode.openMissionIconPicker', () => {
             void MissionIconPickerPanel.show(context.extensionUri);
         }),
-        { dispose: () => MissionPreviewPanel.dispose() },
         { dispose: () => MissionIconPickerPanel.dispose() },
     );
 
-    updateMissionContext(vscode.window.activeTextEditor?.document);
+    updatePreviewContext(vscode.window.activeTextEditor?.document);
     context.subscriptions.push(
-        vscode.window.onDidChangeActiveTextEditor((editor) => {
-            updateMissionContext(editor?.document);
-            refresh();
-        }),
-        vscode.workspace.onDidSaveTextDocument((document) => {
-            if (isMissionDocument(document) && previewRefreshMode() === 'onSave') {
-                void MissionPreviewPanel.refresh(client);
-            }
-        }),
-        vscode.workspace.onDidChangeTextDocument((event) => {
-            if (isEu4Document(event.document)) {
-                if (vscode.window.activeTextEditor?.document.uri.toString() === event.document.uri.toString()) {
-                    updateMissionContext(event.document);
-                }
-                refresh();
-            }
-        }),
+        vscode.window.onDidChangeActiveTextEditor(editor => updatePreviewContext(editor?.document)),
         vscode.workspace.onDidChangeWorkspaceFolders(() => restart()),
         vscode.workspace.onDidChangeConfiguration((event) => {
             if (SERVER_SETTING_KEYS.some((key) => event.affectsConfiguration(`paradoxcode.${key}`))) {
@@ -1666,13 +1619,12 @@ export function activate(context: vscode.ExtensionContext): void {
                 // the server would destroy the repro state being observed.
                 applyDebugConfiguration();
             } else if (event.affectsConfiguration('paradoxcode.preview')) {
-                void MissionPreviewPanel.refresh(client);
-                eventPreview.refreshForSettings();
+                void previews.refresh();
             }
         }),
     );
 
-    void startClient(context, loadedFilesProvider);
+    void startClient(context, loadedFilesProvider, previews).then(() => previews.refresh());
 }
 
 export function deactivate(): Promise<void> {

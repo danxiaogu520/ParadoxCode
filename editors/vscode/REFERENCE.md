@@ -386,7 +386,7 @@ Prefer EU4 bitmap fonts for mission titles and event text. Missing glyphs fall b
 
 ### `paradoxcode.preview.refreshMode`
 
-Controls when the Mission Preview requests fresh layout data.
+Controls when GUI, mission tree and event previews refresh.
 
 ```json
 {
@@ -398,7 +398,7 @@ Controls when the Mission Preview requests fresh layout data.
   ],
   "enumDescriptions": [
     "Refresh after edits with a short debounce.",
-    "Refresh when the active mission document is saved.",
+    "Refresh when a relevant document is saved.",
     "Refresh only when the preview refresh command or button is used."
   ],
   "type": "string"
@@ -429,7 +429,7 @@ Show prerequisite missions that live outside the current mission file.
 
 ### `paradoxcode.preview.showTextures`
 
-Use EU4 frame and icon textures when available in Mission Preview.
+Use game textures in mission tree and GUI previews.
 
 ```json
 {
@@ -440,7 +440,7 @@ Use EU4 frame and icon textures when available in Mission Preview.
 
 ### `paradoxcode.preview.zoomSensitivity`
 
-Mission Preview wheel zoom multiplier.
+Wheel zoom multiplier for mission tree and GUI previews.
 
 ```json
 {
@@ -542,6 +542,10 @@ Publish diagnostics for closed files in the project during workspace validation 
 
 | Command | Title |
 | --- | --- |
+| `paradoxcode.showPreview` | Open Preview to the Side |
+| `paradoxcode.showGuiPreview` | Open GUI Preview |
+| `paradoxcode.showEventPreview` | Open Event Preview |
+| `paradoxcode.refreshPreview` | Refresh Preview |
 | `paradoxcode.showMissionPreview` | Open Mission Tree Preview to the Side |
 | `paradoxcode.refreshMissionPreview` | Refresh Mission Tree Preview |
 | `paradoxcode.openMissionIconPicker` | Open Mission Icon Picker |

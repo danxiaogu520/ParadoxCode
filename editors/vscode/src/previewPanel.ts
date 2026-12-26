@@ -8,8 +8,7 @@ import { previewFontFamily, useGameFonts } from './previewFonts';
 import { realUriOf } from './transparentLoc';
 import { missionPreviewStrings, webviewI18nMessage } from './webviewI18n';
 import type { PreviewTarget } from './eventPreviewPanel';
-
-const PREVIEW_VIEW_TYPE = 'paradoxcode.missionPreview';
+import type { PreviewFrame } from './previewShell';
 
 /** Wire shape of `pdc/missionPreview` (see `pdc::requests`). */
 export interface MissionNode {
@@ -112,7 +111,7 @@ type InboundMessage =
  * segment. */
 const MISSION_PATH_PATTERN = /[\\/]missions[\\/][^\\/]+\.txt$/i;
 
-function isPreviewDocument(document: vscode.TextDocument): boolean {
+export function isPreviewDocument(document: vscode.TextDocument): boolean {
     return MISSION_PATH_PATTERN.test(document.uri.fsPath);
 }
 
@@ -150,58 +149,50 @@ export class MissionPreviewPanel {
     private static waitingForRenderer = false;
     private static pendingRequest: vscode.CancellationTokenSource | undefined;
 
-    /** Closes the preview panel (extension deactivation). */
-    public static dispose(): void {
-        MissionPreviewPanel.panel?.dispose();
-        MissionPreviewPanel.panel = undefined;
-        MissionPreviewPanel.requestSequence += 1;
-        MissionPreviewPanel.pendingRequest?.cancel();
-        MissionPreviewPanel.pendingRequest?.dispose();
-        MissionPreviewPanel.pendingRequest = undefined;
-        MissionPreviewPanel.previewUri = undefined;
-        MissionPreviewPanel.previewVersion = undefined;
+    private static listener?: vscode.Disposable;
+    private static source?: vscode.TextDocument;
+
+    static detach(): void {
+        this.listener?.dispose();
+        this.listener = undefined;
+        this.focusPending = false;
+        this.panel = undefined;
+        this.source = undefined;
+        this.requestSequence++;
+        this.pendingRequest?.cancel();
+        this.pendingRequest = undefined;
+        this.postedFonts = undefined;
+        this.postedTextures = undefined;
+        this.waitingForRenderer = false;
     }
 
-    public static show(extensionUri: vscode.Uri, client?: LanguageClient, target?: PreviewTarget): void {
-        MissionPreviewPanel.target = target;
-        MissionPreviewPanel.focusPending = !!target;
-        if (MissionPreviewPanel.panel) {
-            MissionPreviewPanel.panel.reveal(vscode.ViewColumn.Beside, true);
-            void MissionPreviewPanel.refresh(client);
+    static dispose(): void {
+        this.panel?.dispose();
+        this.detach();
+        this.previewUri = undefined;
+        this.previewVersion = undefined;
+        this.target = undefined;
+    }
+
+    static mount(panel: vscode.WebviewPanel, extensionUri: vscode.Uri, frame: PreviewFrame,
+        client: () => LanguageClient | undefined, source?: vscode.TextDocument, target?: PreviewTarget): void {
+        this.source = source;
+        if (target) {
+            this.target = target;
+            this.focusPending = true;
+        }
+        if (this.panel === panel) {
+            void this.refresh(client());
             return;
         }
-
-        const panel = vscode.window.createWebviewPanel(
-            PREVIEW_VIEW_TYPE,
-            vscode.l10n.t('Mission Tree Preview'),
-            vscode.ViewColumn.Beside,
-            {
-                enableScripts: true,
-                localResourceRoots: [
-                    vscode.Uri.joinPath(extensionUri, 'media'),
-                ],
-                retainContextWhenHidden: true,
-            },
-        );
-        // Like Markdown's "Open Preview to the Side": always open in a new
-        // column next to the source editor and keep focus on the editor.
-        panel.reveal(vscode.ViewColumn.Beside, true);
-        MissionPreviewPanel.panel = panel;
-        MissionPreviewPanel.waitingForRenderer = true;
-        panel.onDidDispose(() => {
-            if (MissionPreviewPanel.panel === panel) {
-                MissionPreviewPanel.pendingRequest?.cancel();
-                MissionPreviewPanel.requestSequence += 1;
-                MissionPreviewPanel.panel = undefined;
-            }
-        });
-
-        panel.webview.onDidReceiveMessage((message: InboundMessage) => {
+        this.panel = panel;
+        this.waitingForRenderer = true;
+        this.listener = frame.listen((message: InboundMessage) => {
             switch (message.type) {
                 case 'ready':
                     MissionPreviewPanel.waitingForRenderer = false;
                     MissionPreviewPanel.post(panel, webviewI18nMessage(missionPreviewStrings()));
-                    void MissionPreviewPanel.refresh(client);
+                    void MissionPreviewPanel.refresh(client());
                     return;
                 case 'jump':
                 case 'openGroup':
@@ -210,7 +201,7 @@ export class MissionPreviewPanel {
             }
         });
 
-        panel.webview.html = MissionPreviewPanel.html(panel.webview, extensionUri);
+        panel.webview.html = frame.render(MissionPreviewPanel.html(panel.webview, extensionUri));
     }
 
     /** Fetches the mission layout for the active EU4 document from pdc and
@@ -223,24 +214,8 @@ export class MissionPreviewPanel {
         MissionPreviewPanel.postOptions(panel);
         const requestId = ++MissionPreviewPanel.requestSequence;
         MissionPreviewPanel.pendingRequest?.cancel();
-        // The preview pins to the most recently focused mission document:
-        // focusing a non-mission file keeps the pinned tree on screen instead
-        // of clearing it, while focusing another mission document re-targets
-        // the preview. The pinned document stays eligible only while its tab
-        // is still open; once closed, the preview falls back to judging the
-        // active editor (usually landing on the empty-state hint). Picking any
-        // other open document would silently re-target the preview.
-        const active = vscode.window.activeTextEditor?.document;
-        const pinned = MissionPreviewPanel.previewUri === undefined
-            ? undefined
-            : vscode.workspace.textDocuments.find(
-                  (document) =>
-                      document.uri.toString() === MissionPreviewPanel.previewUri,
-              );
-        const requested = MissionPreviewPanel.focusPending && MissionPreviewPanel.target
-            ? vscode.workspace.textDocuments.find(doc => doc.uri.toString() === MissionPreviewPanel.target?.location.uri)
-            : undefined;
-        const editor = requested ?? (active !== undefined && isPreviewDocument(active) ? active : pinned ?? active);
+        // When the Webview has focus there may be no active text editor.
+        const editor = this.source ?? vscode.window.activeTextEditor?.document;
         if (!editor || !isPreviewDocument(editor)) {
             MissionPreviewPanel.post(panel, {
                 type: 'empty',
@@ -343,6 +318,11 @@ export class MissionPreviewPanel {
     private static postedFonts: { panel: vscode.WebviewPanel; key: string } | undefined;
     /** Tracks the URLs actually posted to this panel, independently of the decode cache. */
     private static postedTextures: { panel: vscode.WebviewPanel; urls: Map<string, string> } | undefined;
+
+    static invalidateStore(): void {
+        this.assetStore = undefined;
+        this.postedFonts = undefined;
+    }
 
     /** Builds the shared client-side asset store, rebuilt when its source
      * directories change. Shared with the hover texture preview middleware. */
@@ -457,7 +437,7 @@ export class MissionPreviewPanel {
             }
         }
         for (const name of delivered.keys()) {
-            if (name.startsWith('@') && !Object.hasOwn(sprites, name)) {
+            if ((name.startsWith('@') || wanted.has(name)) && !Object.hasOwn(sprites, name)) {
                 textures[name] = null;
                 delivered.delete(name);
             }
@@ -486,7 +466,7 @@ export class MissionPreviewPanel {
         uri: string,
         sourceRange: SourceRange | null,
     ): Promise<void> {
-        if (uri && MissionPreviewPanel.previewUri && uri !== MissionPreviewPanel.previewUri) {
+        if (!uri || uri !== MissionPreviewPanel.previewUri) {
             return;
         }
         let editor = vscode.window.visibleTextEditors.find(

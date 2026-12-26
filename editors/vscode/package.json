@@ -582,6 +582,30 @@
     ],
     "commands": [
       {
+        "command": "paradoxcode.showPreview",
+        "title": "%commands.showPreview.title%",
+        "category": "ParadoxCode",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "paradoxcode.showGuiPreview",
+        "title": "%commands.showGuiPreview.title%",
+        "category": "ParadoxCode",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "paradoxcode.showEventPreview",
+        "title": "%commands.showEventPreview.title%",
+        "category": "ParadoxCode",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "paradoxcode.refreshPreview",
+        "title": "%commands.refreshPreview.title%",
+        "category": "ParadoxCode",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "paradoxcode.showMissionPreview",
         "title": "%commands.showMissionPreview.title%",
         "category": "ParadoxCode",
@@ -725,8 +749,8 @@
     "menus": {
       "editor/title": [
         {
-          "command": "paradoxcode.showMissionPreview",
-          "when": "paradoxcodeMissionFile",
+          "command": "paradoxcode.showPreview",
+          "when": "paradoxcodePreviewFile",
           "group": "navigation@1"
         },
         {

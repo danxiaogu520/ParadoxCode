@@ -16,18 +16,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Rule hovers explain scope selection and other behaviors that affect script results.
 - The editor recognizes EU4 interface files and static Lua defines, and reports load-order
   and resource resolution issues across game and mod files.
+- VS Code can preview EU4 GUI files alongside mission trees and events in one panel.
+  Choose a country tag to find its windows, simulate visibility and progress, and jump
+  from a control to its definition.
 
 ### Changed
 
 - Event and mission previews now share typography settings. Set
   `paradoxcode.preview.fontFamilies` to choose fonts or enable `paradoxcode.preview.gameFonts`
   to use EU4 bitmap fonts.
+- The preview follows the active editor unless pinned. The event selector lists the
+  events declared in the current file.
 
 ### Fixed
 
 - EU4 diagnostics now handle province-scoped saved names, repeated conditions and chance
   modifiers, and empty arguments forwarded to `always`. Scripted arguments inherit the
   severity of the rule that consumes them.
+- Mission tree previews center the visible tree and keep single-line titles on the first
+  line of the title area.
 
 ## [0.6.2] - 2026-12-04
 

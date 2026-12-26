@@ -186,6 +186,10 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         .as_array()
         .ok_or("missing commands")?;
     for name in [
+        "showPreview",
+        "showGuiPreview",
+        "showEventPreview",
+        "refreshPreview",
         "showMissionPreview",
         "installServer",
         "selectServer",
@@ -410,6 +414,11 @@ fn package_contract(root: &Path) -> Result<(), String> {
         "node_modules/vscode-languageserver-protocol/lib/common/api.js",
         "l10n/bundle.l10n.json",
         "l10n/bundle.l10n.zh-cn.json",
+        "media/preview-shell.js",
+        "media/preview-shell.css",
+        "media/gui-preview.js",
+        "media/gui-state.js",
+        "media/gui-preview.css",
         "media/fonts/preview.css",
         "media/fonts/latin-regular.otf",
         "media/fonts/latin-bold.otf",
@@ -518,6 +527,7 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
                     "loaded-files.mjs",
                     "localisation-sync.mjs",
                     "preview.mjs",
+                    "preview-center.mjs",
                     "icon-picker.mjs",
                     "loc-format.mjs",
                     "server-path.mjs",

@@ -137,6 +137,8 @@ pub(crate) fn is_snapshot_request(method: &str) -> bool {
             | "pdc/transcodeEncode"
             | "pdc/missionPreview"
             | "pdc/hoverCard"
+            | "pdc/guiPreview"
+            | "pdc/eventTargets"
             | "pdc/eventPreview"
             | "pdc/ruleSearch"
             | "pdc/localisationSearch"

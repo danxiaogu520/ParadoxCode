@@ -79,6 +79,10 @@ suite('ParadoxCode VS Code extension host', () => {
     const commands = vscode.commands.getCommands(true);
     return commands.then((available) => {
       for (const command of [
+        'paradoxcode.showPreview',
+        'paradoxcode.showGuiPreview',
+        'paradoxcode.showEventPreview',
+        'paradoxcode.refreshPreview',
         'paradoxcode.showMissionPreview',
         'paradoxcode.installServer',
         'paradoxcode.selectServer',
@@ -346,24 +350,35 @@ suite('ParadoxCode VS Code extension host', () => {
     assert.deepEqual(fs.readFileSync(rawCopy), readable);
   });
 
-  test('text hovers open event previews and locate cross-file mission prerequisites on demand', async function () {
+  test('shares one preview across event hovers, mission prerequisites and GUI controls', async function () {
     this.timeout(90_000);
     if (!process.env.PDC_COMPLETION_SERVER) { this.skip(); return; }
     const root = process.env.PDCLOC_HOST_WORKSPACE;
     const client = await require('../../out/serverClient.js').acquireServerClient(30_000);
     const { MissionPreviewPanel } = require('../../out/previewPanel.js');
+    const { GuiPreview } = require('../../out/guiPreview.js');
     const make = async (relative, text) => {
       const file = path.join(root, relative);
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, text);
       return vscode.workspace.openTextDocument(vscode.Uri.file(file));
     };
-    const source = await make('events/action_preview.txt', 'country_event = {\n id = preview_host.1\n title = host_preview_title\n desc = { trigger = { always = yes } text = host_preview_desc }\n option = { name = host_preview_ok }\n}\n');
-    const loc = await make('localisation/host_preview_l_english.yml', '\uFEFFl_english:\n host_preview_title:0 "Title One"\n host_preview_ok:0 "OK"\n');
+    const source = await make('events/action_preview.txt', 'country_event = {\n id = preview_host.1\n title = host_preview_title\n desc = { trigger = { always = yes } desc = host_preview_desc }\n option = { name = host_preview_ok }\n}\n');
+    let loc = await make('localisation/host_preview_l_english.yml', '\uFEFFl_english:\n host_preview_title:0 "Title One"\n host_preview_ok:0 "OK"\n');
     const caller = await make('events/call_preview.txt', 'country_event = { id = preview_host.2 immediate = { country_event = { id = preview_host.1 } } }\n');
     const upstream = await make('missions/action_target.txt', 'host_tree = { slot = 2 host_upstream = { position = 1 } }\n');
     const missions = await make('missions/action_ref.txt', 'ref_tree = { slot = 1 host_dependent = { position = 1 required_missions = { host_upstream } } }\n');
-    const gfx = await make('interface/host_preview.gfx', 'spriteTypes = { spriteType = { name = "GFX_host_preview" texturefile = "gfx/interface/host.dds" } }\n');
+    // Two opaque pixels form a two-frame sprite sheet.
+    fs.mkdirSync(path.join(root, 'gfx/interface'), { recursive: true });
+    const header = Buffer.alloc(18);
+    header[2] = 2;
+    header[12] = 2;
+    header[14] = 1;
+    header[16] = 32;
+    header[17] = 0x28;
+    fs.writeFileSync(path.join(root, 'gfx/interface/host.tga'),
+      Buffer.concat([header, Buffer.from([0, 0, 255, 255, 0, 255, 0, 255])]));
+    const gfx = await make('interface/host_preview.gfx', 'spriteTypes = { spriteType = { name = "GFX_host_preview" texturefile = "gfx/interface/host.tga" noOfFrames = 2 } }\n');
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     const wait = async predicate => {
       const deadline = Date.now() + 15000;
@@ -376,6 +391,14 @@ suite('ParadoxCode VS Code extension host', () => {
     const layouts = [];
     const send = client.sendRequest;
     const post = MissionPreviewPanel.post;
+    const guiPost = GuiPreview.prototype.post;
+    let guiRenderer;
+    const controls = [];
+    GuiPreview.prototype.post = function (message) {
+      guiRenderer = this;
+      if (this.ready) controls.push(message);
+      return guiPost.call(this, message);
+    };
     client.sendRequest = function (type, ...args) {
       const method = typeof type === 'string' ? type : type.method;
       if (['pdc/eventPreview', 'pdc/hoverCard', 'pdc/missionPreview'].includes(method)) calls.push(method);
@@ -410,7 +433,7 @@ suite('ParadoxCode VS Code extension host', () => {
       const complete = eventHover.find(text => text.includes('command:paradoxcode.previewEvent?'));
       assert.ok(complete.includes('| Field | Text |'));
       assert.ok(complete.includes('[title](command:paradoxcode.localisation.openHoverSource?'));
-      assert.ok(complete.includes('| desc | Missing localisation |'));
+      assert.ok(complete.includes('| desc | Missing localisation |'), complete);
       assert.ok(!complete.includes('| Language |'));
       assert.match(complete.trimEnd().split('\n').at(-1), /^Defined in \[events\/action_preview\.txt\]/);
       const titleLink = action(eventHover, 'paradoxcode.localisation.openHoverSource');
@@ -421,7 +444,9 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.equal(titleEditor.document.uri.fsPath, loc.uri.fsPath);
       assert.equal(titleEditor.selection.active.line, 1);
       assert.equal(titleEditor.selection.active.character, 1);
-      await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+      // Edit the same decoded buffer that navigation opened in automatic mode.
+      loc = titleEditor.document;
+      await vscode.window.showTextDocument(loc, { preview: false });
       assert.ok(eventHover.some(text => text.replaceAll('&nbsp;', ' ').includes('Title One')), JSON.stringify(eventHover));
       assert.equal(vscode.Uri.parse(event.location.uri).fsPath, source.uri.fsPath);
       const missionHover = await hoverAt(missions, 'host_upstream');
@@ -438,11 +463,47 @@ suite('ParadoxCode VS Code extension host', () => {
       await wait(() => pages.some(p => p?.title?.value === 'Title Two'));
       await vscode.commands.executeCommand('paradoxcode.locateMission', m);
       await wait(() => layouts.includes('host_upstream'));
+      const panel = MissionPreviewPanel.panel;
+      assert.ok(panel.webview.html.includes('preview-shell.js'));
+      const gui = await make('interface/preview.gui', [
+        'guiTypes = { windowType = { name = "main" size = { x = 800 y = 600 }',
+        '  iconType = { name = "portrait" spriteType = "GFX_missing" }',
+        '  instantTextBoxType = { name = "title" text = host_preview_title }',
+        '  guiButtonType = { name = "ok" quadTextureSprite = "GFX_host_preview" frame = 2 }',
+        '} }',
+      ].join('\n'));
+      const editor = await vscode.window.showTextDocument(gui, vscode.ViewColumn.One);
+      await wait(() => controls.some(m => m.type === 'gui'));
+      assert.equal(guiRenderer.panel, panel, 'GUI and mission previews share one webview');
+      const layout = controls.find(m => m.type === 'gui');
+      assert.equal(layout.nodes[1].parent, 0);
+      assert.equal(layout.nodes[2].text, 'Title Two');
+      assert.equal(layout.sprites.GFX_missing, undefined);
+      assert.equal(layout.sprites.GFX_host_preview.frames, 2);
+      assert.equal(layout.sprites.GFX_host_preview.width, 2);
+      assert.match(layout.sprites.GFX_host_preview.url, /^data:image\/png;base64,/);
+      editor.selection = new vscode.Selection(2, 6, 2, 6);
+      await wait(() => controls.some(m => m.type === 'guiHighlight' && m.index === 2));
+      await guiRenderer.jump(1, gui.version);
+      await wait(() => editor.selection.active.line === 1);
+      const count = controls.length;
+      await vscode.commands.executeCommand('paradoxcode.refreshPreview');
+      await wait(() => controls.slice(count).some(m => m.type === 'gui'));
+      const events = await make('events/second_preview.txt',
+        'country_event = { id = second.1 }\nprovince_event = { id = second.2 }\n');
+      const eventEditor = await vscode.window.showTextDocument(events, vscode.ViewColumn.One);
+      await wait(() => panel.webview.html.includes('id="preview-events"') && panel.webview.html.includes('second.1'));
+      eventEditor.selection = new vscode.Selection(1, 6, 1, 6);
+      await wait(() => pages.some(p => p?.id === 'second.2'));
+      await vscode.commands.executeCommand('paradoxcode.showMissionPreview');
+      await wait(() => MissionPreviewPanel.panel === panel && !MissionPreviewPanel.waitingForRenderer);
       await hoverAt(gfx, 'GFX_host_preview');
       assert.ok(calls.includes('pdc/hoverCard'), 'direct sprite hovers retain texture lookup');
     } finally {
       client.sendRequest = send;
+      GuiPreview.prototype.post = guiPost;
       MissionPreviewPanel.post = post;
+      guiRenderer?.panel.dispose();
       MissionPreviewPanel.dispose();
       if (loc.isDirty) await loc.save();
     }
