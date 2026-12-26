@@ -1,6 +1,6 @@
 {
   "extension.displayName": "ParadoxCode",
-  "extension.description": "Complete support for EU4 modding, including diagnostics, completions, hover, go-to-definition, previews, and transcoding.",
+  "extension.description": "Build Europa Universalis IV (EU4) mods with script diagnostics, localisation completions and live previews of events, mission trees and GUIs.",
   "views.loadedFiles.name": "ParadoxCode Loaded Files",
   "walkthrough.gettingStarted.title": "Start using ParadoxCode",
   "walkthrough.gettingStarted.description": "A guided setup for your first EU4 Mod. Marketplace users normally need no manual server configuration.",

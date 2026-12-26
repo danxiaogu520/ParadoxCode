@@ -1,0 +1,251 @@
+# ParadoxCode for VS Code · User guide
+
+[Project overview](../../README.md) · [简体中文入口](../../README.zh-CN.md)
+
+[Setup](#setup) · [Search](#search) · [Previews](#preview) · [Settings and commands](REFERENCE.md) · [Troubleshooting](#troubleshooting)
+
+## Setup
+
+1. Install [ParadoxCode from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode).
+2. Open and trust the Mod folder, then open an EU4 script or localisation file.
+3. The Marketplace package starts its bundled server without a separate download.
+4. If discovery misses your game installation, use the installation picker in the ParadoxCode
+   walkthrough. Select your EU4 installation, rather than a text-only corpus copy.
+
+The extension's **Get Started** walkthrough supplies the current command labels and guided setup.
+For offline installation, transfer the matching `paradoxcode-vscode-<version>-<platform>.vsix`
+from [GitHub Releases](https://github.com/danxiaogu520/ParadoxCode/releases) and run
+**Extensions: Install from VSIX**. Choose the extension host platform (`win32-x64`, `linux-x64`,
+`linux-arm64`, `darwin-x64` or `darwin-arm64`), including when working remotely.
+
+`paradoxcode.serverPath` overrides the bundled server. If the bundle is unavailable (including
+the universal VSIX), the extension checks its verified cache and PATH, then follows
+`paradoxcode.server.installPolicy` for checksum-verified GitHub downloads. Supported targets and archive names are defined in
+[server-distribution.json](server-distribution.json).
+
+## Workspace and dependencies
+
+Open the directory containing the Mod's `common`, `events`, or other game folders.
+Use the dependency commands from the Command Palette to add, remove, or reorder dependency roots.
+The ordered `paradoxcode.dependencies` array may select live source roots or persistent indexes.
+When an explicitly selected dependency index becomes stale, rebuild it or remove its `index`
+field to resume live scanning. Unsaved editor buffers participate in analysis.
+
+The server reads `descriptor.mod` inside a Mod by default. Set
+`paradoxcode.modDescriptor` to select another launcher `.mod` file. A dependency
+can set its own `descriptor` alongside `id` and `path`. A `replace_path` entry
+hides lower-priority files under that directory. An override at the same
+relative path replaces the entire lower file, including symbols that the
+new file omits.
+
+Vanilla discovery and indexing are guided by the walkthrough. The `paradoxcode.vanilla.*` settings
+control whether local Vanilla data is discovered or an existing cache is required. Configured
+exclusions prune generated files before indexing. Use the reference for exact properties and defaults.
+
+Expand **ParadoxCode Loaded Files** in the Explorer to fetch the indexed file list. The view starts collapsed
+in new workspaces and reuses its list until you refresh it or restart the server.
+
+## Diagnostics and language features
+
+The [diagnostic guide](../../crates/ide/DIAGNOSTICS.md) explains stable codes and remedies.
+`paradoxcode.diagnosticIgnoreCodes` hides selected codes in the Problems view.
+For example, `["EmptyBlock"]` hides empty-block notices in this editor.
+Diagnostic ignore codes and severity overrides are extension settings; unknown codes are rejected.
+The workspace-wide diagnostics setting controls publication for closed files, while validation
+commands can still compute a complete workspace summary.
+
+### Localisation text
+
+In a localisation value, type `[` for a scope or command and `.` for the next
+segment. For example, `[Root.Monarch.GetName]` displays the given name and
+`[Root.Monarch.Dynasty.GetName]` displays the dynasty. Hover each segment to see
+its role. Completion uses the known receiver type and replaces only the segment
+under the cursor. `$` suggests localisation keys, `§` suggests colour codes
+and `@` suggests country tags for flags.
+Ordinary prose and comments stay quiet.
+
+Commands from `customizable_localization` and the configured scripted localisation
+directories participate in completion, hover, Go to Definition, Find All References
+and rename. Hover shows up to eight distinct output keys and their translations
+in script order. The current language header takes priority for scripted text.
+A fallback to the configured preview language is labelled. An index can omit
+empty text, in which case the link to the key remains available. The game
+chooses a matching branch at runtime. Rename is limited to writable Mod sources.
+Unknown commands, incompatible known receivers and malformed chains appear in
+Problems. Use Quick Fix for a suggested spelling or a missing closing bracket.
+Engine-supplied placeholders such as `$WHO$` can remain unresolved.
+
+The extension also derives `Get<name>Name` candidates from estate definitions
+and their translated base names. For example, a German `estate_nobles` entry
+with the value `Adel` supplies `GetAdelName`. Go to Definition on a derived
+command opens its translation. Load the Mod's language dependencies to make
+these names available.
+
+EU4 compares command names case-sensitively. A spelling Quick Fix replaces only
+the unresolved name. Suggestions use the current receiver, available scripts
+and translated command names. Tied candidates receive no automatic replacement.
+
+`paradoxcode.localisation.gameColours` controls colour spans such as `§YGold§!`.
+The default `adaptive` adjusts contrast for the theme and leaves high-contrast
+themes alone. Choose `game` for the original EU4 global palette or `off` for
+theme syntax colours. The feature also works in decoded editors and leaves the
+source text and save encoding unchanged.
+
+Document and workspace formatting use the same EU4 list layouts. Mission prerequisites expand
+from two entries, fixed vectors such as colours and coordinates stay together, and long province
+lists wrap in groups. Formatting also expands complex Script blocks inside single-line quoted
+arguments. Workspace formatting applies to UTF-8 scripts on disk.
+
+## Search
+
+Use the editor-title search button or **ParadoxCode: Search** to open the retained search panel.
+Rules, definitions, localisation, and full text keep separate queries and filters. The first open
+uses selected editor text; focusing an existing panel preserves its query. Source checkboxes
+select the current Mod, individual dependencies, and Vanilla independently.
+
+Localisation searches complete readable values, including text beyond hover previews. Multiple
+words must all occur; switch to key mode for key lookup. Languages come from entry headers and
+an explicit language never falls back to another language. Definition search ranks exact,
+prefix, substring, and subsequence matches. Version filters retain the workspace's coverage state
+when a higher-priority source is hidden. Copy and find-references are separate result actions;
+references open a returnable view and count semantic uses rather than ordinary text occurrences.
+
+Full text includes readable files outside semantic definition categories, comments, and strings.
+Unsaved Markdown and other text buffers participate even when they are outside the language
+server’s document selectors. Source-control and ParadoxCode cache metadata are excluded.
+Path filters use source-relative globs, separated by commas; exclusions take precedence. Expand
+a match to inspect nearby lines. Searches use editor buffers, and navigation preserves existing
+decoded-document identities without saving or transcoding a source file. Results open in a
+text-editor group beside the panel. If an editor represents characters differently, navigation
+relocates a unique literal or explicitly opens the source line instead of using an unsafe column.
+
+Loading another page requires the same workspace and query snapshot. Edits refresh results;
+cancelled requests cannot overwrite newer input. Coverage notices identify unavailable source
+files, text budgets, and output limits. Such results are partial, including when no available
+file matches. Cached semantic definitions do not imply that full localisation values or file
+contents are available.
+
+## Definition hovers
+
+Definition hovers show available localisation in a **Field** and **Text** table. Click a
+field to open its localisation entry or **Defined in** at the bottom to open the symbol.
+Localisation used by a script effect or trigger can be inspected by hovering that reference.
+
+## Preview
+
+Use **ParadoxCode: Open Preview to the Side** from the Command Palette or the preview icon in the
+editor title bar. One panel hosts **GUI Preview**, **Mission Tree Preview** and **Event Preview**.
+Switch tabs to revisit a source or use the folder button to choose a file. The preview follows
+supported editors until you pin it. The refresh button works in all three tabs.
+Set `paradoxcode.preview.refreshMode` to `always`, `onSave` or `manual` to control updates.
+Use the language server built with this extension for GUI layout and event enumeration.
+
+### GUI Preview
+
+Open **GUI Preview** and choose a country **TAG**. The second menu lists matching windows
+and other files in the indexed mod. Entries marked ↗ switch files inside the same preview.
+With a `.gui` file open, **Follow selection** follows the caret between country panels.
+Choose **Entire file** to browse all top-level windows, including shared controls. A tag
+from a `common/custom_gui` potential takes priority over a country code in a widget name.
+Detection is heuristic, so the full window and manual visibility controls remain available.
+
+**Simulated state** provides page, layer and progress controls inferred from the current
+window. **Controls** lists the widget tree, **Script conditions** and additional selectors.
+Use the tree checkboxes to override visibility and **Reset state** to clear those overrides.
+The viewer interprets common tag, flag, war, building, variable, modifier and frame conditions.
+It never executes effects or reads a save. It treats unsupported conditions as unknown.
+Values requiring the running game are listed under **Dynamic values** in the footer.
+
+Select a resolution to set the preview canvas size. Use the wheel to zoom, drag to pan,
+or choose **Fit** to center the visible content. Hover a control to see its path and geometry.
+Search by name, type, sprite, localisation key or text. Select a control in the list or on the
+canvas to open its source. **Bounds** toggles outlines.
+
+The preview reads sprites from the configured game and mod directories. Save
+`.gfx` changes to rebuild the sprite catalog. The footer lists unresolved keys and missing
+textures. **Matched by filename** identifies a unique replacement found in a sibling mod
+texture folder when the declared path was missing. All preview adjustments are local to the
+panel and leave the mod unchanged.
+
+### Event Preview
+
+Open a file under `events/` to preview the event at the caret. The selector lists the file’s
+country and province events. Use the source button beside it to jump to the event declaration.
+
+Hover an event definition or reference and choose **Preview Event** to open its game-style window beside the editor. The preview follows that event while you edit its script or localisation. Click its title, description or option text to open the corresponding localisation entry. Conditional descriptions link to their script. The window grows with the description and scrolls when it exceeds the panel. Artwork is shown when available.
+
+Event and mission previews render EU4 colour codes, `\n` line breaks and inline country flags
+such as `@FRA`. Set `paradoxcode.preview.fontFamilies` to choose the rendering order for
+both previews. You can combine installed families with `Preview Latin`, `Preview Chinese`
+and `Preview Map`. An empty list follows the VS Code interface font.
+
+Enable `paradoxcode.preview.gameFonts` to prefer EU4 bitmap fonts, including `interface/*.gfx`
+remappings from Chinese font mods. Missing glyphs still use local fonts.
+
+Hover a mission or a prerequisite in `required_missions` and choose **Locate in Mission Tree** to open its definition file and center the node, including a node in a hidden series. Sprite and texture references keep their inline image previews. The existing `hover.eventCard` and `hover.missionCard` preferences control the respective hover links.
+
+### Mission Tree Preview
+
+Open a mission file under `common/missions` or `missions`, then choose **Open Mission Tree Preview
+to the Side**. The preview supports live refresh, source navigation, texture-backed nodes, keyboard
+navigation, and zoom controls. The view keeps its pan and zoom across refreshes, fitting only when
+a different mission file is opened. The search box finds missions by localised title or id;
+opening a result jumps to its source definition and centers the canvas on the node. A **Series**
+panel mirrors the canvas layout column by column (`Slot N` blocks wrapping left to right) with a
+checkbox per mission series: hidden series keep their canvas position but drop out of the canvas,
+dependency arrows, search result highlighting, and the diagnostic summary, and each document
+remembers its hidden set for the session. Run **Refresh Mission Tree Preview** from the Command
+Palette for a manual refresh. Run **Open Mission Icon Picker** from the Command Palette or the
+mission editor's context menu.
+
+## Transparent Localisation (Chinese)
+
+Choose **ParadoxCode › Localisation: Encoding Mode** in workspace settings. It applies to
+`localisation/**/*.yml`, including `replace/`. **Automatic** is the default. The previous
+`transparentEncoding` preference is honoured until a mode is set explicitly. A legacy
+`autoOpen: off` opts out of automatic management.
+
+- In **Manual**, the editor-title Encode and Decode commands convert the current YML buffer,
+  including unsaved text, as one undoable edit spanning the first through last changed lines. Running either command from Explorer opens the
+  target in the editor. VS Code writes the result on its normal save schedule.
+- In **Automatic**, a managed YML opens as readable Chinese and saves in EU4dll format on the
+  editor's normal save schedule. The status bar identifies the decoded view. Mode changes apply live. A dirty decoded editor keeps its original save behaviour until closed. The raw-view and
+  peek commands remain available for inspecting disk contents.
+- In a workspace **TXT** file, select a continuous range and right-click **Convert Selection to
+  Game-Encoded Text** or **Convert Selection to Readable Chinese Text**. Script conversion uses
+  raw single-byte EU4dll escapes. Select complete escape sequences. Other files and unselected
+  bytes are outside the conversion.
+- When the editor can represent the result, the command is a normal undoable edit. A clean UTF-8
+  file may reopen with ISO-8859-1 to hold game bytes losslessly. For an edit that requires a
+  direct byte replacement, the extension asks before writing, checks for intervening changes
+  and backs up the original. Pending changes require explicit saving before a direct write.
+- Conversion uses the matching server executable's isolated binary stream. Damage or an
+  unencodable character refuses the operation. Existing valid escapes remain byte-exact on encode. Encoded YML starts with a UTF-8 BOM.
+- Editing and transcoding remain available on large YML files. Live language analysis pauses for
+  a buffer exceeding the server's 16 MiB text or 32 MiB message limit and resumes when the text fits.
+
+## Configuration
+
+Use VS Code Settings under `paradoxcode`, or workspace `settings.json` for shared project choices.
+[REFERENCE.md](REFERENCE.md#settings) is generated from the same manifest VS Code reads, including
+localized descriptions, defaults, enums, and array/object constraints. This reference describes
+extension defaults; editor-neutral initialization behavior belongs to the
+[server integration guide](../../crates/pdc/README.md).
+
+## Troubleshooting
+
+- Server missing or download failed: inspect the ParadoxCode output channel, installation policy,
+  selected executable, and whether a matching release exists. A source checkout may be newer than
+  the published release; point it at your locally built server.
+- No language features: trust the workspace, open a recognized game file, and check the active
+  language mode and server output. The extension's language/activation registrations live in
+  [package.json](package.json).
+- Missing symbols or textures: check the selected Mod, dependency order, game installation, and
+  Vanilla policy. A text-only corpus does not contain the game's image assets.
+- Settings changed: many server settings apply live; executable/installation changes require
+  restarting the server. Reload it from the Command Palette when diagnosing configuration changes.
+- Transcoding refused: consult the diagnostic guide and repair the original content before retrying.
+
+For a bug, use the [issue template](https://github.com/danxiaogu520/ParadoxCode/issues/new/choose)
+with a minimal repository-owned reproduction. Keep licensed game content and machine paths private.
+Extension development and validation are described in [CONTRIBUTING.md](../../CONTRIBUTING.md).

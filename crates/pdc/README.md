@@ -2,7 +2,7 @@
 
 The `pdc` crate ships the `paradoxcode` stdio language server.
 For VS Code, start with
-[the extension guide](../../editors/vscode/README.md); source builds follow
+[the extension guide](../../editors/vscode/GUIDE.md); source builds follow
 [CONTRIBUTING.md](../../CONTRIBUTING.md#build-and-debug).
 
 ## Other editors
@@ -40,7 +40,7 @@ controls in source order with parent indices, layout properties, localisation an
 To browse country-specific windows, also pass the document `uri` and set `catalog` to `true`.
 The response then contains `nodes`, `sources` and `countries`. The client can use the returned
 conditions to simulate visibility without executing script effects. See the
-[preview guide](../../editors/vscode/README.md#preview) for the supported interactions.
+[preview guide](../../editors/vscode/GUIDE.md#preview) for the supported interactions.
 
 ## Editor transcoding
 

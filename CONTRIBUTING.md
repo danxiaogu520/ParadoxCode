@@ -21,7 +21,7 @@ Run focused tests during development, such as `cargo test -p ide completion` or
 `cargo test -p pdc format_command`. For extension debugging, open `editors/vscode` in VS Code
 and use its [checked-in launch configuration](editors/vscode/.vscode/launch.json).
 Server integration and configuration belong to the [server guide](crates/pdc/README.md)
-and [extension guide](editors/vscode/README.md).
+and [extension guide](editors/vscode/GUIDE.md).
 
 ## Architecture
 

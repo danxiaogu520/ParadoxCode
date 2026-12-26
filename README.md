@@ -14,7 +14,7 @@
 </p>
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode"><strong>Install for VS Code</strong></a> ·
-  <a href="editors/vscode/README.md">User guide</a> ·
+  <a href="editors/vscode/GUIDE.md">User guide</a> ·
   <a href="https://github.com/danxiaogu520/ParadoxCode/releases">Releases</a> ·
   <a href="README.zh-CN.md">简体中文</a>
 </p>
@@ -35,11 +35,11 @@ code --install-extension paradoxcode.paradoxcode-vscode
 2. Open a script. If ParadoxCode can’t find EU4, select the game installation in the **Get Started** walkthrough.
 3. Select an event ID and run **ParadoxCode: Search** from the Command Palette to find its definition across your mod, dependencies and the base game.
 
-See [setup and troubleshooting](editors/vscode/README.md#setup) for VSIX installation. For other editors, connect the [Rust language server](crates/pdc/README.md#other-editors) over stdio.
+See [setup and troubleshooting](editors/vscode/GUIDE.md#setup) for VSIX installation. For other editors, connect the [Rust language server](crates/pdc/README.md#other-editors) over stdio.
 
 ## Inside the editor
 
-- **Trace overrides.** Filter [search results](editors/vscode/README.md#search) by source to see which definition wins when two mods use the same file path.
+- **Trace overrides.** Filter [search results](editors/vscode/GUIDE.md#search) by source to see which definition wins when two mods use the same file path.
 - **Check scripts as you edit.** Use completions and rule hovers, inspect [diagnostics](crates/ide/DIAGNOSTICS.md) in the Problems panel and rename symbols in writable mod files.
 - **Find text by what players see.** Search for a translated phrase, open its localisation key and follow references back to the script.
 - **Explore mission trees.** Hover a prerequisite in `required_missions` and choose **Locate in Mission Tree** to centre the tree on that mission.
@@ -50,7 +50,7 @@ See [setup and troubleshooting](editors/vscode/README.md#setup) for VSIX install
 
 | Topic | Guides |
 | --- | --- |
-| VS Code | [Settings and commands](editors/vscode/REFERENCE.md) · [Dependencies](editors/vscode/README.md#workspace-and-dependencies) · [Previews](editors/vscode/README.md#preview) |
+| VS Code | [Settings and commands](editors/vscode/REFERENCE.md) · [Dependencies](editors/vscode/GUIDE.md#workspace-and-dependencies) · [Previews](editors/vscode/GUIDE.md#preview) |
 | EU4 rules | [Rule packages](rules/README.md) · [Language semantics](crates/rules/LANGUAGE.md) |
 | Development | [Architecture](CONTRIBUTING.md#architecture) · [Local experiments and performance](lab/README.md) |
 | Project | [Changelog](CHANGELOG.md) · [Governance](GOVERNANCE.md) · [Release process](RELEASING.md) |
