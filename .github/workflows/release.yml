@@ -78,21 +78,18 @@ jobs:
             echo 'Marketplace requires deployment reviewers and disabled administrator bypass.' >&2
             exit 1
           fi
-      - name: Download the verified Release VSIX
+      - name: Download platform packages from the immutable Release
         id: vsix
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.publish.outputs.release_tag }}
-          VSIX_SHA256: ${{ needs.publish.outputs.vsix_sha256 }}
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$VSIX_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          vsix="paradoxcode-vscode-${RELEASE_TAG#v}.vsix"
+          dir="$(mktemp -d)"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern "$vsix" --dir "$RUNNER_TEMP"
-          printf '%s  %s\n' "$VSIX_SHA256" "$RUNNER_TEMP/$vsix" | sha256sum --check
-          printf 'path=%s\n' "$RUNNER_TEMP/$vsix" >> "$GITHUB_OUTPUT"
+            --pattern "paradoxcode-vscode-${RELEASE_TAG#v}-*.vsix" --dir "$dir"
+          printf 'path=%s\n' "$dir" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
@@ -106,7 +103,7 @@ jobs:
       - name: Publish and verify the public extension
         env:
           RELEASE_TAG: ${{ needs.publish.outputs.release_tag }}
-          VSIX_PATH: ${{ steps.vsix.outputs.path }}
+          VSIX_DIR: ${{ steps.vsix.outputs.path }}
           VSIX_SHA256: ${{ needs.publish.outputs.vsix_sha256 }}
           MARKETPLACE_VERIFY_ONLY: ${{ inputs.marketplace_verify_only }}
         run: node .github/scripts/publish-marketplace.mjs

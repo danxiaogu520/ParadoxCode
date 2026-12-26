@@ -29,7 +29,7 @@ fn setup() -> (tempfile::TempDir, std::path::PathBuf) {
     proof.vsix = candidate
         .assets
         .iter()
-        .find(|asset| asset.name.ends_with(".vsix"))
+        .find(|asset| asset.name == "paradoxcode-vscode-1.2.3.vsix")
         .unwrap()
         .clone();
     proof.vsix.name = "paradoxcode-vscode-contract.vsix".into();
@@ -121,7 +121,7 @@ if args[:2] == ['release','upload']:
         (root/'model.json').write_text(json.dumps(model))
     sys.exit(0)
 if args[:2] == ['release','edit']:
-    assert len(state['assets']) == 11
+    assert len(state['assets']) == 16
     assert subprocess.run(['git','rev-parse','--verify','refs/tags/v1.2.3'],cwd=os.environ['SOURCE_ROOT'],capture_output=True).returncode == 0
     if os.environ.get('INTERRUPT_PUBLISH') == '1' and not state.get('publish_interrupted'):
         state['publish_interrupted'] = True; save(); raise SystemExit('simulated final publication interruption')
@@ -221,17 +221,23 @@ fn interrupted_upload_resumes_identical_bytes_and_published_retry_is_idempotent(
     assert!(output.status.success(), "{output:?}");
     let state = report::json(&mock.join("state.json")).unwrap();
     assert_eq!(state["draft"], false);
-    assert_eq!(state["assets"].as_array().unwrap().len(), 11);
+    assert_eq!(state["assets"].as_array().unwrap().len(), 16);
     let model = report::json(&mock.join("model.json")).unwrap();
-    let vsix = model["assets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|asset| asset["name"] == "paradoxcode-vscode-1.2.3.vsix")
-        .unwrap();
+    let mut hashes = std::collections::BTreeMap::new();
+    for asset in model["assets"].as_array().unwrap() {
+        if let Some(platform) = asset["name"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("paradoxcode-vscode-1.2.3-")
+            .and_then(|n| n.strip_suffix(".vsix"))
+        {
+            hashes.insert(platform, &asset["sha256"]);
+        }
+    }
+    assert_eq!(hashes.len(), 5);
     let marketplace_inputs = format!(
         "release_tag=v1.2.3\nvsix_sha256={}\n",
-        vsix["sha256"].as_str().unwrap()
+        serde_json::to_string(&hashes).unwrap()
     );
     let github_output = mock.join("github-output");
     assert_eq!(
@@ -266,12 +272,12 @@ fn publication_interruption_after_tag_resumes_without_reupload() {
     assert_eq!(git(root.path(), &["tag", "--list"]).unwrap(), "v1.2.3");
     let state = report::json(&mock.join("state.json")).unwrap();
     assert_eq!(state["draft"], true);
-    assert_eq!(state["assets"].as_array().unwrap().len(), 11);
+    assert_eq!(state["assets"].as_array().unwrap().len(), 16);
     let output = command(root.path(), &mock).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let state = report::json(&mock.join("state.json")).unwrap();
     assert_eq!(state["draft"], false);
-    assert_eq!(state["mutations"].as_array().unwrap().len(), 13);
+    assert_eq!(state["mutations"].as_array().unwrap().len(), 18);
 }
 
 #[test]
@@ -419,7 +425,7 @@ fn superseded_evidence_during_staging_never_reserves_or_publishes_a_tag() {
         let state = report::json(&mock.join("state.json")).unwrap();
         assert_eq!(state["draft"], true);
         assert_eq!(state["tag"], "candidate-20-1");
-        assert_eq!(state["assets"].as_array().unwrap().len(), 11);
+        assert_eq!(state["assets"].as_array().unwrap().len(), 16);
         assert!(
             state["mutations"]
                 .as_array()
@@ -448,7 +454,7 @@ fn sealed_vsix_must_match_receipt_bytes_despite_normalized_filename() {
     proof.vsix = candidate
         .assets
         .iter()
-        .find(|asset| asset.name.ends_with(".vsix"))
+        .find(|asset| asset.name == "paradoxcode-vscode-1.2.3.vsix")
         .unwrap()
         .clone();
     proof.vsix.name = "paradoxcode-vscode-contract.vsix".into();

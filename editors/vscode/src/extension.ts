@@ -42,7 +42,7 @@ import {
     texturefileValueAt,
 } from './hoverTextures';
 import { parseHoverCardResponse, type HoverCardWire } from './hoverCards';
-import { findExecutableOnPath } from './serverPath';
+import { bundledServerPath, findExecutableOnPath } from './serverPath';
 import { globToRegExp, pathRelative } from './paths';
 import {
     DEFAULT_SERVER_REPOSITORY,
@@ -613,6 +613,10 @@ function resolveServerCommand(context: vscode.ExtensionContext): ServerResolutio
             source: 'setting paradoxcode.serverPath',
             missingOnPath: false,
         };
+    }
+    const bundled = bundledServerPath(context.extensionPath);
+    if (bundled) {
+        return { command: bundled, source: 'Bundled ParadoxCode server', missingOnPath: false };
     }
     const options = installOptions(context);
     const cached = cachedServerPath(context, options);

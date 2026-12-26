@@ -77,6 +77,15 @@ fn vsix(path: &Path, version: &str, publisher: &str) {
             .as_bytes(),
         )
         .unwrap();
+    for (name, xml) in [
+        ("extension.vsixmanifest", "<Identity Language='en-US' />"),
+        ("[Content_Types].xml", "<Types></Types>"),
+    ] {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(xml.as_bytes()).unwrap();
+    }
     fs::write(path, writer.finish().unwrap().into_inner()).unwrap();
 }
 
@@ -351,6 +360,20 @@ fn candidate(root: &Path) -> (Candidate, std::path::PathBuf) {
         "1.2.3",
         "paradoxcode",
     );
+    for target in release::load_contract(root).unwrap().1 {
+        let bytes = vsix::package(
+            &dir.join("paradoxcode-vscode-1.2.3.vsix"),
+            &dir.join(target.archive_name("1.2.3")),
+            &target,
+            limits.executable_bytes,
+        )
+        .unwrap();
+        fs::write(
+            dir.join(vsix::name("1.2.3", vsix::platform(&target).unwrap())),
+            bytes,
+        )
+        .unwrap();
+    }
     let mut assets = report::files(&dir)
         .unwrap()
         .iter()
@@ -381,6 +404,59 @@ fn candidate(root: &Path) -> (Candidate, std::path::PathBuf) {
     .unwrap();
     (value, dir)
 }
+#[test]
+fn platform_packages_contain_only_the_matching_executable() {
+    let root = fixture();
+    let (_, dir) = candidate(root.path());
+    for platform in [
+        "win32-x64",
+        "linux-x64",
+        "linux-arm64",
+        "darwin-x64",
+        "darwin-arm64",
+    ] {
+        let path = dir.join(vsix::name("1.2.3", platform));
+        let mut zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+        let mut manifest = String::new();
+        zip.by_name("extension.vsixmanifest")
+            .unwrap()
+            .read_to_string(&mut manifest)
+            .unwrap();
+        assert!(manifest.contains(&format!(r#"TargetPlatform="{platform}""#)));
+        let exe = if platform == "win32-x64" {
+            "paradoxcode.exe"
+        } else {
+            "paradoxcode"
+        };
+        assert_eq!(zip.len(), 4);
+        let mut entry = zip
+            .by_name(&format!("extension/bin/{platform}/{exe}"))
+            .unwrap();
+        assert_eq!(entry.unix_mode().unwrap() & 0o777, 0o755);
+        let mut payload = String::new();
+        entry.read_to_string(&mut payload).unwrap();
+        assert_eq!(payload, "owned native fixture");
+    }
+}
+
+#[test]
+fn swapped_platform_package_is_rejected_even_with_updated_digest() {
+    let root = fixture();
+    let (mut candidate, dir) = candidate(root.path());
+    let name = vsix::name("1.2.3", "linux-x64");
+    fs::copy(dir.join(vsix::name("1.2.3", "darwin-x64")), dir.join(&name)).unwrap();
+    *candidate
+        .assets
+        .iter_mut()
+        .find(|asset| asset.name == name)
+        .unwrap() = Asset::from_file(&dir.join(&name)).unwrap();
+    assert!(
+        promotion::verify_candidate(root.path(), &candidate, &dir)
+            .unwrap_err()
+            .contains("platform VSIX differs")
+    );
+}
+
 #[test]
 fn complete_candidate_is_verified_without_any_tag() {
     let root = fixture();

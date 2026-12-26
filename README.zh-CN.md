@@ -8,6 +8,7 @@ ParadoxCode 是面向《欧陆风云 IV》模组开发的独立开源语言工�
 ## 开始使用
 
 从 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode) 安装 ParadoxCode。
+市场版已内置对应平台的语言服务器，首次启动无需访问 GitHub。离线安装时，选择与扩展运行环境匹配的 `paradoxcode-vscode-<版本>-<平台>.vsix`。通用包仍支持从 GitHub 下载并校验服务器。
 安装、首次使用和故障排查见 [VS Code 使用指南](editors/vscode/README.md#setup)。
 其他编辑器见 [语言服务器接入指南](crates/pdc/README.md)。
 

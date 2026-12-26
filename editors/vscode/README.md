@@ -9,14 +9,19 @@ and commands come from the [generated extension reference](REFERENCE.md).
 
 1. Install [ParadoxCode from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode).
 2. Open and trust the Mod folder, then open an EU4 script or localisation file.
-3. The extension downloads the matching server release, verifies its checksum, and starts it.
+3. The Marketplace package starts its bundled server without a separate download.
 4. If discovery misses your game installation, use the installation picker in the ParadoxCode
    walkthrough. Select your EU4 installation, rather than a text-only corpus copy.
 
 The extension's **Get Started** walkthrough supplies the current command labels and guided setup.
-For an offline install, download the VSIX and a matching native server archive from
-[GitHub Releases](https://github.com/danxiaogu520/ParadoxCode/releases), extract the server, and set
-`paradoxcode.serverPath` to its executable. Supported targets and archive names are defined in
+For offline installation, transfer the matching `paradoxcode-vscode-<version>-<platform>.vsix`
+from [GitHub Releases](https://github.com/danxiaogu520/ParadoxCode/releases) and run
+**Extensions: Install from VSIX**. Choose the extension host platform (`win32-x64`, `linux-x64`,
+`linux-arm64`, `darwin-x64` or `darwin-arm64`), including when working remotely.
+
+`paradoxcode.serverPath` overrides the bundled server. If the bundle is unavailable (including
+the universal VSIX), the extension checks its verified cache and PATH, then follows
+`paradoxcode.server.installPolicy` for checksum-verified GitHub downloads. Supported targets and archive names are defined in
 [server-distribution.json](server-distribution.json).
 
 ## Workspace and dependencies
