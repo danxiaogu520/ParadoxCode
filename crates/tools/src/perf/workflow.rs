@@ -533,7 +533,11 @@ fn ab(config: &Config, args: &Args) -> Result<String, String> {
         for (key, left) in old {
             let right = new[&key];
 
-            let delta = (left > 0.0).then(|| (right - left) / left * 100.0);
+            let delta = if left > 0.0 {
+                Some((right - left) / left * 100.0)
+            } else {
+                None
+            };
 
             failed |= threshold
                 .is_some_and(|threshold| delta.is_some_and(|d| d > threshold && d.abs() > noise));
@@ -577,7 +581,11 @@ fn ab(config: &Config, args: &Args) -> Result<String, String> {
                 continue;
             };
 
-            let delta = (left > 0.0).then(|| (right - left) / left * 100.0);
+            let delta = if left > 0.0 {
+                Some((right - left) / left * 100.0)
+            } else {
+                None
+            };
 
             failed |= threshold.is_some_and(|t| delta.is_some_and(|d| d > t && d.abs() > noise));
 
