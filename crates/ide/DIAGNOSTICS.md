@@ -34,13 +34,16 @@ VS Code's own transparent-encoding diagnostics are described alongside the serve
 | [LocalisationUnencodableCodePoint](#localisationunencodablecodepoint) | Warning |
 | [LocalisationBrokenEscapeSequence](#localisationbrokenescapesequence) | Warning |
 | [ScriptLegacyEscapeVariant](#scriptlegacyescapevariant) | Hint |
+| [MalformedLocalisationExpression](#malformedlocalisationexpression) | Warning |
+| [UnknownLocalisationCommand](#unknownlocalisationcommand) | Warning |
+| [LocalisationScopeMismatch](#localisationscopemismatch) | Warning |
 
 Publication and position-specific severity can differ from registry defaults. The explanations below describe those cases.
 <!-- generated:diagnostic-index:end -->
 
-Localisation documents participate in parsing and workspace indexing but do not
-publish LSP diagnostics. The transparent-encoding file provider can still report
-read/save safety failures described in the localisation sections below.
+Localisation diagnostics cover quoted values and inline dynamic expressions. The editor
+leaves ordinary prose, unknown runtime placeholders and caller-supplied targets alone.
+The transparent-encoding file provider also reports read/save safety failures.
 
 All messages are written for the script in front of you: they name the
 offending token, state the violated constraint on an `expected:` line, and
@@ -53,6 +56,9 @@ The script file could not be parsed: an unclosed block or string, a stray
 delimiter, or an operator without a value.
 The range covers the incomplete construct (for a missing value, the `key =`
 that never received one).
+
+For localisation, an unterminated quoted value is confined to one line. Close the
+value before the trailing comment. Escaped quotes do not close the value.
 
 ## AnalysisIncomplete
 
@@ -243,3 +249,31 @@ and leave the backing file intact. Valid escape triples can coexist with readabl
 The script contains an accepted historical escape variant. Encoding preserves existing
 valid triples. Explicitly decoding and re-encoding the same selected text can produce
 canonical bytes with the same decoded value.
+
+## MalformedLocalisationExpression
+
+A scope chain is missing its closing bracket, contains an empty segment, ends
+with a scope, or uses a terminal command as a scope. For example, change
+`[Root..GetName]` to `[Root.GetName]`. A fix to close a bracket is offered
+when the last segment is a known command.
+
+## UnknownLocalisationCommand
+
+The final segment has no match among built-in commands, visible `defined_text`
+names or commands derived from translated estate names. Check the spelling,
+language header and active Mod and dependency roots. Command names are
+case-sensitive. A scripted command can become available as indexing finishes.
+
+Hover the command for details. Quick fixes replace only the unresolved command
+name. They use the available commands for the receiver and language, including
+visible scripts and names generated from translated symbols. Equally close
+spellings are left for the author to choose.
+
+## LocalisationScopeMismatch
+
+A scope selector or command expects a different object type. In
+`[Root.Monarch.Capital.GetName]`, `Capital` requires a country or province.
+Use `[Root.Capital.GetName]` to read the country's capital.
+A matching `defined_text` can supply a command missing from a known receiver.
+The check skips context-dependent receivers such as `Root`, `From` and saved
+targets whose type is unknown.

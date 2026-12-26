@@ -220,6 +220,15 @@ impl SnapshotSymbolFacts<'_> {
         {
             return true;
         }
+        self.has_definition(type_id, name)
+    }
+
+    /// Open types accept caller-provided members. Navigation needs evidence of an
+    /// actual definition even when any spelling is syntactically valid.
+    pub(crate) fn has_definition(&self, type_id: TypeId, name: &str) -> bool {
+        let snapshot = self.snapshot;
+        let ir = snapshot.ir();
+        let info = ir.type_info(type_id);
         let kind = ir.strings.resolve(info.name);
         let overlays = self.overlays();
         overlays.symbols.member(kind, name)

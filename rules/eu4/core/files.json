@@ -878,7 +878,8 @@
     "localisation": {
       "ext": "yml",
       "parser": "localisation",
-      "path": "localisation"
+      "path": "localisation",
+      "root": "localisation_text"
     },
     "script": {
       "exclude": [

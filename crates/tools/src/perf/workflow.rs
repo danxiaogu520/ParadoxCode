@@ -313,7 +313,7 @@ fn validate_bench_inventory(
                 "registry first",
                 "registry repeat",
                 "localisation diagnostics",
-                "localisation completion (intentional empty)",
+                "localisation command completion",
             ],
         ),
     ];

@@ -1,541 +1,627 @@
 {
+  "enums": {
+    "localisation_colours": {
+      "case_sensitive": true,
+      "members": [
+        "B",
+        "G",
+        "J",
+        "M",
+        "O",
+        "P",
+        "R",
+        "T",
+        "V",
+        "W",
+        "Y",
+        "b",
+        "g",
+        "l",
+        "!"
+      ]
+    }
+  },
   "schemas": {
     "localisation_commands_body": {
       "fields": {
         "GetAdjective": {
-          "card": "1",
-          "value": "'country'"
+          "card": "0..1",
+          "doc": "Displays the country or province adjective. Province 8 uses PROV_ADJ8.",
+          "value": "'country' | 'province'"
         },
         "GetAdjectiveCap": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the capitalised country adjective.",
           "value": "'country'"
         },
         "GetAdm": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays administrative skill.",
           "value": "'monarch'"
         },
         "GetAreaName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'province'"
         },
         "GetArmyName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'rebel_faction'"
         },
-        "GetBrahminsName": {
-          "card": "1",
-          "value": "'country'"
-        },
-        "GetBurghersName": {
-          "card": "1",
-          "value": "'country'"
-        },
         "GetCachedAgendasFlavorText": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetCapitalName": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the town name of a province. For a country's capital, use Capital.GetCapitalName.",
           "value": "'province'"
         },
-        "GetClergyName": {
-          "card": "1",
-          "value": "'country'"
-        },
         "GetColonialRegionName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'province'"
         },
         "GetContinentName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'province'"
         },
-        "GetCossacksName": {
-          "card": "1",
-          "value": "'country'"
-        },
         "GetCountryModifiers": {
-          "card": "1",
+          "card": "0..1",
           "value": "'religion'"
         },
         "GetCult": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetCultureGroupName": {
-          "card": "1",
-          "value": "'Variable'"
+          "card": "0..1",
+          "value": "'variable'"
         },
         "GetCultureName": {
-          "card": "1",
-          "value": "'Variable'"
+          "card": "0..1",
+          "value": "'variable'"
         },
         "GetDate": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the current date.",
           "value": "'any'"
         },
         "GetDateText": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the current date as text.",
           "value": "'any'"
         },
         "GetDaughterSon": {
-          "body": "localisation_commands_body__getdaughterson",
-          "card": "1"
-        },
-        "GetDhimmiName": {
-          "card": "1",
-          "value": "'country'"
+          "card": "0..1",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetDip": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays diplomatic skill.",
           "value": "'monarch'"
         },
-        "GetEunuchsName": {
-          "card": "1",
-          "value": "'country'"
-        },
         "GetFlagshipName": {
-          "card": "1",
-          "value": "'country'"
-        },
-        "GetGhilmanName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetGroupName": {
-          "body": "localisation_commands_body__getgroupname",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Displays the culture group or religious group.",
+          "value": "'religion' | 'culture'"
         },
         "GetHerHim": {
-          "body": "localisation_commands_body__getherhim",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Object pronoun for this character (her or him).",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetHerHimCap": {
-          "body": "localisation_commands_body__getherhimcap",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Capitalised form of GetHerHim.",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetHerHis": {
-          "body": "localisation_commands_body__getherhis",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Possessive determiner for this character (her or his).",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetHerHisCap": {
-          "body": "localisation_commands_body__getherhiscap",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Capitalised form of GetHerHis.",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetHersHis": {
-          "body": "localisation_commands_body__gethershis",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Possessive pronoun for this character (hers or his).",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetHersHisCap": {
-          "body": "localisation_commands_body__gethershiscap",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Capitalised form of GetHersHis.",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetHerselfHimself": {
-          "body": "localisation_commands_body__getherselfhimself",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Reflexive pronoun for this character.",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetHerselfHimselfCap": {
-          "body": "localisation_commands_body__getherselfhimselfcap",
-          "card": "1"
-        },
-        "GetJainsName": {
-          "card": "1",
-          "value": "'country'"
-        },
-        "GetJanissariesName": {
-          "card": "1",
-          "value": "'country'"
+          "card": "0..1",
+          "doc": "Capitalised form of GetHerselfHimself.",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetLeaderName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'rebel_faction'"
         },
         "GetLostFlagshipName": {
-          "card": "1",
-          "value": "'country'"
-        },
-        "GetMarathasName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetMil": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays military skill.",
           "value": "'monarch'"
         },
         "GetMonth": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the current month.",
           "value": "'any'"
         },
         "GetMotherFather": {
-          "body": "localisation_commands_body__getmotherfather",
-          "card": "1"
+          "card": "0..1",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetName": {
-          "card": "1",
-          "value": "'any' | 'Variable'"
-        },
-        "GetNobilityName": {
-          "card": "1",
-          "value": "'country'"
+          "card": "0..1",
+          "doc": "Displays the current object's name. For a monarch this is the given name. Use Monarch.Dynasty.GetName for the family name.",
+          "value": "'any'"
         },
         "GetParliamentName": {
-          "card": "1",
-          "value": "'country'"
-        },
-        "GetParliamentWithGrammer": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetProvinceModifiers": {
-          "card": "1",
+          "card": "0..1",
           "value": "'religion'"
         },
-        "GetQizilbashName": {
-          "card": "1",
-          "value": "'country'"
-        },
-        "GetRajputsName": {
-          "card": "1",
-          "value": "'country'"
-        },
         "GetRandomShipName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetRegion": {
-          "card": "1",
-          "list": "'trade_company'"
+          "card": "0..1",
+          "doc": "Displays the trade company's region.",
+          "value": "'trade_company'"
         },
         "GetRegionName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'province'"
         },
         "GetReligionGroupName": {
-          "card": "1",
-          "value": "'Variable'"
+          "card": "0..1",
+          "value": "'variable'"
         },
         "GetReligionName": {
-          "card": "1",
-          "value": "'Variable'"
+          "card": "0..1",
+          "value": "'variable'"
         },
         "GetReligiousSchool": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetReligiousSchoolCountryModifiers": {
-          "card": "1",
+          "card": "0..1",
           "value": "'country'"
         },
         "GetSheHe": {
-          "body": "localisation_commands_body__getshehe",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Subject pronoun for this character (she or he).",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetSheHeCap": {
-          "body": "localisation_commands_body__getshehecap",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Capitalised form of GetSheHe.",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetSisterBrother": {
-          "body": "localisation_commands_body__getsisterbrother",
-          "card": "1"
+          "card": "0..1",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetStats": {
-          "body": "localisation_commands_body__getstats",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Displays character skills.",
+          "value": "'monarch' | 'advisor'"
         },
         "GetSuperRegionName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'province'"
         },
         "GetTag": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the country tag.",
           "value": "'country'"
         },
         "GetTitle": {
-          "body": "localisation_commands_body__gettitle",
-          "card": "1"
+          "card": "0..1",
+          "doc": "Displays the character's title.",
+          "value": "'monarch' | 'heir' | 'consort' | 'advisor'"
         },
         "GetTradeGoodsName": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the province's trade good.",
           "value": "'province'"
         },
         "GetTradeNodeName": {
-          "card": "1",
+          "card": "0..1",
           "value": "'province'"
         },
-        "GetTribesName": {
-          "card": "1",
-          "value": "'country'"
-        },
-        "GetVaishyasName": {
-          "card": "1",
-          "value": "'country'"
-        },
         "GetValue": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays a variable's value. Use a variable name immediately before GetValue.",
           "value": "'variable'"
         },
         "GetWifeHusband": {
-          "body": "localisation_commands_body__getwifehusband",
-          "card": "1"
+          "card": "0..1",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetWomanMan": {
-          "body": "localisation_commands_body__getwomanman",
-          "card": "1"
+          "card": "0..1",
+          "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetYear": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the current year.",
           "value": "'any'"
         },
         "GovernmentName": {
-          "card": "1",
+          "card": "0..1",
+          "doc": "Displays the name of the government.",
+          "value": "'country'"
+        }
+      }
+    },
+    "localisation_english_estate_names": {
+      "fields": {
+        "estate_brahmins": {
+          "card": "0..1",
+          "value": "'Brahmins'"
+        },
+        "estate_burghers": {
+          "card": "0..1",
+          "value": "'Burghers'"
+        },
+        "estate_church": {
+          "card": "0..1",
+          "value": "'Clergy'"
+        },
+        "estate_cossacks": {
+          "card": "0..1",
+          "value": "'Cossacks'"
+        },
+        "estate_dhimmi": {
+          "card": "0..1",
+          "value": "'Dhimmi'"
+        },
+        "estate_eunuchs": {
+          "card": "0..1",
+          "value": "'Eunuchs'"
+        },
+        "estate_ghulams": {
+          "card": "0..1",
+          "value": "'Ghilman'"
+        },
+        "estate_jains": {
+          "card": "0..1",
+          "value": "'Jains'"
+        },
+        "estate_janissaries": {
+          "card": "0..1",
+          "value": "'Janissaries'"
+        },
+        "estate_maratha": {
+          "card": "0..1",
+          "value": "'Marathas'"
+        },
+        "estate_nobles": {
+          "card": "0..1",
+          "value": "'Nobility'"
+        },
+        "estate_nomadic_tribes": {
+          "card": "0..1",
+          "value": "'Tribes'"
+        },
+        "estate_qizilbash": {
+          "card": "0..1",
+          "value": "'Qizilbash'"
+        },
+        "estate_rajput": {
+          "card": "0..1",
+          "value": "'Rajputs'"
+        },
+        "estate_vaisyas": {
+          "card": "0..1",
+          "value": "'Vaishyas'"
+        }
+      }
+    },
+    "localisation_name_commands": {
+      "fields": {
+        "estate": {
+          "card": "0..1",
+          "doc": "Displays the estate name for this country. The command spelling uses the estate's translated base name.",
+          "value": "'country'"
+        }
+      }
+    },
+    "localisation_scopes": {
+      "fields": {
+        "Adm_Advisor": {
+          "card": "0..1",
+          "doc": "Administrative advisor.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'advisor'"
+        },
+        "Capital": {
+          "card": "0..1",
+          "doc": "Selects a country's capital province or a province's capital city. For example, [6.Capital.GetName] names the city.",
+          "scope": {
+            "in": [
+              "country",
+              "province"
+            ]
+          },
+          "value": "'province'"
+        },
+        "ColonialParent": {
+          "card": "0..1",
+          "doc": "Parent country of a colonial nation.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
           "value": "'country'"
         },
+        "ColonizingCountry": {
+          "card": "0..1",
+          "doc": "Country colonising the selected province.",
+          "value": "'country'"
+        },
+        "Consort": {
+          "card": "0..1",
+          "doc": "Consort of the selected country.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'consort'"
+        },
+        "Controller": {
+          "card": "0..1",
+          "doc": "Controller of the selected province.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "'country'"
+        },
+        "Country": {
+          "card": "0..1",
+          "doc": "Country associated with the current object.",
+          "value": "'country'"
+        },
+        "Culture": {
+          "card": "0..1",
+          "doc": "Culture of the selected object.",
+          "value": "'culture'"
+        },
+        "Dip_Advisor": {
+          "card": "0..1",
+          "doc": "Diplomatic advisor.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'advisor'"
+        },
+        "Dynasty": {
+          "card": "0..1",
+          "doc": "Dynasty of the selected character. GetName displays the family name.",
+          "scope": {
+            "in": [
+              "monarch",
+              "heir",
+              "consort"
+            ]
+          },
+          "value": "'dynasty'"
+        },
+        "Emperor": {
+          "card": "0..1",
+          "doc": "The Holy Roman Emperor.",
+          "value": "'country'"
+        },
+        "EmperorOfChina": {
+          "card": "0..1",
+          "doc": "The Emperor of China.",
+          "value": "'country'"
+        },
+        "From": {
+          "card": "0..1",
+          "doc": "Originating scope supplied by the caller. From.From follows the previous caller.",
+          "value": "'any'"
+        },
+        "FromFrom": {
+          "card": "0..1",
+          "doc": "Source of the current From scope, supplied by the calling event.",
+          "value": "'any'"
+        },
+        "Heir": {
+          "card": "0..1",
+          "doc": "Heir of the selected country.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'heir'"
+        },
         "Leader": {
-          "card": "1",
-          "value": "'unit'"
+          "card": "0..1",
+          "doc": "Leader of the selected unit.",
+          "scope": {
+            "in": [
+              "unit",
+              "mercenary_company"
+            ]
+          },
+          "value": "'leader'"
         },
         "Location": {
-          "card": "1",
-          "value": "'unit'"
+          "card": "0..1",
+          "doc": "Province where the unit is located.",
+          "scope": {
+            "in": [
+              "unit",
+              "mercenary_company",
+              "rebel_faction"
+            ]
+          },
+          "value": "'province'"
+        },
+        "Mil_Advisor": {
+          "card": "0..1",
+          "doc": "Military advisor.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'advisor'"
+        },
+        "Monarch": {
+          "card": "0..1",
+          "doc": "Ruler of the selected country.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'monarch'"
         },
         "NativeCulture": {
-          "card": "1",
-          "value": "'province'"
+          "card": "0..1",
+          "doc": "Native culture of the province.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "'culture'"
         },
         "OriginalReligion": {
-          "card": "1",
-          "value": "'province'"
-        }
-      },
-      "patterns": [
-        {
-          "card": "1",
-          "key": "enum<defined_text_commands>",
+          "card": "0..1",
+          "doc": "Original religion of the province.",
+          "scope": {
+            "in": [
+              "province"
+            ]
+          },
+          "value": "'religion'"
+        },
+        "Overlord": {
+          "card": "0..1",
+          "doc": "Overlord of a subject country.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'country'"
+        },
+        "Owner": {
+          "card": "0..1",
+          "doc": "Owner of the selected province.",
+          "scope": {
+            "in": [
+              "province",
+              "unit",
+              "trade_company"
+            ]
+          },
+          "value": "'country'"
+        },
+        "Player": {
+          "card": "0..1",
+          "doc": "The player's country.",
+          "value": "'country'"
+        },
+        "Prev": {
+          "card": "0..1",
+          "doc": "Previous scope in the current context.",
           "value": "'any'"
-        }
-      ]
-    },
-    "localisation_commands_body__getdaughterson": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
         },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
+        "Religion": {
+          "card": "0..1",
+          "doc": "Religion of the selected object.",
+          "value": "'religion'"
+        },
+        "Root": {
+          "card": "0..1",
+          "doc": "Root scope supplied by the calling event or effect.",
+          "value": "'any'"
+        },
+        "SecondaryReligion": {
+          "card": "0..1",
+          "doc": "Secondary religion of the selected country.",
+          "scope": {
+            "in": [
+              "country"
+            ]
+          },
+          "value": "'religion'"
+        },
+        "This": {
+          "card": "0..1",
+          "doc": "Current scope of the displayed text.",
+          "value": "'any'"
+        },
+        "TradeCompany": {
+          "card": "0..1",
+          "doc": "Trade company associated with the selected scope.",
+          "value": "'trade_company'"
         }
       }
     },
-    "localisation_commands_body__getgroupname": {
+    "localisation_text": {
       "fields": {
-        "religion": {
-          "card": "1",
-          "value": "'culture'"
+        "colour": {
+          "card": "0..*",
+          "value": "enum<localisation_colours>"
+        },
+        "commands": {
+          "body": "localisation_commands_body",
+          "card": "0..1"
+        },
+        "english_estate_names": {
+          "body": "localisation_english_estate_names",
+          "card": "0..1"
+        },
+        "name_commands": {
+          "body": "localisation_name_commands",
+          "card": "0..1"
+        },
+        "scopes": {
+          "body": "localisation_scopes",
+          "card": "0..1"
         }
       }
-    },
-    "localisation_commands_body__getherhim": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getherhimcap": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getherhis": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getherhiscap": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getherselfhimself": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getherselfhimselfcap": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__gethershis": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__gethershiscap": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getmotherfather": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      }
-    },
-    "localisation_commands_body__getregion": {
-      "items": "'trade_company'"
-    },
-    "localisation_commands_body__getshehe": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getshehecap": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
-    },
-    "localisation_commands_body__getsisterbrother": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      }
-    },
-    "localisation_commands_body__getstats": {
-      "fields": {
-        "monarch": {
-          "card": "1",
-          "value": "'advisor'"
-        }
-      }
-    },
-    "localisation_commands_body__gettitle": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      }
-    },
-    "localisation_commands_body__getwifehusband": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      }
-    },
-    "localisation_commands_body__getwomanman": {
-      "fields": {
-        "consort": {
-          "card": "1",
-          "value": "'advisor'"
-        },
-        "monarch": {
-          "card": "1",
-          "value": "'heir'"
-        }
-      },
-      "items": "'leader'"
     }
   }
 }

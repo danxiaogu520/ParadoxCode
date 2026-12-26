@@ -37,6 +37,7 @@ pub struct RuleSet {
     file_categories: Vec<FileCategory>,
     profile: GameProfile,
     template_contexts: FxHashMap<Box<str>, Box<str>>,
+    localisation_name_kinds: Vec<Box<str>>,
 }
 impl RuleSet {
     /// Empty scanning catalog for syntax-only hosts.
@@ -61,6 +62,7 @@ impl RuleSet {
             file_categories,
             profile,
             template_contexts: FxHashMap::default(),
+            localisation_name_kinds: Vec::new(),
         }
     }
     /// Extracts scanning and Template metadata without flattening semantic fields.
@@ -100,6 +102,15 @@ impl RuleSet {
             .collect();
         let mut rules = Self::from_catalog(ir.game_id().to_owned(), files, ir.game.profile.clone());
         rules.rule_hash = hash;
+        if let Some(schema) = ir.schema_by_name("localisation_name_commands") {
+            for id in ir.fields(schema) {
+                if let crate::ir::Matcher::Literal(name) = ir.matcher(ir.field(id).key) {
+                    rules
+                        .localisation_name_kinds
+                        .push(ir.strings.resolve(*name).into());
+                }
+            }
+        }
         if let Some(template) = ir.trait_by_name("Template") {
             for ty in &ir.types {
                 if let Some(implementation) = ty.trait_impls.iter().find(|i| i.trait_id == template)
@@ -126,6 +137,12 @@ impl RuleSet {
     pub const fn profile(&self) -> &GameProfile {
         &self.profile
     }
+    /// Symbol types whose translations are needed to spell inline commands in each language.
+    #[must_use]
+    pub fn localisation_name_kinds(&self) -> &[Box<str>] {
+        &self.localisation_name_kinds
+    }
+
     /// Stable file catalog, without semantic rules.
     #[must_use]
     pub fn file_categories(&self) -> &[FileCategory] {

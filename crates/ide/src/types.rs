@@ -165,6 +165,12 @@ pub enum DiagnosticCode {
     /// An escaped script file decodes correctly but was written with a
     /// historical escape-set variant; re-saving normalizes the triples.
     ScriptLegacyEscapeVariant,
+    /// Broken brackets or empty links in an inline localisation expression.
+    MalformedLocalisationExpression,
+    /// No visible scripted text or built-in command matches the terminal name.
+    UnknownLocalisationCommand,
+    /// A known command follows a scope with an incompatible known result.
+    LocalisationScopeMismatch,
 }
 
 impl DiagnosticCode {
@@ -195,6 +201,9 @@ impl DiagnosticCode {
         Self::LocalisationUnencodableCodePoint,
         Self::LocalisationBrokenEscapeSequence,
         Self::ScriptLegacyEscapeVariant,
+        Self::MalformedLocalisationExpression,
+        Self::UnknownLocalisationCommand,
+        Self::LocalisationScopeMismatch,
     ];
 
     /// Parses a wire-facing diagnostic category.
@@ -235,6 +244,9 @@ impl DiagnosticCode {
             Self::LocalisationUnencodableCodePoint => "LocalisationUnencodableCodePoint",
             Self::LocalisationBrokenEscapeSequence => "LocalisationBrokenEscapeSequence",
             Self::ScriptLegacyEscapeVariant => "ScriptLegacyEscapeVariant",
+            Self::MalformedLocalisationExpression => "MalformedLocalisationExpression",
+            Self::UnknownLocalisationCommand => "UnknownLocalisationCommand",
+            Self::LocalisationScopeMismatch => "LocalisationScopeMismatch",
         }
     }
 
@@ -248,7 +260,8 @@ impl DiagnosticCode {
             Self::UnknownKey => Severity::Error,
             // The game renders a missing localisation key as its raw spelling, so a
             // missing key is a data-quality warning rather than a script error.
-            Self::UnknownLocalisationKey => Severity::Warning,
+            Self::UnknownLocalisationKey | Self::MalformedLocalisationExpression
+            | Self::UnknownLocalisationCommand | Self::LocalisationScopeMismatch => Severity::Warning,
             // The game resolves same-name definitions deterministically by load
             // priority, so a shadowing definition is a warning at the definition.
             Self::AmbiguousDefinition | Self::LoadTimeReference => Severity::Warning,
@@ -874,6 +887,12 @@ pub enum RenameFailure {
     Cancelled,
     /// Semantic safety checks rejected the requested rename.
     Rejected(RenameError),
+}
+
+impl From<Cancelled> for RenameFailure {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 impl From<RenameError> for RenameFailure {

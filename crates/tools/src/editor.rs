@@ -525,6 +525,7 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
                 for name in [
                     "assets.mjs",
                     "loaded-files.mjs",
+                    "localisation-grammar.mjs",
                     "localisation-sync.mjs",
                     "preview.mjs",
                     "preview-center.mjs",

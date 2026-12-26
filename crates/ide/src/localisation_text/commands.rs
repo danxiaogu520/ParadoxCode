@@ -1,0 +1,114 @@
+//! Suggest visible commands, respecting the current language and receiver.
+use super::NameCommand;
+use crate::suggest::best_spelling;
+use crate::support::ascii_case_cmp;
+use hir::localisation::Vocabulary;
+use std::borrow::Cow;
+
+pub(crate) struct Commands<'a> {
+    pub words: Vocabulary<'a>,
+    pub scripted: &'a [String],
+    pub generated: &'a [NameCommand],
+    pub language: &'a str,
+    pub receiver: Option<&'a str>,
+}
+
+#[derive(Default)]
+pub(crate) struct Advice<'a> {
+    pub replacement: Option<&'a str>,
+    pub reason: Option<Cow<'a, str>>,
+}
+
+impl<'a> Commands<'a> {
+    pub fn has_script(&self, name: &str) -> bool {
+        self.scripted
+            .binary_search_by(|candidate| {
+                ascii_case_cmp(candidate, name).then_with(|| candidate.as_str().cmp(name))
+            })
+            .is_ok()
+    }
+
+    pub fn translated(&self, name: &str) -> Option<&'a NameCommand> {
+        self.generated
+            .iter()
+            .find(|c| c.name == name && c.applies(self.language))
+    }
+
+    fn accepts(&self, cmd: &NameCommand) -> bool {
+        self.words
+            .name_commands
+            .get(&cmd.family)
+            .is_some_and(|f| f.accepts(self.receiver))
+    }
+
+    /// Call only for a command that did not resolve on this receiver.
+    pub fn advice(&self, name: &str, fuzzy: bool) -> Advice<'a> {
+        // Translate a foreign spelling by symbol identity. Distinct estates may
+        // share a display name, in which case a replacement would be speculative.
+        let mut foreign = self.generated.iter().filter(|c| c.name == name);
+        if let Some(source) = foreign.next() {
+            let replacement = if foreign.all(|c| c.family == source.family && c.key == source.key)
+                && self.accepts(source)
+            {
+                self.generated
+                    .iter()
+                    .find(|c| {
+                        c.family == source.family && c.key == source.key && c.applies(self.language)
+                    })
+                    .map(|c| c.name.as_str())
+            } else {
+                None
+            };
+            return Advice {
+                replacement,
+                reason: Some(Cow::Borrowed(
+                    "This command is generated from the translated name in the current language.",
+                )),
+            };
+        }
+        let candidates = || {
+            self.words
+                .commands
+                .entries()
+                .filter(|c| c.accepts(self.receiver))
+                .map(|c| c.name)
+                .chain(
+                    self.generated
+                        .iter()
+                        .filter(|c| c.applies(self.language) && self.accepts(c))
+                        .map(|c| c.name.as_str()),
+                )
+                .chain(self.scripted.iter().map(String::as_str))
+        };
+        if fuzzy {
+            let same_case_fold = || candidates().filter(|c| c.eq_ignore_ascii_case(name));
+            let mut variants = same_case_fold();
+            if let Some(first) = variants.next() {
+                let replacement = if variants.all(|s| s == first) {
+                    Some(first)
+                } else {
+                    best_spelling(name, same_case_fold())
+                };
+                let reason = if replacement.is_none() {
+                    let choices = same_case_fold()
+                        .take(4)
+                        .map(|s| format!("`{s}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    Cow::Owned(format!("Check the capitalisation against {choices}."))
+                } else {
+                    Cow::Borrowed("Text command names are case-sensitive.")
+                };
+                return Advice {
+                    replacement,
+                    reason: Some(reason),
+                };
+            }
+            return Advice {
+                replacement: best_spelling(name, candidates()),
+                reason: None,
+            };
+        }
+        Advice::default()
+    }
+}

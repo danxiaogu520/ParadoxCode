@@ -1,3 +1,5 @@
+mod localisation;
+
 use crate::lua::{self, Input as LuaInput};
 use crate::messages::did_you_mean;
 use crate::resolution::*;
@@ -181,16 +183,17 @@ pub fn source_file_diagnostics_with_cancellation(
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
     cancellation.checkpoint()?;
-    // Prose files deliberately publish no diagnostics. A diagnostics-only
-    // workspace sweep need not reparse and lower their potentially large HIR;
-    // full file analysis still extracts symbols for navigation and hover.
+    // Inline text diagnostics need syntax plus the snapshot's command index, not a full HIR.
     if snapshot.source_files().get(&file).is_some_and(|source| {
         snapshot
             .rules()
             .classify(&source.logical_path)
             .is_some_and(|category| category.parser == rules::ParserKind::Localisation)
     }) {
-        return Ok(Vec::new());
+        let Some(input) = syntax_input_for_source_file(snapshot, file) else {
+            return Ok(Vec::new());
+        };
+        return localisation::diagnostics(snapshot, &input, cancellation);
     }
     let Some(input) = crate::support::diagnostic_input_for_source_file(snapshot, file) else {
         return Ok(lua::analyze(snapshot, LuaInput::File(file), cancellation)?
@@ -279,6 +282,9 @@ pub fn diagnostics_with_cancellation(
                 .unwrap_or_default(),
         );
     };
+    if input.format == FileFormat::Localisation {
+        return localisation::diagnostics(snapshot, &input, cancellation);
+    }
     analyze_input_with_cancellation(snapshot, &input, cancellation)
         .map(|analysis| analysis.diagnostics)
 }
@@ -298,11 +304,9 @@ pub(crate) fn analyze_input_with_cancellation(
     cancellation.checkpoint()?;
     let semantic = semantic_data_with_cancellation(snapshot, input, cancellation)?;
     cancellation.checkpoint()?;
-    // Localisation documents remain parsed and indexed so script-side references, hover, and
-    // navigation keep working, but the editor surface deliberately publishes no diagnostics for
-    // prose files.  Diagnostics below are reserved for Paradox script documents.
     if input.format == FileFormat::Localisation {
-        return Ok(file_analysis(snapshot, input, semantic, Vec::new()));
+        let diagnostics = localisation::diagnostics(snapshot, input, cancellation)?;
+        return Ok(file_analysis(snapshot, input, semantic, diagnostics));
     }
     let resolution = DirectResolutionContext::new(snapshot);
     let mut diagnostics = DiagnosticCollector::new(syntax_diagnostics(input));

@@ -20,6 +20,7 @@ use index::{LocalisationPreviewMap, PositionMap, WorkspaceIndex};
 mod codec;
 mod position_codec;
 mod preview;
+pub(crate) use preview::command_name_ranges;
 mod read;
 mod references_store;
 mod refresh;

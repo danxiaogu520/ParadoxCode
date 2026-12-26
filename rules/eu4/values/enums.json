@@ -175,10 +175,6 @@
       "months",
       "years"
     ],
-    "defined_text_commands": [
-      "name",
-      "path"
-    ],
     "diplomatic_actions_new": [
       "access",
       "alliance",

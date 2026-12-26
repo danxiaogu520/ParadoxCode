@@ -55,9 +55,42 @@ Diagnostic ignore codes and severity overrides are extension settings; unknown c
 The workspace-wide diagnostics setting controls publication for closed files, while validation
 commands can still compute a complete workspace summary.
 
-Localisation is indexed for lookup/navigation and receives transparent-encoding safety feedback;
-it does not publish server diagnostics or completion items. Script rename is restricted to writable
-Mod sources, and formatting refuses malformed input it cannot safely preserve.
+### Localisation text
+
+In a localisation value, type `[` for a scope or command and `.` for the next
+segment. For example, `[Root.Monarch.GetName]` displays the given name and
+`[Root.Monarch.Dynasty.GetName]` displays the dynasty. Hover each segment to see
+its role. Completion uses the known receiver type and replaces only the segment
+under the cursor. `$` suggests localisation keys, `§` suggests colour codes
+and `@` suggests country tags for flags.
+Ordinary prose and comments stay quiet.
+
+Commands from `customizable_localization` and the configured scripted localisation
+directories participate in completion, hover, Go to Definition, Find All References
+and rename. Hover shows up to eight distinct output keys and their translations
+in script order. The current language header takes priority for scripted text.
+A fallback to the configured preview language is labelled. An index can omit
+empty text, in which case the link to the key remains available. The game
+chooses a matching branch at runtime. Rename is limited to writable Mod sources.
+Unknown commands, incompatible known receivers and malformed chains appear in
+Problems. Use Quick Fix for a suggested spelling or a missing closing bracket.
+Engine-supplied placeholders such as `$WHO$` can remain unresolved.
+
+The extension also derives `Get<name>Name` candidates from estate definitions
+and their translated base names. For example, a German `estate_nobles` entry
+with the value `Adel` supplies `GetAdelName`. Go to Definition on a derived
+command opens its translation. Load the Mod's language dependencies to make
+these names available.
+
+EU4 compares command names case-sensitively. A spelling Quick Fix replaces only
+the unresolved name. Suggestions use the current receiver, available scripts
+and translated command names. Tied candidates receive no automatic replacement.
+
+`paradoxcode.localisation.gameColours` controls colour spans such as `§YGold§!`.
+The default `adaptive` adjusts contrast for the theme and leaves high-contrast
+themes alone. Choose `game` for the original EU4 global palette or `off` for
+theme syntax colours. The feature also works in decoded editors and leaves the
+source text and save encoding unchanged.
 
 Document and workspace formatting use the same EU4 list layouts. Mission prerequisites expand
 from two entries, fixed vectors such as colours and coordinates stay together, and long province

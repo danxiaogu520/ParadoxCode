@@ -17,8 +17,8 @@ use vfs::{
     SourceRoot, SourceRootKind, WorkspaceScanLimits, WorkspaceScanReport,
 };
 
-/// The single localisation language whose previews analysis retains and hover
-/// displays: the first configured preference, defaulting to English.
+/// Default language for workspace previews, using the first configured preference
+/// or English. A scripted text hover can also request the document language.
 pub fn localisation_preview_target_language(preferred: &[String]) -> &str {
     preferred.first().map_or("english", String::as_str)
 }
@@ -135,6 +135,54 @@ impl AnalysisSnapshot {
         }
         references.retain(|(id, _)| !self.index.directory_overrides().hides_file(*id));
         references
+    }
+
+    /// Localisation keys within a source-less cached definition, in source order.
+    /// Callers with live source should use their parsed field references instead.
+    #[must_use]
+    pub fn cached_localisation_references(
+        &self,
+        file: SourceFileId,
+        range: TextRange,
+        limit: usize,
+    ) -> Vec<(String, TextRange)> {
+        if !self.source_is_effective(None, Some(file)) {
+            return Vec::new();
+        }
+        if let Some(source) = self.source_files.get(&file)
+            && let Some(store) = self.reference_sources.get(&source.root_id)
+        {
+            return store
+                .localisation_references(file, range, limit)
+                .unwrap_or_default();
+        }
+        let mut keys = self
+            .index
+            .references(file)
+            .iter()
+            .filter(|r| {
+                r.kind.as_ref() == "localisation"
+                    && r.range.start() >= range.start()
+                    && r.range.end() <= range.end()
+            })
+            .map(|r| (r.name.to_string(), r.range))
+            .collect::<Vec<_>>();
+        keys.sort_by_key(|(_, position)| *position);
+        keys.truncate(limit);
+        keys
+    }
+
+    /// Reads a single preview omitted by the installed cache's language filter.
+    #[must_use]
+    pub fn lazy_localisation_preview(
+        &self,
+        file: SourceFileId,
+        range: TextRange,
+    ) -> Option<LocalisationPreview> {
+        let root = self.source_files.get(&file)?.root_id;
+        self.reference_sources
+            .get(&root)?
+            .localisation_preview(file, range)
     }
 
     /// Backing reference stores that no longer represent the installed semantic snapshot.

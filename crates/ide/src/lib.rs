@@ -13,6 +13,7 @@ mod ir_semantic;
 mod ir_template;
 mod load_warnings;
 mod localisation;
+mod localisation_text;
 mod lua;
 mod messages;
 mod mission;

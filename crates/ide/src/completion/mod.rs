@@ -5,6 +5,7 @@ use parser::FileFormat;
 use text::{TextRange, TextSize};
 
 mod ir;
+mod localisation;
 mod support;
 
 pub(crate) use support::*;
@@ -59,15 +60,8 @@ fn complete_goal(
             items: Vec::new(),
         });
     };
-    // Localisation values are prose, so automatic identifier completion is mostly noise.  The
-    // file still participates in the workspace index for script-side hover and navigation;
-    // only requests originating in the localisation document stay quiet.
     if input.format == FileFormat::Localisation {
-        return Ok(CompletionResult {
-            coverage: Default::default(),
-            revision: snapshot.revision(),
-            items: Vec::new(),
-        });
+        return localisation::complete(snapshot, &input, position, cancellation);
     }
     if let Some(items) = dynamic_parameter_completion(snapshot, &input, position, cancellation)? {
         return Ok(CompletionResult {

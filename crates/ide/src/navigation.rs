@@ -44,6 +44,21 @@ pub fn definition_with_cancellation(
         ));
     };
     let resolution = resolve_symbol(snapshot, &all, &kind, &name);
+    if input.format == parser::FileFormat::Localisation
+        && kind == "defined_text"
+        && matches!(resolution, Resolution::Missing)
+    {
+        let language = crate::localisation_text::document_language(snapshot, &input, position);
+        let commands = crate::localisation_text::name_commands(snapshot, cancellation)?;
+        let locations = commands
+            .iter()
+            .filter(|c| c.applies(&language) && c.name == name)
+            .filter_map(|c| c.location.clone())
+            .collect::<Vec<_>>();
+        if !locations.is_empty() {
+            return Ok(locations);
+        }
+    }
     // Cache indexes contain the normal definition/reference shards. If a profile-specific
     // semantic definition exists only inside an unopened disk file (for example a quoted-script
     // construct that is intentionally not persisted), retain the old exhaustive fallback.
@@ -162,63 +177,14 @@ pub fn references_with_cancellation(
     let Some((kind, name)) = symbol_at(&document_all, document, position) else {
         return Ok(Vec::new());
     };
-    let all = all_semantics_for_symbol(snapshot, cancellation, &[name.as_str()])?;
-    let Resolution::Unique(target) = resolve_symbol(snapshot, &all, &kind, &name) else {
-        return Ok(Vec::new());
-    };
-    let mut result = Vec::new();
-    if include_declaration {
-        result.push(definition_selection_location(&target));
-    }
-    let mut consider_reference = |reference: &ReferenceInternal| -> Result<(), Cancelled> {
-        cancellation.checkpoint()?;
-        if &*reference.kind != kind.as_str()
-            || !same_symbol_name(snapshot, &kind, &reference.name, &name)
-        {
-            return Ok(());
-        }
-        if let Resolution::Unique(candidate) =
-            resolve_symbol(snapshot, &all, &kind, &reference.name)
-            && same_location(&candidate.location, &target.location)
-        {
-            result.push(reference.location());
-        }
-        Ok(())
-    };
-    for reference in &all.references {
-        consider_reference(reference)?;
-    }
-    for (file_id, reference) in snapshot.index().references_iter() {
-        cancellation.checkpoint()?;
-        if &*reference.kind != kind.as_str()
-            || !same_symbol_name(snapshot, &kind, &reference.name, &name)
-        {
-            continue;
-        }
-        if let Some(reference) = indexed_reference(snapshot, file_id, reference) {
-            consider_reference(&reference)?;
-        }
-    }
-    // Installed caches may serve references lazily from disk; merge them so
-    // find-references answers stay identical to a fully materialized index.
-    for (file_id, reference) in snapshot.lazy_references_for(kind.as_str(), name.as_str()) {
-        cancellation.checkpoint()?;
-        if let Some(reference) = indexed_reference(snapshot, file_id, &reference) {
-            consider_reference(&reference)?;
-        }
-    }
-    result.sort_by_key(|location| {
-        (
-            location
-                .path
-                .as_ref()
-                .map_or(String::new(), |path| path.as_str().to_owned()),
-            location.range.start(),
-        )
-    });
-    result.dedup();
-    cancellation.checkpoint()?;
-    Ok(result)
+    let found = symbol_references_with_cancellation(
+        snapshot,
+        &kind,
+        &name,
+        include_declaration,
+        cancellation,
+    )?;
+    Ok(found.map(|(_, locations)| locations).unwrap_or_default())
 }
 
 /// Script-zone definition kinds that currently define the given name, case-insensitively.
@@ -246,8 +212,7 @@ pub fn symbol_kinds_for_name(snapshot: &AnalysisSnapshot, name: &str) -> Vec<Str
     kinds
 }
 
-/// Resolves the definition and references of a script-zone symbol addressed by kind and name,
-/// without a cursor position. Mirrors `references_with_cancellation` once the symbol is known.
+/// Resolves the definition and references for either a cursor or a named symbol.
 /// Returns `None` when the kind and name do not resolve to a unique active winner.
 pub fn symbol_references_with_cancellation(
     snapshot: &AnalysisSnapshot,
@@ -266,38 +231,22 @@ pub fn symbol_references_with_cancellation(
     if include_declaration {
         result.push(definition.clone());
     }
-    let mut consider_reference = |reference: &ReferenceInternal| -> Result<(), Cancelled> {
-        cancellation.checkpoint()?;
-        if &*reference.kind != kind || !same_symbol_name(snapshot, kind, &reference.name, name) {
-            return Ok(());
-        }
-        if let Resolution::Unique(candidate) = resolve_symbol(snapshot, &all, kind, &reference.name)
-            && same_location(&candidate.location, &target.location)
-        {
-            result.push(reference.location());
-        }
-        Ok(())
-    };
-    for reference in &all.references {
-        consider_reference(reference)?;
-    }
-    for (file_id, reference) in snapshot.index().references_iter() {
-        cancellation.checkpoint()?;
-        if &*reference.kind != kind || !same_symbol_name(snapshot, kind, &reference.name, name) {
-            continue;
-        }
-        if let Some(reference) = indexed_reference(snapshot, file_id, reference) {
-            consider_reference(&reference)?;
-        }
-    }
-    // Installed caches may serve references lazily from disk; merge them so name-driven
-    // lookups stay identical to cursor-driven find-references.
-    for (file_id, reference) in snapshot.lazy_references_for(kind, name) {
-        cancellation.checkpoint()?;
-        if let Some(reference) = indexed_reference(snapshot, file_id, &reference) {
-            consider_reference(&reference)?;
-        }
-    }
+    visit_symbol_references(
+        snapshot,
+        &all,
+        kind,
+        name,
+        cancellation,
+        |reference| -> Result<(), Cancelled> {
+            if let Resolution::Unique(candidate) =
+                resolve_symbol(snapshot, &all, kind, &reference.name)
+                && same_location(&candidate.location, &target.location)
+            {
+                result.push(reference.location());
+            }
+            Ok(())
+        },
+    )?;
     result.sort_by_key(|location| {
         (
             location
@@ -310,6 +259,51 @@ pub fn symbol_references_with_cancellation(
     result.dedup();
     cancellation.checkpoint()?;
     Ok(Some((definition, result)))
+}
+
+/// Find references and rename must consult the same active buffers, materialized
+/// shards and lazy caches. A global target can be spelled as an unqualified
+/// event_target inside localisation. The snapshot decides which binding wins.
+fn visit_symbol_references<E: From<Cancelled>>(
+    snapshot: &AnalysisSnapshot,
+    all: &SemanticWorkspace,
+    kind: &str,
+    name: &str,
+    cancellation: &CancellationToken,
+    mut visit: impl FnMut(&ReferenceInternal) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut consider = |reference: &ReferenceInternal| {
+        if reference.kind == kind
+            && same_symbol_name(snapshot, kind, &reference.name, name)
+            && snapshot.source_is_effective(reference.document.as_ref(), reference.file)
+        {
+            visit(reference)?;
+        }
+        Ok::<(), E>(())
+    };
+    for reference in &all.references {
+        cancellation.checkpoint()?;
+        consider(reference)?;
+    }
+    let alternate = (kind == "global_event_target").then_some("event_target");
+    for (file_id, reference) in snapshot.index().references_iter() {
+        cancellation.checkpoint()?;
+        if (&*reference.kind == kind || Some(reference.kind.as_ref()) == alternate)
+            && same_symbol_name(snapshot, kind, &reference.name, name)
+            && let Some(reference) = indexed_reference(snapshot, file_id, reference)
+        {
+            consider(&reference)?;
+        }
+    }
+    for source_kind in std::iter::once(kind).chain(alternate) {
+        for (file_id, reference) in snapshot.lazy_references_for(source_kind, name) {
+            cancellation.checkpoint()?;
+            if let Some(reference) = indexed_reference(snapshot, file_id, &reference) {
+                consider(&reference)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Returns the identifier range when the cursor is on a uniquely resolved, writable symbol.
@@ -469,75 +463,36 @@ pub fn rename_with_cancellation(
         },
         new_text: new_name.to_owned(),
     }];
-    let overlay_files = overlay_file_ids(snapshot);
-    let mut consider_reference = |reference: &ReferenceInternal| -> Result<(), RenameFailure> {
-        cancellation
-            .checkpoint()
-            .map_err(|Cancelled| RenameFailure::Cancelled)?;
-        if &*reference.kind != target.kind.as_str()
-            || !same_symbol_name(snapshot, &target.kind, &reference.name, &target.name)
-        {
-            return Ok(());
-        }
-        // A document overlay replaces its disk candidate.  Do not return edits for the hidden
-        // disk text as that would overwrite user changes when the client applies the WorkspaceEdit.
-        if reference.document.is_none()
-            && reference
-                .file
-                .is_some_and(|file| overlay_files.contains(&file))
-        {
-            return Ok(());
-        }
-        let Resolution::Unique(candidate) =
-            resolve_symbol(snapshot, &all, &target.kind, &reference.name)
-        else {
-            return Ok(());
-        };
-        if !same_location(&candidate.location, &target.definition.location)
-            || !writable_location(snapshot, &reference.location())
-        {
-            return Ok(());
-        }
-        if target.kind == "localisation"
-            && location_source(snapshot, &reference.location())
-                .is_none_or(|source| !range_spells_name(&source, reference.range, &target.name))
-        {
-            return Err(RenameError::Incomplete.into());
-        }
-        edits.push(WorkspaceTextEdit {
-            location: reference.location(),
-            new_text: new_name.to_owned(),
-        });
-        Ok(())
-    };
-    for reference in &all.references {
-        consider_reference(reference)?;
-    }
-    for (file_id, reference) in snapshot.index().references_iter() {
-        cancellation
-            .checkpoint()
-            .map_err(|Cancelled| RenameFailure::Cancelled)?;
-        if &*reference.kind != target.kind.as_str()
-            || !same_symbol_name(snapshot, &target.kind, &reference.name, &target.name)
-        {
-            continue;
-        }
-        if let Some(reference) = indexed_reference(snapshot, file_id, reference) {
-            consider_reference(&reference)?;
-        }
-    }
-    // Lazy installed-cache references participate in rename exactly as the
-    // materialized ones above did.
-    for (file_id, reference) in
-        snapshot.lazy_references_for(target.kind.as_str(), target.name.as_str())
-    {
-        cancellation
-            .checkpoint()
-            .map_err(|Cancelled| RenameFailure::Cancelled)?;
-        if let Some(reference) = indexed_reference(snapshot, file_id, &reference) {
-            consider_reference(&reference)?;
-        }
-    }
+    visit_symbol_references(
+        snapshot,
+        &all,
+        &target.kind,
+        &target.name,
+        cancellation,
+        |reference| -> Result<(), RenameFailure> {
+            let Resolution::Unique(candidate) =
+                resolve_symbol(snapshot, &all, &target.kind, &reference.name)
+            else {
+                return Ok(());
+            };
+            if !same_location(&candidate.location, &target.definition.location)
+                || !writable_location(snapshot, &reference.location())
+            {
+                return Ok(());
+            }
+            if target.kind == "localisation"
+                && location_source(snapshot, &reference.location())
+                    .is_none_or(|source| !range_spells_name(&source, reference.range, &target.name))
+            {
+                return Err(RenameError::Incomplete.into());
+            }
+            edits.push(WorkspaceTextEdit {
+                location: reference.location(),
+                new_text: new_name.to_owned(),
+            });
+            Ok(())
+        },
+    )?;
     edits.sort_by(|left, right| {
         edit_target_key(&left.location)
             .cmp(&edit_target_key(&right.location))

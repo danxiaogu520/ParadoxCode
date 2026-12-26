@@ -29,7 +29,7 @@ pub fn semantic_tokens(snapshot: &AnalysisSnapshot, document: &DocumentId) -> Ve
 
 /// Returns semantic tokens with cooperative cancellation checkpoints.
 ///
-/// Script files are tokenized; localisation and unsupported documents produce no tokens.
+/// Script and localisation documents use their respective CST frontends.
 pub fn semantic_tokens_with_cancellation(
     snapshot: &AnalysisSnapshot,
     document: &DocumentId,
@@ -54,8 +54,9 @@ pub fn semantic_tokens_in_range_with_cancellation(
     let Some(input) = input_for_document(snapshot, document) else {
         return Ok(Vec::new());
     };
-    if input.format != FileFormat::Script {
-        return Ok(Vec::new());
+    if input.format == FileFormat::Localisation {
+        let ParsedContent::Text(parsed) = &input.parsed;
+        return localisation_tokens(snapshot, parsed, range, cancellation);
     }
     let keys = semantic_keys(snapshot);
     let profile = snapshot.game_profile();
@@ -223,6 +224,83 @@ pub fn semantic_tokens_in_range_with_cancellation(
         merged.sort_by_key(|token| token.range);
         merged.dedup();
         tokens = merged;
+    }
+    Ok(tokens)
+}
+
+/// Leave prose and escapes to the TextMate grammar. Tokens inside a value must never
+/// overlap a covering string token or mask a neighbour in the same colour run.
+fn localisation_tokens(
+    snapshot: &AnalysisSnapshot,
+    parsed: &ParsedFile,
+    viewport: Option<TextRange>,
+    cancellation: &CancellationToken,
+) -> Result<Vec<SemanticToken>, Cancelled> {
+    use crate::localisation_text::{entries_from, member};
+    use SemanticTokenType as Ty;
+    use parser::localisation_text::{Kind, fragments};
+    let words = hir::localisation::Vocabulary::new(snapshot.ir());
+    let mut tokens = Vec::new();
+    let mut emit = |range: TextRange, ty, definition| {
+        if !range.is_empty() {
+            push_token_if_visible(&mut tokens, range, ty, definition, viewport);
+        }
+    };
+    for entry in entries_from(parsed, viewport.map_or(0, |v| v.start())) {
+        if viewport.is_some_and(|v| entry.range().start() >= v.end()) {
+            break;
+        }
+        cancellation.checkpoint()?;
+        if entry.kind() == CstKind::Comment {
+            emit(entry.range(), Ty::Comment, false);
+        }
+        for child in entry.children() {
+            match child.kind() {
+                CstKind::LocalisationKey if entry.kind() == CstKind::LanguageHeader => {
+                    emit(child.range(), Ty::Type, false)
+                }
+                CstKind::LocalisationKey => emit(child.range(), Ty::Property, true),
+                CstKind::Version => emit(child.range(), Ty::Number, false),
+                CstKind::Comment => emit(child.range(), Ty::Comment, false),
+                CstKind::LocalisationString | CstKind::UnquotedValue => {
+                    for fragment in fragments(parsed, entry) {
+                        cancellation.checkpoint()?;
+                        match fragment.kind {
+                            Kind::Colour => emit(fragment.range, Ty::Keyword, false),
+                            Kind::Flag => emit(fragment.body.range, Ty::Variable, false),
+                            Kind::Parameter => {
+                                let ty = if fragment.closed
+                                    && member(snapshot, "localisation", fragment.body.text)
+                                {
+                                    Ty::Property
+                                } else {
+                                    Ty::Parameter
+                                };
+                                emit(fragment.range, ty, false);
+                            }
+                            Kind::Dynamic => {
+                                for part in fragment.parts() {
+                                    let ty = if part.range.end() == fragment.body.range.end()
+                                        && (words.command(part.text).is_some()
+                                            || words.scopes.get(part.text).is_none())
+                                    {
+                                        Ty::Function
+                                    } else if words.scopes.get(part.text).is_some() {
+                                        Ty::Type
+                                    } else if part.text.bytes().all(|b| b.is_ascii_digit()) {
+                                        Ty::Number
+                                    } else {
+                                        Ty::Variable
+                                    };
+                                    emit(part.range, ty, false);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     Ok(tokens)
 }

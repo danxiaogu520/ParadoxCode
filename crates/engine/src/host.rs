@@ -747,9 +747,22 @@ impl AnalysisHost {
                     file.logical_path.as_str()
                 )));
             }
-            cache_previews.retain_language(crate::snapshot::localisation_preview_target_language(
+            let language = crate::snapshot::localisation_preview_target_language(
                 &self.preferred_localisation_languages,
-            ));
+            );
+            // A small set of translated names is part of the command vocabulary even
+            // when the preview language differs from the document being edited.
+            let command_values =
+                crate::index_cache::command_name_ranges(&cached_index.shards, &self.rules)
+                    .into_iter()
+                    .filter_map(|key| {
+                        let value = cache_previews.get(key)?;
+                        (!vfs::preview_language_is_target(value.language.as_deref(), language))
+                            .then(|| (key, value.clone()))
+                    })
+                    .collect::<Vec<_>>();
+            cache_previews.retain_language(language);
+            cache_previews.extend(command_values);
             for (id, file) in cache_files {
                 let current_path = file.physical_path.clone();
                 if let Some(previous) = files.insert(id, file) {

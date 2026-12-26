@@ -15,6 +15,7 @@ pub mod checking;
 mod collector;
 mod incremental;
 mod ir_lowering;
+pub mod localisation;
 pub use incremental::{rebase_ignored_quoted_edit, rebase_ignored_quoted_scalar};
 mod memo_facts;
 mod model;
@@ -457,6 +458,9 @@ fn lower_shared_collected_impl(
         symbol_facts,
         retain_validation_facts,
     );
+    if syntax.format() == parser::FileFormat::Localisation {
+        localisation::collect_references(&syntax, selected, &mut facts.references);
+    }
     facts.definitions.extend(
         collected
             .localisation_entries
@@ -473,11 +477,14 @@ fn lower_shared_collected_impl(
         .drain(..)
         .map(|reference| (reference.kind.to_ascii_lowercase(), reference))
         .collect::<Vec<_>>();
+    // Preserve HirFile::references' source-order contract through deduplication.
+    // Range-bounded queries partition on the start offset of a declaration.
     seen.sort_by(|left, right| {
-        left.0
-            .cmp(&right.0)
+        left.1
+            .range
+            .cmp(&right.1.range)
+            .then_with(|| left.0.cmp(&right.0))
             .then_with(|| left.1.name.cmp(&right.1.name))
-            .then_with(|| left.1.range.cmp(&right.1.range))
     });
     seen.dedup_by(|left, right| {
         left.0 == right.0 && left.1.name == right.1.name && left.1.range == right.1.range
