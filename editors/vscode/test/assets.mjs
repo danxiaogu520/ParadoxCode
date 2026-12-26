@@ -205,7 +205,7 @@ function tgaHeader(width, height, bpp, descriptor) {
 
 {
     const fnt = [
-        'info face="Adobe Garamond Pro" size=18 bold=1 italic=0 charset="ANSI" stretchH=100 smooth=1 aa=4 padding=0,0,0,0 spacing=2,2',
+        'info face="Preview Latin" size=18 bold=1 italic=0 charset="ANSI" stretchH=100 smooth=1 aa=4 padding=0,0,0,0 spacing=2,2',
         'common lineHeight=18 base=13 scaleW=256 scaleH=256 pages=1',
         'char id=65   x=1   y=2    width=12   height=14    xoffset=0   yoffset=1    xadvance=13   page=0',
         'char id=8   x=9   y=9    width=0   height=0    xoffset=0   yoffset=0    xadvance=6   page=0',

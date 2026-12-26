@@ -107,7 +107,8 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.equal(config.get('preview.refreshMode'), 'always');
       assert.equal(config.get('preview.showExternalPrerequisites'), true);
       assert.equal(config.get('preview.showDiagnostics'), true);
-      assert.equal(config.get('preview.gameFonts'), true);
+      assert.deepEqual(config.get('preview.fontFamilies'), ['Preview Latin', 'Preview Chinese']);
+      assert.equal(config.get('preview.gameFonts'), false);
       assert.equal(config.get('preview.chineseFontMod'), '');
       assert.equal(config.get('hover.texturePreview'), true);
       assert.equal(config.get('hover.missionCard'), true);

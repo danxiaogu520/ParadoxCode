@@ -159,7 +159,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
     for (name, default) in [
         ("completion.iconPreview", json!(true)),
         ("localisation.encodingMode", json!("automatic")),
-        ("preview.gameFonts", json!(true)),
+        ("preview.gameFonts", json!(false)),
         ("preview.chineseFontMod", json!("")),
         ("hover.texturePreview", json!(true)),
         ("hover.missionCard", json!(true)),
@@ -399,6 +399,13 @@ fn package_contract(root: &Path) -> Result<(), String> {
         "node_modules/vscode-languageserver-protocol/lib/common/api.js",
         "l10n/bundle.l10n.json",
         "l10n/bundle.l10n.zh-cn.json",
+        "media/fonts/preview.css",
+        "media/fonts/NOTICE.txt",
+        "media/fonts/latin-regular.otf",
+        "media/fonts/latin-bold.otf",
+        "media/fonts/chinese-body.ttf",
+        "media/fonts/chinese-heading.ttf",
+        "media/fonts/chinese-map.ttf",
     ] {
         if !files.contains(file) {
             return Err(format!("VSIX runtime asset omitted: {file}"));

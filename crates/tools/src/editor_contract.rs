@@ -161,6 +161,7 @@ pub fn data() -> serde_json::Value {
     "paradoxcode.preview.refreshMode",
     "paradoxcode.preview.showExternalPrerequisites",
     "paradoxcode.preview.showDiagnostics",
+    "paradoxcode.preview.fontFamilies",
     "paradoxcode.preview.gameFonts",
     "paradoxcode.preview.chineseFontMod",
     "paradoxcode.hover.texturePreview",

@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Event and mission previews now share typography settings. Set
+  `paradoxcode.preview.fontFamilies` to choose fonts or enable `paradoxcode.preview.gameFonts`
+  to use EU4 bitmap fonts.
+
 ## [0.6.2] - 2026-12-04
 
 ### Changed

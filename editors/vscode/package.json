@@ -1077,9 +1077,20 @@
           "default": true,
           "markdownDescription": "%configuration.preview.showDiagnostics.description%"
         },
+        "paradoxcode.preview.fontFamilies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "Preview Latin",
+            "Preview Chinese"
+          ],
+          "markdownDescription": "%configuration.preview.fontFamilies.description%"
+        },
         "paradoxcode.preview.gameFonts": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "markdownDescription": "%configuration.preview.gameFonts.description%"
         },
         "paradoxcode.preview.chineseFontMod": {

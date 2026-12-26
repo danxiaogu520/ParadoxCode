@@ -1,0 +1,19 @@
+The fonts in this directory are third-party assets excluded from ParadoxCode's
+MIT license. No redistribution rights are granted by this notice.
+
+latin-regular.otf
+Copyright © 2000, 2001 Adobe Systems Incorporated. All Rights Reserved.
+U.S. Patent Des. 318,290 and 327,903.
+
+latin-bold.otf
+© 1989, 1992, 1994, 1996, 1998, 1999, 2000, 2001 Adobe Systems Incorporated.
+All rights reserved.
+
+chinese-body.ttf
+Copyright(c) Beijing Founder Electronics Co.,Ltd.2017
+
+chinese-heading.ttf
+Copyright(c) Founder Corporation.2006
+
+chinese-map.ttf
+Copyright(c) Beijing Founder Electronics Co.,Ltd.2014

@@ -14,6 +14,7 @@ import {
 } from './gameAssets';
 import { EVENT_DESC_COLORS, isPreviewLocation, parseHoverCardResponse, parseLocFormat, type HoverCardWire } from './hoverCards';
 import { MissionPreviewPanel } from './previewPanel';
+import { previewFontFamily, useGameFonts } from './previewFonts';
 import { openTextDocumentForNavigation } from './transparentLoc';
 
 export interface PreviewTarget {
@@ -80,11 +81,12 @@ const DESC_CANVAS_WIDTH = 512;
 const OPTION_CANVAS_WIDTH = 531;
 const OPTION_MIN_HEIGHT = 31;
 
-async function eventPage(card: HoverCardWire, generation: number, uri: string) {
+async function eventPage(card: HoverCardWire, generation: number, uri: string, webview: vscode.Webview, fontRoot: vscode.Uri) {
     const event = card.event!;
     const store = MissionPreviewPanel.store();
     const assets = card.cardAssets ?? {};
-    const gameFontsEnabled = vscode.workspace.getConfiguration?.('paradoxcode')?.get<boolean>('preview.gameFonts', true) ?? true;
+    const config = vscode.workspace.getConfiguration('paradoxcode');
+    const gameFontsEnabled = useGameFonts(config);
     const title = parseLocFormat(event.title?.value || event.titleKey || event.id);
     const desc = parseLocFormat(event.desc?.value || event.descKey || '', EVENT_DESC_COLORS);
     const options = event.options.map(option => parseLocFormat(option.name?.value || option.nameKey));
@@ -288,23 +290,26 @@ async function eventPage(card: HoverCardWire, generation: number, uri: string) {
     const nonce = randomUUID();
     const bitmapScript = bitmapData
         ? `${loadEventPreviewScript()}\nwindow.EventBitmapPreview.renderEventBitmapPreview(${safeInlineJson(bitmapData)},restoreScroll);`
-        : 'restoreScroll();';
+        : 'document.fonts.ready.then(restoreScroll);';
+    const fontStyle = webview.asWebviewUri(vscode.Uri.joinPath(fontRoot, 'preview.css'));
     const html = `<!doctype html><html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline' ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}'">
+<link rel="stylesheet" href="${escapeHtml(fontStyle.toString())}">
 <style>
-body{font-family:var(--vscode-font-family,sans-serif);max-width:564px;margin:1em auto;padding:0 1em}
+body{font-family:${previewFontFamily(config)};max-width:564px;margin:1em auto;padding:0 1em}
 .event-content{position:relative;isolation:isolate;display:flow-root}
 .event-chrome{position:absolute;z-index:-1;inset:0;display:flex;flex-direction:column;pointer-events:none}
 .chrome-top{flex:none}
 .chrome-middle{flex:1}
 .event-header{box-sizing:border-box;text-align:center;padding:8px 0 0}
 .event-header.textured{padding:6.915% 0 1.773%;aspect-ratio:564/223;color:#fff;text-shadow:1px 1px #000}
-h2{margin:0 auto;width:92.199%;line-height:1.15;font-size:clamp(18px,5vw,29px)}
+h2{margin:0 auto;width:92.199%;line-height:1.15;font-weight:400;font-size:clamp(18px,5vw,29px)}
 .picture{display:block;width:90.78%;max-width:512px;height:auto;margin:1.773% auto 0}
-.event-desc{width:90.78%;margin:1.241% auto 2.482%;font-size:16px;line-height:1.35}
+.event-desc,.event-option{font-size:16px;font-weight:700;line-height:1.35}
+.event-desc{width:90.78%;margin:1.241% auto 2.482%}
 .event-desc.textured{color:#000}
 .event-options{width:96.986%;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:1px}
-.event-option{box-sizing:border-box;min-width:0;padding:4px 8px;text-align:center;min-height:23px;line-height:1.35}
+.event-option{box-sizing:border-box;min-width:0;padding:4px 8px;text-align:center;min-height:23px}
 .event-option.textured{color:#fff;text-shadow:1px 1px #000}
 .event-option.on-parchment{color:#000}
 .event-option:has(.bm-ready){padding:0 1.463%;min-height:0}
@@ -315,7 +320,7 @@ h2,.event-desc,.event-option{white-space:pre-wrap;overflow-wrap:anywhere}
 .bm-ready>.bm-canvas-host{display:block}
 .bm-ready>.bm-fallback{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .bm-canvas{display:block;width:100%;max-width:100%;height:auto}
-button{display:block;width:100%;color:inherit;font:inherit;white-space:inherit;overflow-wrap:inherit;text-align:inherit;
+button{display:block;width:100%;color:inherit;font:inherit;text-shadow:inherit;white-space:inherit;overflow-wrap:inherit;text-align:inherit;
     background:none;border:0;padding:0;cursor:pointer}
 button:hover{text-decoration:underline}
 button:hover .bm-ready{outline:1px dashed currentColor;outline-offset:2px}
@@ -364,14 +369,18 @@ export class EventPreviewPanel {
     private dirty = false;
     private listeners: vscode.Disposable[] = [];
 
-    constructor(private readonly client: () => LanguageClient | undefined) {}
+    private readonly fontRoot: vscode.Uri;
+
+    constructor(private readonly client: () => LanguageClient | undefined, extensionUri: vscode.Uri) {
+        this.fontRoot = vscode.Uri.joinPath(extensionUri, 'media', 'fonts');
+    }
 
     async show(target: PreviewTarget): Promise<void> {
         this.invalidate();
         this.target = target;
         if (!this.panel) {
             const panel = vscode.window.createWebviewPanel('paradoxcode.eventPreview', target.id,
-                { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, { enableScripts: true, localResourceRoots: [] });
+                { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, { enableScripts: true, localResourceRoots: [this.fontRoot] });
             this.panel = panel;
             panel.onDidDispose(() => this.clear());
             this.listeners.push(panel.onDidChangeViewState(() => {
@@ -434,7 +443,7 @@ export class EventPreviewPanel {
             if (request.token.isCancellationRequested) return;
             const card = parseHoverCardResponse(result)?.card;
             if (card?.kind !== 'event' || !card.event) throw new Error(vscode.l10n.t('Event {0} could not be found unambiguously in its source file.', target.id));
-            const page = await eventPage(card, generation, target.location.uri);
+            const page = await eventPage(card, generation, target.location.uri, panel.webview, this.fontRoot);
             if (generation !== this.generation) return;
             this.locations = page.locations;
             panel.webview.html = page.html;
