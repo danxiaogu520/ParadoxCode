@@ -4,6 +4,7 @@
   "description": "%extension.description%",
   "version": "0.6.2",
   "publisher": "paradoxcode",
+  "icon": "media/paradoxcode.png",
   "license": "MIT",
   "repository": {
     "type": "git",

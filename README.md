@@ -1,3 +1,5 @@
+<img src="editors/vscode/media/paradoxcode.png" width="96" height="96" alt="ParadoxCode logo">
+
 # ParadoxCode
 
 [English](README.md) | [简体中文](README.zh-CN.md)
