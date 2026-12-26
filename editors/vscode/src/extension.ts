@@ -56,6 +56,7 @@ const LOCALISATION_LANGUAGE_ID = 'localisation';
 const SERVER_SETTING_KEYS = [
     'serverPath',
     'modDirectory',
+    'modDescriptor',
     'vanillaIndexCache',
     'dependencies',
     'gameDirectory',
@@ -78,6 +79,7 @@ interface DependencySetting {
     id: string;
     path: string;
     index?: string;
+    descriptor?: string;
 }
 
 const DEPENDENCY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -248,6 +250,7 @@ function readInitializationOptions(): Record<string, unknown> {
     const options: Record<string, unknown> = {};
     for (const key of [
         'modDirectory',
+        'modDescriptor',
         'vanillaIndexCache',
         'dependencies',
         'gameDirectory',
@@ -346,6 +349,10 @@ function dependencySettings(): DependencySetting[] {
             throw new Error(vscode.l10n.t('paradoxcode.dependencies[{0}].index must be a string', index));
         }
         const entry: DependencySetting = { id, path: dependencyPath };
+        const descriptor = (value as { descriptor?: unknown }).descriptor;
+        if (typeof descriptor === 'string' && descriptor.trim()) {
+            entry.descriptor = descriptor.trim();
+        }
         if (typeof configuredIndex === 'string' && configuredIndex.trim()) {
             entry.index = configuredIndex.trim();
         }
@@ -996,6 +1003,7 @@ function createClient({ command, source }: ServerResolution): LanguageClient {
             { pattern: '**/common/graphicalculturetype.txt' },
             { pattern: '**/common/historial_lucky.txt' },
             { pattern: '**/common/technology.txt' },
+            { pattern: '**/descriptor.mod' },
             { pattern: '**/common/advisortypes/*.txt' },
             { pattern: '**/common/ages/*.txt' },
             { pattern: '**/common/ai_army/*.txt' },
@@ -1019,6 +1027,8 @@ function createClient({ command, source }: ServerResolution): LanguageClient {
             { pattern: '**/common/decrees/*.txt' },
             { pattern: '**/common/defender_of_faith/*.txt' },
             { pattern: '**/common/defines/*.txt' },
+            { pattern: '**/common/defines.lua' },
+            { pattern: '**/common/defines/*.lua' },
             { pattern: '**/common/diplomatic_actions/*.txt' },
             { pattern: '**/common/disasters/*.txt' },
             { pattern: '**/common/dynasty_colors/*.txt' },
@@ -1094,7 +1104,7 @@ function createClient({ command, source }: ServerResolution): LanguageClient {
             { pattern: '**/common/wargoal_types/*.txt' },
             { pattern: '**/customizable_localization/*.txt' },
             { pattern: '**/decisions/*.txt' },
-            { pattern: '**/events/*.txt' },
+            { pattern: '**/events/**/*.txt' },
             { pattern: '**/hints/*.txt' },
             { pattern: '**/history/advisors/*.txt' },
             { pattern: '**/history/countries/*.txt' },
@@ -1105,6 +1115,7 @@ function createClient({ command, source }: ServerResolution): LanguageClient {
             { pattern: '**/map/area.txt' },
             { pattern: '**/map/climate.txt' },
             { pattern: '**/map/continent.txt' },
+            { pattern: '**/map/default.map' },
             { pattern: '**/map/lakes/00_lakes.txt' },
             { pattern: '**/map/positions.txt' },
             { pattern: '**/map/provincegroup.txt' },
@@ -1117,25 +1128,24 @@ function createClient({ command, source }: ServerResolution): LanguageClient {
             { pattern: '**/map/superregion.txt' },
             { pattern: '**/map/terrain.txt' },
             { pattern: '**/map/trade_winds.txt' },
-            { pattern: '**/music/*.asset' },
+            { pattern: '**/music/**/*.asset' },
             { pattern: '**/music/*.txt' },
             { pattern: '**/missions/*.txt' },
+            { pattern: '**/sound/**/*.asset' },
             { pattern: '**/sound/*.txt' },
             { pattern: '**/sound/amb/*.txt' },
             { pattern: '**/sound/battle/*.txt' },
             { pattern: '**/sound/battle/naval/*.txt' },
             { pattern: '**/tutorial/*.txt' },
+            { pattern: '**/gfx/**/*.asset' },
             { pattern: '**/gfx/*.txt' },
             { pattern: '**/gfx/combat_result/*.txt' },
             { pattern: '**/gfx/sprite_packs/*.txt' },
             { pattern: '**/gfx/sprite_packs_order/*.txt' },
             { pattern: '**/interface/*.txt' },
-            { pattern: '**/interface/*.gui' },
-            { pattern: '**/interface/*.gfx' },
-            { pattern: '**/interface/assets/*.gfx' },
+            { pattern: '**/interface/**/*.gui' },
+            { pattern: '**/interface/**/*.gfx' },
             { pattern: '**/interface/government_mechanics/*.txt' },
-            { pattern: '**/interface/government_mechanics/*.gui' },
-            { pattern: '**/interface/government_mechanics/*.gfx' },
             { pattern: '**/interface/state_view/*.txt' },
             { pattern: '**/localisation/**/*' },
         ],

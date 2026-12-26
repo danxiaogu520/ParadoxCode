@@ -12,7 +12,7 @@
           "value": "'yes'"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "modifier_base_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },

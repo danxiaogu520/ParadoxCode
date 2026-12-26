@@ -19,10 +19,7 @@ impl BindingInputs {
     pub fn concrete(values: &BTreeMap<String, String>) -> Self {
         Self {
             values: values.clone(),
-            present: values
-                .keys()
-                .map(|name| name.to_ascii_lowercase())
-                .collect(),
+            present: values.keys().cloned().collect(),
         }
     }
 }
@@ -56,6 +53,8 @@ pub struct ParameterSite {
     pub origin: (String, String),
     /// Scalar matcher, key or Template consumption.
     pub domain: Domain,
+    /// Severity of the consuming field when this argument fails validation.
+    pub severity: rules::source::Severity,
     /// Definition-side token with forwarded substitutions.
     pub token: TemplateToken,
     /// Scope registers at the usage site.
@@ -163,13 +162,8 @@ fn parameter_sites_with<E>(
 ) -> Result<Analysis<Vec<ParameterSite>>, E> {
     let environment = bindings
         .iter()
-        .filter(|(key, _)| !key.eq_ignore_ascii_case(parameter))
-        .map(|(key, value)| {
-            (
-                key.to_ascii_lowercase(),
-                vec![TemplateFragment::Literal(value.clone())],
-            )
-        })
+        .filter(|(key, _)| key.as_str() != parameter)
+        .map(|(key, value)| (key.clone(), vec![TemplateFragment::Literal(value.clone())]))
         .collect();
     let mut interpreter = Interpreter {
         ir,
@@ -190,12 +184,9 @@ fn parameter_sites_with<E>(
         kind,
         name,
         &environment,
-        &present.cloned().unwrap_or_else(|| {
-            bindings
-                .keys()
-                .map(|key| key.to_ascii_lowercase())
-                .collect()
-        }),
+        &present
+            .cloned()
+            .unwrap_or_else(|| bindings.keys().cloned().collect()),
         state,
     )?;
     if bindings.values().any(|value| value.contains('$')) {
@@ -289,12 +280,7 @@ pub fn missing_parameters_with_inputs<E>(
     let bindings = &inputs.values;
     let env = bindings
         .iter()
-        .map(|(key, value)| {
-            (
-                key.to_ascii_lowercase(),
-                vec![TemplateFragment::Literal(value.clone())],
-            )
-        })
+        .map(|(key, value)| (key.clone(), vec![TemplateFragment::Literal(value.clone())]))
         .collect();
     let mut interpreter = Interpreter {
         ir,
@@ -441,11 +427,11 @@ fn required_parameters_uncached<E>(
                     break;
                 }
                 remaining -= 1;
-                if reads.contains(&name.to_ascii_lowercase())
+                if reads.contains(name.as_ref())
                     && !inputs
                         .present
                         .iter()
-                        .any(|supplied| supplied.eq_ignore_ascii_case(name))
+                        .any(|supplied| supplied.as_str() == name.as_ref())
                 {
                     unconditional.insert(name.to_string());
                 }
@@ -458,14 +444,8 @@ fn required_parameters_uncached<E>(
     }
     let mut names = BTreeMap::new();
     for name in unconditional.iter().chain(active.value.iter()) {
-        if !inputs
-            .present
-            .iter()
-            .any(|supplied| supplied.eq_ignore_ascii_case(name))
-        {
-            names
-                .entry(name.to_ascii_lowercase())
-                .or_insert_with(|| name.clone());
+        if !inputs.present.iter().any(|supplied| supplied == name) {
+            names.entry(name.clone()).or_insert_with(|| name.clone());
         }
     }
     Ok(Analysis {
@@ -783,17 +763,13 @@ impl<E> Interpreter<'_, E> {
                             .limits
                             .insert(AnalysisLimit::StructuralRecovery);
                     }
-                    TemplateInstruction::Consume(token) => {
-                        self.required_token(token, env, active)?
-                    }
+                    TemplateInstruction::Consume(_) => {}
                     TemplateInstruction::When {
                         name,
                         negated,
                         block,
                     } => {
-                        if self.all_branches
-                            || active.contains(&name.to_ascii_lowercase()) != *negated
-                        {
+                        if self.all_branches || active.contains(name.as_ref()) != *negated {
                             pending.push(*block);
                         }
                     }
@@ -818,6 +794,9 @@ impl<E> Interpreter<'_, E> {
         env: &Environment,
         active: &BTreeSet<String>,
     ) -> Result<(), E> {
+        if token.quoted || token.fragments.len() != 1 {
+            return Ok(());
+        }
         for part in &token.fragments {
             (self.checkpoint)()?;
             if self.budget == 0 {
@@ -828,7 +807,7 @@ impl<E> Interpreter<'_, E> {
             let TemplateFragment::Parameter { name, range } = part else {
                 continue;
             };
-            if active.contains(&name.to_ascii_lowercase()) {
+            if active.contains(name.as_ref()) {
                 continue;
             }
             let substituted = substitute(
@@ -854,6 +833,7 @@ impl<E> Interpreter<'_, E> {
     fn add(
         &mut self,
         domain: Domain,
+        severity: rules::source::Severity,
         token: TemplateToken,
         state: &ScopeState,
         query_context: &crate::query::OwnedQueryContext,
@@ -861,8 +841,8 @@ impl<E> Interpreter<'_, E> {
         if matches!(domain, Domain::Unresolved) {
             self.coverage.residuals.insert(ResidualReason::Binding);
         }
-        if token.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{name,..} if name.eq_ignore_ascii_case(self.parameter))) {
-            self.sites.push(ParameterSite{origin:self.origin.clone(),domain,token,state:state.clone(),query_context:query_context.clone()});
+        if token.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{name,..} if name.as_ref() == self.parameter)) {
+            self.sites.push(ParameterSite{origin:self.origin.clone(),domain,severity,token,state:state.clone(),query_context:query_context.clone()});
         }
     }
 
@@ -892,7 +872,7 @@ impl<E> Interpreter<'_, E> {
                 negated,
                 block,
             } => {
-                if self.all_branches || active.contains(&name.to_ascii_lowercase()) != *negated {
+                if self.all_branches || active.contains(name.as_ref()) != *negated {
                     work.push(Task::Walk {
                         schema,
                         program: program.clone(),
@@ -914,6 +894,7 @@ impl<E> Interpreter<'_, E> {
                 };
                 self.add(
                     domain,
+                    rules::source::Severity::Error,
                     substitute(token, env),
                     &state,
                     query_context.as_ref(),
@@ -944,7 +925,13 @@ impl<E> Interpreter<'_, E> {
                             Domain::Key { schema, shape }
                         }
                     };
-                    self.add(domain, token, &state, query_context.as_ref());
+                    self.add(
+                        domain,
+                        rules::source::Severity::Error,
+                        token,
+                        &state,
+                        query_context.as_ref(),
+                    );
                     return Ok(());
                 };
                 let mut fields = crate::checking::field_candidates_with_context(
@@ -1021,7 +1008,13 @@ impl<E> Interpreter<'_, E> {
                                 self.facts,
                                 query_context.as_ref(),
                             );
-                            self.add(domain, token.clone(), &state, query_context.as_ref());
+                            self.add(
+                                domain,
+                                ir.field(fields[0]).severity,
+                                token,
+                                &state,
+                                query_context.as_ref(),
+                            );
                         }
                     }
                     TemplateOperand::Block(block) => {
@@ -1150,7 +1143,7 @@ fn active_program_context(
                 TemplateInstruction::Dispatch(property) => {
                     let key_token = substitute(&property.key, env);
                     let Some(key) = literal(&key_token) else {
-                        if !key_token.fragments.iter().any(|fragment| matches!(fragment, TemplateFragment::Parameter {name,..} if name.eq_ignore_ascii_case(parameter))) {
+                        if !key_token.fragments.iter().any(|fragment| matches!(fragment, TemplateFragment::Parameter {name,..} if name.as_ref() == parameter)) {
                             context.unknown_key = true;
                         }
                         continue;
@@ -1169,9 +1162,7 @@ fn active_program_context(
                     name,
                     negated,
                     block,
-                } if active.contains(&name.to_ascii_lowercase()) != *negated => {
-                    pending.push(*block)
-                }
+                } if active.contains(name.as_ref()) != *negated => pending.push(*block),
                 TemplateInstruction::Consume(_) | TemplateInstruction::Recover(_) => {
                     context.unknown_key = true
                 }
@@ -1253,24 +1244,23 @@ fn forward_program(
                 name,
                 negated,
                 block,
-            } if active.contains(&name.to_ascii_lowercase()) != *negated => {
-                pending.push((*block, 0))
-            }
+            } if active.contains(name.as_ref()) != *negated => pending.push((*block, 0)),
             TemplateInstruction::Dispatch(property) => {
                 if let Some(key) = literal(&substitute(&property.key, env))
                     && let TemplateOperand::Scalar(value) = &property.value
                 {
+                    if out.contains_key(&key) {
+                        continue;
+                    }
                     let token = substitute(value, env);
                     let present = value.fragments.iter().all(|fragment| match fragment {
                         TemplateFragment::Literal(_) => true,
-                        TemplateFragment::Parameter { name, .. } => {
-                            active.contains(&name.to_ascii_lowercase())
-                        }
+                        TemplateFragment::Parameter { name, .. } => active.contains(name.as_ref()),
                     });
                     if present {
-                        child_active.insert(key.to_ascii_lowercase());
+                        child_active.insert(key.clone());
                     }
-                    out.insert(key.to_ascii_lowercase(), token.fragments);
+                    out.insert(key, token.fragments);
                 }
             }
             _ => {}
@@ -1285,7 +1275,7 @@ fn substitute(token: &TemplateToken, env: &Environment) -> TemplateToken {
         .iter()
         .flat_map(|fragment| match fragment {
             TemplateFragment::Parameter { name, .. } => env
-                .get(&name.to_ascii_lowercase())
+                .get(name.as_ref())
                 .cloned()
                 .unwrap_or_else(|| vec![fragment.clone()]),
             TemplateFragment::Literal(_) => vec![fragment.clone()],
@@ -1514,8 +1504,8 @@ mod tests {
         let (ir, facts, template) = query_fixture(false);
         for (selector, invalid) in [("flag", false), ("count", true)] {
             let bindings = BTreeMap::from([
-                ("select".into(), selector.into()),
-                ("n".into(), "yes".into()),
+                ("SELECT".into(), selector.into()),
+                ("N".into(), "yes".into()),
             ]);
             let instance = crate::template_instance::instantiate::<std::convert::Infallible>(
                 &ir,
@@ -1523,10 +1513,7 @@ mod tests {
                 template.clone(),
                 &bindings,
                 &bindings,
-                &bindings
-                    .keys()
-                    .map(|key| key.to_ascii_lowercase())
-                    .collect(),
+                &bindings.keys().cloned().collect(),
                 ir.schema_by_name("select").unwrap(),
                 ScopeState::initial(crate::ScopeValue::Unknown),
                 &[],
@@ -1660,7 +1647,7 @@ mod tests {
             "scripted_effect",
             "optional",
             &BindingInputs {
-                present: BTreeSet::from(["n".into()]),
+                present: BTreeSet::from(["N".into()]),
                 ..Default::default()
             },
             ScopeState::initial(crate::ScopeValue::Unknown),

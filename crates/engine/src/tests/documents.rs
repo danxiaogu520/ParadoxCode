@@ -1021,7 +1021,19 @@ fn roots_overlay_and_shards_preserve_shadowed_semantic_definitions() {
     host.refresh_source_roots().expect("scan roots");
     let snapshot = host.snapshot();
     let event_definitions = snapshot.index().definitions("event", "foo.1");
-    assert_eq!(event_definitions.len(), 3);
+    assert_eq!(event_definitions.len(), 1);
+    // Only the winning physical file participates in registration. Keep all
+    // shards for source inspection and revealing lower layers on removal.
+    assert_eq!(
+        snapshot
+            .index()
+            .shards
+            .values()
+            .flat_map(|s| &s.definitions)
+            .filter(|d| d.kind.as_ref() == "event" && d.name.as_ref() == "foo.1")
+            .count(),
+        3
+    );
     assert_eq!(
         snapshot
             .index()
@@ -1065,8 +1077,9 @@ fn roots_overlay_and_shards_preserve_shadowed_semantic_definitions() {
             .iter()
             .filter(|candidate| candidate.active)
             .count(),
-        3
+        1
     );
+    assert_eq!(snapshot.resolve(&logical).len(), 3);
     host.open_document(
         DocumentId::new("file:///current/foo.txt"),
         1,

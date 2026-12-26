@@ -140,7 +140,12 @@ pub(crate) fn run_dependency_cache_load(
             Some(&rules),
             preferred_localisation_languages,
         ) {
-            Ok(loaded) => loaded,
+            Ok(mut loaded) => {
+                loaded
+                    .configure_dependency(&config.root)
+                    .map_err(|err| err.to_string())?;
+                loaded
+            }
             Err(error) => {
                 if let Some(log) = log {
                     log(&format!(

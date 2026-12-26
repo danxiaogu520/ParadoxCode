@@ -27,6 +27,13 @@ The ordered `paradoxcode.dependencies` array may select live source roots or per
 When an explicitly selected dependency index becomes stale, rebuild it or remove its `index`
 field to resume live scanning. Unsaved editor buffers participate in analysis.
 
+The server reads `descriptor.mod` inside a Mod by default. Set
+`paradoxcode.modDescriptor` to select another launcher `.mod` file. A dependency
+can set its own `descriptor` alongside `id` and `path`. A `replace_path` entry
+hides lower-priority files under that directory. An override at the same
+relative path replaces the entire lower file, including symbols that the
+new file omits.
+
 Vanilla discovery and indexing are guided by the walkthrough. The `paradoxcode.vanilla.*` settings
 control whether local Vanilla data is discovered or an existing cache is required. Configured
 exclusions prune generated files before indexing. Use the reference for exact properties and defaults.
@@ -37,6 +44,8 @@ in new workspaces and reuses its list until you refresh it or restart the server
 ## Diagnostics and language features
 
 The [diagnostic guide](../../crates/ide/DIAGNOSTICS.md) explains stable codes and remedies.
+`paradoxcode.diagnosticIgnoreCodes` hides selected codes in the Problems view.
+For example, `["EmptyBlock"]` hides empty-block notices in this editor.
 Diagnostic ignore codes and severity overrides are extension settings; unknown codes are rejected.
 The workspace-wide diagnostics setting controls publication for closed files, while validation
 commands can still compute a complete workspace summary.

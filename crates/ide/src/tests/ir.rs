@@ -97,13 +97,13 @@ fn ir_template_key_completion_checks_the_selected_body_scope() {
     let position = source.find("TARGET = cap").unwrap() as u32 + 12;
     let items = complete(&host.snapshot(), &id, position).items;
     assert!(
-        items.iter().any(|item| item.label == "capital"),
+        items.iter().any(|item| item.label == "capital_scope"),
         "{items:?}"
     );
     assert!(
-        !items
-            .iter()
-            .any(|item| item.label == "capital.owner" || item.label == "capital.controller"),
+        !items.iter().any(|item| item.label == "capital"
+            || item.label == "capital_scope.owner"
+            || item.label == "capital_scope.controller"),
         "country-target branches reject province effects: {items:?}"
     );
 }
@@ -1488,7 +1488,7 @@ fn ir_parameterised_symbol_patterns_follow_overlay_edits_and_closes() {
 #[test]
 fn ir_scope_values_enforce_link_origins() {
     let mut host = host();
-    let source = "country_event = { id = phase5.origins trigger = { same_continent = owner capital_scope = { same_continent = capital_scope same_continent = owner } same_continent = capital_scope } }";
+    let source = "country_event = { id = phase5.origins trigger = { same_continent = owner capital_scope = { same_continent = capital_scope same_continent = owner } same_continent = CAPITAL same_continent = capital_scope } }";
     let id = open(&mut host, "events/origins.txt", source);
     let items = diagnostics(&host.snapshot(), &id);
     let invalid = items
@@ -1496,7 +1496,12 @@ fn ir_scope_values_enforce_link_origins() {
         .filter(|item| item.code == DiagnosticCode::WrongScope)
         .map(|item| &source[item.range.start() as usize..item.range.end() as usize])
         .collect::<Vec<_>>();
-    assert_eq!(invalid, ["owner", "capital_scope"], "{items:#?}");
+    // The scalar reader accepts CAPITAL. The capital_scope block link is not an operand.
+    assert_eq!(
+        invalid,
+        ["owner", "capital_scope", "capital_scope"],
+        "{items:#?}"
+    );
     assert!(
         items
             .iter()
@@ -1661,12 +1666,11 @@ fn ir_trade_node_entries_push_province_and_references_still_navigate() {
     let node = open(
         &mut host,
         "common/tradenodes/scope-merge.txt",
-        "phase5_node = { location = 1 members = { 1 } }",
+        "phase5_node = { location = 1 members = { 1 } end = no inland = no ai_will_propagate_through_trade = no }",
     );
     let body = "add_base_tax = 1 owner = { add_prestige = 1 } every_trade_node_member_country = { limit = { always = yes } add_prestige = 1 }";
     let iterators = [
         "every_active_trade_node",
-        "every_trade_node",
         "random_active_trade_node",
         "random_trade_node",
         "home_trade_node_effect_scope",
@@ -1680,7 +1684,7 @@ fn ir_trade_node_entries_push_province_and_references_still_navigate() {
         "home_trade_node_effect_scope = {",
     );
     let source = format!(
-        "country_event = {{ id = phase5.node_entries immediate = {{ {effects} phase5_node = {{ {body} }} }} option = {{ name = phase5.node_entries }} }}"
+        "country_event = {{ id = phase5.node_entries immediate = {{ {effects} }} option = {{ name = phase5.node_entries }} }}"
     );
     let id = open(&mut host, "events/node-entries.txt", &source);
     let snapshot = host.snapshot();
@@ -1696,7 +1700,7 @@ fn ir_trade_node_entries_push_province_and_references_still_navigate() {
         "{items:#?}"
     );
     let hir = snapshot.document(&id).unwrap().hir().unwrap();
-    for key in iterators.into_iter().chain(["phase5_node"]) {
+    for key in iterators {
         let start = source.find(&format!("{key} = {{")).unwrap() as u32;
         let fact = hir
             .scope_facts()
@@ -1709,6 +1713,9 @@ fn ir_trade_node_entries_push_province_and_references_still_navigate() {
             "{key}: {fact:?}"
         );
     }
+    let source = "phase5_source = { location = 2 members = { 2 } outgoing = { name = phase5_node control = { 0 0 } } }";
+    let id = open(&mut host, "common/tradenodes/earlier.txt", source);
+    let snapshot = host.snapshot();
     let targets = definition(
         &snapshot,
         &id,
@@ -1716,11 +1723,17 @@ fn ir_trade_node_entries_push_province_and_references_still_navigate() {
     );
     assert_eq!(targets.len(), 1, "{targets:?}");
     assert_eq!(targets[0].document.as_ref(), Some(&node));
+    let hir = snapshot.document(&id).unwrap().hir().unwrap();
     assert!(hir.references().iter().any(
         |reference| reference.kind.as_ref() == "trade_node" && reference.name == "phase5_node"
     ));
+    assert!(
+        diagnostics(&snapshot, &node)
+            .iter()
+            .all(|d| d.code != DiagnosticCode::InvalidValue)
+    );
 
-    let source = "province_event = { id = phase5.node_values trigger = { trade_node = ROOT same_trade_node_as = ROOT } }";
+    let source = "province_event = { id = phase5.node_values trigger = { trade_node = { same_trade_node_as = PREV } same_trade_node_as = ROOT } }";
     let id = open(&mut host, "events/node-province-values.txt", source);
     assert!(
         diagnostics(&host.snapshot(), &id).iter().all(|d| !matches!(
@@ -1760,17 +1773,25 @@ fn ir_province_completion_includes_trade_node_commands_without_a_second_scope() 
                 "{scope}/{key}"
             );
         }
-        assert!(
-            !items
-                .iter()
-                .any(|item| item.label == "trade_node" && item.insert_text.contains('{')),
-            "removed concrete scope is not a scope block"
-        );
+        for (key, available) in [
+            ("trade_node", expected),
+            ("home_trade_node", !expected),
+            ("any_trade_node", true),
+            ("all_trade_node", true),
+        ] {
+            assert_eq!(
+                items
+                    .iter()
+                    .any(|item| item.label == key && item.insert_text.contains('{')),
+                available,
+                "{scope}/{key}"
+            );
+        }
     }
 }
 
 #[test]
-fn ir_repeated_government_custom_attributes_are_errors_and_values_stay_checked() {
+fn ir_repeated_government_custom_attributes_accumulate_and_values_stay_checked() {
     let mut host = host();
     let declaration = open(
         &mut host,
@@ -1784,7 +1805,7 @@ fn ir_repeated_government_custom_attributes_are_errors_and_values_stay_checked()
             .filter(|d| d.code == DiagnosticCode::Cardinality
                 && d.message.contains("custom_attributes"))
             .count(),
-        1,
+        0,
         "{items:#?}"
     );
     let invalid = open(
@@ -1800,7 +1821,7 @@ fn ir_repeated_government_custom_attributes_are_errors_and_values_stay_checked()
         "{items:#?}"
     );
     assert!(
-        items
+        !items
             .iter()
             .any(|d| d.code == DiagnosticCode::Cardinality
                 && d.message.contains("custom_attributes")),
@@ -2058,7 +2079,7 @@ fn ir_register_blocks_enter_the_selected_register_scope() {
 }
 
 #[test]
-fn ir_template_embedded_substitutions_require_bindings() {
+fn ir_template_missing_substitutions_validate_the_remaining_text() {
     let mut host = host();
     open(
         &mut host,
@@ -2078,21 +2099,17 @@ fn ir_template_embedded_substitutions_require_bindings() {
             item.code == DiagnosticCode::Cardinality && item.message.contains("optional")
         })
         .collect::<Vec<_>>();
-    assert_eq!(missing.len(), 3, "{items:#?}");
-    assert!(missing[0].message.contains("`composite`"), "{items:#?}");
+    assert!(missing.is_empty(), "{items:#?}");
+    let errors = items
+        .iter()
+        .filter(|item| item.code == DiagnosticCode::InvalidValue)
+        .collect::<Vec<_>>();
+    assert_eq!(errors.len(), 1, "{items:#?}");
     assert_eq!(
-        missing[0].range.start(),
-        source.find("composite").unwrap() as u32
+        errors[0].range.start(),
+        source.find("outer").unwrap() as u32
     );
-    for name in ["outer", "preview"] {
-        assert!(
-            missing
-                .iter()
-                .any(|d| d.message.contains(&format!("`{name}`"))
-                    && d.range.start() == source.find(name).unwrap() as u32),
-            "{items:#?}"
-        );
-    }
+    assert!(errors[0].message.contains("add_prestige"), "{items:#?}");
 }
 
 #[test]
@@ -2371,15 +2388,23 @@ fn ir_scope_union_completions_check_link_origins_and_register_targets() {
         (
             "events/province-union-completions.txt",
             "province_event = { id = phase5.province_union immediate = { add_core = } }",
-            vec!["FRA", "owner", "controller", "emperor", "FROM"],
+            vec![
+                "FRA",
+                "owner",
+                "controller",
+                "emperor",
+                "FROM",
+                "THIS",
+                "ROOT",
+            ],
             vec![
                 "100",
                 "capital",
                 "capital_scope",
                 "home_province",
                 "location",
-                "THIS",
-                "ROOT",
+                "PREV_PREV",
+                "FROMFROM",
             ],
         ),
         (
@@ -3355,7 +3380,7 @@ fn ir_scope_values_use_the_enclosing_register_state() {
         )),
         "{values:#?}"
     );
-    let source = "country_event = { id = phase4.2 immediate = { every_owned_province = { add_core = THIS } } }";
+    let source = "country_event = { id = phase4.2 immediate = { add_core = THIS } }";
     let id = open(&mut host, "events/invalid-scope-value.txt", source);
     assert!(
         diagnostics(&host.snapshot(), &id)
@@ -3965,4 +3990,29 @@ fn hidden_events_do_not_require_options_but_visible_events_do() {
             .iter()
             .any(|d| d.code == DiagnosticCode::InvalidValue)
     );
+}
+
+#[test]
+fn ir_trade_node_names_are_not_dynamic_command_keys_or_province_operands() {
+    let mut host = host();
+    open(
+        &mut host,
+        "common/tradenodes/node.txt",
+        "named_node = { location = 2 members = { 2 } }",
+    );
+    let source = "province_event = { id = 731 trigger = { named_node = { always = yes } same_trade_node_as = named_node } immediate = { named_node = { add_base_tax = 1 } } }";
+    let id = open(&mut host, "events/named-node.txt", source);
+    let snapshot = host.snapshot();
+    let ds = diagnostics(&snapshot, &id);
+    for (i, (offset, _)) in source.match_indices("named_node").enumerate() {
+        assert!(
+            ds.iter().any(|d| d.range.start() == offset as u32
+                && matches!(
+                    d.code,
+                    DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
+                )),
+            "{i} {ds:#?}"
+        );
+        assert!(definition(&snapshot, &id, offset as u32 + 1).is_empty());
+    }
 }

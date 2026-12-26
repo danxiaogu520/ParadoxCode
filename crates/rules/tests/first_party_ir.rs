@@ -182,36 +182,85 @@ fn inherited_modifiers_and_numeric_trigger_domains_validate_values() {
     }
 
     for name in [
-        "effect__export_to_variable",
-        "trigger__variable_arithmetic_trigger__export_to_variable",
-        "new_diplomatic_action_body__ai_acceptance__add_entry__export_to_variable",
+        "effect",
+        "trigger__variable_arithmetic_trigger",
+        "new_diplomatic_action_body__ai_acceptance__add_entry",
     ] {
-        let field = exact(ir, schema(ir, name), "value", Shape::Scalar);
+        let parent = schema(ir, name);
+        let call = exact(ir, parent, "export_to_variable", Shape::Block);
+        let target = ir.child(call, parent).unwrap();
+        assert_eq!(target, schema(ir, "effect__export_to_variable"));
+        let field = exact(ir, target, "value", Shape::Scalar);
         let rules::ir::FieldValue::Scalar(value) = ir.field(field).value else {
             panic!("scalar export value")
         };
         for accepted in [
+            "num_of_total_ports",
+            "ADM",
+            "war_exhaustion",
+            "0123",
+            "1.",
+            "-0.125",
             "trigger_value:num_of_revolutionary_guard",
             "trigger_value:always",
+            "trigger_value:advisor_exists",
+            "trigger_value:is_advisor_employed",
+            "trigger_value:capital",
+            "trigger_value:trust",
+            "trigger_value:has_rival",
+            "trigger_value:antagonize",
+            "trigger_value:mercenary_percentage",
+            "modifier:immortal",
+            "modifier:reduced_native_attacks",
+            "trigger_value:is_core",
+            "adm_tech",
         ] {
             assert!(
                 ir.scalar_matches(value, accepted, &NoSymbolFacts),
                 "{name}: {accepted}"
             );
         }
-        assert!(!ir.scalar_matches(value, "trigger_value:primary_culture", &NoSymbolFacts));
+        for invalid in [
+            "num_of_loans",
+            "adm",
+            "Adm",
+            "WAR_EXHAUSTION",
+            "variable:reserve",
+            ".4",
+            "+2",
+            "--1",
+            "2.4.1",
+            "1e2",
+            "NaN",
+            "2147483.648",
+            "trigger_value:primary_culture",
+        ] {
+            assert!(
+                !ir.scalar_matches(value, invalid, &NoSymbolFacts),
+                "{name}: {invalid}"
+            );
+        }
         for excluded in [
-            "advisor_exists",
-            "is_advisor_employed",
+            "has_heir",
+            "exists",
+            "reform_level",
+            "has_opinion_diff",
+            "has_active_fervor",
+            "has_estate",
+            "is_religion_grant_colonial_claim",
+            "is_incident_active",
+            "has_reform_on_level",
+            "empire_of_china_has_active_decree",
+            "adm_tech",
             "highest_supply_limit_in_area",
             "was_never_end_game_tag_trigger",
         ] {
             assert!(
                 !ir.scalar_matches(value, &format!("trigger_value:{excluded}"), &NoSymbolFacts),
-                "{name}: {excluded} needs declared capability or a workspace scripted definition"
+                "{name}: {excluded} cannot be exported as a trigger value"
             );
         }
-        assert!(ir.scalar_matches(
+        assert!(!ir.scalar_matches(
             value,
             "trigger_value:test_scripted_trigger",
             &ModifierFacts(ir)
@@ -274,7 +323,7 @@ fn government_power_commands_accept_fractional_values() {
     }
 }
 
-fn modifier_key_queries_preserve_all_dynamic_families_and_scopes() {
+fn modifier_key_queries_select_the_set_independently_of_the_modifier_name() {
     let ir = ir();
     let facts = ModifierFacts(ir);
     let domain = |name| {
@@ -287,9 +336,13 @@ fn modifier_key_queries_preserve_all_dynamic_families_and_scopes() {
     let global = domain("trigger__has_global_modifier_value");
     let local = domain("trigger__has_local_modifier_value");
     assert!(ir.scalar_matches(global, "global_tax_modifier", &facts));
-    assert!(!ir.scalar_matches(global, "local_tax_modifier", &facts));
+    assert!(ir.scalar_matches(global, "local_tax_modifier", &facts));
     assert!(ir.scalar_matches(local, "local_tax_modifier", &facts));
-    assert!(!ir.scalar_matches(local, "global_tax_modifier", &facts));
+    assert!(ir.scalar_matches(local, "global_tax_modifier", &facts));
+    for query in [global, local] {
+        assert!(!ir.scalar_matches(query, "LOCAL_TAX_MODIFIER", &facts));
+        assert!(!ir.scalar_matches(query, "missing_modifier", &facts));
+    }
     for name in [
         "monthly_test_power",
         "test_influence_modifier",
@@ -300,7 +353,7 @@ fn modifier_key_queries_preserve_all_dynamic_families_and_scopes() {
         "test_estate_modifier",
     ] {
         assert!(ir.scalar_matches(global, name, &facts), "{name}");
-        assert!(!ir.scalar_matches(local, name, &facts), "{name}");
+        assert!(ir.scalar_matches(local, name, &facts), "{name}");
         assert!(
             !ir.scalar_matches(global, name, &NoSymbolFacts),
             "missing definition: {name}"
@@ -334,12 +387,22 @@ fn typed_target_fields_validate_the_value_scope() {
         );
     }
 
-    let owns = exact(ir, schema(ir, "trigger"), "owns", Shape::Scalar);
-    let FieldValue::Scalar(matcher) = ir.field(owns).value else {
-        panic!("expected a scalar province target for owns");
-    };
-    assert!(ir.scalar_matches(matcher, "capital_scope", &NoSymbolFacts));
-    assert!(!ir.scalar_matches(matcher, "owner", &NoSymbolFacts));
+    for name in [
+        "owns",
+        "owns_or_subject_of",
+        "owns_or_vassal_of",
+        "owns_or_non_sovereign_subject_of",
+    ] {
+        let owns = exact(ir, schema(ir, "trigger"), name, Shape::Scalar);
+        let FieldValue::Scalar(matcher) = ir.field(owns).value else {
+            panic!("expected a province ID for {name}");
+        };
+        assert!(!ir.scalar_matches(matcher, "capital_scope", &NoSymbolFacts));
+        assert!(!ir.scalar_matches(matcher, "owner", &NoSymbolFacts));
+        assert!(
+            matches!(ir.matcher(matcher), rules::ir::Matcher::Ref(rules::ir::RefTarget::Type {type_id,..}) if ir.strings().resolve(ir.type_info(*type_id).name) == "province_id")
+        );
+    }
 }
 
 // One corpus load per test process; each helper keeps its behavior assertions.
@@ -349,6 +412,172 @@ fn first_party_behavior_contracts() {
     nested_definitions_use_their_actual_body_and_name_source();
     inherited_modifiers_and_numeric_trigger_domains_validate_values();
     government_power_commands_accept_fractional_values();
-    modifier_key_queries_preserve_all_dynamic_families_and_scopes();
+    modifier_key_queries_select_the_set_independently_of_the_modifier_name();
     typed_target_fields_validate_the_value_scope();
+}
+
+#[test]
+fn eu4_builtin_shapes_and_exports() {
+    let ir = ir();
+    let trigger = schema(ir, "trigger");
+    let cap = ir.strings().lookup_folded("trigger_value_export").unwrap();
+    let exported = ir
+        .schema(trigger)
+        .exact
+        .values()
+        .filter(|ids| {
+            ids.iter()
+                .any(|id| ir.field(*id).capabilities.contains(&cap))
+        })
+        .count();
+    assert_eq!(exported, 572, "EU4 1.37.5 built-in trigger export types");
+
+    for (context, shape, names) in [
+        (
+            "trigger",
+            Shape::Block,
+            &[
+                "all_controlled_province",
+                "all_owned_or_non_tributary_subject_province",
+                "all_owned_or_subject_province",
+                "all_owned_province_cumulative",
+                "all_target_province",
+                "antagonize",
+                "any_controlled_province",
+                "any_owned_or_non_tributary_subject_province",
+                "any_owned_or_subject_province",
+                "any_state",
+                "any_target_province",
+                "befriend",
+                "hre_majority",
+                "protect",
+                "reverse_has_opinion_diff",
+                "rival",
+                "threat",
+                "trader_has_active_policy",
+                "vassalize",
+            ][..],
+        ),
+        (
+            "trigger",
+            Shape::Scalar,
+            &[
+                "ai_wants_raise_rajput",
+                "banner_percentage",
+                "border_friction_claim",
+                "can_create_marches",
+                "can_release",
+                "caravel_percentage",
+                "carolean_percentage",
+                "consort_dynasty",
+                "consort_has_dynasty_of_ruler",
+                "country_has_center_of_trade_of_level",
+                "dominant_religion_by_provinces",
+                "galleass_percentage",
+                "galleon_percentage",
+                "geobukseon_percentage",
+                "has_hostile_troops",
+                "has_not_spawned_rebels",
+                "has_owner_secondary_religion_group",
+                "has_professionalism_modifier",
+                "has_rival",
+                "has_saved_name",
+                "hussars_percentage",
+                "ironman_difficulty_check",
+                "is_admiral",
+                "leads_coalition",
+                "log",
+                "man_of_war_percentage",
+                "mercenary_percentage",
+                "musketeer_percentage",
+                "negative_balance_in_two_months",
+                "normal_regiment_percentage",
+                "num_of_trade_companies_in_region",
+                "qizilbash_percentage",
+                "rajput_percentage",
+                "samurai_percentage",
+                "statists_vs_monarchists",
+                "streltys_percentage",
+                "tercio_percentage",
+                "uses_religious_schools",
+                "voc_indiamen_percentage",
+            ][..],
+        ),
+        (
+            "effect",
+            Shape::Block,
+            &[
+                "any_coalition_member",
+                "direction_pointer",
+                "every_neighbor_sea_zone",
+                "every_owned_or_non_tributary_subject_province",
+                "every_owned_or_subject_province",
+                "every_target_province",
+                "province_highlight",
+                "random_in_area",
+                "random_in_region",
+                "random_owned_or_non_tributary_subject_province",
+                "random_owned_or_subject_province",
+                "random_target_province",
+                "rival_countries",
+                "set_hre_status",
+            ][..],
+        ),
+        (
+            "effect",
+            Shape::Scalar,
+            &[
+                "add_revolt_risk",
+                "change_consort_adm",
+                "change_consort_dip",
+                "change_consort_mil",
+                "convert_female_heir_to_admiral",
+                "convert_female_ruler_to_admiral",
+                "convert_heir_to_admiral",
+                "culture_group_union",
+                "lock_curia",
+                "release_all_cores",
+                "set_center_of_trade_level",
+                "set_random_development",
+                "upgrade_great_project",
+            ][..],
+        ),
+        (
+            "modifier",
+            Shape::Scalar,
+            &["immortal", "reduced_native_attacks"][..],
+        ),
+    ] {
+        for &name in names {
+            exact(ir, schema(ir, context), name, shape);
+            if context == "effect" {
+                exact(ir, schema(ir, "country_history_body"), name, shape);
+                exact(ir, schema(ir, "province_history_body"), name, shape);
+            }
+            if context == "modifier" {
+                exact(ir, schema(ir, "event_modifier_body"), name, shape);
+            }
+        }
+    }
+}
+
+#[test]
+fn modifier_labels_follow_the_registered_keys_including_nonstandard_spellings() {
+    let ir = ir();
+    for schema_name in ["modifier", "event_modifier_body"] {
+        let schema_id = schema(ir, schema_name);
+        for (name, label) in [
+            ("build_cost", "BUILD_COST"),
+            ("province_trade_power_value", "PROVINCE_TRADE_VALUE"),
+            ("capped_by_forcelimit", "MODIFIER_CAPED_BY_FORCELIMIT"),
+            ("land_morale", "LAND_MORALE"),
+            ("discipline", "MODIFIER_DISCIPLINE"),
+        ] {
+            let field = exact(ir, schema_id, name, Shape::Scalar);
+            assert_eq!(
+                ir.field_localisation_keys(field, true, name),
+                [(None, label.to_owned())]
+            );
+        }
+    }
 }

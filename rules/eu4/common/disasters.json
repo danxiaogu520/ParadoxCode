@@ -51,7 +51,7 @@
           "value": "'no'"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Modifier enabled for the country during the disaster.",
           "scope": {

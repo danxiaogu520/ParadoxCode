@@ -40,11 +40,11 @@ fn has_structural_reads(template: &hir::Template, snapshot: &AnalysisSnapshot) -
     let schema = ir
         .type_by_name(&template.kind)
         .and_then(|kind| hir::template::template_body(ir, kind));
-    template.program.blocks.iter().any(|block|block.iter().any(|node|match node {
+    template.source.contains("[[") || template.program.blocks.iter().any(|block|block.iter().any(|node|match node {
         TemplateInstruction::Recover(_)|TemplateInstruction::Consume(_)|TemplateInstruction::When{..}=>true,
         TemplateInstruction::Dispatch(property)=>{
             if matches!(property.value,TemplateOperand::Block(_)) || property.key.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{..}))
-                || matches!(&property.value,TemplateOperand::Scalar(token) if token.quoted && token.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{..}))) {return true;}
+                || matches!(&property.value,TemplateOperand::Scalar(token) if (token.quoted || token.fragments.len() > 1) && token.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{..}))) {return true;}
             let key=property.key.fragments.iter().map(|part|match part {TemplateFragment::Literal(text)=>Some(text.as_str()),_=>None}).collect::<Option<String>>();
             if schema.zip(key.as_ref()).is_some_and(|(schema,key)|hir::checking::field_candidates(ir,schema,key,rules::ir::Shape::Scalar,&WorkspaceFacts{snapshot}).is_empty() && !hir::checking::field_candidates(ir,schema,key,rules::ir::Shape::Block,&WorkspaceFacts{snapshot}).is_empty()) {return true;}
             schema.zip(key).is_some_and(|(schema,key)|hir::checking::field_candidates(ir,schema,&key,rules::ir::Shape::Scalar,&WorkspaceFacts{snapshot})
@@ -90,7 +90,7 @@ pub(crate) fn analyse_body(
     cancellation.checkpoint()?;
     let overrides = override_value
         .into_iter()
-        .map(|(name, value)| (name.to_ascii_lowercase(), value.to_owned()))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect();
     analyse_body_with_bindings(snapshot, source, invocation, &overrides, &[], cancellation)
 }
@@ -164,17 +164,11 @@ fn analyse_body_with_argument_edit(
     let mut bindings = BTreeMap::new();
     let mut raw = BTreeMap::new();
     let mut present = BTreeSet::new();
-    for argument in source
-        .properties_in_range(invocation.range)
-        .filter(|argument| {
-            argument.path.len() == invocation.path.len() + 1
-                && argument.path.starts_with(&invocation.path)
-                && invocation.range.start() <= argument.range.start()
-                && argument.range.end() <= invocation.range.end()
-        })
-    {
-        let name = argument.key.to_ascii_lowercase();
-        present.insert(name.clone());
+    for argument in call_arguments(source, invocation) {
+        let name = argument.key.clone();
+        if !present.insert(name.clone()) {
+            continue;
+        }
         if let Some(edit) = edit.filter(|edit| edit.key_range == argument.key_range) {
             bindings.insert(name.clone(), edit.value.clone());
             raw.insert(name, edit.raw.clone());
@@ -188,9 +182,17 @@ fn analyse_body_with_argument_edit(
             }
         }
     }
+    if present
+        .iter()
+        .any(|name| !template.program.parameters.contains(name.as_str()))
+    {
+        return Ok(None);
+    }
     for (parameter, value) in overrides {
-        let name = parameter.to_ascii_lowercase();
-        let quoted = raw.get(&name).is_some_and(|raw| raw.starts_with('"'));
+        let name = parameter.clone();
+        // An empty scalar requires quotes when it is a standalone argument.
+        // Pasted uses still see its decoded value.
+        let quoted = value.is_empty() || raw.get(&name).is_some_and(|raw| raw.starts_with('"'));
         raw.insert(
             name.clone(),
             if quoted {
@@ -338,6 +340,19 @@ pub(crate) fn evidence_dependencies(
 
 /// Exact inverse projection for semantic facts and edits. Display fallbacks are
 /// deliberately excluded: a generated identifier may span several bindings.
+/// Sibling calls share a property path. Keep substitutions and diagnostics
+/// within the physical occurrence that produced them, in source order.
+pub(crate) fn call_arguments<'a>(
+    source: &'a hir::HirFile,
+    invocation: &'a hir::HirProperty,
+) -> impl DoubleEndedIterator<Item = &'a hir::HirProperty> + Clone {
+    source
+        .properties_in_range(invocation.range)
+        .filter(move |arg| {
+            arg.path.len() == invocation.path.len() + 1 && arg.path.starts_with(&invocation.path)
+        })
+}
+
 pub(crate) fn project_source_range(
     body: &BodyAnalysis,
     range: text::TextRange,
@@ -348,14 +363,7 @@ pub(crate) fn project_source_range(
         &body.rendered,
         range,
         source.syntax(),
-        source
-            .properties_in_range(invocation.range)
-            .filter(|argument| {
-                argument.path.len() == invocation.path.len() + 1
-                    && argument.path.starts_with(&invocation.path)
-                    && invocation.range.start() <= argument.range.start()
-                    && argument.range.end() <= invocation.range.end()
-            }),
+        call_arguments(source, invocation),
     )
 }
 
@@ -373,11 +381,9 @@ pub(crate) fn project_evidence_range(
         let Some(mapping) = &piece.binding_source else {
             continue;
         };
-        let Some(argument) = source.properties().iter().find(|argument| {
-            argument.path.len() == invocation.path.len() + 1
-                && argument.path.starts_with(&invocation.path)
-                && argument.key.eq_ignore_ascii_case(&mapping.parameter)
-        }) else {
+        let Some(argument) =
+            call_arguments(source, invocation).find(|argument| argument.key == mapping.parameter)
+        else {
             continue;
         };
         let Some(scalar) = &argument.scalar else {
@@ -414,16 +420,13 @@ pub(crate) fn project_evidence_range(
         }
     }
     let dependencies = evidence_dependencies(body, evidence);
-    let argument = source.properties().iter().find(|argument| {
-        argument.path.len() == invocation.path.len() + 1
-            && argument.path.starts_with(&invocation.path)
-            && dependencies.contains(&argument.key.to_ascii_lowercase())
-    });
+    let argument =
+        call_arguments(source, invocation).find(|argument| dependencies.contains(&argument.key));
     let Some(argument) = argument else {
         return invocation.key_range;
     };
     if let Some(scalar) = &argument.scalar {
-        let root = argument.key.to_ascii_lowercase();
+        let root = argument.key.clone();
         if let Some(piece) = body.rendered.pieces.iter().find(|piece| {
             piece.parameters.len() == 1
                 && piece.parameters.contains(&root)
@@ -503,14 +506,14 @@ pub(crate) fn validate_candidate(
             )
         })
         .any(|evidence| {
-            evidence_dependencies(&body, evidence).contains(&parameter.to_ascii_lowercase())
+            evidence_dependencies(&body, evidence).contains(parameter)
                 || evidence.kind == hir::checking::IssueKind::Syntax
                     && body
                         .rendered
                         .dependencies(evidence.range)
-                        .contains(&parameter.to_ascii_lowercase())
+                        .contains(parameter)
         });
-    let focus = parameter.to_ascii_lowercase();
+    let focus = parameter.to_owned();
     let related_hole = body
         .rendered
         .pieces
@@ -579,7 +582,7 @@ pub(crate) fn candidate_query_fields(
         return Ok(Vec::new());
     };
     let ir = snapshot.ir();
-    let parameter = parameter.to_ascii_lowercase();
+    let parameter = parameter.to_owned();
     let mut sources = BTreeSet::new();
     for property in body.hir.properties() {
         cancellation.checkpoint()?;
@@ -638,7 +641,7 @@ fn body_interpretations(
         .filter(|fact| {
             body.rendered
                 .dependencies(fact.container)
-                .contains(&parameter.to_ascii_lowercase())
+                .contains(parameter)
         })
         .map(|fact| crate::types::TemplateInterpretation {
             schema: fact.schema.index(),
@@ -651,6 +654,7 @@ fn body_interpretations(
 
 #[derive(Clone, Debug)]
 pub(crate) struct ParameterSite {
+    pub(crate) severity: rules::source::Severity,
     pub(crate) domain: Domain,
     pub(crate) token: TemplateToken,
     pub(crate) state: ScopeState,
@@ -818,14 +822,11 @@ pub(crate) fn relational_candidates(
             for row in inverse(&site.token.fragments, &value, &mut budget, &mut || {
                 cancellation.checkpoint()
             })? {
-                if row
-                    .get(&parameter.to_ascii_lowercase())
-                    .is_none_or(|value| {
-                        value
-                            .to_ascii_lowercase()
-                            .contains(&prefix.to_ascii_lowercase())
-                    })
-                {
+                if row.get(parameter).is_none_or(|value| {
+                    value
+                        .to_ascii_lowercase()
+                        .contains(&prefix.to_ascii_lowercase())
+                }) {
                     relation.insert(row);
                 }
             }
@@ -866,7 +867,7 @@ impl ParameterSite {
             .map(|part| match part {
                 TemplateFragment::Literal(value) => Some(value.as_str()),
                 TemplateFragment::Parameter { name, .. } => {
-                    witness.get(&name.to_ascii_lowercase()).map(String::as_str)
+                    witness.get(name.as_ref()).map(String::as_str)
                 }
             })
             .collect::<Option<String>>();
@@ -951,14 +952,14 @@ impl ParameterSite {
         parameter: &str,
         witness: &hir::template_relations::Witness,
     ) -> bool {
-        let Some(value) = witness.get(&parameter.to_ascii_lowercase()) else {
+        let Some(value) = witness.get(parameter) else {
             return false;
         };
         let mut site = self.clone();
         for part in &mut site.token.fragments {
             if let TemplateFragment::Parameter { name, .. } = part
-                && !name.eq_ignore_ascii_case(parameter)
-                && let Some(value) = witness.get(&name.to_ascii_lowercase())
+                && name.as_ref() != parameter
+                && let Some(value) = witness.get(name.as_ref())
             {
                 *part = TemplateFragment::Literal(value.clone());
             }
@@ -1049,6 +1050,7 @@ fn map_sites(sites: Analysis<Vec<hir::template::ParameterSite>>) -> Analysis<Vec
         .into_iter()
         .map(|site| ParameterSite {
             domain: site.domain,
+            severity: site.severity,
             token: site.token,
             state: site.state,
             query_context: site.query_context,
@@ -1151,9 +1153,7 @@ fn render_candidate(token: &TemplateToken, parameter: &str, value: &str) -> Opti
         .iter()
         .map(|fragment| match fragment {
             TemplateFragment::Literal(text) => Some(text.as_str()),
-            TemplateFragment::Parameter { name, .. } if name.eq_ignore_ascii_case(parameter) => {
-                Some(value)
-            }
+            TemplateFragment::Parameter { name, .. } if name.as_ref() == parameter => Some(value),
             _ => None,
         })
         .collect::<Option<Vec<_>>>()
@@ -1173,9 +1173,7 @@ fn affixes(token: &TemplateToken, parameter: &str) -> Option<(String, String)> {
                     head.push_str(text);
                 }
             }
-            TemplateFragment::Parameter { name, .. }
-                if !found && name.eq_ignore_ascii_case(parameter) =>
-            {
+            TemplateFragment::Parameter { name, .. } if !found && name.as_ref() == parameter => {
                 found = true
             }
             _ => return None,
@@ -1189,15 +1187,11 @@ pub(crate) fn invocation_inputs(
     invocation: &hir::HirProperty,
 ) -> hir::template::BindingInputs {
     let mut inputs = hir::template::BindingInputs::default();
-    for argument in source
-        .properties_in_range(invocation.range)
-        .filter(|argument| {
-            argument.path.len() == invocation.path.len() + 1
-                && argument.path.starts_with(&invocation.path)
-        })
-    {
-        let name = argument.key.to_ascii_lowercase();
-        inputs.present.insert(name.clone());
+    for argument in call_arguments(source, invocation) {
+        let name = argument.key.clone();
+        if !inputs.present.insert(name.clone()) {
+            continue;
+        }
         if let Some(scalar) = &argument.scalar {
             inputs
                 .values
@@ -1381,6 +1375,13 @@ pub(crate) fn consumption_at(
         if !needs_body_analysis(snapshot, &summary) {
             continue;
         }
+        if source.properties_in_range(invocation.range).any(|earlier| {
+            earlier.key_range.start() < argument.key_range.start()
+                && earlier.path == argument.path
+                && earlier.key == argument.key
+        }) {
+            continue;
+        }
         let scalar = argument.scalar.clone();
         let quote_map = scalar
             .as_ref()
@@ -1413,7 +1414,7 @@ pub(crate) fn consumption_at(
             let Some(map) = piece
                 .binding_source
                 .as_ref()
-                .filter(|map| map.parameter.eq_ignore_ascii_case(&argument.key))
+                .filter(|map| map.parameter == argument.key)
             else {
                 continue;
             };
@@ -1433,10 +1434,7 @@ pub(crate) fn consumption_at(
                 let Some((parameter, range)) = &call.source else {
                     continue;
                 };
-                if !parameter.eq_ignore_ascii_case(&argument.key)
-                    || offset < range.start()
-                    || range.end() < offset
-                {
+                if parameter != &argument.key || offset < range.start() || range.end() < offset {
                     continue;
                 }
                 let view = &call.site.view;
@@ -1845,10 +1843,7 @@ fn validate_consumption_edit(
                     | hir::checking::IssueKind::EmptyBlock
             )
         })
-        .any(|evidence| {
-            evidence_dependencies(&body, evidence)
-                .contains(&projection.parameter.to_ascii_lowercase())
-        });
+        .any(|evidence| evidence_dependencies(&body, evidence).contains(&projection.parameter));
     Ok(Analysis {
         value: if rejected {
             Validation::Invalid

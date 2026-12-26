@@ -79,9 +79,10 @@ impl AnalysisSnapshot {
             .iter()
             .map(|root| (root.id, vfs::root_priority(root)))
             .collect::<BTreeMap<_, _>>();
+        let overrides = self.index().directory_overrides();
         let mut hidden_files = BTreeSet::new();
         for file in self.source_files().values() {
-            if owners.contains_key(&file.physical_path) {
+            if owners.contains_key(&file.physical_path) || overrides.hides_file(file.id) {
                 hidden_files.insert(file.id);
             }
             result
@@ -115,6 +116,9 @@ impl AnalysisSnapshot {
             else {
                 continue;
             };
+            if overrides.hides(vfs::root_priority(root), &logical) {
+                result.suppressed.insert(id.clone());
+            }
             let policy = self
                 .rules()
                 .classify(&logical)
@@ -140,15 +144,23 @@ impl AnalysisSnapshot {
                 .iter()
                 .find(|candidate| {
                     candidate
-                        .file_id
-                        .is_none_or(|id| !hidden_files.contains(&id))
+                        .document_id
+                        .as_ref()
+                        .is_none_or(|id| !result.suppressed.contains(id))
+                        && candidate
+                            .file_id
+                            .is_none_or(|id| !hidden_files.contains(&id))
                 })
                 .is_some_and(|candidate| candidate.resolution == Some(FileResolutionPolicy::Merge));
             let mut winner = false;
             for candidate in candidates.iter_mut() {
                 if candidate
-                    .file_id
-                    .is_some_and(|id| hidden_files.contains(&id))
+                    .document_id
+                    .as_ref()
+                    .is_some_and(|id| result.suppressed.contains(id))
+                    || candidate
+                        .file_id
+                        .is_some_and(|id| hidden_files.contains(&id))
                 {
                     continue;
                 }

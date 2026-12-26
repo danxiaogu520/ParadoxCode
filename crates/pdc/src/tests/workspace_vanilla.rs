@@ -259,7 +259,7 @@ fn editor_options_load_ordered_dependencies_and_keep_them_read_only() {
     assert_eq!(overlap.code, INVALID_PARAMS);
     assert!(overlap.message.contains("must not overlap"));
     fs::write(
-        vanilla.join("events/definitions.txt"),
+        vanilla.join("events/vanilla.txt"),
         "country_event = { id = vanilla.1 }\n",
     )
     .expect("Vanilla definition");
@@ -285,17 +285,24 @@ fn editor_options_load_ordered_dependencies_and_keep_them_read_only() {
         concat!(
             "country_event = { id = shared.1 }\n",
             "country_event = { id = dependency-shared.1 }\n",
-            "country_event = { id = dependency.1 }\n"
+            "country_event = { id = masked.1 }\n"
         ),
     )
     .expect("low dependency");
+    // Exact paths are masked as whole files. Keep the read-only reference
+    // in a separate file so that both dependency layers are observable.
+    fs::write(
+        low.join("events/low.txt"),
+        "country_event = { id = dependency.1 }\n",
+    )
+    .expect("visible low dependency");
     fs::write(
         high.join("events/definitions.txt"),
         "country_event = { id = shared.1 }\ncountry_event = { id = dependency-shared.1 }\n",
     )
     .expect("high dependency");
     fs::write(
-        current.join("events/definitions.txt"),
+        current.join("events/00_current.txt"),
         "country_event = { id = shared.1 }\n",
     )
     .expect("project");
@@ -341,6 +348,12 @@ fn editor_options_load_ordered_dependencies_and_keep_them_read_only() {
             .source_files()
             .get(&active.file_id)
             .is_some_and(|file| file.physical_path.starts_with(&current))
+    );
+    assert!(
+        snapshot
+            .index()
+            .active_definition("event", "masked.1")
+            .is_none()
     );
     let active_dependency = snapshot
         .index()

@@ -9,7 +9,7 @@ fn source_root(id: u32, kind: SourceRootKind, path: &std::path::Path) -> SourceR
 }
 
 #[test]
-fn catalog_normalizes_spellings_and_prioritizes_earlier_roots() {
+fn catalog_normalizes_spellings_and_prioritizes_the_highest_layer() {
     let mod_root = temp_root("mod");
     let game_root = temp_root("game");
     fs::create_dir_all(mod_root.join("gfx/interface")).expect("mod dir");
@@ -19,8 +19,8 @@ fn catalog_normalizes_spellings_and_prioritizes_earlier_roots() {
     fs::write(game_root.join("gfx/interface/only_game.tga"), b"").expect("game texture");
 
     let roots = [
-        source_root(1, SourceRootKind::Project, &mod_root),
-        source_root(2, SourceRootKind::Vanilla, &game_root),
+        source_root(1, SourceRootKind::Vanilla, &game_root),
+        source_root(2, SourceRootKind::Project, &mod_root),
     ];
     let catalog = TextureCatalog::build(&roots);
 
@@ -369,4 +369,60 @@ fn catalog_prefers_disk_files_over_packed_members() {
             .ends_with(std::path::Path::new("gfx").join("shared.dds"))
     );
     assert_eq!(resolution.hit.archive_member, None);
+}
+
+#[test]
+fn descriptor_masks_catalog_archive_fallback_and_unindexed_assets() {
+    let project = temp_root("asset-project");
+    let game = temp_root("asset-base");
+    for root in [&project, &game] {
+        fs::create_dir_all(root.join("gfx/ui")).unwrap();
+    }
+    fs::create_dir_all(game.join("dlc")).unwrap();
+    fs::create_dir_all(game.join("custom")).unwrap();
+    fs::write(game.join("gfx/ui/base.dds"), b"").unwrap();
+    fs::write(game.join("custom/probe.bin"), b"").unwrap();
+    fs::write(project.join("gfx/ui/mod.dds"), b"").unwrap();
+    write_stored_zip(
+        &game.join("dlc/fixture.zip"),
+        &[("gfx/ui/archive.shader", b"")],
+    );
+    let mut host = eu4_host();
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![
+        source_root(2, SourceRootKind::Project, &project),
+        source_root(1, SourceRootKind::Vanilla, &game),
+    ]));
+    host.refresh_source_roots().unwrap();
+    let before = host.snapshot();
+    let file = project.join("descriptor.mod");
+    fs::write(
+        &file,
+        "replace_path = \"gfx/ui\"\nreplace_path = \"custom\"\n",
+    )
+    .unwrap();
+    host.apply_disk_file_changes(&[DiskFileChange::new(
+        AbsPath::normalize(&file),
+        DiskFileChangeKind::Created,
+    )])
+    .unwrap();
+    let masked = host.snapshot();
+    for name in [
+        "gfx/ui/base.tga",
+        "gfx/ui/archive.shader",
+        "custom/probe.bin",
+    ] {
+        assert!(before.resolve_texture_path(name).is_some(), "{name}");
+        assert!(masked.resolve_texture_path(name).is_none(), "{name}");
+    }
+    assert_eq!(
+        masked.texture_catalog().paths_with_prefix("gfx/ui/"),
+        vec!["gfx/ui/mod.dds"]
+    );
+    fs::write(&file, "").unwrap();
+    host.refresh_source_roots().unwrap();
+    let after = host.snapshot();
+    assert!(after.resolve_texture_path("gfx/ui/base.dds").is_some());
+    assert!(masked.resolve_texture_path("gfx/ui/base.dds").is_none());
+    fs::remove_dir_all(project).unwrap();
+    fs::remove_dir_all(game).unwrap();
 }

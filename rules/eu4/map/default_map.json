@@ -48,8 +48,7 @@
         },
         "max_provinces": {
           "card": "1",
-          "doc": "There is an unknown minimum number required due to a paradox bug. If a custom map is crashing try a higher number.",
-          "value": "int[2300..]"
+          "value": "int"
         },
         "only_used_for_random": {
           "card": "1",
@@ -128,21 +127,6 @@
           "value": "int"
         }
       }
-    },
-    "default_map_body__force_coastal": {
-      "items": "ref<province_id>"
-    },
-    "default_map_body__lakes": {
-      "items": "ref<province_id>"
-    },
-    "default_map_body__only_used_for_random": {
-      "items": "ref<province_id>"
-    },
-    "default_map_body__sea_starts": {
-      "items": "ref<province_id>"
-    },
-    "default_map_body__tree": {
-      "items": "int[0..]"
     }
   }
 }

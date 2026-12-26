@@ -3,19 +3,6 @@
     "on_actions_country": [
       "consort_on_shipwreck",
       "heir_on_shipwreck",
-      "monarch_on_shipwreck",
-      "on_accept_tribute",
-      "on_adm_advisor_hired",
-      "on_adm_tech_taken",
-      "on_admiral_recruited",
-      "on_advisor_hired",
-      "on_alliance_broken",
-      "on_alliance_created",
-      "on_annexed",
-      "on_bankruptcy",
-      "on_barrage",
-      "on_battle_lost_country",
-      "on_battle_won_country",
       "on_become_free_city",
       "on_bi_yearly_pulse",
       "on_bi_yearly_pulse_2",
@@ -24,247 +11,96 @@
       "on_bi_yearly_pulse_5",
       "on_buy_religious_reform",
       "on_change_hre_religion",
-      "on_change_revolution_target",
-      "on_chinese_empire_dismantled",
       "on_circumnavigation",
-      "on_colonial_liberation",
-      "on_colonial_nation_established",
-      "on_colonial_reintegration",
-      "on_colonial_type_change",
-      "on_conquistador_recruited",
       "on_country_creation",
-      "on_country_released",
-      "on_create_client_state",
-      "on_create_vassal",
       "on_culture_demoted",
       "on_culture_promoted",
-      "on_death_election",
-      "on_death_foreign_slave_ruler",
       "on_death_has_harem",
       "on_defender_of_faith_claim",
-      "on_defender_of_faith_loss",
-      "on_dependency_gained",
-      "on_dependency_lost",
-      "on_dip_advisor_hired",
-      "on_dip_tech_taken",
-      "on_diplomatic_annex",
-      "on_dismantle_revolution",
       "on_embrace_revolution",
-      "on_emperor_elected",
-      "on_enforce_rebel_demands",
       "on_estate_led_regency",
       "on_estate_led_regency_surpassed",
       "on_estate_removed",
-      "on_explorer_recruited",
-      "on_extend_regency",
       "on_extended_regency",
       "on_federation_leader_change",
       "on_fetishist_cult_change",
       "on_five_year_pulse",
-      "on_five_year_pulse_2",
       "on_five_year_pulse_3",
       "on_five_year_pulse_4",
-      "on_flagship_captured",
-      "on_flagship_destroyed",
-      "on_force_conversion",
       "on_four_year_pulse",
       "on_four_year_pulse_2",
       "on_four_year_pulse_3",
       "on_four_year_pulse_4",
-      "on_gain_great_power_status",
-      "on_general_recruited",
-      "on_golden_bull_enacted",
-      "on_government_change",
-      "on_harmonized_buddhism",
       "on_harmonized_christian",
       "on_harmonized_dharmic",
       "on_harmonized_jewish_group",
       "on_harmonized_mahayana",
       "on_harmonized_muslim",
-      "on_harmonized_pagan",
       "on_harmonized_shinto",
       "on_harmonized_vajrayana",
       "on_harmonized_zoroastrian_group",
-      "on_heir_death",
       "on_heir_disinherited",
-      "on_heir_needed_theocracy",
-      "on_holy_order_established",
-      "on_hre_defense",
       "on_hre_dismantled",
-      "on_hre_member_annexed",
-      "on_hre_member_false_religion",
-      "on_hre_member_true_religion",
-      "on_hre_non_defense",
       "on_hre_reform_passed",
-      "on_hre_released_vassal",
       "on_hre_religion_white_peace",
-      "on_hre_transfered_vassal",
-      "on_hre_wins_defensive_war",
       "on_institution_embracement",
-      "on_integrate",
-      "on_leader_recruited",
-      "on_loan_repaid",
       "on_lock_hre_religion",
-      "on_lose_great_power_status",
-      "on_main_war_lost",
-      "on_main_war_won",
-      "on_mandate_of_heaven_gained",
-      "on_mandate_of_heaven_lost",
       "on_mandate_reform_passed",
-      "on_mil_advisor_hired",
-      "on_mil_tech_taken",
-      "on_monarch_death",
-      "on_monthly_pulse",
       "on_national_focus_change",
-      "on_native_change_government",
-      "on_naval_barrage",
       "on_new_age",
       "on_new_consort",
-      "on_new_heir",
-      "on_new_monarch",
-      "on_new_term_election",
       "on_overextension_pulse",
-      "on_overrun",
-      "on_parliament_debate_failed",
-      "on_parliament_debate_reset",
-      "on_parliament_debate_succeeded",
-      "on_peace_actor",
-      "on_peace_recipient",
-      "on_pillaged_capital",
-      "on_post_adm_advisor_fired",
-      "on_post_dip_advisor_fired",
-      "on_post_mil_advisor_fired",
-      "on_pre_adm_advisor_fired",
-      "on_pre_dip_advisor_fired",
-      "on_pre_mil_advisor_fired",
       "on_primary_culture_changed",
-      "on_queen_death",
-      "on_raid_coast",
-      "on_rebels_break_country",
-      "on_refuse_tribute",
-      "on_regent",
-      "on_released_hre_member",
-      "on_religion_change",
+      "on_reform_changed",
+      "on_reform_enacted",
       "on_remove_free_city",
-      "on_replace_governor",
-      "on_royal_marriage",
-      "on_royal_marriage_broken",
-      "on_scorch_earth",
-      "on_secondary_religion_change",
       "on_select_heir_from_harem",
-      "on_separate_war_lost",
-      "on_separate_war_won",
-      "on_siege_lost_country",
-      "on_siege_won_country",
       "on_slacken_start",
       "on_slacken_stop",
-      "on_startup",
-      "on_successive_emperor",
-      "on_tech_taken",
-      "on_thri_yearly_pulse",
       "on_thri_yearly_pulse_2",
       "on_thri_yearly_pulse_3",
       "on_thri_yearly_pulse_4",
-      "on_transfer_development",
-      "on_war_ended",
-      "on_war_lost",
-      "on_war_won",
-      "on_weak_heir_claim",
       "on_yearly_pulse",
       "on_yearly_pulse_2",
       "on_yearly_pulse_3",
       "on_yearly_pulse_4",
       "on_yearly_pulse_5"
     ],
-    "on_actions_mercenary_company": [
-      "on_mercenary_recruited"
-    ],
     "on_actions_province": [
-      "on_abandon_colony",
-      "on_add_pasha",
-      "on_added_to_trade_company",
-      "on_adm_development",
-      "on_adm_exploited",
       "on_banner_raised",
-      "on_battle_lost_province",
-      "on_battle_won_province",
-      "on_capital_moved",
       "on_caravel_raised",
       "on_carolean_raised",
       "on_cawa_raised",
       "on_center_of_trade_downgrade",
       "on_center_of_trade_upgrade",
-      "on_centralized_state",
       "on_colonial_pulse",
-      "on_colonist_boosting_colony",
-      "on_colony_established",
-      "on_colony_finished",
-      "on_company_chartered",
-      "on_company_disolved",
-      "on_company_formed",
       "on_concentrate_development",
-      "on_conquest",
-      "on_conquistador_empty",
-      "on_conquistador_native",
-      "on_consecrate_patriarch",
-      "on_convert_by_trade_policy",
-      "on_core",
       "on_cossack_raised",
-      "on_dip_development",
       "on_dip_exploited",
-      "on_expanded_infrastructure",
       "on_expanded_infrastructure_removed",
-      "on_explore_coast",
       "on_galleass_raised",
       "on_galleon_raised",
       "on_geobukseon_raised",
       "on_grant_estate_land",
-      "on_great_project_constructed",
-      "on_hre_province_reconquest",
       "on_hussars_raised",
-      "on_janissaries_raised",
       "on_mamluks_raised",
       "on_man_of_war_raised",
       "on_marine_raised",
-      "on_mil_development",
       "on_mil_exploited",
-      "on_minority_expelled",
       "on_musketeer_raised",
-      "on_parliament_seat_given",
-      "on_parliament_seat_lost",
-      "on_province_culture_changed",
-      "on_province_culture_converted",
-      "on_province_owner_change",
       "on_province_religion_changed",
-      "on_province_religion_converted",
       "on_qizilbash_raised",
       "on_rajput_raised",
       "on_raze",
-      "on_reform_changed",
-      "on_reform_enacted",
-      "on_regiment_recruited",
-      "on_remove_pasha",
-      "on_removed_from_company",
       "on_revoke_estate_land",
-      "on_revoke_estate_land_ai",
       "on_revoke_estate_land_ai_post",
       "on_revoke_estate_land_post",
       "on_revolutionary_guard_raised",
       "on_samurai_raised",
       "on_siberian_pulse",
-      "on_siege_lost_province",
-      "on_siege_won_province",
-      "on_state_edict_enacted",
-      "on_state_edict_revoked",
       "on_streltsy_raised",
       "on_tercio_raised",
-      "on_trade_company_investment",
-      "on_trade_good_changed",
       "on_voc_indiamen_raised"
-    ],
-    "on_actions_unit": [
-      "on_battle_lost_unit",
-      "on_battle_won_unit"
     ]
   },
   "files": {
@@ -298,6 +134,11 @@
             "override": true
           }
         ],
+        "exclusive": {
+          "card": "0..1",
+          "doc": "Sets the exclusive flag for this event.",
+          "value": "bool"
+        },
         "fire_only_once": {
           "card": "0..1",
           "doc": "If yes, after this event fires it will never fire again for any country, even when triggered directly in code.",
@@ -317,7 +158,7 @@
         },
         "id": {
           "card": "1",
-          "doc": "Unique non-negative integer event id; must not be replicated in any other event file.",
+          "doc": "A plain event ID from 1 to 99999 or a namespaced ID. Leading zeroes do not distinguish numeric IDs. The first registration wins.",
           "override": true,
           "value": "scalar"
         },
@@ -457,9 +298,9 @@
         },
         "highlight": {
           "card": "0..1",
-          "doc": "Adds a highlight to the option (a status effect shown in the option tooltip).",
+          "doc": "Controls whether the option is highlighted.",
           "override": true,
-          "value": "'yes'"
+          "value": "bool"
         },
         "name": [
           {
@@ -480,11 +321,6 @@
           "card": "0..*",
           "override": true,
           "value": "ref<ruler_personality>"
-        },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
         },
         "this": {
           "body": "effect",
@@ -607,15 +443,6 @@
           }
         },
         {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
           "card": "0..*",
           "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
           "key": "ref<unit_type>",
@@ -677,8 +504,8 @@
           "value": "scalar"
         },
         "normal_or_historical_nations": {
-          "card": "0..1",
-          "doc": "Restrict events to normal or historical nations.",
+          "card": "0..*",
+          "doc": "Sets the normal or historical nations condition for subsequent events. A later declaration changes the condition for events that follow it.",
           "value": "bool"
         },
         "province_event": {
@@ -720,11 +547,6 @@
     "event_type_body__empty": {},
     "on_action_body<S>": {
       "fields": {
-        "clr_ruler_flag": {
-          "card": "0..1",
-          "override": true,
-          "value": "'marriage_length'"
-        },
         "else": {
           "body": "effect",
           "card": "0..*",
@@ -748,16 +570,11 @@
           "override": true
         },
         "random_events": {
-          "card": "0..1",
+          "card": "0..*",
           "map": {
             "key": "int",
             "value": "ref<event.$S> | '0'"
           }
-        },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
         },
         "this": {
           "body": "effect",
@@ -874,15 +691,6 @@
           }
         },
         {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
           "card": "0..*",
           "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
           "key": "ref<unit_type>",
@@ -899,7 +707,7 @@
       "fields": {
         "monarch_on_shipwreck": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -913,7 +721,7 @@
         },
         "on_abandon_colony": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -928,7 +736,7 @@
         },
         "on_accept_tribute": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -943,7 +751,7 @@
         },
         "on_add_pasha": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -957,7 +765,7 @@
         },
         "on_added_to_trade_company": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -972,7 +780,7 @@
         },
         "on_adm_advisor_hired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -986,7 +794,7 @@
         },
         "on_adm_development": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1000,7 +808,7 @@
         },
         "on_adm_exploited": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1014,7 +822,7 @@
         },
         "on_adm_tech_taken": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1028,7 +836,7 @@
         },
         "on_admiral_recruited": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1042,7 +850,7 @@
         },
         "on_advisor_hired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1056,7 +864,7 @@
         },
         "on_alliance_broken": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1071,7 +879,7 @@
         },
         "on_alliance_created": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1086,7 +894,7 @@
         },
         "on_annexed": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1101,7 +909,7 @@
         },
         "on_bankruptcy": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1115,7 +923,7 @@
         },
         "on_barrage": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1130,7 +938,7 @@
         },
         "on_battle_lost_country": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1145,7 +953,7 @@
         },
         "on_battle_lost_province": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1160,7 +968,7 @@
         },
         "on_battle_lost_unit": {
           "body": "on_action_body<unit>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1174,7 +982,7 @@
         },
         "on_battle_won_country": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1189,7 +997,7 @@
         },
         "on_battle_won_province": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1204,7 +1012,7 @@
         },
         "on_battle_won_unit": {
           "body": "on_action_body<unit>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1218,7 +1026,7 @@
         },
         "on_capital_moved": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1233,7 +1041,7 @@
         },
         "on_centralized_state": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1247,7 +1055,7 @@
         },
         "on_change_revolution_target": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1262,7 +1070,7 @@
         },
         "on_chinese_empire_dismantled": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1277,7 +1085,7 @@
         },
         "on_colonial_liberation": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1291,7 +1099,7 @@
         },
         "on_colonial_nation_established": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1306,7 +1114,7 @@
         },
         "on_colonial_reintegration": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1320,7 +1128,7 @@
         },
         "on_colonial_type_change": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1335,7 +1143,7 @@
         },
         "on_colonist_boosting_colony": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1350,7 +1158,7 @@
         },
         "on_colony_established": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1365,7 +1173,7 @@
         },
         "on_colony_finished": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1379,7 +1187,7 @@
         },
         "on_company_chartered": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1394,7 +1202,7 @@
         },
         "on_company_disolved": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1409,7 +1217,7 @@
         },
         "on_company_formed": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1424,7 +1232,7 @@
         },
         "on_conquest": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1439,7 +1247,7 @@
         },
         "on_conquistador_empty": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1453,7 +1261,7 @@
         },
         "on_conquistador_native": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1467,7 +1275,7 @@
         },
         "on_conquistador_recruited": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1481,7 +1289,7 @@
         },
         "on_consecrate_patriarch": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1495,7 +1303,7 @@
         },
         "on_convert_by_trade_policy": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1510,7 +1318,7 @@
         },
         "on_core": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1525,7 +1333,7 @@
         },
         "on_country_released": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1540,7 +1348,7 @@
         },
         "on_create_client_state": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1555,7 +1363,7 @@
         },
         "on_create_vassal": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1570,7 +1378,7 @@
         },
         "on_death_election": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1584,7 +1392,7 @@
         },
         "on_death_foreign_slave_ruler": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1598,7 +1406,7 @@
         },
         "on_defender_of_faith_loss": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1612,7 +1420,7 @@
         },
         "on_dependency_gained": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1627,7 +1435,7 @@
         },
         "on_dependency_lost": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1642,7 +1450,7 @@
         },
         "on_dip_advisor_hired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1656,7 +1464,7 @@
         },
         "on_dip_development": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1670,7 +1478,7 @@
         },
         "on_dip_tech_taken": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1684,7 +1492,7 @@
         },
         "on_diplomatic_annex": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1698,7 +1506,7 @@
         },
         "on_dismantle_revolution": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1713,7 +1521,7 @@
         },
         "on_emperor_elected": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1728,7 +1536,7 @@
         },
         "on_enforce_rebel_demands": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1743,7 +1551,7 @@
         },
         "on_expanded_infrastructure": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1758,7 +1566,7 @@
         },
         "on_explore_coast": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1773,7 +1581,7 @@
         },
         "on_explorer_recruited": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1787,7 +1595,7 @@
         },
         "on_extend_regency": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1801,7 +1609,7 @@
         },
         "on_five_year_pulse_2": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1815,7 +1623,7 @@
         },
         "on_flagship_captured": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1830,7 +1638,7 @@
         },
         "on_flagship_destroyed": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1845,7 +1653,7 @@
         },
         "on_force_conversion": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1860,7 +1668,7 @@
         },
         "on_gain_great_power_status": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1874,7 +1682,7 @@
         },
         "on_general_recruited": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1888,7 +1696,7 @@
         },
         "on_golden_bull_enacted": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1902,7 +1710,7 @@
         },
         "on_government_change": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1916,7 +1724,7 @@
         },
         "on_great_project_constructed": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1931,7 +1739,7 @@
         },
         "on_harmonized_buddhism": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1945,7 +1753,7 @@
         },
         "on_harmonized_pagan": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1959,7 +1767,7 @@
         },
         "on_heir_death": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1973,7 +1781,7 @@
         },
         "on_heir_needed_theocracy": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -1986,22 +1794,22 @@
           }
         },
         "on_holy_order_established": {
-          "body": "on_action_body<country>",
-          "card": "0..1",
+          "body": "on_action_body<province>",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country establishing the holy order; its first province in the state is set.",
+          "doc": "THIS is the first owned province of the state. ROOT is the country establishing the order.",
           "scope": {
             "set": {
               "root": "country",
-              "this": "country"
+              "this": "province"
             }
           }
         },
         "on_hre_defense": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2016,7 +1824,7 @@
         },
         "on_hre_member_annexed": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2031,7 +1839,7 @@
         },
         "on_hre_member_false_religion": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2045,7 +1853,7 @@
         },
         "on_hre_member_true_religion": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2059,7 +1867,7 @@
         },
         "on_hre_non_defense": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2074,7 +1882,7 @@
         },
         "on_hre_province_reconquest": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2088,7 +1896,7 @@
         },
         "on_hre_released_vassal": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2102,7 +1910,7 @@
         },
         "on_hre_transfered_vassal": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2116,7 +1924,7 @@
         },
         "on_hre_wins_defensive_war": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2131,7 +1939,7 @@
         },
         "on_integrate": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2146,7 +1954,7 @@
         },
         "on_janissaries_raised": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2160,7 +1968,7 @@
         },
         "on_leader_recruited": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2174,7 +1982,7 @@
         },
         "on_loan_repaid": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2188,7 +1996,7 @@
         },
         "on_lose_great_power_status": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2202,7 +2010,7 @@
         },
         "on_main_war_lost": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2217,7 +2025,7 @@
         },
         "on_main_war_won": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2232,7 +2040,7 @@
         },
         "on_mandate_of_heaven_gained": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2247,7 +2055,7 @@
         },
         "on_mandate_of_heaven_lost": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2261,8 +2069,8 @@
           }
         },
         "on_mercenary_recruited": {
-          "body": "on_action_body<mercenary_company>",
-          "card": "0..1",
+          "body": "on_action_body<province>",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2277,7 +2085,7 @@
         },
         "on_mil_advisor_hired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2291,7 +2099,7 @@
         },
         "on_mil_development": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2305,7 +2113,7 @@
         },
         "on_mil_tech_taken": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2318,23 +2126,23 @@
           }
         },
         "on_minority_expelled": {
-          "body": "on_action_body<province>",
-          "card": "0..1",
+          "body": "on_action_body<country>",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT/THIS is the colony receiving the minority; FROM is the home province.",
+          "doc": "THIS is the country. ROOT is the receiving colony and FROM is the home province.",
           "scope": {
             "set": {
               "from": "province",
               "root": "province",
-              "this": "province"
+              "this": "country"
             }
           }
         },
         "on_monarch_death": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2348,7 +2156,7 @@
         },
         "on_monthly_pulse": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2362,7 +2170,7 @@
         },
         "on_native_change_government": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2376,7 +2184,7 @@
         },
         "on_naval_barrage": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2391,7 +2199,7 @@
         },
         "on_new_heir": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2405,7 +2213,7 @@
         },
         "on_new_monarch": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2419,7 +2227,7 @@
         },
         "on_new_term_election": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2433,7 +2241,7 @@
         },
         "on_overrun": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2448,7 +2256,7 @@
         },
         "on_parliament_debate_failed": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2462,7 +2270,7 @@
         },
         "on_parliament_debate_reset": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2476,7 +2284,7 @@
         },
         "on_parliament_debate_succeeded": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2490,7 +2298,7 @@
         },
         "on_parliament_seat_given": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2504,7 +2312,7 @@
         },
         "on_parliament_seat_lost": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2518,7 +2326,7 @@
         },
         "on_peace_actor": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2532,7 +2340,7 @@
         },
         "on_peace_recipient": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2546,7 +2354,7 @@
         },
         "on_pillaged_capital": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2561,7 +2369,7 @@
         },
         "on_post_adm_advisor_fired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2575,7 +2383,7 @@
         },
         "on_post_dip_advisor_fired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2589,7 +2397,7 @@
         },
         "on_post_mil_advisor_fired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2603,7 +2411,7 @@
         },
         "on_pre_adm_advisor_fired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2617,7 +2425,7 @@
         },
         "on_pre_dip_advisor_fired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2631,7 +2439,7 @@
         },
         "on_pre_mil_advisor_fired": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2645,7 +2453,7 @@
         },
         "on_province_culture_changed": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2659,7 +2467,7 @@
         },
         "on_province_culture_converted": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2673,7 +2481,7 @@
         },
         "on_province_owner_change": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2688,7 +2496,7 @@
         },
         "on_province_religion_converted": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2702,7 +2510,7 @@
         },
         "on_queen_death": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2716,7 +2524,7 @@
         },
         "on_raid_coast": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2731,7 +2539,7 @@
         },
         "on_rebels_break_country": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2745,7 +2553,7 @@
         },
         "on_refuse_tribute": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2760,7 +2568,7 @@
         },
         "on_regent": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2774,7 +2582,7 @@
         },
         "on_regiment_recruited": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2789,7 +2597,7 @@
         },
         "on_released_hre_member": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2803,7 +2611,7 @@
         },
         "on_religion_change": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2817,7 +2625,7 @@
         },
         "on_remove_pasha": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2831,7 +2639,7 @@
         },
         "on_removed_from_company": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2846,7 +2654,7 @@
         },
         "on_replace_governor": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2860,7 +2668,7 @@
         },
         "on_revoke_estate_land_ai": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2874,7 +2682,7 @@
         },
         "on_royal_marriage": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2889,7 +2697,7 @@
         },
         "on_royal_marriage_broken": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2904,7 +2712,7 @@
         },
         "on_scorch_earth": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2919,7 +2727,7 @@
         },
         "on_secondary_religion_change": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2933,7 +2741,7 @@
         },
         "on_separate_war_lost": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2948,7 +2756,7 @@
         },
         "on_separate_war_won": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2963,7 +2771,7 @@
         },
         "on_siege_lost_country": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2978,7 +2786,7 @@
         },
         "on_siege_lost_province": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -2993,7 +2801,7 @@
         },
         "on_siege_won_country": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3008,7 +2816,7 @@
         },
         "on_siege_won_province": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3023,7 +2831,7 @@
         },
         "on_startup": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3035,39 +2843,9 @@
             }
           }
         },
-        "on_state_edict_enacted": {
-          "body": "on_action_body<province>",
-          "card": "0..1",
-          "def": {
-            "type": "on_action"
-          },
-          "doc": "ROOT is a province of the state where the edict was enacted; FROM is the country that enacted it.",
-          "scope": {
-            "set": {
-              "from": "country",
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "on_state_edict_revoked": {
-          "body": "on_action_body<province>",
-          "card": "0..1",
-          "def": {
-            "type": "on_action"
-          },
-          "doc": "ROOT is a province of the state where the edict was revoked; FROM is the country that revoked it.",
-          "scope": {
-            "set": {
-              "from": "country",
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
         "on_successive_emperor": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3081,7 +2859,7 @@
         },
         "on_tech_taken": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3095,7 +2873,7 @@
         },
         "on_thri_yearly_pulse": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3107,9 +2885,24 @@
             }
           }
         },
+        "on_trade_company_investment": {
+          "body": "effect",
+          "card": "0..*",
+          "def": {
+            "type": "on_action"
+          },
+          "doc": "ROOT is the province and FROM is the investing country. THIS is empty, so direct event lists cannot select a country or province event. Use an explicit scope for targeted effects.",
+          "scope": {
+            "set": {
+              "from": "country",
+              "root": "province",
+              "this": "none"
+            }
+          }
+        },
         "on_trade_good_changed": {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3124,7 +2917,7 @@
         },
         "on_transfer_development": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3139,7 +2932,7 @@
         },
         "on_war_ended": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3154,7 +2947,7 @@
         },
         "on_war_lost": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3169,7 +2962,7 @@
         },
         "on_war_won": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3184,7 +2977,7 @@
         },
         "on_weak_heir_claim": {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3200,7 +2993,7 @@
       "patterns": [
         {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3213,22 +3006,8 @@
           }
         },
         {
-          "body": "on_action_body<mercenary_company>",
-          "card": "0..1",
-          "def": {
-            "type": "on_action"
-          },
-          "key": "enum<on_actions_mercenary_company>",
-          "scope": {
-            "set": {
-              "root": "mercenary_company",
-              "this": "mercenary_company"
-            }
-          }
-        },
-        {
           "body": "on_action_body<province>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },
@@ -3241,22 +3020,8 @@
           }
         },
         {
-          "body": "on_action_body<unit>",
-          "card": "0..1",
-          "def": {
-            "type": "on_action"
-          },
-          "key": "enum<on_actions_unit>",
-          "scope": {
-            "set": {
-              "root": "unit",
-              "this": "unit"
-            }
-          }
-        },
-        {
           "body": "on_action_body<country>",
-          "card": "0..1",
+          "card": "0..*",
           "def": {
             "type": "on_action"
           },

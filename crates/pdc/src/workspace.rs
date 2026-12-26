@@ -53,6 +53,7 @@ pub(crate) enum PerformanceProfile {
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 struct WorkspaceInitializationOptions {
     mod_directory: Option<PathBuf>,
+    mod_descriptor: Option<PathBuf>,
     dependencies: Option<Vec<DependencyConfiguration>>,
     vanilla_index_cache: Option<PathBuf>,
     game_directory: Option<PathBuf>,
@@ -92,6 +93,8 @@ struct WorkspaceInitializationOptions {
 struct DependencyConfiguration {
     id: String,
     path: PathBuf,
+    #[serde(default)]
+    descriptor: Option<PathBuf>,
     /// Optional persistent index cache for this dependency. When configured, the dependency is
     /// not scanned live; the cache is loaded (or built once in the background) instead.
     #[serde(default)]
@@ -102,6 +105,7 @@ struct DependencyConfiguration {
 pub(crate) struct ResolvedSourceRoots {
     pub(crate) workspace_root: Option<AbsPath>,
     pub(crate) roots: Vec<SourceRoot>,
+    pub(crate) descriptors: BTreeMap<AbsPath, AbsPath>,
     pub(crate) index_cache: Option<PathBuf>,
     pub(crate) vanilla_explicit: bool,
     /// Configured game installation root used by the mission-tree texture
@@ -253,6 +257,21 @@ pub(crate) fn resolve_source_roots(
     };
     let mut configured = Vec::<(String, PathBuf, Option<PathBuf>)>::new();
     let mut root_ids = BTreeMap::<u32, String>::new();
+    let mut descriptors = BTreeMap::new();
+    let descriptor_path = |path: &Path| -> Result<AbsPath, RpcError> {
+        let resolved = resolve_configured_path(path, base.as_deref(), "mod descriptor")?;
+        if !resolved
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mod"))
+            || resolved.is_dir()
+        {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                "mod descriptor must be a .mod file",
+            ));
+        }
+        Ok(AbsPath::normalize(&resolved))
+    };
     for dependency in project.dependencies.unwrap_or_default() {
         if dependency.id.trim().is_empty() {
             return Err(RpcError::new(
@@ -307,6 +326,9 @@ pub(crate) fn resolve_source_roots(
             )?),
         };
         let root_id = stable_dependency_root_id(&dependency.id);
+        if let Some(descriptor) = dependency.descriptor {
+            descriptors.insert(AbsPath::normalize(&path), descriptor_path(&descriptor)?);
+        }
         if let Some(previous) = root_ids.insert(root_id, dependency.id.clone()) {
             return Err(RpcError::new(
                 INVALID_PARAMS,
@@ -382,6 +404,9 @@ pub(crate) fn resolve_source_roots(
                 )
             })?
             .saturating_add(1);
+        if let Some(path) = project.mod_descriptor {
+            descriptors.insert(current_root.path.clone(), descriptor_path(&path)?);
+        }
         roots.push(current_root);
     }
     Ok(ResolvedSourceRoots {
@@ -389,6 +414,7 @@ pub(crate) fn resolve_source_roots(
             .or(base)
             .map(|path| AbsPath::canonicalize(&path).unwrap_or_else(|_| AbsPath::normalize(&path))),
         roots,
+        descriptors,
         index_cache: vanilla_index_cache,
         vanilla_explicit,
         game_directory,

@@ -237,7 +237,7 @@ fn dynamic_scope_mismatch_surfaces_at_the_call_site() {
     let source = concat!(
         "country_event = { immediate = { ",
         "country_wrapper = yes ",
-        "capital = { country_wrapper = yes }",
+        "capital_scope = { country_wrapper = yes }",
         " } }\n",
     );
     host.open_document(id.clone(), 1, source.to_owned(), None)

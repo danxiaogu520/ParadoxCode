@@ -178,11 +178,6 @@
           "doc": "Hides the enclosed effects from appearing as tooltips",
           "override": true
         },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
-        },
         "show_ambient_object": {
           "card": "0..2",
           "override": true,
@@ -303,15 +298,6 @@
           }
         },
         {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
           "card": "0..*",
           "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
           "key": "ref<unit_type>",
@@ -353,11 +339,6 @@
           "card": "0..1",
           "override": true,
           "value": "ref<great_project>"
-        },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
         },
         "this": {
           "body": "effect",
@@ -474,15 +455,6 @@
           }
         },
         {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
           "card": "0..*",
           "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
           "key": "ref<unit_type>",
@@ -498,7 +470,7 @@
     "great_project_body__tier_0": {
       "fields": {
         "area_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
           "scope": {
@@ -519,7 +491,7 @@
           "doc": "cost to upgrade to this level (0 for tier 0)"
         },
         "country_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "doc": "what modifiers are added to the country when we have this project here on this tier",
           "scope": {
@@ -541,7 +513,7 @@
           }
         },
         "province_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "1",
           "doc": "what modifiers are added to the province when we have this project here on this tier",
           "scope": {
@@ -552,7 +524,7 @@
           }
         },
         "region_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -576,7 +548,7 @@
           "value": "bool"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -626,11 +598,6 @@
           "doc": "Hides the enclosed effects from appearing as tooltips",
           "override": true
         },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
-        },
         "this": {
           "body": "effect",
           "card": "0..*",
@@ -746,15 +713,6 @@
           }
         },
         {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
           "card": "0..*",
           "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
           "key": "ref<unit_type>",
@@ -778,7 +736,7 @@
     "great_project_body__tier_1": {
       "fields": {
         "area_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "1",
           "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
           "scope": {
@@ -799,7 +757,7 @@
           "doc": "cost to upgrade to this level (0 for tier 0)"
         },
         "country_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "doc": "what modifiers are added to the country when we have this project here on this tier",
           "scope": {
@@ -821,7 +779,7 @@
           }
         },
         "province_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "1",
           "doc": "what modifiers are added to the province when we have this project here on this tier",
           "scope": {
@@ -832,7 +790,7 @@
           }
         },
         "region_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -856,7 +814,7 @@
           "value": "bool"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -906,11 +864,6 @@
           "doc": "Hides the enclosed effects from appearing as tooltips",
           "override": true
         },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
-        },
         "this": {
           "body": "effect",
           "card": "0..*",
@@ -1026,15 +979,6 @@
           }
         },
         {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
           "card": "0..*",
           "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
           "key": "ref<unit_type>",
@@ -1058,7 +1002,7 @@
     "great_project_body__tier_2": {
       "fields": {
         "area_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "1",
           "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
           "scope": {
@@ -1079,7 +1023,7 @@
           "doc": "cost to upgrade to this level (0 for tier 0)"
         },
         "country_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "doc": "what modifiers are added to the country when we have this project here on this tier",
           "scope": {
@@ -1101,7 +1045,7 @@
           }
         },
         "province_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "1",
           "doc": "what modifiers are added to the province when we have this project here on this tier",
           "scope": {
@@ -1112,7 +1056,7 @@
           }
         },
         "region_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -1136,7 +1080,7 @@
           "value": "bool"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -1186,11 +1130,6 @@
           "doc": "Hides the enclosed effects from appearing as tooltips",
           "override": true
         },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
-        },
         "this": {
           "body": "effect",
           "card": "0..*",
@@ -1306,15 +1245,6 @@
           }
         },
         {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
           "card": "0..*",
           "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
           "key": "ref<unit_type>",
@@ -1338,7 +1268,7 @@
     "great_project_body__tier_3": {
       "fields": {
         "area_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "1",
           "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
           "scope": {
@@ -1359,7 +1289,7 @@
           "doc": "cost to upgrade to this level (0 for tier 0)"
         },
         "country_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "doc": "what modifiers are added to the country when we have this project here on this tier",
           "scope": {
@@ -1381,7 +1311,7 @@
           }
         },
         "province_modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "1",
           "doc": "what modifiers are added to the province when we have this project here on this tier",
           "scope": {
@@ -1392,7 +1322,7 @@
           }
         },
         "region_modifier": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -1416,7 +1346,7 @@
           "value": "bool"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -1466,11 +1396,6 @@
           "doc": "Hides the enclosed effects from appearing as tooltips",
           "override": true
         },
-        "scope_field": {
-          "body": "effect",
-          "card": "0..*",
-          "override": true
-        },
         "this": {
           "body": "effect",
           "card": "0..*",
@@ -1581,15 +1506,6 @@
           "card": "0..*",
           "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
           "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
           "scope": {
             "push": "province"
           }

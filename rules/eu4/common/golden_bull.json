@@ -12,7 +12,7 @@
           "list": "enum<golden_bull_mechanics>"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },

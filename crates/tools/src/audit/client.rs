@@ -475,7 +475,9 @@ pub fn execute(mode: &str, arguments: &[String]) -> Result<String, String> {
             && (!workspace_summary["roots"].as_array().is_some_and(|roots| {
                 roots.iter().any(|r| {
                     r["kind"] == "vanilla"
-                        && r["path"].as_str().is_some_and(|p| Path::new(p) == source)
+                        && r["path"].as_str().is_some_and(|p| {
+                            dunce::simplified(Path::new(p)) == dunce::simplified(&source)
+                        })
                 })
             }) || workspace_summary["fileCounts"]["total"] == 0)
         {
@@ -489,7 +491,7 @@ pub fn execute(mode: &str, arguments: &[String]) -> Result<String, String> {
             .into_iter()
             .filter(|p| {
                 p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                    ["txt", "gfx", "asset", "yml", "yaml"]
+                    ["txt", "gfx", "asset", "yml", "yaml", "lua", "gui", "map"]
                         .contains(&e.to_ascii_lowercase().as_str())
                 })
             })

@@ -325,6 +325,10 @@ struct FieldDraft<'d> {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct FieldKey {
     key_loc: Option<Symbol>,
+    decimal_places: Option<u8>,
+    min_literal_id: Option<u32>,
+    at_suffix: Option<MatcherId>,
+    repeat_as_reference: bool,
     key: MatcherId,
     value: FieldValue,
     value_types: Box<[ValueType]>,
@@ -352,6 +356,7 @@ enum MatcherKey {
         max: Option<i64>,
     },
     Float {
+        decimal: bool,
         min: Option<u64>,
         max: Option<u64>,
     },
@@ -368,6 +373,7 @@ enum MatcherKey {
         id: u32,
     },
     Scope(Option<Symbol>),
+    ScopedEnum(Option<Symbol>, EnumId),
     Link,
     Opaque,
     Union(Vec<u32>),
@@ -627,6 +633,7 @@ impl<'a> Lowering<'a> {
             })
             .collect::<Vec<_>>();
         EnumInfo {
+            case_sensitive: matches!(spec, EnumSpec::Localised(spec) if spec.case_sensitive),
             localisation,
             name,
             rows: rows.into_boxed_slice(),
@@ -653,9 +660,13 @@ impl<'a> Lowering<'a> {
                     name: symbol,
                     resolution: match spec.resolution {
                         Some(SourceTypeResolution::Replace) => TypeResolution::Replace,
+                        Some(SourceTypeResolution::First) => TypeResolution::First,
                         _ => TypeResolution::Independent,
                     },
                     subtypes: Vec::new(),
+                    numeric_id_max: spec.numeric_id_max,
+                    case_sensitive: spec.case_sensitive,
+                    capture_scope: spec.capture_scope,
                     open: spec.open.unwrap_or(false),
                     builtin: builtin.into_boxed_slice(),
                     trait_impls: Vec::new(),
@@ -730,6 +741,7 @@ impl<'a> Lowering<'a> {
             });
         }
         self.scopes.registers = registers.into_boxed_slice();
+        self.scopes.single_link_keys = spec.single_link_keys;
         let mut compat = Vec::with_capacity(spec.compat.len());
         for entry in &spec.compat {
             let actual = self.strings.intern_folded(&entry.actual);
@@ -749,6 +761,7 @@ impl<'a> Lowering<'a> {
             }
             let to = self.scope_ref(&link.to);
             links.push(LinkInfo {
+                value_only: link.value_only,
                 name: self.strings.intern_verbatim(name),
                 pattern,
                 from: from.into_boxed_slice(),
@@ -777,6 +790,7 @@ impl<'a> Lowering<'a> {
                 SourceParser::Localisation => DocumentParser::Localisation,
                 SourceParser::Asset => DocumentParser::Asset,
                 SourceParser::SyntaxOnly => DocumentParser::SyntaxOnly,
+                SourceParser::LuaTable => DocumentParser::LuaTable,
             };
             let resolution = match rule.resolution {
                 SourceFileResolution::ReplaceByPath => FileResolution::ReplaceByPath,
@@ -810,6 +824,20 @@ impl<'a> Lowering<'a> {
                 parser,
                 resolution,
                 strict: rule.strict.unwrap_or(false),
+                load_warnings: rule
+                    .load_warnings
+                    .iter()
+                    .map(|warning| crate::ir::LoadWarning {
+                        key: self.strings.intern_folded(&warning.key),
+                        target: self.lower_expr_text(&FieldContext::closed(), &warning.target),
+                        unless: warning
+                            .unless
+                            .as_deref()
+                            .map(|raw| self.lower_expr_text(&FieldContext::closed(), raw)),
+                        condition: warning.condition,
+                        message: self.strings.intern_verbatim(&warning.message),
+                    })
+                    .collect(),
                 root,
             });
         }
@@ -1092,6 +1120,11 @@ impl<'a> Lowering<'a> {
     ) -> Box<[FieldId]> {
         let spec = FieldSpec {
             key: Some(map.key.clone()),
+            decimal_places: None,
+            min_literal_id: None,
+            at_suffix: None,
+            repeat_as_reference: false,
+            key_loc: None,
             value: map.value.clone(),
             body: map.body.clone(),
             list: None,
@@ -1174,9 +1207,17 @@ impl<'a> Lowering<'a> {
             .as_deref()
             .map(|doc| self.strings.intern_verbatim(doc));
         let field = Field {
-            key_loc: draft
+            decimal_places: spec.decimal_places,
+            min_literal_id: spec.min_literal_id,
+            at_suffix: spec
+                .at_suffix
+                .as_deref()
+                .map(|raw| self.lower_expr_text(context, raw)),
+            repeat_as_reference: spec.repeat_as_reference,
+            key_loc: spec
                 .key_loc
                 .as_deref()
+                .or(draft.key_loc.as_deref())
                 .map(|s| self.strings.intern_verbatim(s)),
             key,
             value,
@@ -1198,6 +1239,10 @@ impl<'a> Lowering<'a> {
         let pointer = self.strings.intern_verbatim(&draft.at.pointer);
         let fingerprint = FieldKey {
             key_loc: field.key_loc,
+            decimal_places: field.decimal_places,
+            min_literal_id: field.min_literal_id,
+            at_suffix: field.at_suffix,
+            repeat_as_reference: field.repeat_as_reference,
             key: field.key,
             value: field.value,
             value_types: field.value_types.clone(),
@@ -1465,7 +1510,8 @@ impl<'a> Lowering<'a> {
                     min: int_bound(*range, |range| range.min),
                     max: int_bound(*range, |range| range.max),
                 },
-                ScalarKind::Float => Matcher::Float {
+                ScalarKind::Float | ScalarKind::Decimal => Matcher::Float {
+                    decimal: *kind == ScalarKind::Decimal,
                     min: float_bound(*range, |range| range.min),
                     max: float_bound(*range, |range| range.max),
                 },
@@ -1493,10 +1539,15 @@ impl<'a> Lowering<'a> {
             }
             Primary::Scope(argument) => {
                 let name = first_name(argument).unwrap_or_default();
-                if name == "any" {
-                    Matcher::Scope(None)
+                let scope = (name != "any").then(|| self.strings.intern_folded(&name));
+                if let Some([_, Segment::Name(operands)]) = argument.segments() {
+                    let symbol = self.strings.intern_folded(operands);
+                    Matcher::ScopedEnum {
+                        scope,
+                        id: self.enum_ids[&symbol],
+                    }
                 } else {
-                    Matcher::Scope(Some(self.strings.intern_folded(&name)))
+                    Matcher::Scope(scope)
                 }
             }
             Primary::Path { category } => Matcher::Path(
@@ -1544,6 +1595,7 @@ impl<'a> Lowering<'a> {
                             crate::query::QuerySelector::Sibling(self.strings.intern_folded(name))
                         }
                     }),
+                    exact_case: query.exact_case,
                     scope_accepts: query
                         .scope_accepts
                         .as_ref()
@@ -1711,7 +1763,8 @@ fn matcher_key(matcher: &Matcher) -> MatcherKey {
             min: *min,
             max: *max,
         },
-        Matcher::Float { min, max } => MatcherKey::Float {
+        Matcher::Float { decimal, min, max } => MatcherKey::Float {
+            decimal: *decimal,
             min: min.map(f64::to_bits),
             max: max.map(f64::to_bits),
         },
@@ -1738,6 +1791,7 @@ fn matcher_key(matcher: &Matcher) -> MatcherKey {
             id: id.index() as u32,
         },
         Matcher::Scope(scope) => MatcherKey::Scope(*scope),
+        Matcher::ScopedEnum { scope, id } => MatcherKey::ScopedEnum(*scope, *id),
         Matcher::Link => MatcherKey::Link,
         Matcher::Opaque => MatcherKey::Opaque,
         Matcher::Union(alternatives) => MatcherKey::Union(
@@ -2394,9 +2448,19 @@ mod tests {
         );
         assert_eq!(
             ir.scopes.links.len(),
-            26,
+            21,
             "global scope links survive; context-specific iterators remain fields"
         );
+
+        let values = ir
+            .scopes
+            .links
+            .iter()
+            .filter(|link| link.value_only)
+            .map(|link| ir.strings().resolve(link.name))
+            .collect::<Vec<_>>();
+        assert_eq!(values, ["capital"]);
+        assert!(ir.scopes.single_link_keys);
 
         // Authored scope groups instantiate the same parameterised body. Every
         // row stays covered exactly once, with its entry scope preserved.
@@ -2446,7 +2510,32 @@ mod tests {
                 members.len(),
             );
         }
-        assert_eq!(all_rows.len(), 258, "all grouped on-action members survive");
+        // Specific callbacks can set ROOT, THIS and FROM independently.
+        for (&name, ids) in &ir.schema(file).exact {
+            assert!(all_rows.insert(name), "callback also has a default scope");
+            assert_eq!(ids.len(), 1);
+            let field = ir.field(ids[0]);
+            assert!(field.def.is_some());
+            let FieldValue::Block(body) = field.value else {
+                panic!("an on-action has a block body");
+            };
+            let schema = ir.schema(body);
+            let scope = field.scope.as_ref().expect("callback entry scope");
+            let current = scope
+                .set
+                .iter()
+                .find(|(key, _)| ir.strings().resolve(*key) == "this")
+                .unwrap()
+                .1;
+            if ir.strings().resolve(current) == "none" {
+                assert_eq!(ir.strings().resolve(name), "on_trade_company_investment");
+                assert_eq!(ir.strings().resolve(schema.name), "effect");
+            } else {
+                assert_eq!(ir.strings().resolve(schema.name), "on_action_body");
+                assert_eq!(schema.arguments.as_ref(), &[current]);
+            }
+        }
+        assert_eq!(all_rows.len(), 256, "all static callbacks survive");
         assert_eq!(
             template_patterns, 1,
             "the on_harmonized template stays one pattern"
@@ -2454,14 +2543,12 @@ mod tests {
         assert_eq!(
             group_rows,
             std::collections::BTreeMap::from([
-                ("country".to_owned(), 174),
-                ("mercenary_company".to_owned(), 1),
-                ("province".to_owned(), 81),
-                ("unit".to_owned(), 2),
+                ("country".to_owned(), 64),
+                ("province".to_owned(), 34),
             ]),
             "every on_actions row lands in exactly one group"
         );
-        assert_eq!(ir.schema_instances("on_action_body").count(), 4);
+        assert_eq!(ir.schema_instances("on_action_body").count(), 3);
 
         // Roots and scope links survive the corpus.
         assert!(

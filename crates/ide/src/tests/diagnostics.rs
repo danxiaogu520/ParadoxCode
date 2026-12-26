@@ -514,24 +514,12 @@ fn dynamic_definitions_omit_missing_optional_forwarded_arguments() {
 
     let results = diagnostics(&host.snapshot(), &id);
     {
-        // Active text replacement requires the outer argument before the callee's
-        // condition is considered. Protecting the entire call still allows omission.
-        assert!(
-            results
-                .iter()
-                .all(|item| !item.message.contains("`protected`")),
-            "{results:?}"
-        );
-        for name in ["outer", "composite"] {
-            assert!(
-                results
-                    .iter()
-                    .any(|item| item.code == DiagnosticCode::Cardinality
-                        && item.message.contains(&format!("`{name}`"))
-                        && item.message.contains("optional")),
-                "{results:?}"
-            );
-        }
+        // Forwarding "" still supplies the inner argument. Its numeric
+        // consumer rejects the empty value, while a composite flag is valid.
+        assert_eq!(results.len(), 1, "{results:?}");
+        assert_eq!(results[0].code, DiagnosticCode::InvalidValue);
+        assert!(results[0].message.contains("`outer`"), "{results:?}");
+        assert!(results[0].message.contains("add_prestige"));
     }
     std::fs::remove_dir_all(root).expect("cleanup");
 }
@@ -1248,8 +1236,9 @@ fn dynamic_invocation_diagnostics_report_precise_messages() {
                 .any(|item| item.message.contains("unexpected parameter `root_op`")),
             "{results:?}"
         );
+        // The unknown argument aborts compilation before substitution.
         assert!(
-            results
+            !results
                 .iter()
                 .any(|item| item.code == DiagnosticCode::Cardinality
                     && item
@@ -1610,7 +1599,7 @@ fn all_optional_dynamic_definition_accepts_scalar_invocation() {
 }
 
 #[test]
-fn dynamic_rule_arguments_reject_block_bindings_and_use_last_duplicate_scalar() {
+fn dynamic_rule_arguments_reject_block_bindings_and_use_first_duplicate_scalar() {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
@@ -1659,13 +1648,12 @@ fn dynamic_rule_arguments_reject_block_bindings_and_use_last_duplicate_scalar() 
         }),
         "{results:?}"
     );
-    let stale_start = u32::try_from(source.find("nope").expect("stale duplicate")).expect("range");
+    let first = source.find("nope").unwrap() as u32;
     assert!(
-        !results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
-                && diagnostic.range.start() == stale_start
+        results.iter().any(|diagnostic| {
+            diagnostic.code == DiagnosticCode::InvalidValue && diagnostic.range.start() == first
         }),
-        "last-wins binding must validate the final scalar: {results:?}"
+        "only the first scalar is read: {results:?}"
     );
     std::fs::remove_dir_all(root).expect("cleanup");
 }
@@ -2361,7 +2349,7 @@ fn unresolved_dynamic_placeholders_do_not_become_symbol_errors() {
 fn named_event_targets_are_valid_scope_values_and_wrappers() {
     let mut host = eu4_host(game::eu4::runtime_rules().expect("first-party rules"));
     let id = DocumentId::new("file:///tmp/events/named-event-targets.txt");
-    let text = "country_event = { id = target.1 trigger = { war_with = event_target:agenda_country event_target:agenda_country = { exists = yes } } immediate = { global_event_target:agenda_province = { add_base_tax = 1 } } }\n";
+    let text = "country_event = { id = target.1 trigger = { war_with = event_target:agenda_country event_target:agenda_country = { exists = yes } } immediate = { event_target:agenda_province = { add_base_tax = 1 } } }\n";
     host.open_document(id.clone(), 1, text.to_owned(), None)
         .expect("open event");
 
@@ -2369,9 +2357,7 @@ fn named_event_targets_are_valid_scope_values_and_wrappers() {
     assert!(
         diagnostics.iter().all(|diagnostic| {
             !diagnostic.message.contains("event_target:agenda_country")
-                && !diagnostic
-                    .message
-                    .contains("global_event_target:agenda_province")
+                && !diagnostic.message.contains("event_target:agenda_province")
         }),
         "named event targets should stay conservative until runtime: {diagnostics:?}"
     );
@@ -3090,7 +3076,7 @@ fn template_recursion_are_reported_at_definition_sites() {
 }
 
 #[test]
-fn modifier_scope_mismatch_reports_cross_scope_modifier_applications() {
+fn province_modifiers_contribute_to_their_owner_without_reverse_propagation() {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
@@ -3113,7 +3099,7 @@ fn modifier_scope_mismatch_reports_cross_scope_modifier_applications() {
         "    id = test_event.1\n",
         "    title = test_event.1.t\n",
         "    option = { name = opt_bad_country\n",
-        "        add_province_modifier = { name = country_mod duration = 100 }\n",
+        "        capital_scope = { add_province_modifier = { name = country_mod duration = 100 } }\n",
         "    }\n",
         "    option = { name = opt_bad_province\n",
         "        add_country_modifier = { name = province_mod duration = 100 }\n",
@@ -3122,7 +3108,7 @@ fn modifier_scope_mismatch_reports_cross_scope_modifier_applications() {
         "        add_country_modifier = { name = country_mod duration = 100 }\n",
         "    }\n",
         "    option = { name = opt_mixed\n",
-        "        add_permanent_province_modifier = { name = mixed_mod duration = -1 }\n",
+        "        capital_scope = { add_permanent_province_modifier = { name = mixed_mod duration = -1 } }\n",
         "    }\n",
         "    option = { name = opt_unknown\n",
         "        add_country_modifier = { name = no_such_modifier duration = 100 }\n",
@@ -3134,7 +3120,7 @@ fn modifier_scope_mismatch_reports_cross_scope_modifier_applications() {
         "        add_country_modifier = { name = unit_mod duration = 100 }\n",
         "    }\n",
         "    option = { name = opt_unit_province\n",
-        "        add_province_modifier = { name = unit_mod duration = 100 }\n",
+        "        capital_scope = { add_province_modifier = { name = unit_mod duration = 100 } }\n",
         "    }\n",
         "}\n",
     );
@@ -3166,11 +3152,9 @@ fn modifier_scope_mismatch_reports_cross_scope_modifier_applications() {
         .collect();
     assert_eq!(
         mismatches.len(),
-        4,
-        "exactly the four cross-scope applications are reported: {all:?}"
+        1,
+        "province attributes on a country deserve a note, country attributes on its provinces propagate: {all:?}"
     );
-    // The country application of a formerly unit-class (now country-class)
-    // modifier stays compatible and contributes no diagnostic.
 
     // Locate the `name` value range; searching for the bare name would first
     // hit the `province_mod` prefix inside `add_province_modifier`.
@@ -3180,19 +3164,6 @@ fn modifier_scope_mismatch_reports_cross_scope_modifier_applications() {
         let start = u32::try_from(position + 2).expect("u32");
         TextRange::new(start, start + u32::try_from(name.len()).expect("u32")).expect("range")
     };
-    // Province-scoped effect applying country-class attributes: the game loads
-    // them, so the application is recorded at information severity.
-    let country_range = offset("country_mod");
-    let country_case = mismatches
-        .iter()
-        .find(|diagnostic| diagnostic.range == country_range)
-        .expect("info on the country_mod application");
-    assert_eq!(country_case.severity, Severity::Information);
-    assert_eq!(
-        country_case.message,
-        "modifier `country_mod` applies country-class attributes (global_tax_modifier, discipline) \
-         in province scope"
-    );
     // Country-scoped effect applying province-class attributes: information.
     let province_range = offset("province_mod");
     let province_case = mismatches
@@ -3205,39 +3176,6 @@ fn modifier_scope_mismatch_reports_cross_scope_modifier_applications() {
         "modifier `province_mod` applies province-class attributes (local_unrest, \
          local_defensiveness) in country scope"
     );
-    // Mixed definition under a province effect still reports the country part.
-    let mixed_range = offset("mixed_mod");
-    let mixed_case = mismatches
-        .iter()
-        .find(|diagnostic| diagnostic.range == mixed_range)
-        .expect("info on the mixed_mod application");
-    assert_eq!(mixed_case.severity, Severity::Information);
-    assert!(mixed_case.message.contains("global_tax_modifier"));
-    assert!(!mixed_case.message.contains("local_unrest"));
-
-    // Formerly unit-class attributes are country-class now; in a province
-    // application they are accepted (the game propagates them) and reported
-    // at information severity; only the second `unit_mod` application
-    // (opt_unit_province) reports.
-    let first_unit = events.find("= unit_mod ").expect("first unit_mod");
-    let second_unit = events[first_unit + 1..]
-        .find("= unit_mod ")
-        .map(|position| first_unit + 1 + position)
-        .expect("second unit_mod");
-    let start = u32::try_from(second_unit + 2).expect("u32");
-    let unit_range = TextRange::new(start, start + u32::try_from("unit_mod".len()).expect("u32"))
-        .expect("range");
-    let unit_case = mismatches
-        .iter()
-        .find(|diagnostic| diagnostic.range == unit_range)
-        .expect("info on the province-side unit_mod application");
-    assert_eq!(unit_case.severity, Severity::Information);
-    assert_eq!(
-        unit_case.message,
-        "modifier `unit_mod` applies country-class attributes (land_morale_constant) \
-         in province scope"
-    );
-
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 
@@ -3726,22 +3664,19 @@ fn export_to_variable_accepts_wiki_bare_export_values() {
 
 #[test]
 fn variable_arithmetic_declared_variables_cover_check_variable_without_enum() {
-    // Vanilla's BYZ pronoia triggers (`BYZ_reached_pronia_slot_limit`) declare
-    // `variable_name = <name>` under export_to_variable and read the variables
-    // back through check_variable's double `which`. The names resolve through the
-    // dynamic variable set, so made-up names declared in-document must validate
-    // without any enum spelling.
+    // Two native modifiers keep this a test of variable roles. Data-driven
+    // estate modifiers require an active definition in estates_preload.
     let (host, id) = first_party_snapshot_at(
         "common/scripted_triggers/pronoia.txt",
         "my_pronoia_check = {
 	variable_arithmetic_trigger = {
 		export_to_variable = {
 			variable_name = wv_current_amount
-			value = modifier:num_of_pronoiars
+			value = modifier:global_tax_modifier
 		}
 		export_to_variable = {
 			variable_name = wv_max_amount
-			value = modifier:pronoia_amount_check_influence
+			value = modifier:discipline
 		}
 		check_variable = {
 			which = wv_current_amount
@@ -3759,12 +3694,9 @@ fn variable_arithmetic_declared_variables_cover_check_variable_without_enum() {
 }
 
 #[test]
-fn sibling_variable_arithmetic_effects_accept_variable_value_references() {
-    // Vanilla's recruit_foreign_general AI acceptance (00_diplomatic_actions.txt)
-    // exports OpinionOfFROM/ArmyTradtionOfFROM and feeds them back as `value =`
-    // operands at divide/multiply_variable. Those value sites resolve through the
-    // dynamic variable set — not through enum spellings — so the operand may be
-    // any variable reference, mirroring set_variable.
+fn sibling_variable_arithmetic_effects_parse_value_as_a_number_even_for_known_names() {
+    // This script pattern occurs in shipped data. The reader parses the literal
+    // numerically, so declaring a variable with that name cannot make it a copy.
     let (host, id) = first_party_snapshot(
         "country_event = {
 	id = issue_34.5
@@ -3803,9 +3735,11 @@ fn sibling_variable_arithmetic_effects_accept_variable_value_references() {
 ",
     );
     let diagnostics = diagnostics(&host.snapshot(), &id);
+    assert_eq!(diagnostics.len(), 3, "{diagnostics:?}");
     assert!(
-        diagnostics.is_empty(),
-        "arithmetic value sites must accept variable references: {diagnostics:?}"
+        diagnostics
+            .iter()
+            .all(|d| d.code == DiagnosticCode::InvalidValue)
     );
 }
 
@@ -3960,7 +3894,11 @@ fn genuine_in_file_duplicates_still_warn_with_twin_overlays_open() {
         .collect();
     assert_eq!(shadows.len(), 1, "only the later definition warns");
     assert_eq!(shadows[0].range.start(), second_name);
-    assert!(shadows[0].message.contains("shadows an earlier definition"));
+    assert!(
+        shadows[0]
+            .message
+            .contains("first definition remains active")
+    );
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 

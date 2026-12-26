@@ -7,7 +7,7 @@ use crate::localisation::{
 };
 use crate::resolution::{
     ResolutionDefinition, definition_selection_location, effective_localisation_candidate,
-    retain_highest_and_order, symbol_candidates_for_hover,
+    symbol_candidates_for_hover, winning_definition,
 };
 use crate::semantic::dynamic_definition_summary;
 use crate::support::root_for_path;
@@ -47,7 +47,7 @@ pub(crate) fn hover_for_symbol(
         Some(definition) => Some(definition),
         None => {
             let candidates = symbol_candidates_for_hover(snapshot, kind, name, cancellation)?;
-            retain_highest_and_order(candidates).pop()
+            winning_definition(snapshot, kind, candidates)
         }
     };
     let Some(definition) = definition else {

@@ -193,7 +193,7 @@ fn value(token: &TemplateToken, values: &BTreeMap<String, String>) -> Option<Str
         .map(|part| match part {
             TemplateFragment::Literal(text) => Some(text.as_str()),
             TemplateFragment::Parameter { name, .. } => {
-                values.get(&name.to_ascii_lowercase()).map(String::as_str)
+                values.get(name.as_ref()).map(String::as_str)
             }
         })
         .collect()
@@ -338,7 +338,7 @@ fn solve<E>(
                             block,
                         } => {
                             if let Some(present) = &key.present {
-                                if present.contains(&name.to_ascii_lowercase()) != *negated {
+                                if present.contains(name.as_ref()) != *negated {
                                     work.push(Task::Block {
                                         program: program.clone(),
                                         block: *block,
@@ -397,7 +397,7 @@ fn solve<E>(
                                     crate::checking::field_scope_validation(ir, id, &key.state);
                                 if matches!(
                                     ir.matcher(field.key),
-                                    Matcher::Link | Matcher::Scope(_)
+                                    Matcher::Link | Matcher::Scope(_) | Matcher::ScopedEnum { .. }
                                 ) {
                                     let scope = crate::checking::scalar_validation(
                                         ir, field.key, &spelling, &key.state, facts,
@@ -435,17 +435,15 @@ fn solve<E>(
                                                         if let Some(name) =
                                                             value(&argument.key, &key.values)
                                                         {
-                                                            present
-                                                                .insert(name.to_ascii_lowercase());
+                                                            if !present.insert(name.clone()) {
+                                                                continue;
+                                                            }
                                                             if let TemplateOperand::Scalar(token) =
                                                                 &argument.value
                                                                 && let Some(text) =
                                                                     value(token, &key.values)
                                                             {
-                                                                values.insert(
-                                                                    name.to_ascii_lowercase(),
-                                                                    text,
-                                                                );
+                                                                values.insert(name, text);
                                                             }
                                                         }
                                                     }
@@ -455,9 +453,8 @@ fn solve<E>(
                                                         block,
                                                     } if key.present.as_ref().is_some_and(
                                                         |present| {
-                                                            present.contains(
-                                                                &name.to_ascii_lowercase(),
-                                                            ) != *negated
+                                                            present.contains(name.as_ref())
+                                                                != *negated
                                                         },
                                                     ) =>
                                                     {

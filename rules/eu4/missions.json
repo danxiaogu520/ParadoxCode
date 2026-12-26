@@ -4,7 +4,7 @@
       "fields": {
         "ai": {
           "card": "0..1",
-          "doc": "Whether the AI will claim missions in this series. Series-level only.",
+          "doc": "Whether the AI may claim missions in this series. Individual missions can also specify this flag.",
           "value": "bool"
         },
         "generic": {
@@ -47,6 +47,11 @@
     },
     "mission_series_body__mission": {
       "fields": {
+        "ai": {
+          "card": "0..1",
+          "doc": "Whether the AI may claim this mission.",
+          "value": "bool"
+        },
         "ai_weight": {
           "body": "mission_series_body__mission__ai_weight",
           "card": "0..1",
@@ -71,6 +76,11 @@
               "this": "country"
             }
           }
+        },
+        "has_country_shield": {
+          "card": "0..1",
+          "doc": "Whether to show a country shield for this mission.",
+          "value": "bool"
         },
         "icon": {
           "card": "1",
@@ -176,11 +186,6 @@
           "doc": "Hides the enclosed conditions so that they are still required but cannot be seen by human players.",
           "override": true
         },
-        "scope_field": {
-          "body": "trigger",
-          "card": "0..*",
-          "override": true
-        },
         "this": {
           "body": "trigger",
           "card": "0..*",
@@ -270,7 +275,7 @@
               "province"
             ]
           },
-          "value": "float"
+          "value": "int"
         },
         {
           "body": "trigger__province_group_used",
@@ -363,16 +368,16 @@
         {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to the province, which is also a trade node (defined in common/tradenodes)",
-          "key": "ref<trade_node>",
-          "scope": {
-            "push": "province"
-          }
+          "key": "link"
         },
         {
           "body": "trigger",
           "card": "0..*",
-          "key": "link"
+          "doc": "Runs triggers in the province where this institution originated.",
+          "key": "'{ref<institution>}_origin'",
+          "scope": {
+            "push": "province"
+          }
         }
       ]
     },

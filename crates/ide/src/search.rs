@@ -571,13 +571,33 @@ fn localisation_group_order(
     left: &EditorLocalisationEntry,
     right: &EditorLocalisationEntry,
 ) -> std::cmp::Ordering {
-    (left.normalised_key(), left.language()).cmp(&(right.normalised_key(), right.language()))
+    (left.normalised_key(), left.language(), left.key()).cmp(&(
+        right.normalised_key(),
+        right.language(),
+        right.key(),
+    ))
 }
 
-fn localisation_entry_rank(entry: &EditorLocalisationEntry, priority: u64) -> (u64, &str, u32) {
+fn localisation_entry_rank(
+    entry: &EditorLocalisationEntry,
+    priority: u64,
+) -> (
+    bool,
+    std::cmp::Reverse<&str>,
+    vfs::ListingPath<'_>,
+    u64,
+    u32,
+) {
+    let replace = crate::resolution::is_localisation_replace(entry.path());
     (
+        replace,
+        std::cmp::Reverse(if replace {
+            ""
+        } else {
+            entry.data.slice(entry.record().readable_range)
+        }),
+        vfs::ListingPath::new(entry.path()),
         priority,
-        entry.path().map_or("", text::LogicalPath::as_str),
         entry.key_range().start(),
     )
 }
@@ -985,12 +1005,7 @@ pub fn editor_definitions(
     // Stable equal-rank candidates put index entries after overlays, as DirectResolutionContext does.
     let keys = result
         .iter()
-        .map(|entry| {
-            (
-                entry.kind.to_ascii_lowercase(),
-                entry.name.to_ascii_lowercase(),
-            )
-        })
+        .map(|entry| crate::resolution::symbol_key(snapshot, &entry.kind, &entry.name))
         .collect::<Vec<_>>();
     let mut winners = rustc_hash::FxHashMap::<&(String, String), usize>::default();
     let mut effective_files = rustc_hash::FxHashMap::default();
@@ -1012,13 +1027,16 @@ pub fn editor_definitions(
             .entry(&keys[index])
             .and_modify(|previous| {
                 let previous_entry = &result[*previous];
+                let first = crate::resolution::first_registration(snapshot, &entry.kind);
                 let order = resolution_order(
+                    first,
                     entry.priority,
                     entry.location.path.as_ref(),
                     entry.definition_range,
                     entry.location.range,
                 )
                 .cmp(&resolution_order(
+                    first,
                     previous_entry.priority,
                     previous_entry.location.path.as_ref(),
                     previous_entry.definition_range,
@@ -1031,7 +1049,7 @@ pub fn editor_definitions(
                         .is_none()
                         .cmp(&previous_entry.location.document.is_none())
                 });
-                if order.is_ge() {
+                if (first && order.is_lt()) || (!first && order.is_ge()) {
                     *previous = index;
                 }
             })

@@ -40,7 +40,7 @@
           "value": "int"
         },
         "global_modifiers": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -54,7 +54,7 @@
           "value": "int"
         },
         "province_modifiers": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -64,7 +64,7 @@
           }
         },
         "state_modifiers": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "scope": {
             "set": {
@@ -146,7 +146,7 @@
           }
         },
         "area_modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "category": {
@@ -154,11 +154,11 @@
           "value": "enum<trade_company_investment_types>"
         },
         "company_province_area_modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "company_region_modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "cost": {
@@ -166,11 +166,11 @@
           "value": "float"
         },
         "owner_company_region_modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "owner_modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         },
         "sprite": {
@@ -308,22 +308,23 @@
       "fields": {
         "ai_will_propagate_through_trade": {
           "card": "0..1",
-          "value": "'yes'"
+          "value": "bool"
         },
         "color": {
           "card": "0..1",
-          "list": "int[0..]"
+          "list": "float[0..]"
         },
         "end": {
           "card": "0..1",
-          "value": "'yes'"
+          "value": "bool"
         },
         "inland": {
           "card": "0..1",
-          "value": "'yes'"
+          "value": "bool"
         },
         "location": {
           "card": "1",
+          "doc": "This province becomes THIS in trade_node, home_trade_node and trade node iterators.",
           "value": "ref<province_id>"
         },
         "members": {
@@ -337,7 +338,7 @@
       }
     },
     "trade_node_body__color": {
-      "items": "int[0..]"
+      "items": "float[0..]"
     },
     "trade_node_body__members": {
       "items": "ref<province_id>"
@@ -350,6 +351,7 @@
         },
         "name": {
           "card": "1",
+          "doc": "Exact name of a downstream node defined later in the trade node database.",
           "value": "ref<trade_node>"
         },
         "path": {
@@ -402,7 +404,7 @@
           "value": "bool"
         },
         "countries_with_merchant_modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Also applied versus countries with the node as their home node",
           "scope": {
@@ -566,7 +568,10 @@
         }
       },
       "include": [
-        "keys__modifier"
+        "keys__modifier",
+        "modifier_religion_flags",
+        "modifier_properties",
+        "modifier_unit_selectors"
       ],
       "patterns": [
         {

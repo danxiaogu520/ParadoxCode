@@ -185,7 +185,7 @@ impl Groups {
         // neither spelling can invoke a Template (proven by RenderEdit).
         let dependent_syntax = body.evidence.iter().any(|e| {
             e.kind == hir::checking::IssueKind::Syntax
-                && evidence_dependencies(body, e).contains(&parameter.to_ascii_lowercase())
+                && evidence_dependencies(body, e).contains(parameter)
         });
         let is_property = body
             .rendered
@@ -224,7 +224,7 @@ impl Groups {
         // is shared. Accepted/unknown items always retain their own witnesses.
         if !body.evidence.iter().any(|e| {
             e.kind == hir::checking::IssueKind::Syntax
-                && evidence_dependencies(body, e).contains(&parameter.to_ascii_lowercase())
+                && evidence_dependencies(body, e).contains(parameter)
         }) {
             return;
         }
@@ -285,7 +285,7 @@ impl Groups {
             || template_kind(ir, rule.key).is_some()
             || !matches!(
                 ir.matcher(rule.key),
-                Matcher::Ref(_) | Matcher::Scope(_) | Matcher::Link
+                Matcher::Ref(_) | Matcher::Scope(_) | Matcher::ScopedEnum { .. } | Matcher::Link
             )
             || ir
                 .schema(fact.schema)

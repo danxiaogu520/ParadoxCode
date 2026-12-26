@@ -90,6 +90,7 @@ pub struct IndexCacheMetadata {
 pub struct IndexCache {
     metadata: IndexCacheMetadata,
     root: SourceRoot,
+    pub(crate) replacement_paths: Vec<String>,
     source_files: BTreeMap<SourceFileId, SourceFile>,
     index: WorkspaceIndex,
     localisation_previews: LocalisationPreviewMap,
@@ -215,6 +216,12 @@ impl IndexCache {
         Ok(Self {
             metadata,
             root: root.clone(),
+            replacement_paths: snapshot
+                .index()
+                .directory_overrides()
+                .paths()
+                .map(str::to_owned)
+                .collect(),
             source_files: snapshot.source_files().clone(),
             index: snapshot.index().clone(),
             localisation_previews,
@@ -364,6 +371,25 @@ impl IndexCache {
         &self.root
     }
 
+    /// Restore the workspace order and presentation name. A persistent ID
+    /// identifies the source, but cannot stand in for its load priority.
+    pub fn configure_dependency(&mut self, root: &SourceRoot) -> Result<(), IndexCacheError> {
+        // Keep the persistent id: file ids, positions and lazy references
+        // are keyed by it, even when the dependency was renamed in this workspace.
+        if self.root.kind != SourceRootKind::Dependency
+            || root.kind != SourceRootKind::Dependency
+            || !crate::host::paths_match(&self.root.path, &root.path)
+        {
+            return Err(IndexCacheError::InvalidData(format!(
+                "dependency cache does not match configured source {}",
+                root.path.display()
+            )));
+        }
+        self.root.order = root.order;
+        self.root.name.clone_from(&root.name);
+        Ok(())
+    }
+
     /// Returns source-file metadata retained for navigation locations.
     #[must_use]
     pub const fn source_files(&self) -> &BTreeMap<SourceFileId, SourceFile> {
@@ -475,6 +501,16 @@ impl From<rusqlite::Error> for IndexCacheError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Sql(error)
     }
+}
+
+/// A standalone cache has only one root and no lower layers to hide.
+fn cache_listing(
+    root: &SourceRoot,
+    files: &BTreeMap<SourceFileId, SourceFile>,
+) -> vfs::DirectoryOverrides {
+    let mut listing = vfs::DirectoryOverrides::default();
+    listing.bind(std::slice::from_ref(root), files);
+    listing
 }
 
 /// Shared symbol/file budget checks for full builds and refreshes.

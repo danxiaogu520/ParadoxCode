@@ -308,21 +308,24 @@ impl TemplateProgram {
                     return None;
                 }
                 let mut read = |token: &TemplateToken| -> Option<()> {
+                    // An omitted argument expands to empty text. Only a bare,
+                    // stand-alone key or operand necessarily disappears.
+                    if token.quoted || token.fragments.len() != 1 {
+                        return Some(());
+                    }
                     for part in &token.fragments {
                         if checkpoint() {
                             return None;
                         }
                         if let TemplateFragment::Parameter { name, .. } = part {
-                            result.insert(name.to_ascii_lowercase());
+                            result.insert(name.to_string());
                         }
                     }
                     Some(())
                 };
                 match instruction {
                     TemplateInstruction::When { .. } => {}
-                    TemplateInstruction::Recover(token) | TemplateInstruction::Consume(token) => {
-                        read(token)?
-                    }
+                    TemplateInstruction::Recover(_) | TemplateInstruction::Consume(_) => {}
                     TemplateInstruction::Dispatch(property) => {
                         read(&property.key)?;
                         match &property.value {

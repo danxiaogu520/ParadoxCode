@@ -1,4 +1,8 @@
 //! Workspace facts for schema lowering, independent of completion preferences.
+use crate::resolution::{
+    ResolutionDefinition, declaration_priority, first_registration, index_definition, symbol_key,
+    winning_definition,
+};
 use engine::{AnalysisSnapshot, DocumentSource};
 use rules::ir::{Symbol, SymbolFacts, TypeId};
 use std::fmt::Write;
@@ -79,6 +83,7 @@ pub(crate) struct SnapshotSymbolFacts<'a> {
 }
 
 struct OverlayView {
+    registrations: rustc_hash::FxHashMap<(String, String), Vec<ResolutionDefinition>>,
     symbols: engine::OverlaySymbols,
     hidden: std::collections::BTreeSet<engine::SourceFileId>,
     patterns: std::collections::BTreeMap<String, engine::FlagWriteIndex>,
@@ -122,10 +127,48 @@ impl SnapshotSymbolFacts<'_> {
             .values()
             .filter(|doc| doc.source() == DocumentSource::Overlay)
             .collect::<Vec<_>>();
-        let hirs = documents
-            .iter()
-            .filter_map(|doc| doc.hir_handle())
-            .collect::<Vec<_>>();
+        let suppressed = snapshot.suppressed_overlay_documents();
+        let mut hirs = Vec::new();
+        let mut registrations = rustc_hash::FxHashMap::<_, Vec<ResolutionDefinition>>::default();
+        // Inspect the stored declarations directly. Re-lowering an overlay here could
+        // recursively ask for the same symbol facts while they are being built.
+        for doc in &documents {
+            if suppressed.contains(doc.id()) || !snapshot.source_is_effective(Some(doc.id()), None)
+            {
+                continue;
+            }
+            let Some(hir) = doc.hir_handle() else {
+                continue;
+            };
+            let file = doc
+                .path()
+                .and_then(|path| snapshot.source_file_id_for_path(path));
+            let path = doc
+                .path()
+                .and_then(|path| crate::support::logical_path(snapshot, path))
+                .or_else(|| snapshot.rules().logical_path_for_uri(doc.id().as_str()));
+            let priority = declaration_priority(snapshot, file, Some(doc.id()));
+            for def in hir
+                .definitions()
+                .iter()
+                .filter(|def| first_registration(snapshot, &def.kind))
+            {
+                registrations
+                    .entry(symbol_key(snapshot, &def.kind, &def.name))
+                    .or_default()
+                    .push(ResolutionDefinition {
+                        location: crate::Location {
+                            document: Some(doc.id().clone()),
+                            file,
+                            path: path.clone(),
+                            range: def.range,
+                        },
+                        selection_range: def.selection_range,
+                        priority,
+                    });
+            }
+            hirs.push(hir);
+        }
         let hidden = documents
             .iter()
             .filter_map(|doc| {
@@ -135,7 +178,10 @@ impl SnapshotSymbolFacts<'_> {
             .collect::<std::collections::BTreeSet<_>>();
         let mut patterns = std::collections::BTreeMap::<String, engine::FlagWriteIndex>::new();
         for (definition, active) in snapshot.index().pattern_definition_identities() {
-            if active && !hidden.contains(&definition.file_id) {
+            if active
+                && !hidden.contains(&definition.file_id)
+                && snapshot.source_is_effective(None, Some(definition.file_id))
+            {
                 patterns
                     .entry(definition.kind.to_ascii_lowercase())
                     .or_default()
@@ -143,7 +189,8 @@ impl SnapshotSymbolFacts<'_> {
             }
         }
         let view = Arc::new(OverlayView {
-            symbols: engine::OverlaySymbols::new(&hirs),
+            registrations,
+            symbols: engine::OverlaySymbols::new(snapshot.ir(), &hirs),
             hidden,
             patterns,
         });
@@ -180,7 +227,12 @@ impl SnapshotSymbolFacts<'_> {
                 .index()
                 .definitions_with_state_iter(kind, name)
                 .any(|(definition, active)| {
-                    active && !overlays.hidden.contains(&definition.file_id)
+                    (if info.case_sensitive {
+                        definition.name.as_ref() == name
+                    } else {
+                        active
+                    }) && !overlays.hidden.contains(&definition.file_id)
+                        && snapshot.source_is_effective(None, Some(definition.file_id))
                 })
             || template_member(kind, name, &overlays)
     }
@@ -196,9 +248,12 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
             .all(|doc| doc.fact_coverage.is_known())
     }
     fn asset_member(&self, category: &str, name: &str) -> Option<bool> {
-        category
-            .eq_ignore_ascii_case("gfx")
-            .then(|| self.snapshot.resolve_texture_path(name).is_some())
+        let profile = self.snapshot.game_profile();
+        profile.is_asset_category(category).then(|| {
+            self.snapshot
+                .resolve_texture_path(&profile.asset_path(category, name))
+                .is_some()
+        })
     }
     fn template_memo(&self) -> Option<std::sync::Arc<rules::template::TemplateMemo>> {
         const KEY: &str = "template:semantic-memo";
@@ -306,11 +361,7 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
     }
 
     fn type_member(&self, type_id: TypeId, name: &str) -> bool {
-        let folded = if name.bytes().any(|b| b.is_ascii_uppercase()) {
-            std::borrow::Cow::Owned(name.to_ascii_lowercase())
-        } else {
-            std::borrow::Cow::Borrowed(name)
-        };
+        let folded = self.snapshot.ir().type_info(type_id).name_key(name);
         if let Some(answer) = local_facts(self.snapshot, |cache| {
             cache
                 .members
@@ -342,12 +393,58 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
         let kind = ir.strings.resolve(ir.type_info(type_id).name);
         let subtype = ir.strings.resolve(subtype);
         let overlays = self.overlays();
+        if first_registration(snapshot, kind) {
+            let mut candidates = overlays
+                .registrations
+                .get(&symbol_key(snapshot, kind, name))
+                .cloned()
+                .unwrap_or_default();
+            candidates.extend(
+                snapshot
+                    .index()
+                    .definitions(kind, name)
+                    .into_iter()
+                    .filter(|def| {
+                        ir.type_info(type_id).same_name(&def.name, name)
+                            && !overlays.hidden.contains(&def.file_id)
+                            && snapshot.source_is_effective(None, Some(def.file_id))
+                    })
+                    .map(|def| index_definition(snapshot, def)),
+            );
+            let Some(winner) = winning_definition(snapshot, kind, candidates) else {
+                return false;
+            };
+            let attrs = if let Some(id) = winner.location.document.as_ref() {
+                snapshot
+                    .document(id)
+                    .and_then(|doc| doc.hir())
+                    .map(|hir| hir.definition_attributes())
+            } else {
+                winner
+                    .location
+                    .file
+                    .and_then(|file| snapshot.index().shard(file))
+                    .map(|shard| shard.definition_attributes.as_slice())
+            };
+            return attrs.is_some_and(|attrs| {
+                attrs.iter().any(|a| {
+                    a.kind.eq_ignore_ascii_case(kind)
+                        && ir.type_info(type_id).same_name(&a.name, name)
+                        && a.definition_range == winner.location.range
+                        && a.subtypes
+                            .iter()
+                            .any(|known| known.eq_ignore_ascii_case(subtype))
+                })
+            });
+        }
         overlays.symbols.subtype(kind, name, subtype)
             || snapshot
                 .index()
                 .definitions_with_state_iter(kind, name)
                 .filter(|(definition, active)| {
-                    *active && !overlays.hidden.contains(&definition.file_id)
+                    *active
+                        && !overlays.hidden.contains(&definition.file_id)
+                        && snapshot.source_is_effective(None, Some(definition.file_id))
                 })
                 .any(|(definition, _)| {
                     snapshot
@@ -402,6 +499,12 @@ pub(crate) fn modifier_scope_diagnostics(
         return Ok(Vec::new());
     };
     let ir = snapshot.ir();
+    // Only an application can introduce incompatible attributes. A name
+    // can also be read for a presence check, removal or display.
+    let Some(application_tag) = ir.strings().lookup_folded("applies_modifier") else {
+        return Ok(Vec::new());
+    };
+    let suppressed = snapshot.suppressed_overlay_documents();
     let Some(modifier_trait) = ir.trait_by_name("ModifierSource") else {
         return Ok(Vec::new());
     };
@@ -426,6 +529,9 @@ pub(crate) fn modifier_scope_diagnostics(
         }
         let application = current[0].as_ref();
         for field in &field_fact.fields {
+            if !ir.field(*field).capabilities.contains(&application_tag) {
+                continue;
+            }
             let FieldValue::Scalar(matcher) = ir.field(*field).value else {
                 continue;
             };
@@ -444,7 +550,11 @@ pub(crate) fn modifier_scope_diagnostics(
                 let attributes = snapshot
                     .documents()
                     .values()
-                    .filter(|document| document.source() == DocumentSource::Overlay)
+                    .filter(|document| {
+                        document.source() == DocumentSource::Overlay
+                            && !suppressed.contains(document.id())
+                            && snapshot.source_is_effective(Some(document.id()), None)
+                    })
                     .filter_map(|document| document.hir())
                     .find_map(|hir| {
                         hir.definition_attributes().iter().find(|attributes| {
@@ -453,9 +563,18 @@ pub(crate) fn modifier_scope_diagnostics(
                         })
                     })
                     .or_else(|| {
-                        snapshot
-                            .index()
-                            .active_definition_attributes(kind, &scalar.value)
+                        let index = snapshot.index();
+                        let def = index.active_definition(kind, &scalar.value)?;
+                        if !snapshot.source_is_effective(None, Some(def.file_id))
+                            || snapshot.documents().values().any(|doc| {
+                                doc.source() == DocumentSource::Overlay
+                                    && doc.path().and_then(|p| snapshot.source_file_id_for_path(p))
+                                        == Some(def.file_id)
+                            })
+                        {
+                            return None;
+                        }
+                        index.active_definition_attributes(kind, &scalar.value)
                     });
                 let Some(attributes) = attributes else {
                     continue;

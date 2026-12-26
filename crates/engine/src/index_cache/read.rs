@@ -212,6 +212,12 @@ fn load_connection(
     };
     progress.report(0);
     let root = read_source_root(connection)?;
+    let replacement_paths = match metadata_blob(connection, "replacement_paths") {
+        Ok(bytes) => serde_json::from_slice::<Vec<String>>(&bytes)
+            .map_err(|_| IndexCacheError::InvalidMetadata("replacement_paths"))?,
+        Err(IndexCacheError::InvalidMetadata("replacement_paths")) => Vec::new(),
+        Err(err) => return Err(err),
+    };
     let game_id = metadata_text(connection, "game_id")?;
     let rule_hash = metadata_text(connection, "rule_hash")?;
     let ir_hash = metadata_text(connection, "ir_hash")?;
@@ -258,6 +264,7 @@ fn load_connection(
             indexed_files,
         },
         root,
+        replacement_paths,
         source_files,
         index,
         localisation_previews,
@@ -594,17 +601,22 @@ fn load_index(
             shard.definition_attributes.shrink_to_fit();
         }
     }
+    let index = if build_lookup_maps {
+        WorkspaceIndex::from_shards_in_layers(
+            shards.into_values(),
+            super::cache_listing(root, &source_files),
+            &WorkspaceScanToken::new(),
+        )
+        .expect("an uncancelled index build cannot fail")
+    } else {
+        // Installation merges the shards and derives the multi-root maps once.
+        let mut index = WorkspaceIndex::empty();
+        index.shards = shards;
+        index
+    };
     Ok((
         source_files,
-        if build_lookup_maps {
-            WorkspaceIndex::from_shards(shards.into_values())
-        } else {
-            // Installation merges these shards and rebuilds the maps once; skip the throwaway
-            // derivation here and keep only the shards and the position table.
-            let mut index = WorkspaceIndex::empty();
-            index.shards = shards;
-            index
-        },
+        index,
         positions,
         localisation_previews,
         file_fingerprints,

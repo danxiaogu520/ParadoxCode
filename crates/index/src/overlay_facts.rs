@@ -313,7 +313,10 @@ pub fn stabilize_overlay_facts_with_memo(
         }
         let overlays = candidate
             .values()
-            .filter(|doc| doc.source == DocumentSource::Overlay)
+            .filter(|doc| {
+                doc.source == DocumentSource::Overlay
+                    && !index.directory_overrides().hides_path(roots, doc.path())
+            })
             .filter_map(|doc| doc.hir.clone())
             .collect::<Vec<_>>();
         let mut facts = IndexSymbolFacts::with_overlay_files(ir, index, &overlays, excluded);

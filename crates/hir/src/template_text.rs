@@ -231,6 +231,138 @@ pub fn render(
     )
 }
 
+/// Optional blocks are resolved before the engine searches for parameter
+/// pairs a second time. A pair may straddle several of these spans.
+struct SelectedSpan<'a> {
+    start: usize,
+    end: usize,
+    original: usize,
+    condition: Option<&'a str>,
+}
+
+struct Selection<'a> {
+    text: std::borrow::Cow<'a, str>,
+    spans: Vec<SelectedSpan<'a>>,
+}
+
+impl<'a> Selection<'a> {
+    fn push(&mut self, original: usize, text: &str, condition: Option<&'a str>) {
+        let start = self.text.len();
+        self.text.to_mut().push_str(text);
+        self.spans.push(SelectedSpan {
+            start,
+            end: self.text.len(),
+            original,
+            condition,
+        });
+    }
+
+    fn original_offset(&self, offset: usize) -> usize {
+        let index = self.spans.partition_point(|span| span.end <= offset);
+        self.spans
+            .get(index)
+            .map_or(offset, |span| span.original + (offset - span.start))
+    }
+
+    fn dependencies(&self, start: usize, end: usize) -> BTreeSet<String> {
+        let index = self.spans.partition_point(|span| span.end <= start);
+        self.spans[index..]
+            .iter()
+            .take_while(|span| span.start < end)
+            .filter_map(|span| span.condition.map(str::to_owned))
+            .collect()
+    }
+}
+
+fn select_blocks<'a>(
+    source: &'a str,
+    present: &BTreeSet<String>,
+    byte_limit: usize,
+    checkpoint: &mut dyn FnMut() -> bool,
+    output: &mut RenderedTemplate,
+) -> Selection<'a> {
+    if !source.contains('[') || (!source.contains("[[") && !source.contains('$')) {
+        return Selection {
+            text: source.into(),
+            spans: Vec::new(),
+        };
+    }
+    let mut selected = Selection {
+        text: String::new().into(),
+        spans: Vec::new(),
+    };
+    let mut condition: Option<(&str, bool)> = None;
+    let bytes = source.as_bytes();
+    let (mut cursor, mut start) = (0usize, 0usize);
+    let (mut quoted, mut escaped, mut comment) = (false, false, false);
+    while cursor < bytes.len() {
+        if cursor.is_multiple_of(256) && !checkpoint() {
+            return selected;
+        }
+        if cursor >= 1_000_000 {
+            output.coverage.limits.insert(AnalysisLimit::Nodes);
+            return selected;
+        }
+        let ch = bytes[cursor];
+        if comment {
+            comment = ch != b'\n';
+        } else if ch == b'[' && condition.is_none() {
+            selected.push(start, &source[start..cursor], None);
+            // The reader skips two bytes from the first opening bracket.
+            let Some(close) = bytes[cursor..]
+                .iter()
+                .take(byte_limit)
+                .position(|ch| *ch == b']')
+                .map(|i| cursor + i)
+            else {
+                output
+                    .coverage
+                    .limits
+                    .insert(AnalysisLimit::StructuralRecovery);
+                return selected;
+            };
+            let Some(head) = source.get(cursor + 2..close) else {
+                output
+                    .coverage
+                    .limits
+                    .insert(AnalysisLimit::StructuralRecovery);
+                return selected;
+            };
+            let (negated, name) = head.strip_prefix('!').map_or((false, head), |s| (true, s));
+            condition = Some((name, present.contains(name) != negated));
+            cursor = close;
+            start = close + 1;
+        } else if ch == b']'
+            && let Some((name, active)) = condition.take()
+        {
+            selected.push(
+                start,
+                if active { &source[start..cursor] } else { "" },
+                Some(name),
+            );
+            start = cursor + 1;
+        } else if quoted && escaped {
+            escaped = false;
+        } else if quoted && ch == b'\\' {
+            escaped = true;
+        } else if ch == b'"' {
+            quoted = !quoted;
+        } else if !quoted && ch == b'#' {
+            comment = true;
+        }
+        cursor += 1;
+    }
+    if condition.is_some() {
+        output
+            .coverage
+            .limits
+            .insert(AnalysisLimit::StructuralRecovery);
+    } else {
+        selected.push(start, &source[start..], None);
+    }
+    selected
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_with_views(
     template: &Template,
@@ -263,9 +395,10 @@ fn render_with_views(
         output.frontiers.push(0);
         return output;
     };
+    let selected = select_blocks(source, present, byte_limit, checkpoint, &mut output);
+    let source = selected.text.as_ref();
+    let base = template.body_range.start() + start as u32;
     let mut offset = 0;
-    let mut guards = Vec::new();
-    let mut active = true;
     let mut quoted = false;
     let mut comment = false;
     let mut escaped = false;
@@ -280,37 +413,7 @@ fn render_with_views(
             break;
         }
         let remaining = &source[offset..];
-        if !quoted && !comment && remaining.starts_with("[[") {
-            let Some(close) = remaining
-                .as_bytes()
-                .iter()
-                .take(byte_limit)
-                .position(|byte| *byte == b']')
-            else {
-                output
-                    .coverage
-                    .limits
-                    .insert(AnalysisLimit::StructuralRecovery);
-                break;
-            };
-            let condition = &remaining[2..close];
-            let (negated, name) = condition
-                .strip_prefix('!')
-                .map_or((false, condition), |name| (true, name));
-            guards.push((active, name.to_ascii_lowercase()));
-            active &= present.contains(&name.to_ascii_lowercase()) != negated;
-            offset += close + 1;
-            continue;
-        }
-        if !quoted && !comment && remaining.starts_with(']') && !guards.is_empty() {
-            active = guards.pop().is_some_and(|(previous, _)| previous);
-            offset += 1;
-            continue;
-        }
-        let mut dependencies = guards
-            .iter()
-            .map(|(_, name)| name.clone())
-            .collect::<BTreeSet<_>>();
+        let original = base + selected.original_offset(offset) as u32;
         let mut binding_name = None;
         let (value, next, hole) = if !comment && remaining.starts_with('$') {
             let Some(close) = remaining.as_bytes()[1..]
@@ -325,8 +428,7 @@ fn render_with_views(
                     .insert(AnalysisLimit::StructuralRecovery);
                 break;
             };
-            let name = remaining[1..close].to_ascii_lowercase();
-            dependencies.insert(name.clone());
+            let name = remaining[1..close].to_owned();
             binding_name = Some(name.clone());
             escaped = false;
             match bindings.get(&name) {
@@ -345,16 +447,18 @@ fn render_with_views(
                                     .and_then(|text| text.strip_suffix('"'))
                             })
                             .unwrap_or(value)
-                    } else if raw_scalar_uses
-                        .contains(&(template.body_range.start() + start as u32 + offset as u32))
-                    {
+                    } else if raw_scalar_uses.contains(&original) {
                         supplied.unwrap_or(value).as_str()
                     } else {
                         value.as_str()
                     };
                     (std::borrow::Cow::Borrowed(value), offset + close + 1, false)
                 }
+                None if !present.contains(&name) => {
+                    (std::borrow::Cow::Borrowed(""), offset + close + 1, false)
+                }
                 None => {
+                    // The argument exists but is not yet readable in the editor.
                     output.coverage.residuals.insert(ResidualReason::Binding);
                     (
                         std::borrow::Cow::Owned(format!("__pdc_hole_{name}")),
@@ -388,59 +492,50 @@ fn render_with_views(
                 false,
             )
         };
-        if active {
-            if value.len() > byte_limit.saturating_sub(output.text.len()) {
-                output.coverage.limits.insert(AnalysisLimit::TextBytes);
-                break;
-            }
-            let from = output.text.len();
-            output.text.push_str(&value);
-            let range = text::TextRange::new(from as u32, output.text.len() as u32)
-                .expect("bounded text range");
-            let origin = text::TextRange::new(
-                template.body_range.start() + start as u32 + offset as u32,
-                template.body_range.start() + start as u32 + next as u32,
-            )
-            .unwrap_or(template.body_range);
-            if let Some(previous) = output.pieces.last_mut()
-                && binding_name.is_none()
-                && previous.binding_name.is_none()
-                && previous.parameters == dependencies
-                && !previous.hole
-                && previous.definition_range.end() == origin.start()
-            {
-                previous.range = text::TextRange::new(previous.range.start(), range.end())
-                    .expect("ordered piece range");
-                previous.definition_range =
-                    text::TextRange::new(previous.definition_range.start(), origin.end())
-                        .expect("ordered source range");
-            } else {
-                output.pieces.push(SourcePiece {
-                    origin: (template.kind.to_string(), template.name.clone()),
-                    range,
-                    definition_range: origin,
-                    script: script_uses
-                        .contains(&(template.body_range.start() + start as u32 + offset as u32)),
-                    parameters: dependencies,
-                    uncertain_text: binding_name.is_some() && value.contains('$'),
-                    binding_name,
-                    binding_source: None,
-                    structural_hole: hole
-                        && !quoted
-                        && !scalar_uses.contains(
-                            &(template.body_range.start() + start as u32 + offset as u32),
-                        ),
-                    hole,
-                });
-            }
+        let mut dependencies = selected.dependencies(offset, next);
+        if let Some(name) = &binding_name {
+            dependencies.insert(name.clone());
+        }
+        if value.len() > byte_limit.saturating_sub(output.text.len()) {
+            output.coverage.limits.insert(AnalysisLimit::TextBytes);
+            break;
+        }
+        let from = output.text.len();
+        output.text.push_str(&value);
+        let range = text::TextRange::new(from as u32, output.text.len() as u32)
+            .expect("bounded text range");
+        let origin = text::TextRange::new(
+            original,
+            base + selected.original_offset(next - 1) as u32 + 1,
+        )
+        .unwrap_or(template.body_range);
+        if let Some(previous) = output.pieces.last_mut()
+            && binding_name.is_none()
+            && previous.binding_name.is_none()
+            && previous.parameters == dependencies
+            && !previous.hole
+            && previous.definition_range.end() == origin.start()
+        {
+            previous.range = text::TextRange::new(previous.range.start(), range.end())
+                .expect("ordered piece range");
+            previous.definition_range =
+                text::TextRange::new(previous.definition_range.start(), origin.end())
+                    .expect("ordered source range");
+        } else {
+            output.pieces.push(SourcePiece {
+                origin: (template.kind.to_string(), template.name.clone()),
+                range,
+                definition_range: origin,
+                script: script_uses.contains(&original),
+                parameters: dependencies,
+                uncertain_text: binding_name.is_some() && value.contains('$'),
+                binding_name,
+                binding_source: None,
+                structural_hole: hole && !quoted && !scalar_uses.contains(&original),
+                hole,
+            });
         }
         offset = next;
-    }
-    if !guards.is_empty() {
-        output
-            .coverage
-            .limits
-            .insert(AnalysisLimit::StructuralRecovery);
     }
     if !output.coverage.limits.is_empty() {
         output.frontiers.push(output.text.len() as u32);
@@ -477,8 +572,8 @@ fn binding_uses(
                 if let TemplateInstruction::Dispatch(property) = instruction {
                     for part in &property.key.fragments {
                         if let TemplateFragment::Parameter { name, .. } = part {
-                            let name = name.to_ascii_lowercase();
-                            let value = bindings.get(&name);
+                            let name = name.as_ref();
+                            let value = bindings.get(name);
                             keys.insert(name, value);
                         }
                     }
@@ -564,7 +659,7 @@ fn binding_use_positions(
                         .map(|part| match part {
                             TemplateFragment::Literal(text) => Some(text.as_str()),
                             TemplateFragment::Parameter { name, .. } => {
-                                bindings.get(&name.to_ascii_lowercase()).map(String::as_str)
+                                bindings.get(name.as_ref()).map(String::as_str)
                             }
                         })
                         .collect::<Option<Vec<_>>>()
@@ -1180,8 +1275,10 @@ fn render_expanded_impl<E>(
                             && property.range.start() <= argument.range.start()
                             && argument.range.end() <= property.range.end()
                     }) {
-                        let name = argument.key.to_ascii_lowercase();
-                        child_present.insert(name.clone());
+                        let name = argument.key.clone();
+                        if !child_present.insert(name.clone()) {
+                            continue;
+                        }
                         let Some(value) = &argument.scalar else {
                             continue;
                         };
@@ -1191,7 +1288,7 @@ fn render_expanded_impl<E>(
                                 name.clone(),
                                 crate::template::binding_value(hir.syntax(), value),
                             );
-                            child_present.insert(name.clone());
+
                             if let Some(raw) = rendered
                                 .text
                                 .get(value.range.start() as usize..value.range.end() as usize)
@@ -1266,6 +1363,14 @@ fn render_expanded_impl<E>(
                             );
                         }
                         child_roots.insert(name, roots);
+                    }
+                    if child_present
+                        .iter()
+                        .any(|key| !callee.program.parameters.contains(key.as_str()))
+                    {
+                        // The nested compilation fails before it can emit any code.
+                        covered.push(property.range);
+                        continue;
                     }
                     let mut child_influence = influence.clone();
                     child_influence.extend(rendered.dependencies(property.key_range));
@@ -1375,6 +1480,79 @@ pub fn binding_range(
 mod frontier_tests {
     use super::*;
     #[test]
+    fn omitted_text_and_explicit_presence_are_distinct_from_an_editing_hole() {
+        let ir = game::eu4::first_party_ir().unwrap();
+        let source =
+            "guarded = { log = \"a[[X]$VALUE$][[!X]none]z\" set_country_flag = pre_$SUFFIX$_post }";
+        let hir = crate::lower_shared_with_ir(
+            std::sync::Arc::new(parser::parse(parser::FileFormat::Script, source)),
+            &text::LogicalPath::parse("common/scripted_effects/test.txt").unwrap(),
+            &rules::RuleSet::from_ir_catalog(&ir),
+            &ir.game.profile,
+            &ir,
+        );
+        let template = &hir.dynamic_templates()[0];
+        let bindings = BTreeMap::from([
+            ("X".to_owned(), "no".to_owned()),
+            ("VALUE".to_owned(), "ok".to_owned()),
+        ]);
+        let present = bindings.keys().cloned().collect();
+        let result = render(template, &bindings, &present, 4096);
+        assert_eq!(
+            result.text.trim(),
+            "log = \"aokz\" set_country_flag = pre__post"
+        );
+        let result = render(template, &Default::default(), &Default::default(), 4096);
+        assert_eq!(
+            result.text.trim(),
+            "log = \"anonez\" set_country_flag = pre__post"
+        );
+        assert!(result.pieces.iter().all(|piece| !piece.hole));
+        let incomplete = render(template, &Default::default(), &present, 4096);
+        assert!(incomplete.pieces.iter().any(|piece| piece.hole));
+    }
+
+    #[test]
+    fn substituted_names_are_rescanned_after_guard_selection_and_keep_definition_offsets() {
+        let ir = game::eu4::first_party_ir().unwrap();
+        let source = r#"guarded = { log = "界_$PRE[[FLAG]A]$_$PRE$_$PREA$" }"#;
+        let hir = crate::lower_shared_with_ir(
+            std::sync::Arc::new(parser::parse(parser::FileFormat::Script, source)),
+            &text::LogicalPath::parse("common/scripted_effects/select.txt").unwrap(),
+            &rules::RuleSet::from_ir_catalog(&ir),
+            &ir.game.profile,
+            &ir,
+        );
+        let template = &hir.dynamic_templates()[0];
+        for (flag, name, expected) in [(false, "PRE", "short"), (true, "PREA", "long")] {
+            let mut args = BTreeMap::from([
+                ("PRE".to_owned(), "short".to_owned()),
+                ("PREA".to_owned(), "long".to_owned()),
+            ]);
+            if flag {
+                args.insert("FLAG".into(), "no".into());
+            }
+            let result = render(template, &args, &args.keys().cloned().collect(), 4096);
+            assert_eq!(
+                result.text.trim(),
+                format!("log = \"界_{expected}_short_long\"")
+            );
+            let piece = result
+                .pieces
+                .iter()
+                .find(|p| p.binding_name.is_some())
+                .unwrap();
+            assert_eq!(piece.binding_name.as_deref(), Some(name));
+            assert!(piece.parameters.contains("FLAG"));
+            let r = piece.definition_range;
+            assert_eq!(
+                &source[r.start() as usize..r.end() as usize],
+                "$PRE[[FLAG]A]$"
+            );
+        }
+    }
+
+    #[test]
     fn byte_cutoff_is_not_a_user_syntax_error_and_keeps_a_known_rejection() {
         let ir = game::eu4::first_party_ir().unwrap();
         let catalog = rules::RuleSet::from_ir_catalog(&ir);
@@ -1461,31 +1639,31 @@ mod value_context_tests {
                 .unwrap();
         let facts = Facts(Default::default());
         let mut bindings = BTreeMap::from([
-            ("command".into(), "add_prestige".into()),
-            ("value".into(), "1".into()),
-            ("body".into(), "add_stability = 1".into()),
+            ("COMMAND".into(), "add_prestige".into()),
+            ("VALUE".into(), "1".into()),
+            ("BODY".into(), "add_stability = 1".into()),
         ]);
         let scalar = binding_uses(&ir, &template, &bindings, schema, &facts);
         assert!(!scalar.scalar.is_empty());
-        bindings.insert("value".into(), "2".into());
+        bindings.insert("VALUE".into(), "2".into());
         bindings.insert(
-            "body".into(),
+            "BODY".into(),
             "hidden_effect = { add_stability = 2 }".into(),
         );
         assert!(std::sync::Arc::ptr_eq(
             &scalar,
             &binding_uses(&ir, &template, &bindings, schema, &facts),
         ));
-        bindings.insert("command".into(), "hidden_effect".into());
+        bindings.insert("COMMAND".into(), "hidden_effect".into());
         let script = binding_uses(&ir, &template, &bindings, schema, &facts);
         assert!(!std::sync::Arc::ptr_eq(&scalar, &script));
         assert!(script.scalar.is_empty());
         assert!(script.script.len() > scalar.script.len());
         for command in [Some("add_prestige"), Some("hidden_effect"), Some(""), None] {
             if let Some(command) = command {
-                bindings.insert("command".into(), command.into());
+                bindings.insert("COMMAND".into(), command.into());
             } else {
-                bindings.remove("command");
+                bindings.remove("COMMAND");
             }
             let cached = binding_uses(&ir, &template, &bindings, schema, &facts);
             let uncached =
@@ -1495,7 +1673,7 @@ mod value_context_tests {
                 (&uncached.0, &uncached.1, &uncached.2)
             );
         }
-        bindings.insert("command".into(), "add_prestige".into());
+        bindings.insert("COMMAND".into(), "add_prestige".into());
         let other_view = binding_uses(
             &ir,
             &template,
@@ -1551,17 +1729,17 @@ mod value_context_tests {
             };
         let scalar = render_case(
             "owned = { set_country_flag = PREFIX_$P$_END }",
-            BTreeMap::from([("p".to_owned(), "alpha".to_owned())]),
-            BTreeMap::from([("p".to_owned(), "\"alpha\"".to_owned())]),
+            BTreeMap::from([("P".to_owned(), "alpha".to_owned())]),
+            BTreeMap::from([("P".to_owned(), "\"alpha\"".to_owned())]),
         );
         assert!(scalar.text.contains("PREFIX_alpha_END"), "{}", scalar.text);
         assert!(!scalar.text.contains('"'));
         let script = render_case(
             "owned = { $KEY$ = $BODY$ add_prestige = wrong }",
             BTreeMap::from([
-                ("key".to_owned(), "if".to_owned()),
+                ("KEY".to_owned(), "if".to_owned()),
                 (
-                    "body".to_owned(),
+                    "BODY".to_owned(),
                     "{ limit = { always = yes } } $LATER$".to_owned(),
                 ),
             ]),
@@ -1612,7 +1790,7 @@ mod frame_reuse_tests {
 
     fn fixture() -> (rules::ir::RulesIr, Facts) {
         fixture_source(
-            "leaf = { hit = $P$ hit = absent } outer = { leaf = { p = AAA } leaf = { p = AAA } leaf = { p = BBB } leaf = { } leaf = { } }",
+            "leaf = { hit = $P$ hit = absent } outer = { leaf = { P = AAA } leaf = { P = AAA } leaf = { P = BBB } leaf = { } leaf = { } }",
         )
     }
 
@@ -1710,7 +1888,8 @@ mod frame_reuse_tests {
         );
         assert!(reused.text.contains("hit = AAA"));
         assert!(reused.text.contains("hit = BBB"));
-        assert!(reused.pieces.iter().any(|piece| piece.hole));
+        assert!(!reused.text.contains("__pdc_hole_"));
+        assert!(reused.text.contains("hit =  hit = absent"));
         let country = ir.type_by_name("country").unwrap();
         assert!(plain_reads.contains(&(country, "aaa".into())));
         assert!(plain_reads.contains(&(country, "absent".into())));

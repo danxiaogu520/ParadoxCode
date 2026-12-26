@@ -30,7 +30,7 @@
           "doc": "Effects to run when the decree is enacted"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Modifiers active during the duration of the decree"
         },

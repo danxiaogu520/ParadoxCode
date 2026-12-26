@@ -27,24 +27,6 @@ use crate::resolution::{
 use crate::support::{ParsedInput, contains, input_for_document, input_for_source_file};
 use crate::types::{CancellationToken, Cancelled, Location};
 
-/// Interface-definition keys whose scalar values the engine loads as texture
-/// paths — the `texture_path`-typed rule values of the baked interface rules.
-const TEXTURE_VALUE_KEYS: &[&str] = &[
-    "alphamaskfile",
-    "animationmaskfile",
-    "animationtexturefile",
-    "effect",
-    "file",
-    "normal",
-    "shader_file",
-    "specular",
-    "texture",
-    "texturefile",
-    "texturefile1",
-    "texturefile2",
-    "texturefile3",
-];
-
 /// Upper bound on bytes read from a sprite-definition file. Vanilla `.gfx`
 /// files are far smaller; the cap keeps a hostile tree from stalling a hover.
 const MAX_DEFINITION_READ_BYTES: u64 = 8 * 1024 * 1024;
@@ -578,22 +560,31 @@ fn texture_card(
     input: &ParsedInput,
     position: TextSize,
 ) -> Option<HoverCard> {
-    let path = input.path.as_ref()?.as_str();
-    if !path.to_ascii_lowercase().ends_with(".gfx") {
-        return None;
-    }
     let hir = input.hir.as_deref()?;
+    let ir = snapshot.ir();
     let property = hir.properties().iter().find(|property| {
-        TEXTURE_VALUE_KEYS
-            .iter()
-            .any(|key| key.eq_ignore_ascii_case(&property.key))
-            && property
-                .scalar
-                .as_ref()
-                .is_some_and(|scalar| contains(scalar.range, position))
+        property
+            .scalar
+            .as_ref()
+            .is_some_and(|scalar| contains(scalar.range, position))
     })?;
     let value = property.scalar.as_ref()?;
-    let resolution = snapshot.resolve_texture_path(&value.value)?;
+    let category = hir
+        .field_fact_at(property.key_range)?
+        .fields
+        .iter()
+        .find_map(|id| {
+            let rules::ir::FieldValue::Scalar(matcher) = ir.field(*id).value else {
+                return None;
+            };
+            let rules::ir::Matcher::Path(Some(category)) = ir.matcher(matcher) else {
+                return None;
+            };
+            let name = ir.strings().resolve(*category);
+            ir.game.profile.is_asset_category(name).then_some(name)
+        })?;
+    let resolution =
+        snapshot.resolve_texture_path(&ir.game.profile.asset_path(category, &value.value))?;
     Some(HoverCard {
         kind: "texture",
         asset: Some(asset_from(snapshot, &resolution, None, None)),

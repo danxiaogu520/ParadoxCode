@@ -143,7 +143,7 @@ pub enum LocalisationKeyMatch {
     /// Case-insensitive substring (legacy behaviour).
     #[default]
     Substring,
-    /// Case-insensitive equality; a key lookup returns zero or one hit and never truncates.
+    /// Case-insensitive search equality. Distinct case-sensitive keys remain separate hits.
     Exact,
     /// Case-insensitive anchored prefix; enumerates one dotted key family.
     Prefix,
@@ -325,29 +325,139 @@ pub(crate) fn localisation_key_reference_fragment(
     Some((range, name.to_owned()))
 }
 
+fn stored_preview<'a>(
+    snapshot: &'a AnalysisSnapshot,
+    definition: &ResolutionDefinition,
+) -> Option<&'a vfs::LocalisationPreview> {
+    let location = &definition.location;
+    if location.document.is_some() {
+        return None;
+    }
+    let file = location.file?;
+    snapshot
+        .localisation_preview(file, location.range)
+        .or_else(|| {
+            let entries = snapshot.file_state(file)?.cached_localisation_previews()?;
+            let index = entries
+                .binary_search_by_key(&location.range, |(range, _)| *range)
+                .ok()?;
+            Some(&entries[index].1)
+        })
+}
+
+/// A file can contain multiple languages. Use the header preceding this
+/// entry, even when a different language appears in the filename.
+pub(crate) fn localisation_header(
+    snapshot: &AnalysisSnapshot,
+    definition: &ResolutionDefinition,
+) -> Option<String> {
+    if let Some(preview) = stored_preview(snapshot, definition) {
+        return preview.language.clone();
+    }
+    let location = &definition.location;
+    let (key, parsed) = if let Some(id) = location.document.as_ref() {
+        (
+            format!("loc-headers:document:{}", id.as_str()),
+            snapshot.document(id)?.parsed()?,
+        )
+    } else {
+        let file = location.file?;
+        (
+            format!("loc-headers:file:{}", file.get()),
+            snapshot.file_state(file)?.parsed()?,
+        )
+    };
+    let engine::ParsedSource::Text(parsed) = parsed;
+    let revision = snapshot.revision();
+    let headers = snapshot
+        .query_cache()
+        .get::<Vec<(u32, String)>>(revision, &key)
+        .unwrap_or_else(|| {
+            let headers = Arc::new(
+                parsed
+                    .root()
+                    .children()
+                    .filter(|node| node.kind() == CstKind::LanguageHeader)
+                    .filter_map(|node| {
+                        let token = node
+                            .children()
+                            .find(|child| child.kind() == CstKind::LocalisationKey)?;
+                        Some((
+                            node.range().start(),
+                            parsed.text(token.range())?.trim().to_owned(),
+                        ))
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            snapshot.query_cache().insert(
+                revision,
+                engine::CacheDomain::Documents,
+                key,
+                Arc::clone(&headers),
+            );
+            headers
+        });
+    let end = headers.partition_point(|(start, _)| *start <= location.range.start());
+    headers[..end].last().map(|(_, header)| header.clone())
+}
+
 /// Renders the preview value of a localisation definition, preferring the snapshot cache and
 /// falling back to a bounded CST lookup in the backing file.
 pub(crate) fn localisation_preview(
     snapshot: &AnalysisSnapshot,
     definition: &ResolutionDefinition,
 ) -> Option<(Option<String>, String)> {
-    if definition.location.document.is_none()
-        && let Some(file) = definition.location.file
-    {
-        let range = definition.location.range;
-        let preview = snapshot.localisation_preview(file, range).or_else(|| {
-            let entries = snapshot.file_state(file)?.cached_localisation_previews()?;
-            let index = entries
-                .binary_search_by_key(&range, |(range, _)| *range)
-                .ok()?;
-            Some(&entries[index].1)
-        });
-        if let Some(preview) = preview {
-            return Some((preview.language.clone(), preview.value.clone()));
-        }
+    if let Some(preview) = stored_preview(snapshot, definition) {
+        return Some((preview.language.clone(), preview.value.clone()));
     }
     let (language, value) = localisation_text_from_source(snapshot, definition)?;
     Some((language, truncate_localisation_preview(&value)))
+}
+
+/// The ordinary loader compares the complete stored values, before any
+/// display decoding or truncation. Parse just the entry, so an evicted CST
+/// does not force reparsing an entire localisation file per duplicate.
+pub(crate) fn localisation_order_value(
+    snapshot: &AnalysisSnapshot,
+    definition: &ResolutionDefinition,
+) -> Option<String> {
+    let location = &definition.location;
+    let text = location
+        .document
+        .as_ref()
+        .and_then(|id| snapshot.document(id))
+        .map(|doc| doc.text())
+        .or_else(|| location.file.and_then(|file| snapshot.source_text(file)));
+    if let Some(entry) = text
+        .and_then(|text| text.get(location.range.start() as usize..location.range.end() as usize))
+    {
+        let parsed = parser::parse(FileFormat::Localisation, entry);
+        if let Some(node) = parsed
+            .root()
+            .children()
+            .find(|node| node.kind() == CstKind::LocalisationEntry)
+            && let Some(value) = entry_text(&parsed, node)
+        {
+            return Some(value.to_owned());
+        }
+    }
+    // An installed index may be offline and intentionally stores bounded previews.
+    localisation_preview(snapshot, definition).map(|(_, text)| text)
+}
+
+fn entry_text<'a>(parsed: &'a parser::ParsedFile, entry: CstNode<'_>) -> Option<&'a str> {
+    let value_node = entry.children().find(|child| {
+        matches!(
+            child.kind(),
+            CstKind::LocalisationString | CstKind::UnquotedValue
+        )
+    })?;
+    let raw = parsed.text(value_node.range())?.trim();
+    Some(
+        raw.strip_prefix('"')
+            .and_then(|value| value.strip_suffix('"'))
+            .unwrap_or(raw),
+    )
 }
 
 /// Full text for an explicitly opened preview, including unsaved localisations.
@@ -372,44 +482,14 @@ pub(crate) fn localisation_text_from_source(
         CstKind::LocalisationEntry,
         definition.location.range,
     )?;
-    let value_node = entry.children().find(|child| {
-        matches!(
-            child.kind(),
-            CstKind::LocalisationString | CstKind::UnquotedValue
-        )
-    })?;
-    let raw = parsed.text(value_node.range())?.trim();
-    let value = raw
-        .strip_prefix('"')
-        .and_then(|value| value.strip_suffix('"'))
-        .unwrap_or(raw);
+    let value = entry_text(parsed, entry)?;
     // Mirror the engine preview derivation: transcoded (escaped) values decode to
     // the readable text the game renders; readable values pass through unchanged.
     let value = transcode::decode_value(value);
-    let mut language = None;
-    for node in parsed.root().children() {
-        if node.range().start() > entry.range().start() {
-            break;
-        }
-        if node.kind() == CstKind::LanguageHeader
-            && let Some(value) = node
-                .children()
-                .find(|child| child.kind() == CstKind::LocalisationKey)
-                .and_then(|child| parsed.text(child.range()))
-        {
-            language = Some(value.trim().to_owned());
-        }
-    }
+    let language = localisation_header(snapshot, definition);
     Some((language, value))
 }
 
-/// Finds the target-language preview of a localisation key. Candidates arrive
-/// sorted by priority descending then read order ascending, so per language
-/// the effective value is the *latest* definition of the highest layer — the
-/// game's later-load override semantics. Only the workspace preview language
-/// (the first configured preference, English by default) survives the final
-/// filter; previews whose language is unknown (no language header) pass
-/// through unchanged.
 #[derive(Clone, Debug)]
 pub(crate) struct LocalisationPreview {
     language: Option<String>,
@@ -417,13 +497,13 @@ pub(crate) struct LocalisationPreview {
     pub(crate) location: Location,
 }
 
+/// For each language the last candidate is the effective value after both passes.
 pub(crate) fn localisation_previews_for_name(
     snapshot: &AnalysisSnapshot,
     name: &str,
     cancellation: &CancellationToken,
 ) -> Result<Vec<LocalisationPreview>, Cancelled> {
     let mut previews: Vec<LocalisationPreview> = Vec::new();
-    let mut priorities: Vec<u64> = Vec::new();
     for candidate in symbol_candidates_for_hover(snapshot, "localisation", name, cancellation)? {
         let (language, value) = localisation_preview(snapshot, &candidate).unwrap_or_else(|| {
             (
@@ -444,16 +524,8 @@ pub(crate) fn localisation_previews_for_name(
             location: crate::resolution::definition_selection_location(&candidate),
         };
         match claimed {
-            // Same layer, later read order: the successor overrides the pick.
-            Some(index) if candidate.priority == priorities[index] => {
-                previews[index] = preview;
-            }
-            // Lower layer or an unseen language: keep the existing pick / append.
-            Some(_) => {}
-            None => {
-                previews.push(preview);
-                priorities.push(candidate.priority);
-            }
+            Some(index) => previews[index] = preview,
+            None => previews.push(preview),
         }
     }
     let target = snapshot.localisation_preview_language();

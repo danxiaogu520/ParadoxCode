@@ -76,7 +76,9 @@ pub(crate) fn describe(ir: &RulesIr, matcher: MatcherId) -> String {
         Matcher::Literal(value) => format!("`{}`", ir.strings().resolve(*value)),
         Matcher::Pattern(parts) => format!("template `{}`", pattern_text(ir, parts)),
         Matcher::Int { min, max } => describe_range("an integer", *min, *max),
-        Matcher::Float { min, max } => describe_range("a number", *min, *max),
+        Matcher::Float { decimal, min, max } => {
+            describe_range(if *decimal { "a decimal" } else { "a number" }, *min, *max)
+        }
         Matcher::Bool => "yes or no".into(),
         Matcher::Date => "a campaign date".into(),
         Matcher::Loc => "a localisation key".into(),
@@ -91,7 +93,7 @@ pub(crate) fn describe(ir: &RulesIr, matcher: MatcherId) -> String {
         Matcher::Def { type_id, subtype } => {
             format!("a definition of {}", describe_type(ir, *type_id, *subtype))
         }
-        Matcher::Enum { id } => {
+        Matcher::Enum { id } | Matcher::ScopedEnum { id, .. } => {
             let info = ir.enum_info(*id);
             let values = info
                 .rows
@@ -390,7 +392,9 @@ pub(crate) fn spellings_with_context(
     spellings_into(ir, matcher, snapshot, prefix, context, &mut values);
     values.sort_by(|left, right| crate::support::ascii_case_cmp(left, right));
     values.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-    if matches!(ir.matcher(matcher), Matcher::Scope(_) | Matcher::Link) {
+    if matches!(ir.matcher(matcher), Matcher::Scope(_))
+        || (matches!(ir.matcher(matcher), Matcher::Link) && !ir.scopes.single_link_keys)
+    {
         // Keep the default list bounded to pairs of static declared links. Dynamic
         // link operands are workspace-sized and must not form a Cartesian product.
         let links = ir
@@ -423,10 +427,17 @@ pub(crate) fn spellings_with_context(
         values.sort_by(|left, right| crate::support::ascii_case_cmp(left, right));
         values.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     }
-    if let Matcher::Scope(expected) = ir.matcher(matcher) {
+    if let Matcher::Scope(expected)
+    | Matcher::ScopedEnum {
+        scope: expected, ..
+    } = ir.matcher(matcher)
+    {
         values.retain(|name| scope_expression_allowed(ir, snapshot, name, *expected, state));
     } else if matches!(ir.matcher(matcher), Matcher::Link) {
-        values.retain(|name| scope_expression_allowed(ir, snapshot, name, None, state));
+        values.retain(|name| {
+            hir::is_ir_scope_key(ir, name)
+                && scope_expression_allowed(ir, snapshot, name, None, state)
+        });
     }
     values
 }
@@ -454,7 +465,7 @@ fn spellings_into(
         Matcher::Pattern(parts) => pattern_spellings(ir, parts, snapshot, prefix, context, out),
         Matcher::Bool => out.extend(["yes".into(), "no".into()]),
         Matcher::Date => {}
-        Matcher::Enum { id } => {
+        Matcher::Enum { id } | Matcher::ScopedEnum { id, .. } => {
             let info = ir.enum_info(*id);
             out.extend(
                 info.rows
@@ -760,7 +771,17 @@ pub(crate) fn diagnostics(
         return Ok(Vec::new());
     }
 
-    schema_diagnostics(snapshot, hir, cancellation)
+    let mut result = schema_diagnostics(snapshot, hir, cancellation)?;
+    if !file_rule.load_warnings.is_empty() {
+        result.extend(crate::load_warnings::check(
+            snapshot,
+            file_rule,
+            path,
+            hir,
+            cancellation,
+        )?);
+    }
+    Ok(result)
 }
 
 fn schema_diagnostics(
@@ -1147,6 +1168,31 @@ fn schema_diagnostics_at_depth(
             })
             .unwrap_or(candidates[0]);
         let field = ir.field(selected);
+        // Built-in EU4 callbacks are looked up by their exact name, even
+        // though the ordinary property matcher is case-insensitive.
+        if property.top_level
+            && snapshot.rules().game_id() == "eu4"
+            && ir.strings().resolve(ir.schema(field_fact.schema).name) == "on_actions_file"
+            && property.key.bytes().any(|b| b.is_ascii_uppercase())
+        {
+            let mut spelling = property.key.to_ascii_lowercase();
+            // The suffix of a data-driven callback is a mod's own identifier.
+            if matches!(ir.matcher(field.key), Matcher::Pattern(_))
+                && let Some(suffix) = property.key.get("on_harmonized_".len()..)
+            {
+                spelling = format!("on_harmonized_{suffix}");
+            }
+            if spelling != property.key {
+                diagnostics.push(Diagnostic::new(
+                    DiagnosticCode::UnknownKey,
+                    Severity::Warning,
+                    property.key_range,
+                    format!("On-action names are case-sensitive. Use {spelling} to bind this callback."),
+                ).with_fix(crate::QuickFix::suggestion(
+                    format!("Change to {spelling}"), property.key_range, spelling,
+                )));
+            }
+        }
         if let (FieldValue::Scalar(matcher), Some(scalar)) = (field.value, &property.scalar) {
             let checked = hir::checking::scalar_validation_cancellable_with_context(
                 ir,
@@ -1228,6 +1274,24 @@ fn schema_diagnostics_at_depth(
                 format!("`{}` is not valid in this scope", property.key),
             ));
         }
+        if let Some(scalar) = &property.scalar
+            && !binding_dependent(scalar.range)
+            && let Some(message) = hir::checking::scalar_reader_warning(
+                ir,
+                field,
+                &scalar.value,
+                &parent_schema.state,
+                &facts,
+                &context,
+            )
+        {
+            diagnostics.push(Diagnostic::new(
+                DiagnosticCode::InvalidValue,
+                Severity::Warning,
+                scalar.range,
+                message,
+            ));
+        }
         if let (FieldValue::Scalar(matcher), Some(scalar)) = (field.value, property.scalar.as_ref())
             && !binding_dependent(scalar.range)
             && !matcher_matches_with_context(
@@ -1253,11 +1317,11 @@ fn schema_diagnostics_at_depth(
             }
             let wrong_scope =
                 matcher_has_scope(ir, matcher) && hir::is_ir_scope_link(ir, &scalar.value);
-            let texture = matcher_has_texture_path(ir, matcher);
+            let texture = asset_category(ir, matcher);
             let mut diagnostic = Diagnostic::new(
                 if wrong_scope {
                     DiagnosticCode::WrongScope
-                } else if texture {
+                } else if texture.is_some() {
                     DiagnosticCode::UnknownTexturePath
                 } else {
                     DiagnosticCode::InvalidValue
@@ -1268,16 +1332,19 @@ fn schema_diagnostics_at_depth(
                     severity(field.severity)
                 },
                 scalar.range,
-                if texture {
-                    format!(
-                        "texture file `{}` not found in any mod, game, or DLC pack root",
-                        scalar.value
-                    )
+                if let Some(category) = texture {
+                    let path = ir.game.profile.asset_path(category, &scalar.value);
+                    let kind = if category.eq_ignore_ascii_case("gfx") {
+                        "texture"
+                    } else {
+                        category
+                    };
+                    format!("{kind} file `{path}` not found in any mod, game, or DLC pack root")
                 } else {
                     format!("invalid value `{}` for `{}`", scalar.value, property.key)
                 },
             );
-            if !texture {
+            if texture.is_none() {
                 diagnostic = diagnostic.with_expected(diagnostic_description(ir, matcher));
             }
             if matches!(ir.matcher(matcher), Matcher::Enum { .. }) {
@@ -1626,24 +1693,39 @@ fn misplaced_template_key(
             continue;
         };
         if ir.fields(schema).into_iter().any(|id| matches!(ir.matcher(ir.field(id).key), Matcher::Literal(name) if ir.strings().resolve(*name).eq_ignore_ascii_case(key))) {
-            let guard = ir.schema_by_name(current).and_then(|schema| ir.fields(schema).into_iter().find_map(|id| {
-                let field = ir.field(id);
-                if field.control.as_ref()?.kind != ControlKind::Guard { return None; }
-                match ir.matcher(field.key) { Matcher::Literal(name) => Some(ir.strings().resolve(*name)), _ => None }
-            }));
-            return Some(format!("`{key}` is {} {other} and cannot be used inside {} {current} block{}", indefinite_article(other), indefinite_article(current), guard.map_or(String::new(), |guard| format!("; conditions belong in a `{guard}` block"))));
+            let branch = ir.schema_by_name(current).and_then(|parent| {
+                ir.fields(parent).into_iter().find_map(|id| {
+                    let field = ir.field(id);
+                    let control = field.control.as_ref()?;
+                    let Matcher::Literal(branch) = ir.matcher(field.key) else { return None };
+                    if control.kind != ControlKind::Branch {
+                        return None;
+                    }
+                    let guard = ir.strings().resolve(control.guard?);
+                    let child = ir.child(id, parent)?;
+                    ir.lookup_exact(child, guard, Shape::Block)
+                        .any(|id| ir.child(id, child) == Some(schema))
+                        .then_some((ir.strings().resolve(*branch), guard))
+                })
+            });
+            let mut message = format!("`{key}` is {} {other} and cannot be used inside {} {current} block", indefinite_article(other), indefinite_article(current));
+            if let Some((branch, guard)) = branch {
+                message.push_str(&format!(". Put the condition in the `{guard}` block of an `{branch}` statement."));
+            }
+            return Some(message);
         }
     }
     None
 }
 
-fn matcher_has_texture_path(ir: &RulesIr, matcher: MatcherId) -> bool {
+fn asset_category(ir: &RulesIr, matcher: MatcherId) -> Option<&str> {
     match ir.matcher(matcher) {
         Matcher::Path(Some(category)) => {
-            ir.strings().resolve(*category).eq_ignore_ascii_case("gfx")
+            let name = ir.strings().resolve(*category);
+            ir.game.profile.is_asset_category(name).then_some(name)
         }
-        Matcher::Union(items) => items.iter().any(|item| matcher_has_texture_path(ir, *item)),
-        _ => false,
+        Matcher::Union(items) => items.iter().find_map(|item| asset_category(ir, *item)),
+        _ => None,
     }
 }
 
@@ -1666,8 +1748,25 @@ fn diagnostic_description(ir: &RulesIr, matcher: MatcherId) -> String {
                 },
             )
         }
+        Matcher::ScopedEnum {
+            scope: Some(scope),
+            id,
+        } => {
+            let target = ir.strings().resolve(*scope);
+            let rows = &ir.enum_info(*id).rows;
+            if rows.len() > 5 {
+                format!("a supported `{target}` scope")
+            } else {
+                format!(
+                    "a `{target}` scope from {}",
+                    describe(ir, matcher).trim_start_matches("one of ")
+                )
+            }
+        }
         Matcher::Int { min, max } => diagnostic_range("whole number", *min, *max),
-        Matcher::Float { min, max } => diagnostic_range("number", *min, *max),
+        Matcher::Float { decimal, min, max } => {
+            diagnostic_range(if *decimal { "decimal" } else { "number" }, *min, *max)
+        }
         Matcher::Enum { id } => format!(
             "one of {}",
             ir.enum_info(*id)
@@ -1697,7 +1796,7 @@ fn diagnostic_range<T: std::fmt::Display>(name: &str, min: Option<T>, max: Optio
 
 fn matcher_has_scope(ir: &RulesIr, matcher: MatcherId) -> bool {
     match ir.matcher(matcher) {
-        Matcher::Scope(_) => true,
+        Matcher::Scope(_) | Matcher::ScopedEnum { .. } => true,
         Matcher::Union(items) => items.iter().any(|item| matcher_has_scope(ir, *item)),
         _ => false,
     }
@@ -1708,7 +1807,7 @@ fn numeric_range_overflow(ir: &RulesIr, matcher: MatcherId, value: &str) -> bool
         Matcher::Int { min, max } => value.parse::<i64>().is_ok_and(|value| {
             min.is_some_and(|min| value < min) || max.is_some_and(|max| value > max)
         }),
-        Matcher::Float { min, max } => value.parse::<f64>().is_ok_and(|value| {
+        Matcher::Float { min, max, .. } => value.parse::<f64>().is_ok_and(|value| {
             value.is_finite()
                 && (min.is_some_and(|min| value < min) || max.is_some_and(|max| value > max))
         }),
@@ -1758,6 +1857,20 @@ fn template_argument_diagnostics(
         return Ok(Vec::new());
     };
     let mut diagnostics = Vec::new();
+    if !hir.dynamic_templates().is_empty() {
+        let mut end = 0;
+        for guard in hir.parameter_conditionals() {
+            if guard.range.start() < end {
+                diagnostics.push(Diagnostic::new(
+                    DiagnosticCode::InvalidValue,
+                    Severity::Error,
+                    guard.condition_range,
+                    "optional script segments cannot nest because the first closing bracket ends the outer segment".to_owned(),
+                ));
+            }
+            end = end.max(guard.range.end());
+        }
+    }
     for property in hir.properties() {
         cancellation.checkpoint()?;
         let Some(field_fact) = hir.field_fact_at(property.key_range) else {
@@ -1808,7 +1921,77 @@ fn template_argument_diagnostics(
                     && child.range.end() <= property.range.end()
             })
             .collect::<Vec<_>>();
-        if crate::ir_template::needs_body_analysis(snapshot, &summary)
+        // The argument check precedes optional segment selection and text rendering.
+        // Unknown arguments abort this invocation, so a missing-value diagnostic
+        // from a hypothetical expansion would be misleading.
+        let mut unexpected = false;
+        for argument in &arguments {
+            if !summary
+                .parameters
+                .iter()
+                .any(|parameter| parameter.name == argument.key)
+            {
+                unexpected = true;
+                diagnostics.push(Diagnostic::new(
+                    DiagnosticCode::UnknownKey,
+                    DiagnosticCode::UnknownKey.severity(),
+                    argument.key_range,
+                    format!(
+                        "unexpected parameter `{}` of scripted `{}` (known: {})",
+                        argument.key,
+                        summary.name,
+                        summary
+                            .parameters
+                            .iter()
+                            .map(|parameter| parameter.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                ));
+            }
+        }
+        if unexpected {
+            continue;
+        }
+        let inputs = crate::ir_template::invocation_inputs(hir, property);
+        let required = hir::template::required_parameters_with_inputs(
+            snapshot.ir(),
+            &WorkspaceFacts { snapshot },
+            &kind,
+            &property.key,
+            &inputs,
+            state,
+            &mut || cancellation.checkpoint(),
+        )?;
+        if !required.coverage.is_complete() {
+            diagnostics.push(Diagnostic::new(
+                DiagnosticCode::AnalysisIncomplete,
+                Severity::Information,
+                property.key_range,
+                required.coverage.limit_description(),
+            ));
+        }
+        let mut unconditional = required.unconditional.clone();
+        let mut missing = required.missing.clone();
+        // Preserve signature-only diagnostics when the Template representation is unavailable.
+        // Concrete Template invocations and callable queries share the HIR inference above.
+        if summary.template.is_none() {
+            unconditional.extend(
+                summary
+                    .parameters
+                    .iter()
+                    .filter(|parameter| {
+                        parameter.required && !inputs.present.contains(&parameter.name)
+                    })
+                    .map(|parameter| parameter.name.clone()),
+            );
+            missing.extend(unconditional.iter().cloned());
+        }
+        // A missing stand-alone operand can swallow the following key when
+        // reparsed. Report the binding once, then validate supplied arguments
+        // against their definition sites independently.
+        if missing.is_empty()
+            && crate::ir_template::needs_body_analysis(snapshot, &summary)
             && let Some(body) =
                 crate::ir_template::analyse_body(snapshot, hir, property, None, cancellation)?
         {
@@ -1824,7 +2007,7 @@ fn template_argument_diagnostics(
                 if evidence.kind == hir::checking::IssueKind::Syntax {
                     let dependencies = crate::ir_template::evidence_dependencies(&body, evidence);
                     let already_in_payload = arguments.iter().any(|argument| {
-                        dependencies.contains(&argument.key.to_ascii_lowercase())
+                        dependencies.contains(&argument.key)
                             && argument.scalar.as_ref().is_some_and(|scalar| {
                                 scalar.quoted
                                     && hir
@@ -1850,13 +2033,10 @@ fn template_argument_diagnostics(
             }
         }
         let mut counts = BTreeMap::<String, u32>::new();
-        for (argument_index, argument) in arguments.iter().enumerate() {
+        for argument in &arguments {
             cancellation.checkpoint()?;
-            // The game's last scalar binding wins; earlier duplicate values still get the
-            // duplicate warning, but must not produce a stale usage-site error.
-            let shadowed = arguments[argument_index + 1..].iter().any(|later| {
-                later.key.eq_ignore_ascii_case(&argument.key) && later.scalar.is_some()
-            });
+            // Native lookup walks the argument list from the beginning.
+            let shadowed = counts.contains_key(&argument.key);
             if let Some(scalar) = argument.scalar.as_ref().filter(|_| !shadowed) {
                 let sites = crate::ir_template::parameter_sites_at(
                     snapshot,
@@ -1950,7 +2130,11 @@ fn template_argument_diagnostics(
                     });
                     diagnostics.push(Diagnostic::new(
                         DiagnosticCode::InvalidValue,
-                        DiagnosticCode::InvalidValue.severity(),
+                        invalid
+                            .iter()
+                            .map(|site| severity(site.severity))
+                            .min()
+                            .unwrap_or(Severity::Error),
                         scalar.range,
                         format!(
                             "argument `{}` for parameter `{}` of scripted `{}` {reason}",
@@ -1958,7 +2142,8 @@ fn template_argument_diagnostics(
                         ),
                     ));
                 }
-            } else if argument.scalar.is_none()
+            } else if !shadowed
+                && argument.scalar.is_none()
                 && argument.value_range.is_some_and(|range| {
                     hir.syntax()
                         .text(range)
@@ -1972,7 +2157,7 @@ fn template_argument_diagnostics(
                     format!("parameter `{}` of scripted `{}` is used as a scalar value in its body and must be provided as one", argument.key, summary.name),
                 ));
             }
-            let count = counts.entry(argument.key.to_ascii_lowercase()).or_default();
+            let count = counts.entry(argument.key.clone()).or_default();
             *count = count.saturating_add(1);
             if *count > 1 {
                 diagnostics.push(Diagnostic::new(
@@ -1980,70 +2165,11 @@ fn template_argument_diagnostics(
                     Severity::Warning,
                     argument.key_range,
                     format!(
-                        "dynamic parameter `{}` is provided more than once",
+                        "dynamic parameter `{}` is provided more than once and only its first value is used",
                         argument.key
                     ),
                 ));
             }
-            if !summary
-                .parameters
-                .iter()
-                .any(|parameter| parameter.name.eq_ignore_ascii_case(&argument.key))
-            {
-                diagnostics.push(Diagnostic::new(
-                    DiagnosticCode::UnknownKey,
-                    DiagnosticCode::UnknownKey.severity(),
-                    argument.key_range,
-                    format!(
-                        "unexpected parameter `{}` of scripted `{}` (known: {})",
-                        argument.key,
-                        summary.name,
-                        summary
-                            .parameters
-                            .iter()
-                            .map(|parameter| parameter.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                ));
-            }
-        }
-        let inputs = crate::ir_template::invocation_inputs(hir, property);
-        let required = hir::template::required_parameters_with_inputs(
-            snapshot.ir(),
-            &WorkspaceFacts { snapshot },
-            &kind,
-            &property.key,
-            &inputs,
-            state,
-            &mut || cancellation.checkpoint(),
-        )?;
-        if !required.coverage.is_complete() {
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::AnalysisIncomplete,
-                Severity::Information,
-                property.key_range,
-                required.coverage.limit_description(),
-            ));
-        }
-        let mut unconditional = required.unconditional.clone();
-        let mut missing = required.missing.clone();
-        // Preserve signature-only diagnostics when the Template representation is unavailable.
-        // Concrete Template invocations and callable queries share the HIR inference above.
-        if summary.template.is_none() {
-            unconditional.extend(
-                summary
-                    .parameters
-                    .iter()
-                    .filter(|parameter| {
-                        parameter.required
-                            && !inputs
-                                .present
-                                .contains(&parameter.name.to_ascii_lowercase())
-                    })
-                    .map(|parameter| parameter.name.clone()),
-            );
-            missing.extend(unconditional.iter().cloned());
         }
         if !missing.is_empty() {
             let listed = missing

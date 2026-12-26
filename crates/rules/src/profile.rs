@@ -387,6 +387,26 @@ pub struct ProfileExecutablePaths {
     pub macos: Vec<String>,
 }
 
+/// Descriptors for ordered mod roots. Paths are relative to the declaring root.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModDescriptorProfile {
+    /// Conventional filename at a mod root.
+    pub file: String,
+    /// Repeated top-level property replacing a lower directory.
+    pub replacement_key: String,
+}
+
+/// A single, case-sensitive substitution made before asset lookup.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetPathRewrite {
+    /// First literal substring to replace.
+    pub from: String,
+    /// String used in the runtime path.
+    pub to: String,
+}
+
 /// Data-only game-specific interpretation selected by the composition root.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -396,6 +416,12 @@ pub struct GameProfile {
     /// Installation recognition data, independent of script-language semantics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<ProfileInstallSpec>,
+    /// Optional directory replacement contract for non-base layers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mod_descriptor: Option<ModDescriptorProfile>,
+    /// Additional asset categories resolved after a loader-specific substitution.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub asset_path_rewrites: BTreeMap<String, AssetPathRewrite>,
     /// Source text encoding policy used before parser input is materialized.
     pub source_encoding: SourceEncoding,
     /// Logical directory whitelist used for source-root discovery.
@@ -422,6 +448,10 @@ pub struct GameProfile {
     /// Additional source extensions allowed only within the specified scan roots.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub scan_root_extensions: BTreeMap<String, Vec<String>>,
+    /// Additional extensions the loader enumerates recursively even under
+    /// roots with a finite depth limit for other files.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scan_recursive_extensions: BTreeMap<String, Vec<String>>,
     /// Read-only archive tiers scanned after the whitelisted roots.
     ///
     /// Each entry names a directory (relative to a source root) that supplements the main
@@ -674,6 +704,24 @@ impl ProfileKeyIndex {
 }
 
 impl GameProfile {
+    /// Whether a typed path uses the workspace's asset catalog.
+    #[must_use]
+    pub fn is_asset_category(&self, category: &str) -> bool {
+        category.eq_ignore_ascii_case("gfx") || self.asset_path_rewrites.contains_key(category)
+    }
+
+    /// Apply the substitution before case folding or probing the filesystem.
+    #[must_use]
+    pub fn asset_path<'a>(&self, category: &str, path: &'a str) -> std::borrow::Cow<'a, str> {
+        if let Some(rule) = self.asset_path_rewrites.get(category)
+            && !rule.from.is_empty()
+            && path.contains(&rule.from)
+        {
+            return path.replacen(&rule.from, &rule.to, 1).into();
+        }
+        path.into()
+    }
+
     /// Returns the shared exact-key index, building it on first use.
     fn resolved_key_index(&self) -> &ProfileKeyIndex {
         self.key_index.get_or_init(|| ProfileKeyIndex::build(self))
@@ -706,6 +754,8 @@ impl GameProfile {
         Self {
             game_id: game_id.into(),
             install: None,
+            mod_descriptor: None,
+            asset_path_rewrites: BTreeMap::new(),
             source_encoding: SourceEncoding::Utf8,
             key_index: std::sync::OnceLock::new(),
             scan_roots: Vec::new(),
@@ -713,6 +763,7 @@ impl GameProfile {
             scan_root_files: BTreeMap::new(),
             scan_extensions: Vec::new(),
             scan_root_extensions: BTreeMap::new(),
+            scan_recursive_extensions: BTreeMap::new(),
             scan_archive_roots: Vec::new(),
             scan_archive_extensions: Vec::new(),
             scripted_localisation_directories: Vec::new(),
@@ -949,6 +1000,13 @@ impl GameProfile {
     /// Returns the optional maximum directory depth for one scan root.
     #[must_use]
     pub fn scan_root_max_depth(&self, root: &str) -> Option<usize> {
+        if self
+            .scan_recursive_extensions
+            .get(root)
+            .is_some_and(|extensions| !extensions.is_empty())
+        {
+            return None;
+        }
         self.scan_root_max_depths.get(root).copied()
     }
 
@@ -1057,8 +1115,22 @@ impl GameProfile {
         }) {
             return false;
         }
-        self.scan_root_max_depth(root)
-            .is_none_or(|max_depth| directory_depth <= max_depth)
+        self.scan_root_max_depths
+            .get(root)
+            .is_none_or(|&max_depth| directory_depth <= max_depth)
+            || self
+                .scan_recursive_extensions
+                .get(root)
+                .is_some_and(|extensions| {
+                    components
+                        .last()
+                        .and_then(|file| file.rsplit_once('.'))
+                        .is_some_and(|(_, ext)| {
+                            extensions.iter().any(|allowed| {
+                                ext.eq_ignore_ascii_case(allowed.trim_start_matches('.'))
+                            })
+                        })
+                })
     }
 
     /// Returns whether a logical file path belongs to the directory and extension whitelists.
@@ -1079,10 +1151,14 @@ impl GameProfile {
         let matches =
             |allowed: &String| extension.eq_ignore_ascii_case(allowed.trim_start_matches('.'));
         self.scan_extensions.iter().any(matches)
-            || self.scan_root_extensions.iter().any(|(root, extensions)| {
-                self.allows_profile_path_in_root(root, logical_path)
-                    && extensions.iter().any(matches)
-            })
+            || self
+                .scan_root_extensions
+                .iter()
+                .chain(&self.scan_recursive_extensions)
+                .any(|(root, extensions)| {
+                    self.allows_profile_path_in_root(root, logical_path)
+                        && extensions.iter().any(matches)
+                })
     }
 
     /// Returns the first matching top-level definition rule.

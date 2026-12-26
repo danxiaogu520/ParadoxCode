@@ -152,10 +152,12 @@ mod tests {
         let province = ir.strings().lookup_folded("province").unwrap();
         assert!(ir.scopes.types.contains(&province));
         assert!(!ir.scopes.types.contains(&trade_node));
-        assert!(ir.scopes.compat.is_empty());
+        let company = ir.strings().lookup_folded("mercenary_company").unwrap();
+        let unit = ir.strings().lookup_folded("unit").unwrap();
+        assert_eq!(ir.scopes.compat.as_ref(), &[(company, unit)]);
         assert!(ir.types.iter().any(|ty| ty.name == trade_node));
         assert!(ir.matchers.iter().all(|matcher| {
-            !matches!(matcher, Matcher::Scope(Some(scope)) if *scope == trade_node)
+            !matches!(matcher, Matcher::Scope(Some(scope)) | Matcher::ScopedEnum { scope: Some(scope), .. } if *scope == trade_node)
         }));
         for link in &ir.scopes.links {
             assert!(!link.from.contains(&ScopeRef::Type(trade_node)));
@@ -204,7 +206,7 @@ mod tests {
         assert_eq!(profile.scan_root_max_depth("common"), Some(0));
         assert_eq!(
             profile.scan_root_files("common").map(|files| files.len()),
-            Some(5)
+            Some(6)
         );
         assert!(
             profile
@@ -224,7 +226,7 @@ mod tests {
         assert!(profile.is_scripted_localisation_path("dlc/foo/common/scripted_loc/defs.txt"));
         assert!(!profile.is_scripted_localisation_path("common/ideas/scripted_loc.txt"));
         assert_eq!(profile.scan_root_max_depth("common/ai_army"), Some(0));
-        assert_eq!(profile.scan_root_max_depth("events"), Some(0));
+        assert_eq!(profile.scan_root_max_depth("events"), None);
         assert_eq!(
             profile.scan_root_max_depth("interface/government_mechanics"),
             Some(0)
@@ -232,10 +234,13 @@ mod tests {
         assert_eq!(profile.scan_root_max_depth("map"), Some(1));
         assert_eq!(
             profile.scan_root_files("map").map(|files| files.len()),
-            Some(16)
+            Some(17)
         );
         for root in profile.scan_roots() {
-            if root == "localisation" || root == "map" {
+            if root == "localisation"
+                || root == "map"
+                || profile.scan_recursive_extensions.contains_key(root)
+            {
                 continue;
             }
             assert_eq!(
@@ -268,9 +273,28 @@ mod tests {
         assert!(!profile.allows_scan_file("map/unknown.txt"));
         assert!(!profile.allows_scan_file("map/random/tiles/tile0.txt"));
         assert!(!profile.allows_scan_file("map/lakes/unknown.txt"));
-        assert_eq!(profile.scan_extensions(), ["txt", "gfx", "yml", "yaml"]);
+        assert_eq!(profile.scan_extensions(), ["txt", "gfx", "yml"]);
         assert!(profile.allows_scan_file("music/tracks.asset"));
-        assert!(!profile.allows_scan_file("sound/tracks.asset"));
+        for path in [
+            "events/sub/sub/event.txt",
+            "interface/sub/window.gui",
+            "interface/sub/sprites.GFX",
+            "gfx/entities/sub/objects.asset",
+            "sound/other/sub/audio.asset",
+            "music/sub/tracks.asset",
+        ] {
+            assert!(profile.allows_scan_file(path), "{path}");
+        }
+        for path in [
+            "common/defines/sub/custom.lua",
+            "history/countries/other/tag.txt",
+            "gfx/entities/sub/objects.txt",
+            "sound/other/sub/audio.txt",
+            "music/sub/tracks.txt",
+            "interface/sub/custom.txt",
+        ] {
+            assert!(!profile.allows_scan_file(path), "{path}");
+        }
         assert!(
             profile
                 .scan_roots()
@@ -386,10 +410,33 @@ mod tests {
         );
         assert_eq!(classify("common/unknown.txt"), None);
         assert_eq!(classify("common/native_advancements/00_native.txt"), None);
-        assert_eq!(classify("common/defines.lua"), None);
+        assert_eq!(
+            classify("common/defines.lua"),
+            Some("files_common_defines_lua")
+        );
+        assert_eq!(
+            classify("interface/components.gui"),
+            Some("files_interface_gui")
+        );
+        assert_eq!(classify("map/default.map"), Some("files_map_default_map"));
         assert_eq!(classify("map/unknown.txt"), Some("eu4_path_map"));
         assert_eq!(classify("map/random/tiles/tile0.txt"), None);
         assert_eq!(classify("dlc_metadata/dlc_info/00_dlc_info.txt"), None);
-        assert_eq!(classify("gfx/entities/african_units.asset"), None);
+        assert_eq!(
+            classify("gfx/entities/african_units.asset"),
+            Some("files_gfx_assets")
+        );
+        assert_eq!(
+            classify("sound/other/sub/audio.asset"),
+            Some("files_sound_assets")
+        );
+        assert_eq!(
+            classify("interface/sub/nested.gui"),
+            Some("files_interface_gui")
+        );
+        assert_eq!(
+            classify("interface/sub/nested.gfx"),
+            Some("files_interface_gfx")
+        );
     }
 }

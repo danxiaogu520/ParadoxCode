@@ -35,6 +35,9 @@ pub struct FieldQuery {
     pub projection: QueryProjection,
     pub selector: Option<QuerySelector>,
     pub scope_accepts: Option<Symbol>,
+    /// An exact schema key must match its declared spelling.
+    #[serde(default)]
+    pub exact_case: bool,
     pub shape: Option<Shape>,
     pub value_kind_any: Box<[QueryValueKind]>,
     pub capability: Option<Symbol>,
@@ -52,6 +55,7 @@ impl FieldQuery {
             projection,
             selector: None,
             scope_accepts: None,
+            exact_case: false,
             shape: None,
             value_kind_any: Box::new([]),
             capability: None,
@@ -327,6 +331,12 @@ impl RulesIr {
                 .copied()
                 .filter(|id| self.query_field_passes(query, *id))
             {
+                if query.exact_case
+                    && let Matcher::Literal(spelling) = self.matcher(self.field(field).key)
+                    && self.strings().resolve(*spelling) != key
+                {
+                    continue;
+                }
                 match if query.call_args_none {
                     matches(self.field(field).key, key, true)
                 } else {

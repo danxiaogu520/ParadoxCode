@@ -483,7 +483,7 @@ fn descend(
             collect_matcher_refs(ir, matcher, &item.value, item.range, facts, out);
         }
     }
-    for index in indices {
+    for (position, index) in indices.iter().copied().enumerate() {
         out.query_context = query_context.clone();
         let p = &props[index];
         let root_memo = if p.top_level && !needs_query {
@@ -736,6 +736,12 @@ fn descend(
                 out.scope_facts.truncate(scope_start);
             }
         }
+        let saved_scope =
+            if shape == Shape::Block && !p.top_level && !out.in_template(container_range) {
+                captured_link(ir, schema, props, &indices[..position], &p.key, &state)
+            } else {
+                None
+            };
         if out.retain_validation_facts {
             out.field_facts.push(FieldFact {
                 range: p.key_range,
@@ -751,7 +757,13 @@ fn descend(
                 parent_path: Vec::new(),
                 state: state.clone(),
                 transition: candidates.first().map(|id| {
-                    transition_state(ir, state.clone(), ir.field(*id).scope.as_ref(), &p.key)
+                    transition_with_capture(
+                        ir,
+                        state.clone(),
+                        ir.field(*id).scope.as_ref(),
+                        &p.key,
+                        saved_scope,
+                    )
                 }),
             });
         }
@@ -798,6 +810,7 @@ fn descend(
                     schema,
                     &subtypes,
                     &state,
+                    saved_scope,
                     facts,
                     source,
                     &mut branch,
@@ -882,6 +895,7 @@ fn descend(
                     schema,
                     &subtypes,
                     &state,
+                    saved_scope,
                     facts,
                     source,
                     out,
@@ -918,6 +932,7 @@ fn lower_field_candidate(
     schema: SchemaId,
     subtypes: &SubtypeSet,
     state: &ScopeState,
+    saved_scope: Option<&ScopeValue>,
     facts: Option<&dyn SymbolFacts>,
     source: &ParsedFile,
     out: &mut IrFacts,
@@ -980,6 +995,30 @@ fn lower_field_candidate(
         && let Some(scalar) = &p.scalar
         && let Matcher::Def { type_id, subtype } = ir.matcher(matcher)
     {
+        // Source order matters for fields whose first use names a destination.
+        // Stop at the enclosing property, even when a sibling block has the
+        // same path as this one.
+        if field.repeat_as_reference
+            && props[..index]
+                .iter()
+                .rev()
+                .take_while(|prior| prior.path.len() >= p.path.len())
+                .any(|prior| {
+                    prior.path.len() == p.path.len() && prior.key.eq_ignore_ascii_case(&p.key)
+                })
+        {
+            out.references.push(HirReference {
+                kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
+                name: ir
+                    .type_info(*type_id)
+                    .identifier(&scalar.value)
+                    .into_owned(),
+                range: scalar.range,
+                origin: HirReferenceOrigin::SemanticTyped,
+                subtype: subtype.map(|subtype| ir.strings().resolve(subtype).into()),
+            });
+            return;
+        }
         let mut value_subtypes = candidate_subtypes.clone();
         if let Some(subtype) = subtype {
             value_subtypes.insert(*type_id, *subtype);
@@ -1093,7 +1132,8 @@ fn lower_field_candidate(
         if let Some((type_id, Some(subtype))) = instance_def {
             child_subtypes.insert(type_id, subtype);
         }
-        let child_state = transition_state(ir, state.clone(), field.scope.as_ref(), &p.key);
+        let child_state =
+            transition_with_capture(ir, state.clone(), field.scope.as_ref(), &p.key, saved_scope);
         if let Some(range) = p.value_range
             && out.retain_validation_facts
         {
@@ -1186,8 +1226,15 @@ fn lower_template_arguments(
     let mut present = std::collections::BTreeSet::new();
     for index in children {
         let property = &props[*index];
-        let parameter = property.key.to_ascii_lowercase();
-        present.insert(parameter.clone());
+        let parameter = property.key.clone();
+        if !template.program.parameters.contains(parameter.as_str()) {
+            // Unexpected arguments abort native compilation. Do not publish the
+            // body’s writes or references as facts of this invocation.
+            return;
+        }
+        if !present.insert(parameter.clone()) {
+            continue;
+        }
         if let Some(scalar) = &property.scalar {
             if symbolic_context && scalar.value.contains('$') {
                 continue;
@@ -1293,7 +1340,7 @@ fn lower_template_arguments(
                     .filter_map(|index| {
                         let arg = &props[*index];
                         dependencies
-                            .contains(&arg.key.to_ascii_lowercase())
+                            .contains(&arg.key)
                             .then_some(arg.scalar.as_ref())
                             .flatten()
                     })
@@ -1372,11 +1419,83 @@ fn dedup_template_references(references: &mut Vec<HirReference>, previous: usize
     });
 }
 
+// Infer a local binding only along an uninterrupted sequence of exact scalar
+// fields. A branch or a scripted call could save a different object. Never
+// infer from the workspace symbol index, which lacks execution order.
+fn captured_link<'a>(
+    ir: &RulesIr,
+    schema: SchemaId,
+    props: &[HirProperty],
+    preceding: &[usize],
+    key: &str,
+    state: &'a ScopeState,
+) -> Option<&'a ScopeValue> {
+    use rules::ir::{FieldValue, PatternPart, ScopeRef};
+    if preceding.is_empty() || key.contains(['.', '$']) {
+        return None;
+    }
+    let (type_id, name) = ir.scopes.links.iter().find_map(|link| {
+        let [PatternPart::Text(prefix), PatternPart::Hole(hole)] = &link.pattern[..] else {
+            return None;
+        };
+        let prefix = ir.strings().resolve(*prefix);
+        if link.to != ScopeRef::Any
+            || key.len() <= prefix.len()
+            || !key.get(..prefix.len())?.eq_ignore_ascii_case(prefix)
+        {
+            return None;
+        }
+        let alternatives = match ir.matcher(*hole) {
+            Matcher::Union(ids) => ids.as_ref(),
+            _ => std::slice::from_ref(hole),
+        };
+        alternatives.iter().find_map(|id| {
+            let Matcher::Ref(RefTarget::Type { type_id, .. }) = ir.matcher(*id) else {
+                return None;
+            };
+            ir.type_info(*type_id)
+                .capture_scope
+                .then_some((*type_id, &key[prefix.len()..]))
+        })
+    })?;
+    for index in preceding.iter().rev() {
+        let sibling = &props[*index];
+        let scalar = sibling.scalar.as_ref()?;
+        let mut fields = ir.lookup_exact(schema, &sibling.key, Shape::Scalar);
+        let field = ir.field(fields.next()?);
+        if fields.next().is_some() {
+            return None;
+        }
+        if let FieldValue::Scalar(matcher) = field.value
+            && let Matcher::Def { type_id: saved, .. } = ir.matcher(matcher)
+            && *saved == type_id
+        {
+            if scalar.value.contains('$') {
+                return None;
+            }
+            if scalar.value == name {
+                return state.current.first();
+            }
+        }
+    }
+    None
+}
+
 pub(super) fn transition_state(
+    ir: &RulesIr,
+    state: ScopeState,
+    effect: Option<&rules::ir::ScopeEffect>,
+    key: &str,
+) -> ScopeState {
+    transition_with_capture(ir, state, effect, key, None)
+}
+
+fn transition_with_capture(
     ir: &RulesIr,
     mut state: ScopeState,
     effect: Option<&rules::ir::ScopeEffect>,
     key: &str,
+    saved_scope: Option<&ScopeValue>,
 ) -> ScopeState {
     if key.contains('.') && link_or_register_matches(ir, key) {
         for segment in key.split('.') {
@@ -1414,7 +1533,7 @@ pub(super) fn transition_state(
         state.current.insert(
             0,
             match link.to {
-                rules::ir::ScopeRef::Any => ScopeValue::Unknown,
+                rules::ir::ScopeRef::Any => saved_scope.cloned().unwrap_or(ScopeValue::Unknown),
                 rules::ir::ScopeRef::Type(scope) => {
                     ScopeValue::known_single(ir.strings().resolve(scope))
                 }
@@ -1529,7 +1648,7 @@ fn matcher_accepts_key(
             subtype,
             strip_prefix,
         }) => {
-            let Some(key) = reference_symbol_name(ir, key, *strip_prefix) else {
+            let Some(key) = reference_symbol_name(ir, *type_id, key, *strip_prefix) else {
                 return false;
             };
             let local = out
@@ -1559,7 +1678,12 @@ fn matcher_accepts_key(
             .0 != Some(false)
         }
         Matcher::Scope(scope) => ir.scope_matches(*scope, key),
-        Matcher::Link => link_or_register_matches(ir, key),
+        Matcher::ScopedEnum { scope, id } => {
+            ir.enum_contains(*id, key)
+                && (ir.scope_matches(*scope, key)
+                    || ir.scopes.register(ir.strings(), key).is_some())
+        }
+        Matcher::Link => link_key_matches(ir, key),
         Matcher::Opaque
         | Matcher::Loc
         | Matcher::Path(_)
@@ -1638,19 +1762,29 @@ fn find_ascii_case_insensitive(text: &str, needle: &str) -> Option<usize> {
         .position(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
+pub(super) fn link_key_matches(ir: &RulesIr, key: &str) -> bool {
+    link_expression_matches(ir, key, true)
+}
+
 pub(super) fn link_or_register_matches(ir: &RulesIr, key: &str) -> bool {
+    link_expression_matches(ir, key, false)
+}
+
+fn link_expression_matches(ir: &RulesIr, key: &str, as_key: bool) -> bool {
+    let single = as_key && ir.scopes.single_link_keys;
     if key.contains('.') {
-        return key
-            .split('.')
-            .all(|segment| !segment.is_empty() && link_or_register_matches(ir, segment));
+        return !single
+            && key.split('.').all(|segment| {
+                !segment.is_empty() && link_expression_matches(ir, segment, as_key)
+            });
     }
-    if ir.scopes.register(ir.strings(), key).is_some() {
-        return true;
+    if let Some((_, depth)) = ir.scopes.register(ir.strings(), key) {
+        return !single || depth == 1;
     }
     ir.scopes
         .links
         .iter()
-        .any(|link| template_key_matches(ir, &link.pattern, key))
+        .any(|link| !(as_key && link.value_only) && template_key_matches(ir, &link.pattern, key))
 }
 
 fn set_register(registers: &mut Vec<ScopeValue>, index: usize, value: ScopeValue) {
@@ -1817,6 +1951,11 @@ fn push_definition(
     subtypes: Vec<std::sync::Arc<str>>,
 ) {
     let kind = ir.strings().resolve(ir.type_info(ty).name).to_owned();
+    let name = if ir.type_info(ty).numeric_id_max.is_some() {
+        ir.type_info(ty).identifier(&name).into_owned()
+    } else {
+        name
+    };
     if out.local_definitions.sites.contains(&(
         kind.to_ascii_lowercase(),
         name.to_ascii_lowercase(),
@@ -1860,11 +1999,12 @@ fn subtype_names(
 }
 fn reference_symbol_name(
     ir: &RulesIr,
+    type_id: TypeId,
     value: &str,
     strip_prefix: Option<rules::ir::Symbol>,
 ) -> Option<String> {
     let Some(prefix) = strip_prefix else {
-        return Some(value.to_owned());
+        return Some(ir.type_info(type_id).identifier(value).into_owned());
     };
     let prefix = ir.strings().resolve(prefix);
     // The authored reference omits the definition's prefix. Restore it for
@@ -1876,7 +2016,11 @@ fn reference_symbol_name(
     {
         return None;
     }
-    Some(format!("{prefix}{value}"))
+    Some(
+        ir.type_info(type_id)
+            .identifier(&format!("{prefix}{value}"))
+            .into_owned(),
+    )
 }
 fn collect_matcher_refs(
     ir: &RulesIr,
@@ -1957,7 +2101,7 @@ fn collect_matcher_refs_with_definitions(
             subtype,
             strip_prefix,
         }) => {
-            let Some(name) = reference_symbol_name(ir, value, *strip_prefix) else {
+            let Some(name) = reference_symbol_name(ir, *type_id, value, *strip_prefix) else {
                 return;
             };
             out.references.push(HirReference {
@@ -2052,7 +2196,10 @@ fn collect_matcher_refs_with_definitions(
                 } else {
                     // A scope expression may itself contain typed template holes.
                     for item in definite {
-                        if matches!(ir.matcher(item), Matcher::Scope(_) | Matcher::Link) {
+                        if matches!(
+                            ir.matcher(item),
+                            Matcher::Scope(_) | Matcher::ScopedEnum { .. } | Matcher::Link
+                        ) {
                             collect_matcher_refs_with_definitions(
                                 ir,
                                 item,
@@ -2070,7 +2217,7 @@ fn collect_matcher_refs_with_definitions(
             let refs = alternatives
                 .iter()
                 .copied()
-                .filter(|item| matcher_has_reference(ir, *item))
+                .filter(|item| matcher_can_reference(ir, *item, value))
                 .collect::<Vec<_>>();
             let matches = refs
                 .iter()
@@ -2127,7 +2274,7 @@ fn collect_matcher_refs_with_definitions(
                 }
             }
         }
-        Matcher::Link | Matcher::Scope(_) => {
+        Matcher::Link | Matcher::Scope(_) | Matcher::ScopedEnum { .. } => {
             let mut offset = 0;
             for segment in value.split('.') {
                 let segment_range = subrange(range, value, offset, offset + segment.len());
@@ -2160,18 +2307,41 @@ fn definitely_non_reference(ir: &RulesIr, id: MatcherId, value: &str) -> bool {
         Matcher::Literal(expected)=>ir.strings().resolve(*expected).eq_ignore_ascii_case(value),
         Matcher::Bool=>value.eq_ignore_ascii_case("yes")||value.eq_ignore_ascii_case("no"),
         Matcher::Int{min,max}=>value.parse::<i64>().is_ok_and(|n|min.is_none_or(|min|n>=min)&&max.is_none_or(|max|n<=max)),
-        Matcher::Float{min,max}=>value.parse::<f64>().is_ok_and(|n|min.is_none_or(|min|n>=min)&&max.is_none_or(|max|n<=max)),
+        Matcher::Float{decimal,min,max}=>rules::ir::float_matches(value,*decimal,*min,*max),
         Matcher::Date=>value.split('.').count()==3&&value.split('.').all(|part|part.parse::<u32>().is_ok()),
-        Matcher::Enum { id } => ir.enum_contains(*id, value),
+        Matcher::Enum { id } | Matcher::ScopedEnum { id, .. } => ir.enum_contains(*id, value),
         Matcher::Scalar | Matcher::Loc => false,
         Matcher::Scope(expected)=>ir.scope_matches(*expected,value)||link_or_register_matches(ir,value),
-        Matcher::Link=>link_or_register_matches(ir,value),
+        Matcher::Link=>link_key_matches(ir,value),
         Matcher::Opaque|Matcher::Path(_)|Matcher::Def{..}=>true,
         Matcher::Pattern(parts)=>pattern_value_holes(ir,parts,value,None,None,false).is_some()&&!parts.iter().any(|part|matches!(part,rules::ir::PatternPart::Hole(m) if matcher_has_reference(ir,*m))),
         Matcher::Union(items)=>items.iter().any(|item|definitely_non_reference(ir,*item,value)),
         Matcher::Ref(_)|Matcher::Query(_)=>false,
     }
 }
+// A fixed prefix such as event_target: cannot consume a bare tag. Keep
+// unresolved references in a union when only one branch has the right shape.
+// Queries and ambiguous multi-hole patterns still require full resolution.
+fn matcher_can_reference(ir: &RulesIr, id: MatcherId, value: &str) -> bool {
+    match ir.matcher(id) {
+        Matcher::Union(items) => items
+            .iter()
+            .any(|item| matcher_can_reference(ir, *item, value)),
+        Matcher::Pattern(parts)
+            if !matcher_contains_query(ir, id)
+                && parts
+                    .iter()
+                    .filter(|part| matches!(part, rules::ir::PatternPart::Hole(_)))
+                    .count()
+                    == 1 =>
+        {
+            matcher_has_reference(ir, id)
+                && pattern_value_holes(ir, parts, value, None, None, true).is_some()
+        }
+        _ => matcher_has_reference(ir, id),
+    }
+}
+
 fn matcher_has_reference(ir: &RulesIr, id: MatcherId) -> bool {
     match ir.matcher(id) {
         Matcher::Ref(_) | Matcher::Loc | Matcher::Query(_) => true,
@@ -2317,7 +2487,7 @@ fn reference_matches(
             subtype,
             strip_prefix,
         } => {
-            let Some(value) = reference_symbol_name(ir, value, *strip_prefix) else {
+            let Some(value) = reference_symbol_name(ir, *type_id, value, *strip_prefix) else {
                 return false;
             };
             if out

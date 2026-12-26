@@ -543,7 +543,7 @@ fn eu4_scan_uses_the_explicit_script_folder_whitelist() {
     )
     .expect("event fixture");
     fs::write(
-        root.join("events/nested/ignored.txt"),
+        root.join("events/nested/allowed.txt"),
         "country_event = { id = whitelist.events_nested }\n",
     )
     .expect("nested event fixture");
@@ -618,8 +618,8 @@ fn eu4_scan_uses_the_explicit_script_folder_whitelist() {
         ),
     ]));
     let report = host.refresh_source_roots().expect("whitelist scan");
-    assert_eq!(report.discovered_files, 10);
-    assert_eq!(report.indexed_files, 7);
+    assert_eq!(report.discovered_files, 11);
+    assert_eq!(report.indexed_files, 8);
     let snapshot = host.snapshot();
     assert!(
         snapshot
@@ -673,7 +673,7 @@ fn eu4_scan_uses_the_explicit_script_folder_whitelist() {
         snapshot
             .index()
             .active_definition("event", "whitelist.events_nested")
-            .is_none()
+            .is_some()
     );
     assert!(
         snapshot

@@ -136,7 +136,7 @@ fn template_rows_locate_push_container_scope_contradictions() {
     // `capital` enters in country scope and pushes province; `add_prestige`
     // only runs in country scope, so the nested statement can never execute
     // and the definition itself must be rejected with a located finding.
-    let host = definitions_snapshot("bad_push = { capital = { add_prestige = 1 } }\n");
+    let host = definitions_snapshot("bad_push = { capital_scope = { add_prestige = 1 } }\n");
     let snapshot = host.snapshot();
 
     assert_eq!(
@@ -160,8 +160,9 @@ fn template_rows_descend_opaque_entries_into_scope_switches() {
     // A dynamic scope link (`ROOT`) leaves the entry unknown, yet the
     // scope-switching container inside it still re-targets its children, so
     // the contradiction stays findable while the contract stays open.
-    let host =
-        definitions_snapshot("opaque_entry = { ROOT = { capital = { add_prestige = 1 } } }\n");
+    let host = definitions_snapshot(
+        "opaque_entry = { ROOT = { capital_scope = { add_prestige = 1 } } }\n",
+    );
     let snapshot = host.snapshot();
 
     assert_eq!(
@@ -263,7 +264,7 @@ fn site_rows_record_value_site_position_transitions_and_scopes() {
     // is gated, so a fallback twin is walked too, but the structural path
     // `capital.add_core` resolves no leaf rows and the twin stays empty —
     // exactly the sites the symbolic walker's structural descent saw.
-    let host = definitions_snapshot("take_core = { capital = { add_core = $PROV$ } }\n");
+    let host = definitions_snapshot("take_core = { capital_scope = { add_core = $PROV$ } }\n");
     let snapshot = host.snapshot();
 
     let sites = ir_sites(&snapshot, "take_core", "PROV");

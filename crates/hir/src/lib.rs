@@ -156,6 +156,12 @@ pub fn is_ir_scope_link(ir: &rules::ir::RulesIr, key: &str) -> bool {
     ir_lowering::link_or_register_matches(ir, key)
 }
 
+/// Whether this spelling is valid as a scope block key, independent of input scope.
+#[must_use]
+pub fn is_ir_scope_key(ir: &rules::ir::RulesIr, key: &str) -> bool {
+    ir_lowering::link_key_matches(ir, key)
+}
+
 /// Reads the state slot selected by a declared register spelling or chain.
 #[must_use]
 pub fn ir_scope_register_value<'a>(
@@ -312,6 +318,7 @@ pub(crate) fn lower_ir_schema_collected_with_memo(
             .insert(analysis::AnalysisLimit::UnavailableTemplate);
     }
     HirFile {
+        logical_path: None,
         symbol_reads: None,
         analysis_coverage,
         overload_facts: ir_facts.overload_facts,
@@ -512,6 +519,7 @@ fn lower_shared_collected_impl(
             .insert(analysis::AnalysisLimit::UnavailableTemplate);
     }
     HirFile {
+        logical_path: logical_path.cloned(),
         symbol_reads: None,
         analysis_coverage,
         overload_facts: facts.overload_facts,

@@ -96,6 +96,8 @@ pub struct FieldQuery {
     pub selector: Option<QuerySelector>,
     /// Retain declarations accepting this entry scope.
     pub scope_accepts: Option<String>,
+    /// Match the authored spelling of exact schema keys.
+    pub exact_case: bool,
     /// Retain declarations accepting this script shape.
     pub shape: Option<QueryShape>,
     /// Retain declarations with any listed numeric or boolean value branch.
@@ -144,6 +146,8 @@ pub enum ScalarKind {
     Int,
     /// `float`: a floating-point number, optionally range-bounded.
     Float,
+    /// `decimal`: optional minus, decimal digits and an optional fractional part.
+    Decimal,
     /// `bool`: `yes` / `no`.
     Bool,
     /// `date`: a campaign date.
@@ -162,6 +166,7 @@ impl ScalarKind {
             "scalar" => Self::Scalar,
             "int" => Self::Int,
             "float" => Self::Float,
+            "decimal" => Self::Decimal,
             "bool" => Self::Bool,
             "date" => Self::Date,
             "loc" => Self::Loc,
@@ -434,7 +439,16 @@ impl<'source> Cursor<'source> {
                             "ref" => Primary::Ref(argument),
                             "def" => Primary::Def(argument),
                             "enum" => Primary::Enum(argument),
-                            "scope" => Primary::Scope(argument),
+                            "scope" => {
+                                if !matches!(&argument, Argument::Path(path) if matches!(path.as_slice(), [_] | [Segment::Name(_), Segment::Name(_)]))
+                                {
+                                    return Err(self.error(
+                                        start,
+                                        "expected scope<type> or scope<type.operand_enum>",
+                                    ));
+                                }
+                                Primary::Scope(argument)
+                            }
                             _ => unreachable!("constructor checked above"),
                         })
                     }
@@ -459,6 +473,7 @@ impl<'source> Cursor<'source> {
             projection,
             selector: None,
             scope_accepts: None,
+            exact_case: false,
             shape: None,
             value_kind_any: Vec::new(),
             capability: None,
@@ -516,6 +531,12 @@ impl<'source> Cursor<'source> {
                         self.bump();
                     }
                     self.expect(')')?;
+                }
+                "case" => {
+                    if self.read_ident()? != "exact" {
+                        return Err(self.error(offset, "`case` supports only `exact`"));
+                    }
+                    query.exact_case = true;
                 }
                 "call_args" => {
                     let arguments = self.read_ident()?;
@@ -579,10 +600,13 @@ impl<'source> Cursor<'source> {
         if self.peek() != Some('[') {
             return Ok(None);
         }
-        if !matches!(kind, ScalarKind::Int | ScalarKind::Float) {
+        if !matches!(
+            kind,
+            ScalarKind::Int | ScalarKind::Float | ScalarKind::Decimal
+        ) {
             return Err(self.error(
                 self.position,
-                "range bounds are only allowed on `int` and `float`",
+                "range bounds are only allowed on `int`, `float` and `decimal`",
             ));
         }
         let range_offset = self.position;
@@ -1093,7 +1117,7 @@ mod tests {
         assert!(
             failure
                 .message
-                .contains("only allowed on `int` and `float`"),
+                .contains("only allowed on `int`, `float` and `decimal`"),
             "{failure}"
         );
 
@@ -1203,6 +1227,7 @@ mod tests {
                 projection: QueryProjection::Keys,
                 selector: None,
                 scope_accepts: None,
+                exact_case: false,
                 shape: None,
                 value_kind_any: vec![],
                 capability: None,

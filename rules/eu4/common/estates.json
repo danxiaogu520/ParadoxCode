@@ -33,7 +33,7 @@
           "value": "int"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Country modifier granted while the agenda is active"
         },
@@ -319,7 +319,7 @@
           "value": "loc"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active.",
           "scope": {
@@ -402,9 +402,9 @@
           "doc": "AI weighting block: factor = base weight, modifier blocks adjust it."
         },
         "benefits": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
-          "doc": "Positive modifiers granted while the privilege is active (creates different tooltip to penalties)"
+          "doc": "Grants modifiers while the privilege is active. Shares one set of benefits with modifier. Penalties have a separate tooltip."
         },
         "can_revoke": [
           {
@@ -478,8 +478,13 @@
           "card": "0..1",
           "doc": "Special mechanics the privilege enables"
         },
+        "modifier": {
+          "body": "static_modifier_body",
+          "card": "0..1",
+          "doc": "Writes to the same set of privilege modifiers as benefits. Using both keys creates no separate activation condition."
+        },
         "modifier_by_land_ownership": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Multiplies the modifier by the % of land owned by the estate."
         },
@@ -534,7 +539,7 @@
           }
         },
         "penalties": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Negative modifiers granted while the privilege is active (creates different tooltip to benefits)"
         }
@@ -564,7 +569,7 @@
           "value": "bool"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..*",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -584,7 +589,7 @@
           "value": "bool"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -603,7 +608,7 @@
           "value": "bool"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },

@@ -160,7 +160,10 @@
         }
       },
       "include": [
-        "keys__modifier"
+        "keys__modifier",
+        "modifier_religion_flags",
+        "modifier_properties",
+        "modifier_unit_selectors"
       ],
       "patterns": [
         {

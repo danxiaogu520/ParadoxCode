@@ -379,7 +379,7 @@
           "value": "int"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -509,30 +509,16 @@
           "card": "1",
           "override": true
         },
-        "ruler_female": [
-          {
-            "body": "government_name_body__ruler_female",
-            "card": "1",
-            "override": true
-          },
-          {
-            "body": "government_name_body__ruler_female",
-            "card": "0..1",
-            "override": true
-          }
-        ],
-        "ruler_male": [
-          {
-            "body": "government_name_body__ruler_male",
-            "card": "1",
-            "override": true
-          },
-          {
-            "body": "government_name_body__ruler_male",
-            "card": "0..1",
-            "override": true
-          }
-        ],
+        "ruler_female": {
+          "body": "government_name_body__ruler_female",
+          "card": "0..1",
+          "override": true
+        },
+        "ruler_male": {
+          "body": "government_name_body__ruler_male",
+          "card": "0..1",
+          "override": true
+        },
         "trigger": {
           "body": "trigger",
           "card": "1",
@@ -620,7 +606,9 @@
     },
     "government_ranks_body": {
       "include": [
-        "keys__modifier"
+        "keys__modifier",
+        "modifier_religion_flags",
+        "modifier_properties"
       ],
       "patterns": [
         {
@@ -830,6 +818,17 @@
           "override": true,
           "value": "bool"
         },
+        "change_for_corruption_effect": {
+          "body": "effect",
+          "card": "0..1",
+          "doc": "Country effects for changing the reform for corruption.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
+        },
         "claim_states": {
           "card": "0..1",
           "override": true,
@@ -842,7 +841,8 @@
         },
         "custom_attributes": {
           "body": "government_reform_body__custom_attributes",
-          "card": "0..1",
+          "card": "0..*",
+          "doc": "Each block adds entries to the same reform attribute table.",
           "override": true
         },
         "dictatorship": {
@@ -864,6 +864,11 @@
           "card": "0..1",
           "list": "ref<trade_good>",
           "override": true
+        },
+        "done_at_start": {
+          "card": "0..1",
+          "doc": "Marks this reform as completed at the start.",
+          "value": "bool"
         },
         "duration": {
           "card": "0..1",
@@ -1061,7 +1066,7 @@
           "value": "int"
         },
         "modifiers": {
-          "body": "modifier",
+          "body": "modifier_with_properties_body",
           "card": "0..1",
           "override": true,
           "scope": {
@@ -1113,6 +1118,17 @@
           "card": "0..1",
           "override": true,
           "value": "bool"
+        },
+        "post_enact_effect": {
+          "body": "effect",
+          "card": "0..1",
+          "doc": "Country effects for the period after enactment.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
         },
         "post_removed_effect": {
           "body": "effect",
@@ -1198,6 +1214,17 @@
           "card": "0..1",
           "override": true,
           "value": "bool"
+        },
+        "select_for_points_effect": {
+          "body": "effect",
+          "card": "0..1",
+          "doc": "Country effects for selecting the reform for points.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
         },
         "start_territory_to_estates": {
           "card": "0..1",

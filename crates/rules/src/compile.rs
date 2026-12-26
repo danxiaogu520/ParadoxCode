@@ -941,6 +941,46 @@ impl<'a> Checker<'a> {
                     "a `script` file entry must declare `root`".to_owned(),
                 );
             }
+            for (index, warning) in rule.load_warnings.iter().enumerate() {
+                let at = at.child("load_warnings").index(index);
+                self.forbid_params(&at.child("key"), &warning.key, "a load warning key");
+                for (field, raw) in [
+                    ("target", Some(&warning.target)),
+                    ("unless", warning.unless.as_ref()),
+                ] {
+                    if let Some(raw) = raw
+                        && let Some(parsed) = self.expr(&at.child(field), raw, &ParamCtx::closed())
+                    {
+                        if field == "target"
+                            && warning.condition == crate::source::LoadCondition::AlreadyLoaded
+                            && !matches!(
+                                parsed.alternatives.as_slice(),
+                                [Primary::Ref(expr::Argument::Path(_))]
+                            )
+                        {
+                            report(
+                                &mut self.diagnostics,
+                                &at.child(field),
+                                DiagnosticCode::Parse,
+                                Severity::Error,
+                                "already_loaded requires a single ref<T> target".to_owned(),
+                            );
+                        }
+                        self.collect_refs_from_expr(&at.child(field), &parsed, None);
+                    }
+                }
+            }
+            if rule.parser == Some(SourceParser::LuaTable)
+                && !matches!(rule.root, Some(RootSpec::Schema(_)))
+            {
+                report(
+                    &mut self.diagnostics,
+                    &at,
+                    DiagnosticCode::Parse,
+                    Severity::Error,
+                    "a lua-table file requires a named root schema".to_owned(),
+                );
+            }
             match rule.root.as_ref() {
                 Some(RootSpec::Schema(name)) => {
                     self.references.push(Reference {
@@ -1360,6 +1400,75 @@ impl<'a> Checker<'a> {
                 "a constant predicate must have a scalar bool value".to_owned(),
             );
         }
+        if let Some(raw) = &field.at_suffix
+            && let Some(parsed) = self.expr(&at.child("at_suffix"), raw, ctx)
+        {
+            self.collect_refs_from_expr(&at.child("at_suffix"), &parsed, owner);
+        }
+        if field.at_suffix.is_some() && field.value.is_none() {
+            report(
+                &mut self.diagnostics,
+                &at.child("at_suffix"),
+                DiagnosticCode::Parse,
+                Severity::Error,
+                "at_suffix requires a scalar value".to_owned(),
+            );
+        }
+        if field.repeat_as_reference
+            && !field.value.as_ref().is_some_and(|raw| {
+                self.aliases
+                    .parse(raw)
+                    .is_ok_and(|expr| matches!(expr.alternatives.as_slice(), [Primary::Def(_)]))
+            })
+        {
+            report(
+                &mut self.diagnostics,
+                &at.child("repeat_as_reference"),
+                DiagnosticCode::Parse,
+                Severity::Error,
+                "repeat_as_reference requires a single def<T> value".to_owned(),
+            );
+        }
+        if field.min_literal_id.is_some()
+            && !field.value.as_ref().is_some_and(|raw| {
+                self.aliases.parse(raw).is_ok_and(|expr| {
+                    expr.alternatives
+                        .iter()
+                        .any(|item| matches!(item, Primary::Ref(_)))
+                })
+            })
+        {
+            report(
+                &mut self.diagnostics,
+                &at.child("min_literal_id"),
+                DiagnosticCode::Parse,
+                Severity::Error,
+                "min_literal_id requires a reference alternative".to_owned(),
+            );
+        }
+        if field.decimal_places.is_some()
+            && !field.value.as_ref().is_some_and(|raw| {
+                self.aliases.parse(raw).is_ok_and(|expr| {
+                    expr.alternatives.iter().any(|item| {
+                        matches!(
+                            item,
+                            Primary::Scalar {
+                                kind: expr::ScalarKind::Float | expr::ScalarKind::Decimal,
+                                ..
+                            }
+                        )
+                    })
+                })
+            })
+        {
+            report(
+                &mut self.diagnostics,
+                &at.child("decimal_places"),
+                DiagnosticCode::Parse,
+                Severity::Error,
+                "decimal_places requires a float or decimal alternative".to_owned(),
+            );
+        }
         if let Some(key) = &field.key
             && let Some(parsed) = self.expr(&at.child("key"), key, ctx)
         {
@@ -1518,6 +1627,26 @@ impl<'a> Checker<'a> {
                         }
                     }
                 },
+                Primary::Scope(argument) => {
+                    if let Some([Segment::Name(scope), Segment::Name(name)]) = argument.segments() {
+                        if scope != "any" && !self.scope_types.contains(scope) {
+                            report(
+                                &mut self.diagnostics,
+                                at,
+                                DiagnosticCode::ScopeReferenceError,
+                                Severity::Error,
+                                format!("undeclared operand scope {scope}"),
+                            );
+                        }
+                        self.references.push(Reference {
+                            kind: RefKind::Enum,
+                            name: name.clone(),
+                            subtype: None,
+                            owner: owner.map(ToOwned::to_owned),
+                            at: at.clone(),
+                        });
+                    }
+                }
                 Primary::Enum(argument) => {
                     if let Some(name) = first_name(argument) {
                         self.references.push(Reference {
@@ -2376,6 +2505,10 @@ fn field_structure_eq(aliases: &Aliases, left: &FieldSpec, right: &FieldSpec) ->
     };
     expr_eq(left.key.as_deref(), right.key.as_deref())
         && expr_eq(left.value.as_deref(), right.value.as_deref())
+        && expr_eq(left.at_suffix.as_deref(), right.at_suffix.as_deref())
+        && left.decimal_places == right.decimal_places
+        && left.min_literal_id == right.min_literal_id
+        && left.repeat_as_reference == right.repeat_as_reference
         && left.body == right.body
         && expr_eq(left.list.as_deref(), right.list.as_deref())
         && map_eq(&left.map, &right.map)

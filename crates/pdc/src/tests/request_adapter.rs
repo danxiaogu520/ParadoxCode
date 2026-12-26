@@ -18,7 +18,7 @@ fn classify_paths_uses_profile_whitelist_and_diagnostic_parser_categories() {
     let input = frames([
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{}}}),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
-        json!({"jsonrpc":"2.0","id":2,"method":"pdc/classifyPaths","params":{"paths":["events/test.txt","localisation/test_l_english.yml","ThirdPartyLicenses.txt","interface/test.gui"]}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"pdc/classifyPaths","params":{"paths":["events/test.txt","localisation/test_l_english.yml","ThirdPartyLicenses.txt","interface/test.gui","map/default.map","common/defines.lua","common/defines/patch.lua","common/other.lua","music/song.lua","map/test.map","localisation/test.yaml"]}}),
         json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}),
         json!({"jsonrpc":"2.0","method":"exit"}),
     ]);
@@ -34,7 +34,14 @@ fn classify_paths_uses_profile_whitelist_and_diagnostic_parser_categories() {
         .expect("classification response");
     assert_eq!(
         classified["result"],
-        json!(["events/test.txt", "localisation/test_l_english.yml"])
+        json!([
+            "events/test.txt",
+            "localisation/test_l_english.yml",
+            "interface/test.gui",
+            "map/default.map",
+            "common/defines.lua",
+            "common/defines/patch.lua"
+        ])
     );
     fs::remove_dir_all(root).expect("cleanup");
 }
@@ -2380,4 +2387,37 @@ fn editor_search_transport_uses_unsaved_replacements_and_removes_deleted_entries
     assert_eq!(response(5)["result"]["totalMatches"], 0);
     assert_eq!(fs::read_to_string(path).unwrap(), disk);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lua_define_diagnostics_are_available_on_disk_and_in_memory_without_formatting_lua() {
+    let (root, root_uri) = temp_workspace_dir();
+    fs::create_dir_all(root.join("common/defines")).unwrap();
+    let path = "common/defines/probe.lua";
+    let text = "NDefines.NGame.AGE_USHER_IN_TIME = false\n";
+    fs::write(root.join(path), text).unwrap();
+    let uri = canonical_uri(&root.join(path));
+    let input = frames([
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{},"initializationOptions":{"modDirectory":"."}}}),
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"pdc/workspaceDiagnostics","params":{"limit":32,"parser":"lua-table"}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"pdc/textDiagnostics","params":{"files":[{"path":path,"text":text}]}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"lua","version":1,"text":text}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":uri},"options":{"tabSize":4,"insertSpaces":true}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"shutdown","params":{}}),
+        json!({"jsonrpc":"2.0","method":"exit"}),
+    ]);
+    let mut output = Vec::new();
+    eu4_server(InitializeOptions)
+        .unwrap()
+        .run_transport(Cursor::new(input), &mut output)
+        .unwrap();
+    let responses = decode_frames(&output);
+    let result = |id: u64| &responses.iter().find(|r| r["id"] == id).unwrap()["result"];
+    assert_eq!(result(2)["total"], 1, "{responses:?}");
+    let disk = &result(2)["items"][0]["diagnostics"];
+    assert_eq!(disk[0]["code"], "InvalidValue", "{responses:?}");
+    assert_eq!(disk, &result(3)[0]["diagnostics"]);
+    assert_eq!(result(4), &json!([]));
+    fs::remove_dir_all(root).expect("cleanup");
 }

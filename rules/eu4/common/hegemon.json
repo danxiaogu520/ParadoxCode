@@ -11,7 +11,7 @@
           }
         },
         "base": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "scope": {
             "push": "country"
@@ -23,7 +23,7 @@
           "doc": "When Hegemony is proclaimed"
         },
         "max": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "scope": {
             "push": "country"
@@ -35,7 +35,7 @@
           "doc": "When Hegemony is lost"
         },
         "scale": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "1",
           "doc": "At max 100% tickup.",
           "scope": {

@@ -88,7 +88,11 @@ fn editor_search_reuses_localisation_files_across_unrelated_edits_and_updates_on
         .iter()
         .find(|entry| entry.value() == "new Mod text")
         .unwrap();
-    assert!(current.active);
+    assert!(!current.active);
+    assert!(
+        unchanged.active,
+        "ordinary duplicates use the first value in lexical order"
+    );
     assert_eq!(current.document(), Some(&document));
     assert_eq!(current.version(), Some(3));
     assert!(
@@ -234,7 +238,7 @@ fn editor_search_localisation_retains_all_sources_versions_and_header_languages(
     assert_eq!(shared.iter().filter(|entry| entry.active).count(), 1);
     assert_eq!(
         shared.iter().find(|entry| entry.active).unwrap().value(),
-        "mod text"
+        "dep-a text"
     );
     assert!(
         shared
@@ -336,7 +340,7 @@ fn editor_search_definition_identity_keeps_overridden_versions() {
     assert_eq!(shared.iter().filter(|entry| entry.active).count(), 1);
     assert_eq!(
         shared.iter().find(|entry| entry.active).unwrap().root,
-        Some(SourceRootId::new(13))
+        Some(SourceRootId::new(11))
     );
     assert_eq!(editor_name_score("shared.1", "shared.1"), Some(0));
     assert_eq!(editor_name_score("shared.1", "sha"), Some(1));
@@ -606,10 +610,10 @@ fn editor_search_respects_file_overrides_and_does_not_promote_dependency_buffers
     assert_eq!(shared.iter().filter(|entry| entry.active).count(), 1);
     assert_eq!(
         shared.iter().find(|entry| entry.active).unwrap().root,
-        Some(SourceRootId::new(13))
+        Some(SourceRootId::new(11))
     );
     assert!(
-        !shared
+        shared
             .iter()
             .find(|entry| entry.location.document.is_some())
             .unwrap()
@@ -619,7 +623,7 @@ fn editor_search_respects_file_overrides_and_does_not_promote_dependency_buffers
 }
 
 #[test]
-fn editor_search_merge_files_keep_other_sources_when_one_file_has_an_overlay() {
+fn same_path_event_replacement_also_masks_an_open_lower_layer() {
     let (root, mut host) = roots_fixture("editor-search-merge");
     for name in ["dep-a", "mod"] {
         std::fs::write(
@@ -645,13 +649,14 @@ fn editor_search_merge_files_keep_other_sources_when_one_file_has_an_overlay() {
             .iter()
             .filter(|candidate| candidate.active)
             .count(),
-        2
+        1
     );
     assert!(
         candidates
             .iter()
-            .any(|candidate| candidate.document_id.as_ref() == Some(&id) && candidate.active)
+            .any(|candidate| candidate.document_id.as_ref() == Some(&id) && !candidate.active)
     );
+    assert!(!snapshot.source_is_effective(Some(&id), None));
     let old = snapshot.source_file_id_for_path(&path).unwrap();
     assert!(!snapshot.source_is_effective(None, Some(old)));
     std::fs::remove_dir_all(root).unwrap();

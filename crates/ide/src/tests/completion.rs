@@ -287,7 +287,10 @@ fn on_action_file_root_offers_declared_actions() {
             .iter()
             .filter(|info| ir.strings().resolve(info.name).starts_with("on_actions_"))
             .map(|info| info.rows.len())
-            .sum()
+            .sum::<usize>()
+            + ir.schema(ir.schema_by_name("on_actions_file").unwrap())
+                .exact
+                .len()
     };
     assert_eq!(
         result.items.len(),
@@ -373,12 +376,16 @@ fn on_action_file_root_offers_declared_actions() {
         u32::try_from(gap_text.len()).expect("root gap position"),
     );
     assert!(
-        gap.items.iter().all(|item| item.label != "on_startup")
+        gap.items
+            .iter()
+            .filter(|item| item.label == "on_startup")
+            .count()
+            == 1
             && gap
                 .items
                 .iter()
                 .any(|item| item.label == "on_religion_change"),
-        "declared actions must not repeat at the root gap: {:?}",
+        "merged callback blocks stay available at the root gap: {:?}",
         gap.items
     );
 }
@@ -700,7 +707,7 @@ fn quoted_script_completion_rebinds_only_the_edited_argument() {
     host.open_document(
         DocumentId::new("file:///tmp/common/scripted_effects/argument-trials.txt"),
         1,
-        "embedded = { $BODY$ } both_scopes = { $BODY$ capital = { $BODY$ } }".to_owned(),
+        "embedded = { $BODY$ } both_scopes = { $BODY$ capital_scope = { $BODY$ } }".to_owned(),
         None,
     )
     .unwrap();
@@ -710,8 +717,8 @@ fn quoted_script_completion_rebinds_only_the_edited_argument() {
         (0, "BODY = @", false),
         (1, "BODY = add_pre@", true),
         (2, "BODY = \"add_pre@\"", true),
-        (3, "BODY = \"add_pre@\" BODY = \"add_stability = 1\"", false),
-        (4, "BODY = \"add_stability = 1\" BODY = \"add_pre@\"", true),
+        (3, "BODY = \"add_pre@\" BODY = \"add_stability = 1\"", true),
+        (4, "BODY = \"add_stability = 1\" BODY = \"add_pre@\"", false),
     ] {
         let position = arguments.find('@').unwrap();
         let arguments = arguments.replace('@', "");
@@ -1466,9 +1473,9 @@ fn dynamic_argument_values_follow_direct_and_nested_body_constraints() {
     std::fs::write(
         definitions.join("00_complete.txt"),
         concat!(
-            "direct_bool = { set_primitive = $VALUE$ }\n",
+            "direct_bool = { elector = $VALUE$ }\n",
             "direct_float = { add_prestige = $VALUE$ }\n",
-            "inner_bool = { set_primitive = $VALUE$ }\n",
+            "inner_bool = { elector = $VALUE$ }\n",
             "outer_bool = { inner_bool = { VALUE = $OUTER$ } }\n",
         ),
     )
@@ -1640,10 +1647,10 @@ fn dynamic_argument_value_inference_handles_conditionals_scope_and_conflicts() {
     std::fs::write(
         definitions.join("00_complete.txt"),
         concat!(
-            "conditional = { [[FLAG] set_primitive = $VALUE$ ] [[!FLAG] custom_tooltip = $VALUE$ ] }\n",
+            "conditional = { [[FLAG] elector = $VALUE$ ] [[!FLAG] custom_tooltip = $VALUE$ ] }\n",
             "scoped = { join_trade_league = $WHO$ }\n",
             "nested_scoped = { owner = { join_trade_league = $WHO$ } }\n",
-            "conflict = { set_primitive = $VALUE$ custom_tooltip = $VALUE$ }\n",
+            "conflict = { elector = $VALUE$ custom_tooltip = $VALUE$ }\n",
             "cycle_a = { cycle_b = { VALUE = $VALUE$ } }\n",
             "cycle_b = { cycle_a = { VALUE = $VALUE$ } }\n",
         ),
@@ -1751,7 +1758,7 @@ fn vanilla_cache_only_dynamic_value_completion_uses_persisted_body_constraints()
     std::fs::create_dir_all(&definitions).expect("definition directory");
     std::fs::write(
         definitions.join("00_cached.txt"),
-        "cached_bool = { set_primitive = $VALUE$ }\n",
+        "cached_bool = { elector = $VALUE$ }\n",
     )
     .expect("dynamic definition");
     let rules = game::eu4::runtime_rules().expect("first-party rules");
@@ -1792,7 +1799,7 @@ fn non_enumerable_dynamic_value_constraints_suppress_generic_fallback() {
         definitions.join("00_unenumerable.txt"),
         concat!(
             "stable_boost = { add_stability = $AMT$ }\n",
-            "flag_flip = { set_primitive = $VALUE$ }\n",
+            "flag_flip = { elector = $VALUE$ }\n",
         ),
     )
     .expect("dynamic definitions");
@@ -1891,9 +1898,9 @@ fn vanilla_cache_dynamic_templates_preserve_nested_conditional_and_scope_semanti
     std::fs::write(
         definitions.join("00_cached.txt"),
         concat!(
-            "cached_inner = { set_primitive = $VALUE$ }\n",
+            "cached_inner = { elector = $VALUE$ }\n",
             "cached_outer = { cached_inner = { VALUE = $VALUE$ } }\n",
-            "cached_conditional = { [[FLAG] set_primitive = $VALUE$ ] [[!FLAG] custom_tooltip = $VALUE$ ] }\n",
+            "cached_conditional = { [[FLAG] elector = $VALUE$ ] [[!FLAG] custom_tooltip = $VALUE$ ] }\n",
             "cached_scoped = { owner = { join_trade_league = $WHO$ } }\n",
         ),
     )
@@ -1990,7 +1997,7 @@ fn project_dynamic_template_overrides_cached_vanilla_template() {
     std::fs::create_dir_all(current.join("localisation")).expect("localisation directory");
     std::fs::write(
         vanilla.join("common/scripted_effects/00_priority.txt"),
-        "priority_dynamic = { set_primitive = $VALUE$ }\n",
+        "priority_dynamic = { elector = $VALUE$ }\n",
     )
     .expect("Vanilla definition");
     std::fs::write(
@@ -2364,7 +2371,7 @@ fn dynamic_value_completion_covers_scope_expressions_and_same_named_enums() {
     );
     assert!(
         scope_result.items.iter().any(|item| item.label == "ROOT"),
-        "a scope_field dynamic value must complete scope expressions: {:?}",
+        "a dynamic scope value must complete scope expressions: {:?}",
         scope_result
             .items
             .iter()
@@ -2945,9 +2952,11 @@ fn mission_instance_body_offers_exactly_the_instance_keys() {
         {
             // icon and position are single declarations and already present.
             &[
+                "ai",
                 "ai_weight",
                 "completed_by",
                 "effect",
+                "has_country_shield",
                 "provinces_to_highlight",
                 "required_missions",
                 "trigger",

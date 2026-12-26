@@ -53,7 +53,7 @@ pub(crate) fn ir_invocation_parameter_hover(
     let Some(parameter) = summary
         .parameters
         .iter()
-        .find(|parameter| parameter.name.eq_ignore_ascii_case(&argument.key))
+        .find(|parameter| parameter.name == argument.key)
     else {
         return Ok(None);
     };
@@ -88,10 +88,8 @@ pub(crate) fn ir_invocation_parameter_hover(
         let rejected = sites
             .iter()
             .any(|site| !site.accepts(snapshot, &parameter.name, &scalar.value));
-        let witness = std::collections::BTreeMap::from([(
-            parameter.name.to_ascii_lowercase(),
-            scalar.value.to_string(),
-        )]);
+        let witness =
+            std::collections::BTreeMap::from([(parameter.name.clone(), scalar.value.to_string())]);
         let body = crate::ir_template::validate_candidate(
             snapshot,
             hir,
@@ -176,7 +174,7 @@ fn ir_parameter_contract_lines(
     summary
         .parameters
         .iter()
-        .find(|item| item.name.eq_ignore_ascii_case(parameter))?;
+        .find(|item| item.name == parameter)?;
     let mut lines = Vec::new();
     if sites
         .iter()

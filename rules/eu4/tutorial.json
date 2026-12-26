@@ -3,11 +3,13 @@
     "game_hints": {
       "ext": "txt",
       "path": "hints",
+      "resolution": "replace-by-path",
       "root": "hints_file"
     },
     "tutorial_chapters": {
       "ext": "txt",
       "path": "tutorial",
+      "resolution": "replace-by-path",
       "root": "tutorial_file"
     }
   },

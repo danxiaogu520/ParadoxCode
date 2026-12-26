@@ -51,13 +51,21 @@ fn lower_templates(
         else {
             continue;
         };
+        let mut program = rules::template::TemplateProgram::compile(&items);
+        // Quoted optional segments have no separate conditional CST node.
+        program.parameters.extend(
+            owner_references
+                .iter()
+                .filter(|reference| reference.kind == crate::HirParameterReferenceKind::Conditional)
+                .map(|reference| vfs::intern_shard_string(&reference.name)),
+        );
         templates.push(Template {
             source: std::sync::Arc::from(syntax.text(block.range()).unwrap_or("")),
             kind: definition.kind.clone(),
             name: definition.name.clone(),
             definition_range: definition.range,
             body_range: block.range(),
-            program: std::sync::Arc::new(rules::template::TemplateProgram::compile(&items)),
+            program: std::sync::Arc::new(program),
             items: std::sync::Arc::from(items),
         });
     }
@@ -181,7 +189,10 @@ fn template_token(
     let mut slots = references
         .iter()
         .copied()
-        .filter(|reference| range_within(reference.range, content_range))
+        .filter(|reference| {
+            reference.kind != crate::HirParameterReferenceKind::Conditional
+                && range_within(reference.range, content_range)
+        })
         .collect::<Vec<_>>();
     slots.sort_by_key(|reference| reference.range.start());
     let mut fragments = Vec::new();

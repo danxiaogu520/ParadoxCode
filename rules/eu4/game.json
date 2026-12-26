@@ -1,4 +1,10 @@
 {
+  "asset_path_rewrites": {
+    "shader": {
+      "from": ".lua",
+      "to": ".shader"
+    }
+  },
   "fallback_keys": [
     "id",
     "name",
@@ -133,6 +139,54 @@
       "localisation"
     ]
   },
+  "mission_view": {
+    "path": {
+      "mode": "prefix",
+      "pattern": "missions/",
+      "case_sensitive": false
+    },
+    "symbol_kind": "mission",
+    "tree_fields": {
+      "slot": "slot",
+      "generic": "generic",
+      "ai": "ai",
+      "has_country_shield": "has_country_shield",
+      "potential": "potential",
+      "potential_on_load": "potential_on_load"
+    },
+    "node_fields": {
+      "icon": "icon",
+      "type": "type",
+      "provinces_to_highlight": "provinces_to_highlight",
+      "required_missions": "required_missions",
+      "position": "position",
+      "completed_by": "completed_by",
+      "trigger": "trigger",
+      "effect": "effect"
+    },
+    "tree_field_order": [
+      "slot",
+      "generic",
+      "ai",
+      "potential_on_load",
+      "potential",
+      "has_country_shield"
+    ],
+    "node_field_order": [
+      "icon",
+      "required_missions",
+      "position",
+      "completed_by",
+      "type",
+      "provinces_to_highlight",
+      "trigger",
+      "effect"
+    ]
+  },
+  "mod_descriptor": {
+    "file": "descriptor.mod",
+    "replacement_key": "replace_path"
+  },
   "scan_archive_extensions": [
     "gfx"
   ],
@@ -143,16 +197,42 @@
   "scan_extensions": [
     "txt",
     "gfx",
-    "yml",
-    "yaml"
+    "yml"
   ],
+  "scan_recursive_extensions": {
+    "events": [
+      "txt"
+    ],
+    "gfx": [
+      "asset"
+    ],
+    "interface": [
+      "gfx",
+      "gui"
+    ],
+    "music": [
+      "asset"
+    ],
+    "sound": [
+      "asset"
+    ]
+  },
   "scan_root_extensions": {
-    "music": ["asset"]
+    "common": [
+      "lua"
+    ],
+    "common/defines": [
+      "lua"
+    ],
+    "map": [
+      "map"
+    ]
   },
   "scan_root_files": {
     "common": [
       "achievements.txt",
       "alerts.txt",
+      "defines.lua",
       "graphicalculturetype.txt",
       "historial_lucky.txt",
       "technology.txt"
@@ -162,6 +242,7 @@
       "area.txt",
       "climate.txt",
       "continent.txt",
+      "default.map",
       "lakes/00_lakes.txt",
       "positions.txt",
       "provincegroup.txt",
@@ -439,49 +520,5 @@
   ],
   "source_encoding": "windows-1252",
   "source_format_version": 14,
-  "target_game_version": "1.37.5",
-  "mission_view": {
-    "path": {
-      "mode": "prefix",
-      "pattern": "missions/",
-      "case_sensitive": false
-    },
-    "symbol_kind": "mission",
-    "tree_fields": {
-      "slot": "slot",
-      "generic": "generic",
-      "ai": "ai",
-      "has_country_shield": "has_country_shield",
-      "potential": "potential",
-      "potential_on_load": "potential_on_load"
-    },
-    "node_fields": {
-      "icon": "icon",
-      "type": "type",
-      "provinces_to_highlight": "provinces_to_highlight",
-      "required_missions": "required_missions",
-      "position": "position",
-      "completed_by": "completed_by",
-      "trigger": "trigger",
-      "effect": "effect"
-    },
-    "tree_field_order": [
-      "slot",
-      "generic",
-      "ai",
-      "potential_on_load",
-      "potential",
-      "has_country_shield"
-    ],
-    "node_field_order": [
-      "icon",
-      "required_missions",
-      "position",
-      "completed_by",
-      "type",
-      "provinces_to_highlight",
-      "trigger",
-      "effect"
-    ]
-  }
+  "target_game_version": "1.37.5"
 }

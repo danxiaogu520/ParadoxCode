@@ -220,6 +220,11 @@ fn write_cache(
         ),
         ("path_encoding", path_encoding.to_owned().into_bytes()),
         ("source_root", source_root),
+        (
+            "replacement_paths",
+            serde_json::to_vec(&cache.replacement_paths)
+                .map_err(|_| IndexCacheError::InvalidMetadata("replacement_paths"))?,
+        ),
     ] {
         transaction.execute(
             "INSERT INTO metadata(key, value) VALUES (?1, ?2)",

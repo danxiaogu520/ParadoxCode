@@ -133,6 +133,7 @@ impl AnalysisSnapshot {
         for store in self.reference_sources.values() {
             references.extend(store.references_for(kind, name).iter().cloned());
         }
+        references.retain(|(id, _)| !self.index.directory_overrides().hides_file(*id));
         references
     }
 
@@ -224,6 +225,17 @@ impl AnalysisSnapshot {
             self.profile.clone(),
             self.roots.clone(),
         ))
+    }
+
+    /// Include a caller-supplied document in an isolated, read-only query.
+    /// A separate cache identity prevents its local declarations and negative
+    /// lookups from leaking into subsequent queries on the real workspace.
+    #[must_use]
+    pub fn with_transient_document(&self, document: DocumentSnapshot) -> Self {
+        let mut view = self.clone();
+        view.query_cache = Arc::new(SnapshotQueryCache::new());
+        Arc::make_mut(&mut view.documents).insert(document.id().clone(), document);
+        view
     }
 
     /// Returns one current document candidate.

@@ -387,8 +387,8 @@ fn ir_field_hover(
             }
         }
         if !key
-            && matches!(field.value, FieldValue::Scalar(matcher)
-            if matches!(ir.matcher(matcher), Matcher::Path(_)))
+            && let FieldValue::Scalar(matcher) = field.value
+            && let Matcher::Path(category) = ir.matcher(matcher)
         {
             let value = hir
                 .properties()
@@ -396,7 +396,11 @@ fn ir_field_hover(
                 .filter_map(|property| property.scalar.as_ref())
                 .find(|scalar| contains(scalar.range, position))
                 .map_or(word, |scalar| scalar.value.as_str());
-            model.push_section(texture_resolution_section(snapshot, value));
+            let category = category.map_or("", |id| ir.strings().resolve(id));
+            model.push_section(texture_resolution_section(
+                snapshot,
+                &ir.game.profile.asset_path(category, value),
+            ));
         }
     }
     let mut problem = None;

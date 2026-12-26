@@ -12,7 +12,7 @@
           "value": "int"
         },
         "modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1",
           "doc": "Block of modifiers applied while the containing entry is active."
         },
@@ -25,7 +25,7 @@
           "value": "int"
         },
         "same_faith_modifier": {
-          "body": "modifier",
+          "body": "static_modifier_body",
           "card": "0..1"
         }
       }

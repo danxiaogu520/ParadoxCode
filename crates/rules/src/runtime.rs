@@ -88,6 +88,7 @@ impl RuleSet {
                     DocumentParser::Localisation => crate::ParserKind::Localisation,
                     DocumentParser::Asset => crate::ParserKind::Asset,
                     DocumentParser::SyntaxOnly => crate::ParserKind::SyntaxOnly,
+                    DocumentParser::LuaTable => crate::ParserKind::LuaTable,
                 },
                 resolution: match file.resolution {
                     FileResolution::ReplaceByPath => {

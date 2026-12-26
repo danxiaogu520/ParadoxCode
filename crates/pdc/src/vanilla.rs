@@ -413,6 +413,7 @@ fn cache_build_host(
 
 pub(crate) fn watched_files_registration(
     roots: &[SourceRoot],
+    descriptors: &[std::path::PathBuf],
     capability: Option<&lsp_types::DidChangeWatchedFilesClientCapabilities>,
 ) -> Result<Option<Value>, RpcError> {
     let Some(capability) =
@@ -429,7 +430,12 @@ pub(crate) fn watched_files_registration(
             )
         })
         .collect::<Vec<_>>();
-    if live_roots.is_empty() {
+    let external = descriptors
+        .iter()
+        .filter_map(|path| path.parent())
+        .filter(|path| !live_roots.iter().any(|root| path.starts_with(&root.path)))
+        .collect::<std::collections::BTreeSet<_>>();
+    if live_roots.is_empty() && external.is_empty() {
         return Ok(None);
     }
 
@@ -437,29 +443,24 @@ pub(crate) fn watched_files_registration(
     let watchers = if capability.relative_pattern_support == Some(true) {
         live_roots
             .into_iter()
-            .map(|root| {
-                let uri = FileUri::from_path(&root.path)
-                    .map_err(|error| {
-                        RpcError::new(
-                            INTERNAL_ERROR,
-                            format!(
-                                "source root has no valid file URI: {} ({error})",
-                                root.path.display()
-                            ),
-                        )
-                    })?
+            .map(|root| (root.path.as_path(), "**/*"))
+            .chain(external.into_iter().map(|parent| (parent, "*.mod")))
+            .map(|(path, pattern)| {
+                let error = || {
+                    RpcError::new(
+                        INTERNAL_ERROR,
+                        format!("source root has no valid file URI: {}", path.display()),
+                    )
+                };
+                let uri = FileUri::from_path(path)
+                    .map_err(|_| error())?
                     .as_str()
                     .parse::<Uri>()
-                    .map_err(|_| {
-                        RpcError::new(
-                            INTERNAL_ERROR,
-                            format!("source root has no valid file URI: {}", root.path.display()),
-                        )
-                    })?;
+                    .map_err(|_| error())?;
                 Ok(FileSystemWatcher {
                     glob_pattern: GlobPattern::Relative(RelativePattern {
                         base_uri: OneOf::Right(uri),
-                        pattern: "**/*".to_owned(),
+                        pattern: pattern.to_owned(),
                     }),
                     kind: Some(kind),
                 })

@@ -109,10 +109,7 @@ pub fn semantic_tokens_in_range_with_cancellation(
                     parameter,
                     *relative,
                     source.syntax(),
-                    source.properties_in_range(invocation.range).filter(|arg| {
-                        arg.path.len() == invocation.path.len() + 1
-                            && arg.path.starts_with(&invocation.path)
-                    }),
+                    crate::ir_template::call_arguments(source, invocation),
                 ) else {
                     continue;
                 };

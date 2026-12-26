@@ -1,5 +1,434 @@
 {
+  "mixins": {
+    "gfx_definitions": {
+      "fields": {
+        "LineChartType": {
+          "body": "object_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "PieChartType": {
+          "body": "object_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "animatedmaptext": {
+          "body": "object_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "object"
+          }
+        },
+        "arrowType": {
+          "body": "object_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "object"
+          }
+        },
+        "bitmapfont": {
+          "body": "bitmap_font_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "bitmap_font"
+          }
+        },
+        "corneredTileSpriteType": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "cursor_offset": {
+          "card": "0..1",
+          "doc": "Global cursor hotspot offset.",
+          "list": "int"
+        },
+        "frameAnimatedSpriteType": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "maskedShieldType": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "pdxmesh": {
+          "body": "object_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "object"
+          }
+        },
+        "pdxparticle": {
+          "body": "object_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "object"
+          }
+        },
+        "progressbartype": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "quadTextureSprite": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "resizeableSpriteType": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "spriteType": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "textSpriteType": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "textcolors": {
+          "body": "gfx_global_textcolors",
+          "card": "0..1"
+        },
+        "tileSpriteType": {
+          "body": "sprite_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "sprite"
+          }
+        },
+        "tradeRouteType": {
+          "body": "object_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "object"
+          }
+        }
+      }
+    }
+  },
   "schemas": {
+    "asset_animation": {
+      "fields": {
+        "file": {
+          "card": "1",
+          "value": "scalar"
+        },
+        "name": {
+          "card": "1",
+          "value": "scalar"
+        }
+      }
+    },
+    "asset_attach": {
+      "fields": {
+        "chance": {
+          "card": "0..1",
+          "value": "int"
+        },
+        "name": {
+          "card": "0..1",
+          "value": "scalar"
+        }
+      },
+      "open": true
+    },
+    "asset_entity_body": {
+      "fields": {
+        "attach": {
+          "body": "asset_attach",
+          "card": "0..*"
+        },
+        "clone": {
+          "card": "0..1",
+          "value": "ref<asset_entity>"
+        },
+        "cull_radius": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "default_state": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "game_data": {
+          "body": "open_script_file",
+          "card": "0..1"
+        },
+        "get_state_from_parent": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "group": {
+          "body": "asset_group",
+          "card": "0..*"
+        },
+        "locator": {
+          "body": "asset_locator",
+          "card": "0..*"
+        },
+        "meshsettings": {
+          "body": "object_body__meshsettings",
+          "card": "0..*"
+        },
+        "name": {
+          "card": "1",
+          "value": "scalar"
+        },
+        "pdxmesh": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "playback_rate": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "preload_textures": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "scale": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "state": {
+          "body": "asset_state",
+          "card": "0..*"
+        },
+        "version": {
+          "card": "0..1",
+          "value": "int"
+        }
+      }
+    },
+    "asset_event_sound": {
+      "fields": {
+        "soundeffect": {
+          "card": "0..1",
+          "value": "ref<asset_sound_effect>"
+        },
+        "stop_on_state_change": {
+          "card": "0..1",
+          "value": "bool"
+        }
+      }
+    },
+    "asset_group": {
+      "fields": {
+        "attach": {
+          "body": "asset_attach",
+          "card": "0..*"
+        },
+        "name": {
+          "card": "0..1",
+          "value": "scalar"
+        }
+      }
+    },
+    "asset_light": {
+      "fields": {
+        "animation": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "name": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "position": {
+          "card": "0..1",
+          "list": "float"
+        }
+      },
+      "open": true
+    },
+    "asset_locator": {
+      "fields": {
+        "name": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "parent_joint": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "position": {
+          "card": "0..1",
+          "list": "float"
+        },
+        "rotation": {
+          "card": "0..1",
+          "list": "float"
+        },
+        "scale": [
+          {
+            "card": "0..1",
+            "value": "float"
+          },
+          {
+            "card": "0..1",
+            "list": "float"
+          }
+        ]
+      }
+    },
+    "asset_state": {
+      "fields": {
+        "animation": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "animation_blend_time": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "animation_speed": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "chance": {
+          "card": "0..1",
+          "value": "int"
+        },
+        "event": {
+          "body": "asset_state_event",
+          "card": "0..*"
+        },
+        "game_data": {
+          "body": "open_script_file",
+          "card": "0..1"
+        },
+        "loop_animation": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "loop_time": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "looping": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "name": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "next_state": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "propagate_state": {
+          "body": "open_script_file",
+          "card": "0..1"
+        },
+        "state_time": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "time_offset": [
+          {
+            "card": "0..1",
+            "value": "float"
+          },
+          {
+            "card": "0..1",
+            "list": "float"
+          }
+        ]
+      }
+    },
+    "asset_state_event": {
+      "fields": {
+        "entity": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "id": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "keep_particle": {
+          "card": "0..1",
+          "value": "bool"
+        },
+        "life": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "light": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "node": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "particle": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "sound": {
+          "body": "asset_event_sound",
+          "card": "0..*"
+        },
+        "state": {
+          "card": "0..1",
+          "value": "scalar"
+        },
+        "time": {
+          "card": "0..1",
+          "value": "float"
+        },
+        "trigger_once": {
+          "card": "0..1",
+          "value": "bool"
+        }
+      }
+    },
     "bitmap_font_body": {
       "fields": {
         "border_color": {
@@ -49,6 +478,30 @@
         }
       ]
     },
+    "graphics_assets_file": {
+      "fields": {
+        "animation": {
+          "body": "asset_animation",
+          "card": "0..*"
+        },
+        "entity": {
+          "body": "asset_entity_body",
+          "card": "0..*",
+          "def": {
+            "name": "field:name",
+            "type": "asset_entity"
+          }
+        },
+        "light": {
+          "body": "asset_light",
+          "card": "0..*"
+        },
+        "particle": {
+          "body": "open_script_file",
+          "card": "0..*"
+        }
+      }
+    },
     "object_body": {
       "fields": {
         "animation": {
@@ -63,8 +516,8 @@
         },
         "effect": {
           "card": "0..1",
-          "doc": "Shader effect for the object, a gfx/FX/*.lua file.",
-          "value": "path<gfx>"
+          "doc": "Object shader file. The loader replaces the first literal .lua with .shader before opening it.",
+          "value": "path<shader>"
         },
         "file": {
           "card": "0..1",
@@ -569,7 +1022,7 @@
         },
         "objectTypes": {
           "body": "interface_file__objectTypes",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Wrapper block containing engine object definitions (pdxmesh, arrows, particles, map text, charts)."
         },
         "spriteTypes": {

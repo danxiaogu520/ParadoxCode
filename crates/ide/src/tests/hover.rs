@@ -307,8 +307,8 @@ fn semantic_hover_keeps_scope_specific_alternatives_on_the_key() {
 
     assert!(
         hover.contents.contains(concat!(
-            "| `country` | `province` |\n",
-            "| `province` | `country` |"
+            "| `country` | `effect_province` |\n",
+            "| `province` | `effect_country` |"
         )),
         "{}",
         hover.contents
@@ -632,7 +632,12 @@ fn localisation_values_by_key_uses_index_priority_and_english_preference() {
     std::fs::create_dir_all(current.join("localisation")).expect("current directory");
     std::fs::write(
         vanilla.join("localisation/l_english.yml"),
-        "l_english:\nshared_title:0 \"English Vanilla\"\nvanilla_only_title:0 \"Vanilla Only Title\"\nlang_title:0 \"English Vanilla\"\n",
+        "l_english:\nshared_title:0 \"English Vanilla\"\nmasked_title:0 \"Hidden by path\"\n",
+    )
+    .expect("Vanilla file shadowed by project");
+    std::fs::write(
+        vanilla.join("localisation/remaining_l_english.yml"),
+        "l_english:\nvanilla_only_title:0 \"Vanilla Only Title\"\nlang_title:0 \"English Vanilla\"\n",
     )
     .expect("Vanilla English localisation");
     std::fs::write(
@@ -674,6 +679,7 @@ fn localisation_values_by_key_uses_index_priority_and_english_preference() {
         &[
             "shared_title",
             "vanilla_only_title",
+            "masked_title",
             "current_only_title",
             "lang_title",
             "missing_title",
@@ -692,6 +698,7 @@ fn localisation_values_by_key_uses_index_priority_and_english_preference() {
     // A Project override beats the installed Vanilla definition at higher priority.
     let (_, value) = resolved.get("shared_title").expect("mod override");
     assert_eq!(value, "English Mod");
+    assert!(!resolved.contains_key("masked_title"));
     // Keys defined only in one root still resolve from the index.
     let (_, value) = resolved
         .get("vanilla_only_title")
@@ -736,13 +743,10 @@ fn localisation_values_by_key_uses_index_priority_and_english_preference() {
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 
-/// The localisation total order (design doc §7.2): layer order
-/// (project > dependency > vanilla) dominates, and within a layer all
-/// files — `l_*` directories and `replace/` alike — are equal, with the
-/// later-read definition winning. Values resolve only in the target
-/// language; a key that exists solely outside it has no value.
+/// The ordinary collection sorts repeated keys by value. A separate replace
+/// pass updates the winner, even if another path sorts after the replace file.
 #[test]
-fn localisation_values_by_key_apply_the_layer_then_read_order_total_order() {
+fn localisation_values_by_key_apply_the_replace_pass_after_ordinary_entries() {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
@@ -773,8 +777,11 @@ fn localisation_values_by_key_apply_the_layer_then_read_order_total_order() {
         "l_english:\nlayered_title:0 \"Current Layer\"\nwithin_title:0 \"Current First\"\n",
     )
     .expect("current first-read english");
-    // Same layer, read later (replace/ sorts after l_english/): must override
-    // the l_english value — replace/ carries no priority of its own.
+    std::fs::write(
+        current.join("localisation/zzzz_l_english.yml"),
+        "l_english:\nwithin_title:0 \"A Later Path\"\nlayered_title:0 \"ZZZZ\"\nWithin_title:0 \"Exact case\"\n",
+    )
+    .expect("ordinary localisation sorting after replace");
     std::fs::write(
         current.join("localisation/replace/zzz_cur_l_english.yml"),
         "l_english:\nwithin_title:0 \"Current Replace Override\"\n",
@@ -823,18 +830,23 @@ fn localisation_values_by_key_apply_the_layer_then_read_order_total_order() {
     let snapshot = host.snapshot();
     let resolved = crate::localisation_values_by_key(
         &snapshot,
-        &["layered_title", "within_title", "french_only_title"],
+        &[
+            "layered_title",
+            "within_title",
+            "Within_title",
+            "WITHIN_TITLE",
+            "french_only_title",
+        ],
         &crate::CancellationToken::new(),
     )
     .expect("resolve total-order keys");
 
-    // The project layer wins even though the dependency file sorts later
-    // in read order, and vanilla loses to both.
+    // The first value in lexical order is returned for ordinary duplicate keys.
     let (language, value) = resolved.get("layered_title").expect("layered title");
     assert_eq!(value, "Current Layer");
     assert_eq!(language.as_deref(), Some("l_english"));
-    // Within the project layer, the later-read replace/ file overrides
-    // the earlier-read l_english file for the same key and language.
+    assert_eq!(resolved["Within_title"].1, "Exact case");
+    assert!(!resolved.contains_key("WITHIN_TITLE"));
     let (language, value) = resolved.get("within_title").expect("within-layer title");
     assert_eq!(value, "Current Replace Override");
     assert_eq!(language.as_deref(), Some("l_english"));
@@ -1614,8 +1626,8 @@ fn localisation_hover_shows_only_the_target_language() {
         u32::try_from(text.find("shared_name").expect("localisation key") + 2).expect("position");
     let hover = hover(&host.snapshot(), &id, position).expect("localisation hover");
     assert!(
-        hover.contents.contains("| English text |")
-            && !hover.contents.contains("Earlier text")
+        hover.contents.contains("| Earlier text |")
+            && !hover.contents.contains("English text")
             && !hover.contents.contains("Texte français")
             && !hover.contents.contains("Deutscher Text")
             && !hover.contents.contains("Language")
@@ -1624,7 +1636,7 @@ fn localisation_hover_shows_only_the_target_language() {
         "only the target language (english by default) renders: {}",
         hover.contents
     );
-    let effective = u32::try_from(text.match_indices("shared_name").nth(1).unwrap().0)
+    let effective = u32::try_from(text.find("shared_name").unwrap())
         .expect("effective localisation key offset");
     assert_eq!(hover.links.len(), 2);
     assert!(

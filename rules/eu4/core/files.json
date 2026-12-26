@@ -32,82 +32,98 @@
       "ext": "txt",
       "file": "achievements.txt",
       "path": "common",
+      "resolution": "replace-by-path",
       "root": "common_achievements_file"
     },
     "eu4_path_common_advisortypes": {
       "ext": "txt",
       "path": "common/advisortypes",
+      "resolution": "replace-by-path",
       "root": "common_advisortypes_file"
     },
     "eu4_path_common_ages": {
       "ext": "txt",
       "path": "common/ages",
+      "resolution": "replace-by-path",
       "root": "common_ages_file"
     },
     "eu4_path_common_ai_army": {
       "ext": "txt",
       "path": "common/ai_army",
+      "resolution": "replace-by-path",
       "root": "common_ai_army_file"
     },
     "eu4_path_common_ai_attitudes": {
       "ext": "txt",
       "path": "common/ai_attitudes",
+      "resolution": "replace-by-path",
       "root": "open_script_file"
     },
     "eu4_path_common_ai_personalities": {
       "ext": "txt",
       "path": "common/ai_personalities",
+      "resolution": "replace-by-path",
       "root": "common_ai_personalities_file"
     },
     "eu4_path_common_alerts": {
       "ext": "txt",
       "file": "alerts.txt",
       "path": "common",
+      "resolution": "replace-by-path",
       "root": "alerts_body"
     },
     "eu4_path_common_ancestor_personalities": {
       "ext": "txt",
       "path": "common/ancestor_personalities",
+      "resolution": "replace-by-path",
       "root": "common_ancestor_personalities_file"
     },
     "eu4_path_common_bookmarks": {
       "ext": "txt",
       "path": "common/bookmarks",
+      "resolution": "replace-by-path",
       "root": "common_bookmarks_file"
     },
     "eu4_path_common_buildings": {
       "ext": "txt",
       "path": "common/buildings",
+      "resolution": "replace-by-path",
       "root": "common_buildings_file"
     },
     "eu4_path_common_cb_types": {
       "ext": "txt",
       "path": "common/cb_types",
+      "resolution": "replace-by-path",
       "root": "common_cb_types_file"
     },
     "eu4_path_common_centers_of_trade": {
       "ext": "txt",
       "path": "common/centers_of_trade",
+      "resolution": "replace-by-path",
       "root": "common_centers_of_trade_file"
     },
     "eu4_path_common_church_aspects": {
       "ext": "txt",
       "path": "common/church_aspects",
+      "resolution": "replace-by-path",
       "root": "common_church_aspects_file"
     },
     "eu4_path_common_client_states": {
       "ext": "txt",
       "path": "common/client_states",
+      "resolution": "replace-by-path",
       "root": "common_client_states_file"
     },
     "eu4_path_common_colonial_regions": {
       "ext": "txt",
       "path": "common/colonial_regions",
+      "resolution": "replace-by-path",
       "root": "common_colonial_regions_file"
     },
     "eu4_path_common_countries": {
       "ext": "txt",
       "path": "common/countries",
+      "resolution": "replace-by-path",
       "root": {
         "body": "country_file_body",
         "card": "0..1",
@@ -120,6 +136,7 @@
     "eu4_path_common_country_colors": {
       "ext": "txt",
       "path": "common/country_colors",
+      "resolution": "replace-by-path",
       "root": {
         "body": "country_color_file_body",
         "card": "0..1",
@@ -132,62 +149,75 @@
     "eu4_path_common_country_tags": {
       "ext": "txt",
       "path": "common/country_tags",
+      "resolution": "replace-by-path",
       "root": "country_tags_file"
     },
     "eu4_path_common_cultures": {
       "ext": "txt",
       "path": "common/cultures",
+      "resolution": "replace-by-path",
       "root": "common_cultures_file"
     },
     "eu4_path_common_custom_country_colors": {
       "ext": "txt",
       "path": "common/custom_country_colors",
+      "resolution": "replace-by-path",
       "root": "open_script_file"
     },
     "eu4_path_common_custom_gui": {
       "ext": "txt",
       "path": "common/custom_gui",
+      "resolution": "replace-by-path",
       "root": "custom_gui_file"
     },
     "eu4_path_common_custom_ideas": {
       "ext": "txt",
       "path": "common/custom_ideas",
+      "resolution": "replace-by-path",
       "root": "common_custom_ideas_file"
     },
     "eu4_path_common_decrees": {
       "ext": "txt",
       "path": "common/decrees",
+      "resolution": "replace-by-path",
       "root": "common_decrees_file"
     },
     "eu4_path_common_defender_of_faith": {
       "ext": "txt",
       "path": "common/defender_of_faith",
+      "resolution": "replace-by-path",
       "root": "common_defender_of_faith_file"
     },
     "eu4_path_common_defines": {
       "ext": "txt",
       "path": "common/defines",
+      "resolution": "replace-by-path",
       "root": "open_script_file"
     },
     "eu4_path_common_defines_lua": {
       "ext": "lua",
-      "parser": "syntax-only",
+      "parser": "lua-table",
       "path": "common/defines",
-      "resolution": "replace-by-path"
+      "resolution": "replace-by-path",
+      "root": "defines_lua",
+      "strict": true
     },
     "eu4_path_common_diplomatic_actions": {
       "ext": "txt",
       "path": "common/diplomatic_actions",
+      "resolution": "replace-by-path",
       "root": "common_diplomatic_actions_file"
     },
     "eu4_path_common_disasters": {
       "ext": "txt",
       "path": "common/disasters",
+      "resolution": "replace-by-path",
       "root": "common_disasters_file"
     },
     "eu4_path_common_dynasty_colors": {
       "ext": "txt",
       "path": "common/dynasty_colors",
+      "resolution": "replace-by-path",
       "root": {
         "body": "dynasty_colors_body",
         "card": "0..1",
@@ -200,213 +230,264 @@
     "eu4_path_common_estate_agendas": {
       "ext": "txt",
       "path": "common/estate_agendas",
+      "resolution": "replace-by-path",
       "root": "common_estate_agendas_file"
     },
     "eu4_path_common_estate_crown_land": {
       "ext": "txt",
       "path": "common/estate_crown_land",
+      "resolution": "replace-by-path",
       "root": "common_estate_crown_land_file"
     },
     "eu4_path_common_estate_privileges": {
       "ext": "txt",
       "path": "common/estate_privileges",
+      "resolution": "replace-by-path",
       "root": "common_estate_privileges_file"
     },
     "eu4_path_common_estates": {
       "ext": "txt",
       "path": "common/estates",
+      "resolution": "replace-by-path",
       "root": "common_estates_file"
     },
     "eu4_path_common_estates_preload": {
       "ext": "txt",
       "path": "common/estates_preload",
+      "resolution": "replace-by-path",
       "root": "common_estates_preload_file"
     },
     "eu4_path_common_event_modifiers": {
       "ext": "txt",
       "path": "common/event_modifiers",
+      "resolution": "replace-by-path",
       "root": "common_event_modifiers_file"
     },
     "eu4_path_common_factions": {
       "ext": "txt",
       "path": "common/factions",
+      "resolution": "replace-by-path",
       "root": "common_factions_file"
     },
     "eu4_path_common_federation_advancements": {
       "ext": "txt",
       "path": "common/federation_advancements",
+      "resolution": "replace-by-path",
       "root": "common_federation_advancements_file"
     },
     "eu4_path_common_fervor": {
       "ext": "txt",
       "path": "common/fervor",
+      "resolution": "replace-by-path",
       "root": "common_fervor_file"
     },
     "eu4_path_common_fetishist_cults": {
       "ext": "txt",
       "path": "common/fetishist_cults",
+      "resolution": "replace-by-path",
       "root": "common_fetishist_cults_file"
     },
     "eu4_path_common_flagship_modifications": {
       "ext": "txt",
       "path": "common/flagship_modifications",
+      "resolution": "replace-by-path",
       "root": "common_flagship_modifications_file"
     },
     "eu4_path_common_golden_bulls": {
       "ext": "txt",
       "path": "common/golden_bulls",
+      "resolution": "replace-by-path",
       "root": "common_golden_bulls_file"
     },
     "eu4_path_common_government_mechanics": {
       "ext": "txt",
       "path": "common/government_mechanics",
+      "resolution": "replace-by-path",
       "root": "common_government_mechanics_file"
     },
     "eu4_path_common_government_names": {
       "ext": "txt",
       "path": "common/government_names",
+      "resolution": "replace-by-path",
       "root": "common_government_names_file"
     },
     "eu4_path_common_government_ranks": {
       "ext": "txt",
       "path": "common/government_ranks",
+      "resolution": "replace-by-path",
       "root": "open_script_file"
     },
     "eu4_path_common_government_reforms": {
       "ext": "txt",
       "path": "common/government_reforms",
+      "resolution": "replace-by-path",
       "root": "common_government_reforms_file"
     },
     "eu4_path_common_governments": {
       "ext": "txt",
       "path": "common/governments",
+      "resolution": "replace-by-path",
       "root": "common_governments_file"
     },
     "eu4_path_common_graphicalculturetype": {
       "ext": "txt",
       "file": "graphicalculturetype.txt",
       "path": "common",
+      "resolution": "replace-by-path",
       "root": "graphical_cultures_file"
     },
     "eu4_path_common_great_projects": {
       "ext": "txt",
+      "load_warnings": [
+        {
+          "condition": "resolved",
+          "key": "has_construction",
+          "message": "EU4 1.37.5 caches this great project while loading the project database. Later growth can invalidate the reference and crash evaluation or tooltips. The Harmony great-project trigger repair handles this case.",
+          "target": "ref<great_project>",
+          "unless": "enum<construction_types> | ref<building>"
+        }
+      ],
       "path": "common/great_projects",
+      "resolution": "replace-by-path",
       "root": "common_great_projects_file"
     },
     "eu4_path_common_hegemons": {
       "ext": "txt",
       "path": "common/hegemons",
+      "resolution": "replace-by-path",
       "root": "common_hegemons_file"
     },
     "eu4_path_common_historial_lucky": {
       "ext": "txt",
       "file": "historial_lucky.txt",
       "path": "common",
+      "resolution": "replace-by-path",
       "root": "luck_body"
     },
     "eu4_path_common_holy_orders": {
       "ext": "txt",
       "path": "common/holy_orders",
+      "resolution": "replace-by-path",
       "root": "common_holy_orders_file"
     },
     "eu4_path_common_ideas": {
       "ext": "txt",
       "path": "common/ideas",
+      "resolution": "replace-by-path",
       "root": "common_ideas_file"
     },
     "eu4_path_common_imperial_incidents": {
       "ext": "txt",
       "path": "common/imperial_incidents",
+      "resolution": "replace-by-path",
       "root": "common_imperial_incidents_file"
     },
     "eu4_path_common_imperial_reforms": {
       "ext": "txt",
       "path": "common/imperial_reforms",
+      "resolution": "replace-by-path",
       "root": "common_imperial_reforms_file"
     },
     "eu4_path_common_incidents": {
       "ext": "txt",
       "path": "common/incidents",
+      "resolution": "replace-by-path",
       "root": "common_incidents_file"
     },
     "eu4_path_common_institutions": {
       "ext": "txt",
       "path": "common/institutions",
+      "resolution": "replace-by-path",
       "root": "common_institutions_file"
     },
     "eu4_path_common_insults": {
       "ext": "txt",
       "path": "common/insults",
+      "resolution": "replace-by-path",
       "root": "common_insults_file"
     },
     "eu4_path_common_isolationism": {
       "ext": "txt",
       "path": "common/isolationism",
+      "resolution": "replace-by-path",
       "root": "common_isolationism_file"
     },
     "eu4_path_common_leader_personalities": {
       "ext": "txt",
       "path": "common/leader_personalities",
+      "resolution": "replace-by-path",
       "root": "common_leader_personalities_file"
     },
     "eu4_path_common_mercenary_companies": {
       "ext": "txt",
       "path": "common/mercenary_companies",
+      "resolution": "replace-by-path",
       "root": "common_mercenary_companies_file"
     },
     "eu4_path_common_natives": {
       "ext": "txt",
       "path": "common/natives",
+      "resolution": "replace-by-path",
       "root": "common_natives_file"
     },
     "eu4_path_common_naval_doctrines": {
       "ext": "txt",
       "path": "common/naval_doctrines",
+      "resolution": "replace-by-path",
       "root": "common_naval_doctrines_file"
     },
     "eu4_path_common_new_diplomatic_actions": {
       "ext": "txt",
       "path": "common/new_diplomatic_actions",
+      "resolution": "replace-by-path",
       "root": "common_new_diplomatic_actions_file"
     },
     "eu4_path_common_opinion_modifiers": {
       "ext": "txt",
       "path": "common/opinion_modifiers",
+      "resolution": "replace-by-path",
       "root": "common_opinion_modifiers_file"
     },
     "eu4_path_common_parliament_bribes": {
       "ext": "txt",
       "path": "common/parliament_bribes",
+      "resolution": "replace-by-path",
       "root": "common_parliament_bribes_file"
     },
     "eu4_path_common_parliament_issues": {
       "ext": "txt",
       "path": "common/parliament_issues",
+      "resolution": "replace-by-path",
       "root": "common_parliament_issues_file"
     },
     "eu4_path_common_peace_treaties": {
       "ext": "txt",
       "path": "common/peace_treaties",
+      "resolution": "replace-by-path",
       "root": "common_peace_treaties_file"
     },
     "eu4_path_common_personal_deities": {
       "ext": "txt",
       "path": "common/personal_deities",
+      "resolution": "replace-by-path",
       "root": "common_personal_deities_file"
     },
     "eu4_path_common_policies": {
       "ext": "txt",
       "path": "common/policies",
+      "resolution": "replace-by-path",
       "root": "common_policies_file"
     },
     "eu4_path_common_powerprojection": {
       "ext": "txt",
       "path": "common/powerprojection",
+      "resolution": "replace-by-path",
       "root": "common_powerprojection_file"
     },
     "eu4_path_common_prices": {
       "ext": "txt",
       "path": "common/prices",
+      "resolution": "replace-by-path",
       "root": {
         "body": "prices_body",
         "card": "0..1",
@@ -419,11 +500,13 @@
     "eu4_path_common_professionalism": {
       "ext": "txt",
       "path": "common/professionalism",
+      "resolution": "replace-by-path",
       "root": "common_professionalism_file"
     },
     "eu4_path_common_province_names": {
       "ext": "txt",
       "path": "common/province_names",
+      "resolution": "replace-by-path",
       "root": {
         "body": "province_names_body",
         "card": "0..1",
@@ -436,16 +519,19 @@
     "eu4_path_common_province_triggered_modifiers": {
       "ext": "txt",
       "path": "common/province_triggered_modifiers",
+      "resolution": "replace-by-path",
       "root": "common_province_triggered_modifiers_file"
     },
     "eu4_path_common_rebel_types": {
       "ext": "txt",
       "path": "common/rebel_types",
+      "resolution": "replace-by-path",
       "root": "common_rebel_types_file"
     },
     "eu4_path_common_region_colors": {
       "ext": "txt",
       "path": "common/region_colors",
+      "resolution": "replace-by-path",
       "root": {
         "body": "region_colors_body",
         "card": "0..1",
@@ -458,132 +544,172 @@
     "eu4_path_common_religions": {
       "ext": "txt",
       "path": "common/religions",
+      "resolution": "replace-by-path",
       "root": "common_religions_file"
     },
     "eu4_path_common_religious_conversions": {
       "ext": "txt",
       "path": "common/religious_conversions",
+      "resolution": "replace-by-path",
       "root": "common_religious_conversions_file"
     },
     "eu4_path_common_religious_reforms": {
       "ext": "txt",
       "path": "common/religious_reforms",
+      "resolution": "replace-by-path",
       "root": "common_religious_reforms_file"
     },
     "eu4_path_common_revolt_triggers": {
       "ext": "txt",
       "path": "common/revolt_triggers",
+      "resolution": "replace-by-path",
       "root": "common_revolt_triggers_file"
     },
     "eu4_path_common_revolution": {
       "ext": "txt",
       "path": "common/revolution",
+      "resolution": "replace-by-path",
       "root": "common_revolution_file"
     },
     "eu4_path_common_ruler_personalities": {
       "ext": "txt",
       "path": "common/ruler_personalities",
+      "resolution": "replace-by-path",
       "root": "common_ruler_personalities_file"
     },
     "eu4_path_common_scripted_effects": {
       "ext": "txt",
       "path": "common/scripted_effects",
+      "resolution": "replace-by-path",
       "root": "common_scripted_effects_file"
     },
     "eu4_path_common_scripted_functions": {
       "ext": "txt",
       "path": "common/scripted_functions",
+      "resolution": "replace-by-path",
       "root": "common_scripted_functions_file"
     },
     "eu4_path_common_scripted_loc": {
       "ext": "txt",
       "path": "common/scripted_loc",
+      "resolution": "replace-by-path",
       "root": "scripted_localisation_file"
     },
     "eu4_path_common_scripted_localisation": {
       "ext": "txt",
       "path": "common/scripted_localisation",
+      "resolution": "replace-by-path",
       "root": "scripted_localisation_file"
     },
     "eu4_path_common_scripted_localization": {
       "ext": "txt",
       "path": "common/scripted_localization",
+      "resolution": "replace-by-path",
       "root": "scripted_localisation_file"
     },
     "eu4_path_common_scripted_triggers": {
       "ext": "txt",
       "path": "common/scripted_triggers",
+      "resolution": "replace-by-path",
       "root": "common_scripted_triggers_file"
     },
     "eu4_path_common_state_edicts": {
       "ext": "txt",
       "path": "common/state_edicts",
+      "resolution": "replace-by-path",
       "root": "common_state_edicts_file"
     },
     "eu4_path_common_static_modifiers": {
       "ext": "txt",
       "path": "common/static_modifiers",
+      "resolution": "replace-by-path",
       "root": "common_static_modifiers_file"
     },
     "eu4_path_common_subject_type_upgrades": {
       "ext": "txt",
       "path": "common/subject_type_upgrades",
+      "resolution": "replace-by-path",
       "root": "common_subject_type_upgrades_file"
     },
     "eu4_path_common_subject_types": {
       "ext": "txt",
       "path": "common/subject_types",
+      "resolution": "replace-by-path",
       "root": "common_subject_types_file"
     },
     "eu4_path_common_technologies": {
       "ext": "txt",
       "path": "common/technologies",
+      "resolution": "replace-by-path",
       "root": "common_technologies_file"
     },
     "eu4_path_common_technology": {
       "ext": "txt",
       "file": "technology.txt",
       "path": "common",
+      "resolution": "replace-by-path",
       "root": "technology_file_file"
     },
     "eu4_path_common_timed_modifiers": {
       "ext": "txt",
       "path": "common/timed_modifiers",
+      "resolution": "replace-by-path",
       "root": "common_timed_modifiers_file"
     },
     "eu4_path_common_trade_companies": {
       "ext": "txt",
       "path": "common/trade_companies",
+      "resolution": "replace-by-path",
       "root": "common_trade_companies_file"
     },
     "eu4_path_common_tradecompany_investments": {
       "ext": "txt",
       "path": "common/tradecompany_investments",
+      "resolution": "replace-by-path",
       "root": "common_tradecompany_investments_file"
     },
     "eu4_path_common_tradegoods": {
       "ext": "txt",
       "path": "common/tradegoods",
+      "resolution": "replace-by-path",
       "root": "common_tradegoods_file"
     },
     "eu4_path_common_tradenodes": {
       "ext": "txt",
+      "load_warnings": [
+        {
+          "condition": "already_loaded",
+          "key": "name",
+          "message": "The downstream trade node is already loaded. Define each source node before its downstream nodes, including across files.",
+          "target": "ref<trade_node>"
+        },
+        {
+          "condition": "repeated_id",
+          "key": "members",
+          "message": "This province already occurs in a trade node membership list. Each province can belong to only one trade node.",
+          "target": "int[1..]"
+        }
+      ],
       "path": "common/tradenodes",
+      "resolution": "replace-by-path",
       "root": "common_tradenodes_file"
     },
     "eu4_path_common_trading_policies": {
       "ext": "txt",
       "path": "common/trading_policies",
+      "resolution": "replace-by-path",
       "root": "common_trading_policies_file"
     },
     "eu4_path_common_triggered_modifiers": {
       "ext": "txt",
       "path": "common/triggered_modifiers",
+      "resolution": "replace-by-path",
       "root": "common_triggered_modifiers_file"
     },
     "eu4_path_common_units": {
       "ext": "txt",
       "path": "common/units",
+      "resolution": "replace-by-path",
       "root": {
         "body": "unit_type_body",
         "card": "0..1",
@@ -596,6 +722,7 @@
     "eu4_path_common_units_display": {
       "ext": "txt",
       "path": "common/units_display",
+      "resolution": "replace-by-path",
       "root": {
         "body": "units_display_body",
         "card": "0..1",
@@ -608,31 +735,37 @@
     "eu4_path_common_wargoal_types": {
       "ext": "txt",
       "path": "common/wargoal_types",
+      "resolution": "replace-by-path",
       "root": "common_wargoal_types_file"
     },
     "eu4_path_customizable_localization": {
       "ext": "txt",
       "path": "customizable_localization",
+      "resolution": "replace-by-path",
       "root": "customizable_localization_file"
     },
     "eu4_path_decisions": {
       "ext": "txt",
       "path": "decisions",
+      "resolution": "replace-by-path",
       "root": "decision_file"
     },
     "eu4_path_events": {
       "ext": "txt",
       "path": "events",
+      "resolution": "replace-by-path",
       "root": "event_file"
     },
     "eu4_path_gfx_sprite_packs": {
       "ext": "txt",
       "path": "gfx/sprite_packs",
+      "resolution": "replace-by-path",
       "root": "gfx_sprite_packs_file"
     },
     "eu4_path_gfx_sprite_packs_order": {
       "ext": "txt",
       "path": "gfx/sprite_packs_order",
+      "resolution": "replace-by-path",
       "root": {
         "body": "packorder_body",
         "card": "0..1",
@@ -645,11 +778,13 @@
     "eu4_path_history_advisors": {
       "ext": "txt",
       "path": "history/advisors",
+      "resolution": "replace-by-path",
       "root": "history_advisors_file"
     },
     "eu4_path_history_countries": {
       "ext": "txt",
       "path": "history/countries",
+      "resolution": "replace-by-path",
       "root": {
         "body": "country_history_body",
         "card": "0..1",
@@ -668,6 +803,7 @@
     "eu4_path_history_diplomacy": {
       "ext": "txt",
       "path": "history/diplomacy",
+      "resolution": "replace-by-path",
       "root": {
         "body": "diplomacy_history_body",
         "card": "0..1",
@@ -680,6 +816,7 @@
     "eu4_path_history_provinces": {
       "ext": "txt",
       "path": "history/provinces",
+      "resolution": "replace-by-path",
       "root": {
         "body": "province_history_body",
         "card": "0..1",
@@ -698,6 +835,7 @@
     "eu4_path_history_wars": {
       "ext": "txt",
       "path": "history/wars",
+      "resolution": "replace-by-path",
       "root": {
         "body": "war_history_body",
         "card": "0..1",
@@ -710,6 +848,7 @@
     "eu4_path_interface": {
       "ext": "txt",
       "path": "interface",
+      "resolution": "replace-by-path",
       "root": "open_script_file"
     },
     "eu4_path_map": {
@@ -718,11 +857,13 @@
       ],
       "ext": "txt",
       "path": "map",
+      "resolution": "replace-by-path",
       "root": "open_script_file"
     },
     "eu4_path_missions": {
       "ext": "txt",
       "path": "missions",
+      "resolution": "replace-by-path",
       "root": "missions_file"
     },
     "files_common_custom_country_colors_00_custom_country_colors_txt": {
@@ -739,6 +880,15 @@
       },
       "strict": true
     },
+    "files_common_defines_lua": {
+      "ext": "lua",
+      "file": "defines.lua",
+      "parser": "lua-table",
+      "path": "common",
+      "resolution": "replace-by-path",
+      "root": "defines_lua",
+      "strict": true
+    },
     "files_common_government_ranks_00_government_ranks_txt": {
       "file": "00_government_ranks.txt",
       "path": "common/government_ranks",
@@ -752,11 +902,23 @@
         }
       }
     },
+    "files_gfx_assets": {
+      "ext": "asset",
+      "path": "gfx",
+      "resolution": "replace-by-path",
+      "root": "graphics_assets_file"
+    },
     "files_interface_gfx": {
       "ext": "gfx",
       "path": "interface",
       "resolution": "replace-by-path",
       "root": "sprite_file"
+    },
+    "files_interface_gui": {
+      "ext": "gui",
+      "path": "interface",
+      "resolution": "replace-by-path",
+      "root": "gui_file"
     },
     "files_map_ambient_object_txt": {
       "file": "ambient_object.txt",
@@ -845,11 +1007,14 @@
         }
       }
     },
+    "files_sound_assets": {
+      "ext": "asset",
+      "path": "sound",
+      "resolution": "replace-by-path",
+      "root": "music_assets_file"
+    },
     "localisation": {
-      "ext": [
-        "yml",
-        "yaml"
-      ],
+      "ext": "yml",
       "parser": "localisation",
       "path": "localisation",
       "resolution": "replace-by-path"
@@ -1995,80 +2160,14 @@
       }
     },
     "interface_file__bitmapfonts": {
-      "fields": {
-        "bitmapfont": {
-          "body": "bitmap_font_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "bitmap_font"
-          }
-        },
-        "textcolors": {
-          "body": "gfx_global_textcolors",
-          "card": "0..1"
-        }
-      }
+      "include": [
+        "gfx_definitions"
+      ]
     },
     "interface_file__objectTypes": {
-      "fields": {
-        "LineChartType": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "PieChartType": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "animatedmaptext": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "arrowType": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "pdxmesh": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "pdxparticle": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "tradeRouteType": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        }
-      }
+      "include": [
+        "gfx_definitions"
+      ]
     },
     "map_ambient_objects_file": {
       "fields": {
@@ -2325,82 +2424,9 @@
       ]
     },
     "sprite_file__spriteTypes": {
-      "fields": {
-        "LineChartType": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "PieChartType": {
-          "body": "object_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "object"
-          }
-        },
-        "corneredTileSpriteType": {
-          "body": "sprite_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "sprite"
-          }
-        },
-        "cursor_offset": {
-          "card": "0..1",
-          "doc": "Global cursor hotspot offset.",
-          "list": "int"
-        },
-        "frameAnimatedSpriteType": {
-          "body": "sprite_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "sprite"
-          }
-        },
-        "maskedShieldType": {
-          "body": "sprite_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "sprite"
-          }
-        },
-        "pdxmesh": {
-          "body": "gfx_engine_object",
-          "card": "0..*",
-          "doc": "Engine mesh object; it does not declare a sprite."
-        },
-        "progressbartype": {
-          "body": "sprite_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "sprite"
-          }
-        },
-        "spriteType": {
-          "body": "sprite_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "sprite"
-          }
-        },
-        "textSpriteType": {
-          "body": "sprite_body",
-          "card": "0..*",
-          "def": {
-            "name": "field:name",
-            "type": "sprite"
-          }
-        }
-      }
+      "include": [
+        "gfx_definitions"
+      ]
     },
     "states_general_faction_body": {},
     "static_diplomatic_action_body": {

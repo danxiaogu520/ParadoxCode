@@ -393,7 +393,7 @@ fn try_ir_completion_inner(
                 && summary
                     .parameters
                     .iter()
-                    .any(|parameter| parameter.name.eq_ignore_ascii_case(&property.key))
+                    .any(|parameter| parameter.name == property.key)
         })
     {
         let constraints = crate::ir_template::parameter_sites_at(
@@ -877,13 +877,12 @@ fn append_template_value_items(
 ) -> Result<(), Cancelled> {
     let mut connected = sites.to_vec();
     let mut inputs = crate::ir_template::invocation_inputs(source, invocation);
-    inputs.values.remove(&parameter.to_ascii_lowercase());
-    for related in summary.parameters.iter().filter(|related| {
-        !related.name.eq_ignore_ascii_case(parameter)
-            && !inputs
-                .values
-                .contains_key(&related.name.to_ascii_lowercase())
-    }) {
+    inputs.values.remove(parameter);
+    for related in summary
+        .parameters
+        .iter()
+        .filter(|related| related.name != parameter && !inputs.values.contains_key(&related.name))
+    {
         let other = crate::ir_template::parameter_sites_for_inputs(
             snapshot,
             &summary.kind,
@@ -908,7 +907,7 @@ fn append_template_value_items(
     let mut emitted = BTreeSet::new();
     for mut witness in relations {
         cancellation.checkpoint()?;
-        let Some(label) = witness.get(&parameter.to_ascii_lowercase()).cloned() else {
+        let Some(label) = witness.get(parameter).cloned() else {
             continue;
         };
         let Some(rank) = prefix_rank(&label, prefix) else {
@@ -963,7 +962,7 @@ fn append_template_value_items(
             .collect::<Vec<_>>();
         query_docs.sort();
         query_docs.dedup();
-        witness.remove(&parameter.to_ascii_lowercase());
+        witness.remove(parameter);
         if !emitted.insert((label.clone(), witness.clone())) {
             continue;
         }
@@ -991,7 +990,11 @@ fn append_template_value_items(
             detail,
             documentation: (!query_docs.is_empty()).then(|| query_docs.join("\n\n")),
             replacement_range,
-            insert_text: label,
+            insert_text: if label.is_empty() {
+                "\"\"".to_owned()
+            } else {
+                label
+            },
             sort_score: rank,
             deprecated: query_sources
                 .iter()
@@ -1053,30 +1056,57 @@ fn path_value_completion(
     cancellation: &CancellationToken,
 ) -> Result<Option<Vec<CompletionItem>>, Cancelled> {
     let ir = snapshot.ir();
-    let Some((scalar, field)) = hir.properties().iter().find_map(|property| {
+    let Some((scalar, field, category)) = hir.properties().iter().find_map(|property| {
         let scalar = property.scalar.as_ref()?;
-        if !contains(scalar.range, position) { return None; }
+        if !contains(scalar.range, position) {
+            return None;
+        }
         let fact = hir.field_fact_at(property.key_range)?;
         fact.fields.iter().find_map(|id| {
             let field = ir.field(*id);
-            matches!(field.value, FieldValue::Scalar(id) if matches!(ir.matcher(id), Matcher::Path(Some(category))
-                if ir.strings().resolve(*category).eq_ignore_ascii_case("gfx")))
-                .then_some((scalar, field))
+            let FieldValue::Scalar(matcher) = field.value else {
+                return None;
+            };
+            let Matcher::Path(Some(category)) = ir.matcher(matcher) else {
+                return None;
+            };
+            let category = ir.strings().resolve(*category);
+            ir.game
+                .profile
+                .is_asset_category(category)
+                .then_some((scalar, field, category))
         })
-    }) else { return Ok(None); };
+    }) else {
+        return Ok(None);
+    };
     let start = scalar.range.start() + u32::from(scalar.quoted);
     let Some(range) = TextRange::new(start, position) else {
         return Ok(Some(Vec::new()));
     };
     let prefix = input.source_text(range).unwrap_or_default();
-    let children = snapshot.texture_catalog().children_with_prefix(prefix);
+    let rewrite = ir.game.profile.asset_path_rewrites.get(category);
+    let prefix = ir.game.profile.asset_path(category, prefix);
+    let children = snapshot.texture_catalog().children_with_prefix(&prefix);
     let mut items = Vec::new();
     for (labels, kind, detail) in [
         (children.directories, CompletionKind::Folder, "directory"),
-        (children.files, CompletionKind::Value, "texture path"),
+        (
+            children.files,
+            CompletionKind::Value,
+            if rewrite.is_some() {
+                "asset path"
+            } else {
+                "texture path"
+            },
+        ),
     ] {
         for label in labels {
             cancellation.checkpoint()?;
+            if kind == CompletionKind::Value
+                && rewrite.is_some_and(|rule| !label.ends_with(rule.to.as_str()))
+            {
+                continue;
+            }
             items.push(CompletionItem {
                 is_snippet: false,
                 template_evidence: None,
@@ -1182,7 +1212,7 @@ fn scalar_insert_text(text: &str, quoted: bool) -> String {
 fn matcher_kind(matcher: &Matcher) -> CompletionKind {
     match matcher {
         Matcher::Enum { .. } => CompletionKind::EnumMember,
-        Matcher::Scope(_) | Matcher::Link => CompletionKind::Scope,
+        Matcher::Scope(_) | Matcher::ScopedEnum { .. } | Matcher::Link => CompletionKind::Scope,
         Matcher::Ref(RefTarget::Type { .. }) | Matcher::Def { .. } => CompletionKind::Symbol,
         _ => CompletionKind::Value,
     }
@@ -1279,7 +1309,7 @@ mod tests {
         host.open_document(
             DocumentId::new("file:///parallel/common/scripted_effects/definitions.txt"),
             1,
-            "cycle = { cycle = yes } embedded = { $BODY$ } both_scopes = { $BODY$ capital = { $BODY$ } } prefix_shared = { set_variable = { which = counter value = 1 } while = { limit = { check_variable = { which = counter value = 1 } } $BODY$ subtract_variable = { which = counter value = 1 } } }".to_owned(),
+            "cycle = { cycle = yes } embedded = { $BODY$ } both_scopes = { $BODY$ capital_scope = { $BODY$ } } prefix_shared = { set_variable = { which = counter value = 1 } while = { limit = { check_variable = { which = counter value = 1 } } $BODY$ subtract_variable = { which = counter value = 1 } } }".to_owned(),
             None,
         )
         .unwrap();
@@ -1308,7 +1338,6 @@ mod tests {
                 &CancellationToken::new(),
                 1,
             )
-            .unwrap()
             .unwrap();
             let parallel = projected_consumption_completion_with_workers(
                 &snapshot,
@@ -1317,8 +1346,14 @@ mod tests {
                 &CancellationToken::new(),
                 4,
             )
-            .unwrap()
             .unwrap();
+            if index == 2 {
+                // The second binding is never projected into the definition.
+                assert!(sequential.is_none() && parallel.is_none());
+                continue;
+            }
+            let sequential = sequential.unwrap();
+            let parallel = parallel.unwrap();
             if index == 0 {
                 assert!(sequential.value.len() > 512);
                 let projection = crate::ir_template::consumption_at(&snapshot, &input, position, &CancellationToken::new()).unwrap().unwrap();
