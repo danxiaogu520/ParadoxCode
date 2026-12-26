@@ -5,6 +5,10 @@
   "version": "0.6.2",
   "publisher": "paradoxcode",
   "icon": "media/paradoxcode.png",
+  "galleryBanner": {
+    "color": "#071632",
+    "theme": "dark"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

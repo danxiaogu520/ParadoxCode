@@ -14,7 +14,7 @@
 </p>
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode"><strong>安装 VS Code 扩展</strong></a> ·
-  <a href="editors/vscode/README.md">使用指南</a> ·
+  <a href="editors/vscode/GUIDE.md">使用指南</a> ·
   <a href="https://github.com/danxiaogu520/ParadoxCode/releases">下载发行版</a> ·
   <a href="README.md">English</a>
 </p>
@@ -35,11 +35,11 @@ code --install-extension paradoxcode.paradoxcode-vscode
 2. 打开一个脚本文件。如果扩展未找到游戏，在 ParadoxCode 入门向导中选择 EU4 安装目录。
 3. 选中一个事件 ID，在命令面板中运行 **ParadoxCode: 搜索**，查找它在当前模组、依赖模组和原版游戏中的定义。
 
-手动安装 VSIX 和故障排查见[安装指南](editors/vscode/README.md#setup)。使用其他编辑器时，可通过标准输入输出接入 [Rust 语言服务器](crates/pdc/README.md#other-editors)。
+手动安装 VSIX 和故障排查见[安装指南](editors/vscode/GUIDE.md#setup)。使用其他编辑器时，可通过标准输入输出接入 [Rust 语言服务器](crates/pdc/README.md#other-editors)。
 
 ## 编辑器功能
 
-- **排查覆盖关系**。两个模组包含同路径文件时，按来源筛选[搜索结果](editors/vscode/README.md#search)，确认最终生效的定义。
+- **排查覆盖关系**。两个模组包含同路径文件时，按来源筛选[搜索结果](editors/vscode/GUIDE.md#search)，确认最终生效的定义。
 - **边写边检查**。通过补全和悬停提示查看规则，在“问题”面板中查看[诊断信息](crates/ide/DIAGNOSTICS.md)，也可以在可写的模组文件中重命名符号。
 - **从译文反查脚本**。用玩家看到的一段文字搜索本地化条目，再通过键名查找引用它的脚本。
 - **定位前置任务**。将鼠标悬停在 `required_missions` 中的任务 ID 上，选择在任务树中定位，即可将对应节点移到视图中央。
@@ -50,7 +50,7 @@ code --install-extension paradoxcode.paradoxcode-vscode
 
 | 主题 | 入口 |
 | --- | --- |
-| VS Code | [设置与命令](editors/vscode/REFERENCE.md) · [工作区与依赖](editors/vscode/README.md#workspace-and-dependencies) · [预览](editors/vscode/README.md#preview) |
+| VS Code | [设置与命令](editors/vscode/REFERENCE.md) · [工作区与依赖](editors/vscode/GUIDE.md#workspace-and-dependencies) · [预览](editors/vscode/GUIDE.md#preview) |
 | EU4 规则 | [规则包](rules/README.md) · [语言语义](crates/rules/LANGUAGE.md) |
 | 开发 | [项目架构](CONTRIBUTING.md#architecture) · [本地实验与性能测试](lab/README.md) |
 | 项目维护 | [变更日志](CHANGELOG.md) · [治理约定](GOVERNANCE.md) · [发布手册](RELEASING.md) |

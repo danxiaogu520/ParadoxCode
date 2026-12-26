@@ -1,6 +1,6 @@
 {
   "extension.displayName": "ParadoxCode",
-  "extension.description": "为 EU4 模组编写提供完整支持，包括诊断、补全、悬停、跳转、预览和转码。",
+  "extension.description": "为《欧陆风云 IV》（EU4）模组开发提供脚本诊断和本地化补全，在编辑器中实时预览事件、任务树和游戏界面。",
   "views.loadedFiles.name": "ParadoxCode 已加载文件",
   "walkthrough.gettingStarted.title": "开始使用 ParadoxCode",
   "walkthrough.gettingStarted.description": "通过分步引导完成第一个 EU4 模组的准备。通常从扩展市场安装后无需手动配置服务器。",
