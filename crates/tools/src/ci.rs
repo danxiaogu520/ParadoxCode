@@ -113,7 +113,7 @@ fn autosync() -> Result<String, String> {
             "--repo",
             &repo,
             "--json",
-            "author,isDraft,isCrossRepository,autoMergeRequest",
+            "author,isDraft,isCrossRepository",
         ]) {
             Ok(value) => value,
             Err(error) => {
@@ -128,16 +128,6 @@ fn autosync() -> Result<String, String> {
             || metadata["isCrossRepository"] == true
         {
             eprintln!("PR #{number}: skipped by owner/draft/fork policy");
-
-            continue;
-        }
-
-        if metadata["autoMergeRequest"].is_null()
-            && let Err(error) = gh(&[
-                "pr", "merge", &number, "--repo", &repo, "--auto", "--squash",
-            ])
-        {
-            eprintln!("PR #{number}: {error}");
 
             continue;
         }

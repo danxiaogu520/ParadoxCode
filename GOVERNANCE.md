@@ -61,8 +61,8 @@ text, or exposed to a repository workflow.
 
 The [PR autosync workflow](.github/workflows/pr-autosync.yml) separately uses the repository-scoped
 `AUTOMERGE_TOKEN`. The maintainer owns its least-privilege permissions, expiry/renewal, and recovery.
-Its failure pauses branch refresh/auto-merge; repair the credential and rerun autosync, keeping the
-normal required checks intact.
+If the token expires, branch refresh pauses. Renew it and rerun autosync with the normal required
+checks intact. Repository auto-merge is disabled. A maintainer must merge each PR manually.
 
 ## Continuity
 
