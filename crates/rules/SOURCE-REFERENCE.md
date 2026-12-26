@@ -155,6 +155,27 @@ Defines a symbol instance at the field's position.
 | `strip_suffix` | no | `null` | `{"type":["string","null"]}` | Suffix removed from the derived instance name. |
 | `type` | yes | — | `{"type":"string"}` | Type name, optionally with the subtype granted at this position (`"event.country"`). |
 
+## Deprecation
+
+A boolean flag or the explicit silent mode.
+
+```json
+{
+  "anyOf": [
+    {
+      "const": "silent",
+      "description": "Mark the field in editor features without reporting a diagnostic.",
+      "type": "string"
+    },
+    {
+      "description": "True enables deprecation diagnostics, false is equivalent to omission.",
+      "type": "boolean"
+    }
+  ],
+  "description": "A boolean flag or the explicit silent mode."
+}
+```
+
 ## EnumSpec
 
 Literal enum members, optionally paired with named localisation templates for display.
@@ -229,7 +250,7 @@ One exact key's field spec, or several shape overloads of it.
 ## FieldSpec
 
 One field specification (an element of `patterns`, a value of `fields`, or
-the `root` instance form). Exactly one of `value` / `body` / `list` / `map`
+the `root` instance form). Exactly one of `value` / `body` / `list`
 must be present (checked by the compiler).
 
 | Field | Required | Source default | Shape | Meaning |
@@ -241,13 +262,11 @@ must be present (checked by the compiler).
 | `control` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ControlSpec"},{"type":"null"}]}` | Control-flow primitive (field attribute, never a global key name). |
 | `decimal_places` | no | — | `{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]}` | Maximum significant fractional digits consumed by a decimal reader. |
 | `def` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/DefSpec"},{"type":"null"}]}` | Defines a symbol instance at this position. |
-| `deprecated` | no | `null` | `{"type":["boolean","null"]}` | Whether the field is deprecated. |
-| `deprecation_diagnostic` | no | `null` | `{"type":["boolean","null"]}` | Whether using a deprecated field produces a diagnostic. Defaults to true. |
+| `deprecated` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/Deprecation"},{"type":"null"}]}` | True reports deprecated uses at field severity. "silent" marks them without diagnostics. |
 | `doc` | no | `null` | `{"type":["string","null"]}` | Documentation text. |
 | `key` | no | `null` | `{"type":["string","null"]}` | Key type expression; only meaningful inside `patterns`. |
 | `key_loc` | no | — | `{"type":["string","null"]}` | Literal localisation key for this field, overriding the shared template. |
 | `list` | no | `null` | `{"type":["string","null"]}` | Bare-value list block whose element type is this expression. |
-| `map` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/MapSpec"},{"type":"null"}]}` | Homogeneous map block. |
 | `min_literal_id` | no | — | `{"format":"uint32","minimum":0,"type":["integer","null"]}` | Smallest ID handled as a literal by a scope-or-ID reader. |
 | `override` | no | `null` | `{"type":["boolean","null"]}` | Explicitly overrides a mixin-declared field of the same key. |
 | `repeat_as_reference` | no | `false` | `{"type":"boolean"}` | A scalar `def<T>` declares the first occurrence. Later occurrences reference `T`. |
@@ -268,7 +287,7 @@ structure is described.
 | `load_warnings` | no | — | `{"items":{"$ref":"#/$defs/LoadWarningSpec"},"type":"array"}` | Scalar references that can be unsafe while this particular database loads. |
 | `parser` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/SourceParser"},{"type":"null"}]}` | Document parser; defaults to `script`. |
 | `path` | yes | — | `{"type":"string"}` | Logical directory prefix (the legacy `game/` prefix is not spelled). |
-| `resolution` | no | `"merge"` | `{"$ref":"#/$defs/SourceFileResolution"}` | Definition-priority policy; defaults to `merge` (D14: the default must cover the corpus majority). |
+| `resolution` | no | — | `{"anyOf":[{"$ref":"#/$defs/SourceFileResolution"},{"type":"null"}]}` | Override the game default for this file category. |
 | `root` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/RootSpec"},{"type":"null"}]}` | Root structure: a schema name, or a field spec with `def` describing a whole-file symbol instance. Parsers without script structure (`localisation`, `asset`) may omit it. |
 | `strict` | no | `null` | `{"type":["boolean","null"]}` | When true, `path` does not recurse into subdirectories. |
 
@@ -369,16 +388,6 @@ Localised enum members keep normal enum validation and completion.
 | `localisation` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Display labels mapped to localisation-key templates. |
 | `members` | yes | — | `{"items":{"type":"string"},"type":"array"}` | The accepted member spellings. |
 
-## MapSpec
-
-A homogeneous map block: same key and value shapes for every entry.
-
-| Field | Required | Source default | Shape | Meaning |
-| --- | --- | --- | --- | --- |
-| `body` | no | `null` | `{"type":["string","null"]}` | Block: schema name (or `"self"`), optionally instantiated. |
-| `key` | yes | — | `{"type":"string"}` | Key type expression (often `def<…>` or `enum<…>`). |
-| `value` | no | `null` | `{"type":["string","null"]}` | Scalar type expression for the value. |
-
 ## MixinSpec
 
 A mixin: a pure structural field bundle.
@@ -453,8 +462,7 @@ carrying `def` for the whole-file-instance case.
 
 ## SchemaSpec
 
-A schema: a full block description, or one of the two schema-level
-shorthands (`{"map": …}`, `{"list": …}`).
+A block description or a list shorthand.
 
 ```json
 {
@@ -464,19 +472,7 @@ shorthands (`{"map": …}`, `{"list": …}`).
       "description": "Full block description."
     },
     {
-      "description": "Shorthand for a schema with a single map pattern.",
-      "properties": {
-        "map": {
-          "$ref": "#/$defs/MapSpec",
-          "description": "The homogeneous map."
-        }
-      },
-      "required": [
-        "map"
-      ],
-      "type": "object"
-    },
-    {
+      "additionalProperties": false,
       "description": "Shorthand for a schema with only `items`.",
       "properties": {
         "list": {
@@ -490,7 +486,7 @@ shorthands (`{"map": …}`, `{"list": …}`).
       "type": "object"
     }
   ],
-  "description": "A schema: a full block description, or one of the two schema-level\nshorthands (`{\"map\": …}`, `{\"list\": …}`)."
+  "description": "A block description or a list shorthand."
 }
 ```
 
@@ -553,7 +549,7 @@ The definition-priority policy selected by a [`FileRule`].
   "oneOf": [
     {
       "const": "replace-by-path",
-      "description": "Later paths shadow earlier ones per file path (default).",
+      "description": "Later paths shadow earlier ones per file path.",
       "type": "string"
     },
     {

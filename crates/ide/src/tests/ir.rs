@@ -3564,8 +3564,8 @@ fn overload_host() -> AnalysisHost {
         "traits":{"Template":{}},"types":{"fixture_template":{"impl":{"Template":{"body":"effect"}},"resolution":"replace"},"flag_a":{},"flag_b":{}},
         "schemas":{
             "fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},
-            "definitions":{"map":{"key":"def<fixture_template>","body":"effect"}},
-            "arguments":{"map":{"key":"scalar","value":"scalar"}},
+            "definitions":{"patterns":[{"key":"def<fixture_template>","body":"effect","card":"0..*"}]},
+            "arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},
             "effect":{"fields":{"pick":[
                 {"body":"country_variant","card":"0..*","scope":{"in":["country"],"push":"country"}},
                 {"body":"province_variant","card":"0..*","scope":{"in":["country"],"push":"province"}}
@@ -3758,7 +3758,7 @@ fn script_items_host() -> AnalysisHost {
     super::support::fixture_host(serde_json::json!({
         "traits":{"Template":{}},"types":{"fixture_template":{"impl":{"Template":{"body":"effect"}},"resolution":"replace"}},
         "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},
-            "definitions":{"map":{"key":"def<fixture_template>","body":"effect"}},"arguments":{"map":{"key":"scalar","value":"scalar"}},
+            "definitions":{"patterns":[{"key":"def<fixture_template>","body":"effect","card":"0..*"}]},"arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},
             "effect":{"fields":{"numbers":{"list":"float","card":"0..*"}},"patterns":[{"key":"ref<fixture_template>","body":"arguments","card":"0..*"}]}}
     }))
 }
@@ -3829,8 +3829,8 @@ fn complete_operand_and_parent_siblings_share_completion_and_hover_context() {
 fn completion_edit_round_trips_nested_carriers_and_literal_quote_values() {
     let mut host = super::support::fixture_host(serde_json::json!({
         "traits":{"Template":{}},"types":{"fixture_template":{"impl":{"Template":{"body":"trigger"}},"resolution":"replace"}},
-        "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},"definitions":{"map":{"key":"def<fixture_template>","body":"trigger"}},
-            "arguments":{"map":{"key":"scalar","value":"scalar"}},"trigger":{"fields":{"message":{"value":"'a\"b'","card":"0..*"}},"patterns":[{"key":"ref<fixture_template>","body":"arguments","card":"0..*"}]}}
+        "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},"definitions":{"patterns":[{"key":"def<fixture_template>","body":"trigger","card":"0..*"}]},
+            "arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},"trigger":{"fields":{"message":{"value":"'a\"b'","card":"0..*"}},"patterns":[{"key":"ref<fixture_template>","body":"arguments","card":"0..*"}]}}
     }));
     open(
         &mut host,

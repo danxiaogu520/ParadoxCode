@@ -60,7 +60,7 @@ impl Expr {
 /// literal, or bare parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Primary {
-    /// `scalar`, `int[1..]`, `float`, `bool`, `date`, `loc`, `link`, `opaque`.
+    /// `scalar`, `int[1..]`, `float`, `bool`, `date`, `loc`, `link`.
     Scalar {
         kind: ScalarKind,
         range: Option<Range>,
@@ -156,8 +156,6 @@ pub enum ScalarKind {
     Loc,
     /// `link`: any scope link, register, or prefixed link (keys only).
     Link,
-    /// `opaque`: unchecked text.
-    Opaque,
 }
 
 impl ScalarKind {
@@ -171,7 +169,6 @@ impl ScalarKind {
             "date" => Self::Date,
             "loc" => Self::Loc,
             "link" => Self::Link,
-            "opaque" => Self::Opaque,
             _ => return None,
         })
     }
@@ -865,13 +862,7 @@ mod tests {
                 range: None
             }
         );
-        assert_eq!(
-            one("opaque"),
-            Primary::Scalar {
-                kind: ScalarKind::Opaque,
-                range: None
-            }
-        );
+        assert!(parse("opaque").is_err());
     }
 
     /// The legacy template parameter's `strip_prefix` is spelled on the hole.

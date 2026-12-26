@@ -6136,8 +6136,7 @@
         },
         "set_legacy_government": {
           "card": "0..*",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "doc": "Switches to a government type in the pre-Dharma system.",
           "scope": {
             "in": [
@@ -13658,8 +13657,7 @@
         },
         "set_legacy_government": {
           "card": "0..*",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "doc": "Switches to a government type in the pre-Dharma system.",
           "scope": {
             "in": [

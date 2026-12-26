@@ -24,8 +24,7 @@
         },
         "legacy_government": {
           "card": "0..1",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "list": "scalar",
           "override": true
         },
@@ -62,8 +61,7 @@
         },
         "legacy_government": {
           "card": "1..*",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "value": "scalar"
         }
       }
@@ -88,8 +86,7 @@
         },
         "legacy_government": {
           "card": "1",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "value": "scalar"
         }
       },
@@ -103,8 +100,7 @@
         },
         "legacy_government": {
           "card": "1..*",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "value": "scalar"
         }
       }
@@ -117,8 +113,7 @@
         },
         "legacy_government": {
           "card": "1..*",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "value": "scalar"
         }
       }
@@ -1034,15 +1029,13 @@
         },
         "legacy_equivalent": {
           "card": "0..1",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "override": true,
           "value": "ref<government_reform>"
         },
         "legacy_government": {
           "card": "0..1",
-          "deprecated": true,
-          "deprecation_diagnostic": false,
+          "deprecated": "silent",
           "value": "scalar"
         },
         "lock_level_when_selected": {

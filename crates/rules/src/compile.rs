@@ -12,8 +12,8 @@ use std::fmt;
 
 use crate::expr::{self, Expr, Param, Primary, Segment};
 use crate::source::{
-    EnumSpec, ExtSpec, FieldOverloads, FieldSpec, ImplSpec, ImplValue, MapSpec, MixinSpec,
-    RootSpec, RuleFile, SchemaSpec, Severity, SourceParser, TraitSpec, TypeSpec,
+    EnumSpec, ExtSpec, FieldOverloads, FieldSpec, ImplSpec, ImplValue, MixinSpec, RootSpec,
+    RuleFile, SchemaSpec, Severity, SourceParser, TraitSpec, TypeSpec,
 };
 
 /// One compile diagnostic: provenance plus the finding.
@@ -1051,27 +1051,6 @@ impl<'a> Checker<'a> {
                     }
                     self.collect_schema_fields(&at, &name, &formals_for_fields, block);
                 }
-                SchemaSpec::Map { map } => {
-                    self.schemas.insert(name.clone(), def);
-                    let ctx = ParamCtx::schema(&[], &name, false);
-                    let owner = Some(name.as_str());
-                    if let Some(parsed) = self.expr(&at.child("map").child("key"), &map.key, &ctx) {
-                        self.collect_refs_from_expr(&at.child("map").child("key"), &parsed, owner);
-                    }
-                    if let Some(value) = &map.value
-                        && let Some(parsed) =
-                            self.expr(&at.child("map").child("value"), value, &ctx)
-                    {
-                        self.collect_refs_from_expr(
-                            &at.child("map").child("value"),
-                            &parsed,
-                            owner,
-                        );
-                    }
-                    if let Some(body) = &map.body {
-                        self.collect_body_ref(&at.child("map").child("body"), body, &ctx, owner);
-                    }
-                }
                 SchemaSpec::List { list } => {
                     self.schemas.insert(name.clone(), def);
                     if let Some(parsed) = self.expr(
@@ -1491,38 +1470,13 @@ impl<'a> Checker<'a> {
                 self.collect_refs_from_expr(&at.child("list"), &parsed, owner);
             }
         }
-        if let Some(map) = &field.map {
-            payload_count += 1;
-            let map_at = at.child("map");
-            let map_ctx = ctx.without_siblings();
-            if let Some(parsed) = self.expr(&map_at.child("key"), &map.key, &map_ctx) {
-                self.collect_refs_from_expr(&map_at.child("key"), &parsed, owner);
-            }
-            if let Some(value) = &map.value
-                && let Some(parsed) = self.expr(&map_at.child("value"), value, &map_ctx)
-            {
-                self.collect_refs_from_expr(&map_at.child("value"), &parsed, owner);
-            }
-            if let Some(body) = &map.body {
-                self.collect_body_ref(&map_at.child("body"), body, &map_ctx, owner);
-            }
-            if map.value.is_some() == map.body.is_some() {
-                report(
-                    &mut self.diagnostics,
-                    &map_at,
-                    DiagnosticCode::Parse,
-                    Severity::Error,
-                    "a map must declare exactly one of `value` / `body`".to_owned(),
-                );
-            }
-        }
         if payload_count > 1 {
             report(
                 &mut self.diagnostics,
                 at,
                 DiagnosticCode::Parse,
                 Severity::Error,
-                "a field must declare exactly one of `value` / `body` / `list` / `map`".to_owned(),
+                "a field must declare exactly one of `value` / `body` / `list`".to_owned(),
             );
         }
         self.forbid_params(&at.child("card"), &field.card, "a card");
@@ -1914,7 +1868,7 @@ impl<'a> Checker<'a> {
                     SchemaSpec::Block(block) => {
                         self.check_scope_fields(&at, &block.fields, &block.patterns, &scope_names);
                     }
-                    SchemaSpec::Map { .. } | SchemaSpec::List { .. } => {}
+                    SchemaSpec::List { .. } => {}
                 }
             }
             for (name, mixin) in &file.mixins {
@@ -2494,15 +2448,6 @@ fn field_structure_eq(aliases: &Aliases, left: &FieldSpec, right: &FieldSpec) ->
         }
         _ => false,
     };
-    let map_eq = |left: &Option<MapSpec>, right: &Option<MapSpec>| match (left, right) {
-        (None, None) => true,
-        (Some(left), Some(right)) => {
-            expr_eq(Some(&left.key), Some(&right.key))
-                && expr_eq(left.value.as_deref(), right.value.as_deref())
-                && left.body == right.body
-        }
-        _ => false,
-    };
     expr_eq(left.key.as_deref(), right.key.as_deref())
         && expr_eq(left.value.as_deref(), right.value.as_deref())
         && expr_eq(left.at_suffix.as_deref(), right.at_suffix.as_deref())
@@ -2511,7 +2456,6 @@ fn field_structure_eq(aliases: &Aliases, left: &FieldSpec, right: &FieldSpec) ->
         && left.repeat_as_reference == right.repeat_as_reference
         && left.body == right.body
         && expr_eq(left.list.as_deref(), right.list.as_deref())
-        && map_eq(&left.map, &right.map)
         && left.card == right.card
         && left.scope == right.scope
         && left.def == right.def
@@ -2691,10 +2635,7 @@ mod tests {
       }
     },
     "scripted_effects_file": {
-      "map": {
-        "key": "def<scripted_effect>",
-        "body": "effect"
-      }
+      "patterns": [{"key":"def<scripted_effect>","body":"effect","card":"0..*"}]
     },
     "effect": {
       "fields": {
@@ -2918,13 +2859,12 @@ mod tests {
         }
     }
 
-    /// At schema position `{"map": …}` / `{"list": …}` are the shorthands;
-    /// anything else is a block.
+    /// Only list shorthand lacks a block description.
     fn fill_block_cards(schema: &mut serde_json::Value) {
         let serde_json::Value::Object(block) = schema else {
             return;
         };
-        if block.len() == 1 && (block.contains_key("map") || block.contains_key("list")) {
+        if block.len() == 1 && block.contains_key("list") {
             return;
         }
         if let Some(fields) = block.get_mut("fields") {
@@ -2957,7 +2897,7 @@ mod tests {
         let serde_json::Value::Object(spec) = spec else {
             return;
         };
-        let is_field_spec = ["value", "body", "list", "map"]
+        let is_field_spec = ["value", "body", "list"]
             .iter()
             .any(|key| spec.contains_key(*key));
         if is_field_spec && !spec.contains_key("card") {
@@ -3507,17 +3447,16 @@ mod tests {
         );
     }
 
-    /// D14: `map` needs exactly one value shape, and a trait binding is
-    /// either a localisation key or a sprite — never neither, never both.
+    /// A field payload and a trait binding each select one shape.
     #[test]
-    fn maps_and_bindings_declare_exactly_one_shape() {
+    fn fields_and_bindings_reject_conflicting_shapes() {
         let diagnostics = run(&[(
             "core.json",
             r#"{
               "files": { "e": { "path": "e", "ext": "txt", "root": "s" } },
               "schemas": { "s": { "fields": {
-                "both":  { "map": { "key": "scalar", "value": "bool", "body": "s" } },
-                "neither": { "map": { "key": "scalar" } }
+                "both":  { "value":"bool", "body":"s" },
+                "conflict": { "value":"bool", "list":"bool" }
               }}},
               "traits": {"T": {}},
               "types": {"test": {"impl": {"T": {
@@ -3526,7 +3465,6 @@ mod tests {
               }}}}
             }"#,
         )]);
-        // Two `map` payloads and two type implementation bindings are each malformed.
         assert_eq!(
             errors(&diagnostics),
             vec![
@@ -3627,9 +3565,8 @@ mod tests {
             r#"{ "fields": { "value": { "value": "valuesof<source,key=sibling<missing>>" } } }"#,
             r#"{ "items": "valuesof<source,key=sibling<missing>>" }"#,
             r#"{ "list": "valuesof<source,key=sibling<missing>>" }"#,
-            r#"{ "map": { "key": "valuesof<source,key=sibling<missing>>", "value": "scalar" } }"#,
+            r#"{ "patterns": [{"key": "valuesof<source,key=sibling<missing>>", "value": "scalar"}] }"#,
             r#"{ "fields": { "on_trigger": { "value": "scalar" }, "value": { "list": "valuesof<source,key=sibling<on_trigger>>" } } }"#,
-            r#"{ "fields": { "on_trigger": { "value": "scalar" }, "value": { "map": { "key": "valuesof<source,key=sibling<on_trigger>>", "value": "scalar" } } } }"#,
         ] {
             let json = format!(
                 r#"{{ "schemas": {{ "root": {schema}, "source": {{ "fields": {{ "value": {{ "value": "int" }} }} }} }} }}"#

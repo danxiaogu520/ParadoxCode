@@ -79,7 +79,7 @@ filter    = "scope_accepts" "=" name | "shape" "=" ("scalar" | "block")
           | "capability" "=" name | "key" "=" selector ;
 kind      = "int" | "float" | "bool" ;
 selector  = name | literal | "sibling" "<" name ">" ;
-prim      = "scalar" | "int" | "float" | "decimal" | "bool" | "date" | "loc" | "link" | "opaque" ;
+prim      = "scalar" | "int" | "float" | "decimal" | "bool" | "date" | "loc" | "link" ;
 range     = "[" [ number ] ".." [ number ] "]" ;
 ctor      = "ref" | "def" | "enum" | "scope" ;
 arg       = name [ "." name ]            (* ref<event.country>：类型.subtype *)
@@ -143,7 +143,6 @@ lexical rules are normative:
 | `scope<country.target_names>` | A single register or link listed in enum `target_names` that resolves to the requested scope. Use this for readers that accept only a subset of scope expressions. |
 | `alias<country>` | Named type expression (§2.4) |
 | `link` | Key position only: any scope link / register / prefix link (§8) |
-| `opaque` | Unchecked text |
 | `a\|b` | Union, tried in written order |
 
 Semantic conventions:
@@ -216,7 +215,7 @@ validation and completion still require the full query constraint.
 The name MUST identify a declared exact sibling in that schema, including fields
 from included mixins. It is valid in direct field key/value expressions and
 schema items, and invalid where no such container is declared (for example a
-scope-link expression or an anonymous map/list child's outer fields). Missing,
+scope-link expression or an anonymous list child's outer fields). Missing,
 duplicate and non-scalar selectors remain distinct invalid states. Unexpanded
 Template arguments or incomplete workspace evidence remain deferred, not valid.
 No ambient `$name`, `$key` or parent-container lookup is introduced.
@@ -330,13 +329,15 @@ A `fields` entry or `patterns` element uses the generated
 cardinality determines missing-required and repeated-entry diagnostics, so a guessed default
 would change script interpretation. Exact field defaults belong to the source model.
 
-**`value` and `body` are strictly distinct.** `value` (and the `"value"` of a
-`map`) is always a type expression; `body` is always a schema name. The two are
-never guessed from each other.
+**Field payloads.** Use `value` for a type expression, `body` for a schema
+name and `list` for bare elements. A schema written as `{ "list": expr }`
+is equivalent to a schema containing only `items`. Use a block with
+`patterns` for entries selected by a key expression.
 
-**Schema-level shorthands.** A whole schema written as `{ "map": {...} }` is
-equivalent to a schema with a single pattern; `{ "list": expr }` is equivalent
-to a schema with only `items`.
+**Deprecation.** Omission and `false` leave the field active. With
+`"deprecated": true`, the editor marks the field and reports uses at the
+field's `severity`. With `"deprecated": "silent"`, the editor retains the
+mark and lower completion priority without reporting a diagnostic.
 
 ### 3.2 Lookup and shape dispatch
 
@@ -359,8 +360,11 @@ runtime carries no generics:
 ```jsonc
 "on_action_body<S>": { "fields": {
   "events":        { "list": "ref<event.$S>", "card": "0..*" },
-  "random_events": { "map": { "key": "int", "value": "ref<event.$S>|'0'" }, "card": "0..*" }
-}}
+  "random_events": { "body": "random_events<$S>", "card": "0..*" }
+}},
+"random_events<S>": { "patterns": [
+  { "key": "int", "value": "ref<event.$S>|'0'", "card": "0..*" }
+]}
 ```
 
 Constraints, all checked at compile time:
@@ -396,9 +400,14 @@ are declared with `def` at chosen positions in schemas:
                         "body": "event_body", "card": "0..*" }
   }},
   "decisions_file": { "fields": {
-    "country_decisions": { "map": { "key": "def<decision>", "body": "decision_body" } }
+    "country_decisions": { "body": "decision_entries", "card": "0..*" }
   }},
-  "scripted_effects_file": { "map": { "key": "def<scripted_effect>", "body": "effect" } }
+  "decision_entries": { "patterns": [
+    { "key": "def<decision>", "body": "decision_body", "card": "0..*" }
+  ]},
+  "scripted_effects_file": { "patterns": [
+    { "key": "def<scripted_effect>", "body": "effect", "card": "0..*" }
+  ]}
 }
 ```
 
@@ -413,6 +422,11 @@ and `.gfx` files, and `.asset` files under `gfx`, `sound` and `music`.
 The Lua table parser (`"parser": "lua-table"`) checks statically readable
 assignments in `common/defines.lua` and `common/defines/*.lua`. It never
 runs Lua code.
+
+A category's explicit `resolution` overrides `default_file_resolution` in
+`game.json`. Without either setting the policy is `merge`. Both formatting
+modes preserve explicit overrides and leave inherited policies omitted.
+EU4 sets the game default to `replace-by-path`. Type resolution (§7) is independent.
 
 `resolution: "replace-by-path"` applies whole-file masking before symbol
 resolution. A higher layer's descriptor can also hide a lower directory
@@ -754,7 +768,7 @@ attributes on field specifications, written in the mixins of
   "else_if":        { "body": "self", "card": "0..*", "control": { "kind": "branch_continue", "guard": "limit" } },
   "else":           { "body": "self", "card": "0..*", "control": { "kind": "branch_continue" } },
   "limit":          { "body": "trigger", "card": "0..1", "control": { "kind": "guard" } },
-  "random_list":    { "map": { "key": "int", "body": "self" }, "card": "0..*", "control": { "kind": "weighted" } },
+  "random_list":    { "body": "random_list_body", "card": "0..*", "control": { "kind": "weighted" } },
   "random":         { "body": "random_body", "card": "0..1", "control": { "kind": "chance" } },       // random_body = self + chance field
   "trigger_switch": { "body": "trigger_switch_body", "card": "0..1", "control": { "kind": "switch", "on": "on_trigger", "selector_schema": "trigger" } },
   "hidden_effect":  { "body": "self", "card": "0..*", "control": { "kind": "transparent" } },
@@ -828,6 +842,11 @@ precise validation is `rulec`'s job (an accepted trade-off).
 
 ### 10.3 Tools
 
+- `rulec audit <source-dir>` reports identical schema and mixin field sets
+  with matching localisation templates, single-overload arrays, and file
+  policies equal to the game default. Findings are advisory. The command
+  never rewrites sources.
+
 - `rulec check` runs parsing and semantic checks over a rule source directory
   and prints diagnostics as text. Editors may call it directly.
 - `rulec fmt <source-dir>` writes the canonical form of the declared language
@@ -877,7 +896,7 @@ script keys, scopes, definitions or references.
 
 | Diagnostic | Severity | Trigger |
 |---|---|---|
-| Parse error | error | An illegal identifier or number; a range after a primitive other than `int`/`float`; non-whole `int` bounds or a lower bound above its upper bound; an invalid escape; an unterminated literal or hole; an invalid `arg`; an empty union branch; a malformed link-key template, schema reference, `card`, or `def` name; a missing `card`; a `script` files entry without `root`; a `map` without exactly one of `value`/`body`; a trait binding without exactly one of `loc`/`sprite` |
+| Parse error | error | An illegal identifier or number; a range after a primitive other than `int`/`float`; non-whole `int` bounds or a lower bound above its upper bound; an invalid escape; an unterminated literal or hole; an invalid `arg`; an empty union branch; a malformed link-key template, schema reference, `card`, or `def` name; a missing `card`; a `script` files entry without `root`; a trait binding without exactly one of `loc`/`sprite` |
 | `CardLint` | warning / info | `card` is `0..0` (warning: disables the field rather than bounding it), `N..N` (info: a fixed-length tuple better written as `list` plus the arity), or two overloads of one key disagree on the upper bound (info) |
 | `DuplicateName` | error | A schema, mixin, alias, type, enum, trait, files entry, or scope declaration is defined twice (§1) |
 | `UndefinedReference` | error | A referenced schema, type, enum, mixin, trait, or alias is not defined (§2.4, check 1) |

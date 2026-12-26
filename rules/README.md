@@ -40,3 +40,16 @@ The documentation checker validates complete `json rule-file` examples from the 
 Focused parser/HIR/IDE regressions prove downstream behavior. Follow
 [local Vanilla acceptance](../CONTRIBUTING.md#local-vanilla-acceptance) when rule behavior changes.
 Game data and external `.cwt` corpora are local reference inputs, not redistributed rule sources.
+
+## Migrating rule sources from version 14 to 15
+
+- Replace the `opaque` primitive with `scalar`.
+- Move each `map` entry specification into a schema's `patterns` array with
+  `"card": "0..*"`. For a field, reference that schema via `body` and retain
+  the original outer cardinality. Forward any scope parameters.
+- Replace `"deprecated": true, "deprecation_diagnostic": false` with
+  `"deprecated": "silent"`. Otherwise remove `deprecation_diagnostic`.
+- The fallback file policy remains `merge`. When moving a shared policy to
+  `default_file_resolution` in `game.json`, explicitly preserve any exceptions.
+- Set `source_format_version` to `15` in `game.json`, then run `rulec check`
+  and `rulec audit` on the source directory.

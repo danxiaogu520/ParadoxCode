@@ -47,7 +47,7 @@ mod tests {
         let root = dir.path();
         std::fs::write(
             root.join("game.json"),
-            r#"{"game_id":"test","source_format_version":14}"#,
+            r#"{"game_id":"test","source_format_version":15}"#,
         )
         .unwrap();
         let source = r#"{
@@ -79,7 +79,7 @@ mod tests {
         let root = directory.path();
         std::fs::write(
             root.join("game.json"),
-            r#"{"game_id":"test","source_format_version":14}"#,
+            r#"{"game_id":"test","source_format_version":15}"#,
         )
         .unwrap();
         std::fs::write(

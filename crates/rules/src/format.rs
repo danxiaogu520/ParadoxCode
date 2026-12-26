@@ -28,7 +28,6 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                 ("exclude", json!([])),
                 ("load_warnings", json!([])),
                 ("parser", json!("script")),
-                ("resolution", json!("merge")),
                 ("root", Value::Null),
             ],
         );
@@ -38,9 +37,7 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
         .into_iter()
         .flat_map(|m| m.values_mut())
     {
-        if spec.get("map").is_some() {
-            map(&mut spec["map"], expanded);
-        } else if spec.get("list").is_none() {
+        if spec.get("list").is_none() {
             fields(&mut spec["fields"], expanded);
             for pattern in spec["patterns"].as_array_mut().into_iter().flatten() {
                 field(pattern, expanded);
@@ -189,9 +186,6 @@ fn fields(value: &mut Value, expanded: bool) {
 }
 
 fn field(value: &mut Value, expanded: bool) {
-    if value["map"].is_object() {
-        map(&mut value["map"], expanded);
-    }
     if value["scope"].is_object() {
         defaults(
             &mut value["scope"],
@@ -236,24 +230,14 @@ fn field(value: &mut Value, expanded: bool) {
             ("value", Value::Null),
             ("body", Value::Null),
             ("list", Value::Null),
-            ("map", Value::Null),
             ("scope", Value::Null),
             ("def", Value::Null),
             ("control", Value::Null),
             ("doc", Value::Null),
             ("severity", json!("error")),
             ("deprecated", json!(false)),
-            ("deprecation_diagnostic", json!(true)),
             ("override", json!(false)),
         ],
-    );
-}
-
-fn map(value: &mut Value, expanded: bool) {
-    defaults(
-        value,
-        expanded,
-        &[("value", Value::Null), ("body", Value::Null)],
     );
 }
 
@@ -278,6 +262,74 @@ mod tests {
     use super::*;
     use crate::ir::GameConfig;
     use crate::{GameProfile, lower};
+
+    #[test]
+    fn file_policy_and_deprecation_survive_both_formatting_modes() {
+        use crate::ir::FileResolution::{Merge, ReplaceByPath};
+        use crate::source::SourceFileResolution;
+        let source: RuleFile = serde_json::from_value(json!({
+            "files": {
+                "inherited": {"path":"a", "root":"s"},
+                "merged": {"path":"b", "root":"s", "resolution":"merge"},
+                "replaced": {"path":"c", "root":"s", "resolution":"replace-by-path"}
+            },
+            "schemas":{"s":{"fields":{
+                "current":{"value":"bool","card":"1"},
+                "old":{"value":"bool","card":"1","deprecated":true},
+                "quiet":{"value":"bool","card":"1","deprecated":"silent"}
+            }}}
+        }))
+        .unwrap();
+        for expanded in [false, true] {
+            let rendered = render(&source, expanded).unwrap();
+            let parsed: RuleFile = serde_json::from_str(&rendered).unwrap();
+            for (name, rule) in &source.files {
+                assert_eq!(parsed.files[name].resolution, rule.resolution);
+            }
+            for policy in [
+                SourceFileResolution::Merge,
+                SourceFileResolution::ReplaceByPath,
+            ] {
+                let mut profile = GameProfile::empty("test");
+                profile.default_file_resolution = policy;
+                let ir = lower::lower(
+                    &[("test.json".into(), parsed.clone())],
+                    GameConfig { profile },
+                )
+                .unwrap();
+                let inherited = if policy == SourceFileResolution::Merge {
+                    Merge
+                } else {
+                    ReplaceByPath
+                };
+                for (name, expected) in [
+                    ("inherited", inherited),
+                    ("merged", Merge),
+                    ("replaced", ReplaceByPath),
+                ] {
+                    let file = ir
+                        .files
+                        .iter()
+                        .find(|f| ir.strings().resolve(f.name) == name)
+                        .unwrap();
+                    assert_eq!(file.resolution, expected);
+                }
+                let schema = ir.schema(ir.schema_by_name("s").unwrap());
+                for (name, marked, diagnostic) in [
+                    ("current", false, None),
+                    ("old", true, None),
+                    ("quiet", true, Some(false)),
+                ] {
+                    let field =
+                        ir.field(schema.exact[&ir.strings().lookup_folded(name).unwrap()][0]);
+                    assert_eq!(
+                        (field.deprecated, field.deprecation_diagnostic),
+                        (marked, diagnostic)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn singleton_overloads_format_as_plain_fields() {
@@ -310,7 +362,7 @@ mod tests {
             "schemas": {"s": {"fields": {
                 "open": {"value":"bool", "card":"0..1", "deprecated":false},
                 "items": [{"value":"int", "card":"0..*"}, {"value":"'other'", "card":"0..*"}],
-                "decl": {"map":{"key":"def<thing>", "value":"enum<choices>"}, "card":"0..*"}
+                "decl": {"value":"enum<choices>", "card":"0..*"}
             }, "patterns":[{"key":"'z'", "value":"int", "card":"0..*"},
                            {"key":"'a'", "value":"int", "card":"0..*"}]}},
             "types": {"thing": {"impl":{"Localised":{"name":{"loc":"$"}}}}},

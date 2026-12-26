@@ -3,6 +3,7 @@
 //!
 //! Subcommands:
 //!
+//! - `rulec audit <source-dir>`: report redundant source declarations.
 //! - `rulec check <source-dir>`: recursively parse the rule sources under the
 //!   directory and run the compile-time semantic checks
 //!   (§10.1), printing one diagnostic per line. Exits non-zero on errors.
@@ -26,6 +27,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     match command.as_str() {
+        "audit" => run_audit(&arguments.collect::<Vec<_>>()),
         "check" => run_check(&arguments.collect::<Vec<_>>()),
         "fmt" => run_format(&arguments.collect::<Vec<_>>()),
         "schema" => run_schema(&arguments.collect::<Vec<_>>()),
@@ -45,6 +47,7 @@ fn usage() -> String {
         "Usage: rulec <command> [options]\n\
          \n\
          Commands:\n\
+         \x20 audit <source-dir>      report redundant rule declarations\n\
          \x20 check <source-dir>      parse and semantically check a rules source directory\n\
          \x20 fmt <source-dir> [--check] [--expanded]\n\
          \x20                        format sources or check their canonical form\n\
@@ -89,7 +92,7 @@ fn run_format(arguments: &[String]) -> ExitCode {
                 rules::format::render(&source, expanded).map_err(|error| error.to_string())?;
             let current = std::fs::read_to_string(&path)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
-            if current != formatted {
+            if current.replace("\r\n", "\n") != formatted {
                 changes.push((path, formatted));
             }
         }
@@ -124,6 +127,74 @@ fn run_format(arguments: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn run_audit(args: &[String]) -> ExitCode {
+    let [directory] = args else {
+        eprintln!("Usage: rulec audit <source-dir>");
+        return ExitCode::from(2);
+    };
+    let sources = match rules::bundle::load_directory(Path::new(directory)) {
+        Ok(sources) => sources,
+        Err(error) => {
+            eprintln!("rulec audit: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let bundles: Vec<_> = sources
+        .files
+        .iter()
+        .flat_map(|(path, file)| {
+            file.mixins
+                .iter()
+                .map(move |(name, spec)| (path, name, spec))
+        })
+        .filter(|(_, _, spec)| !spec.fields.is_empty())
+        .collect();
+    let mut repeated = 0;
+    let mut singletons = 0;
+    let mut redundant = 0;
+    for (path, file) in &sources.files {
+        for (name, rule) in &file.files {
+            if rule.resolution == Some(sources.game.profile.default_file_resolution) {
+                println!("{path} files.{name}: explicit resolution matches the game default");
+                redundant += 1;
+            }
+        }
+        let blocks = file
+            .schemas
+            .iter()
+            .filter_map(|(name, schema)| match schema {
+                source::SchemaSpec::Block(block) => Some((name, block)),
+                source::SchemaSpec::List { .. } => None,
+            });
+        for (name, block) in blocks.clone() {
+            for (other, bundle, spec) in &bundles {
+                if block.fields == spec.fields && block.field_key_loc == spec.field_key_loc {
+                    let count = block.fields.len();
+                    println!("{path} schemas.{name}: {count} fields match {other} mixins.{bundle}");
+                    repeated += count;
+                }
+            }
+        }
+        let schemas = blocks.map(|(name, block)| ("schemas", name, &block.fields));
+        let mixins = file
+            .mixins
+            .iter()
+            .map(|(name, spec)| ("mixins", name, &spec.fields));
+        for (kind, name, fields) in schemas.chain(mixins) {
+            for (key, field) in fields {
+                if matches!(field, source::FieldOverloads::Many(items) if items.len() == 1) {
+                    println!("{path} {kind}.{name}.{key}: single overload in array");
+                    singletons += 1;
+                }
+            }
+        }
+    }
+    println!(
+        "rulec audit: {repeated} duplicated fields, {singletons} singleton arrays, {redundant} redundant resolutions"
+    );
+    ExitCode::SUCCESS
 }
 
 fn run_check(arguments: &[String]) -> ExitCode {

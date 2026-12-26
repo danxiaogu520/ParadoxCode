@@ -35,10 +35,10 @@ use crate::ir::{
 };
 use crate::matcher::FileMatcher;
 use crate::source::{
-    ControlSpec as SourceControl, DefSpec as SourceDef, EnumSpec, FieldOverloads, FieldSpec,
-    ImplSpec, ImplValue, MapSpec, MixinSpec, RootSpec, RuleFile, SchemaSpec, ScopesSpec, Severity,
-    SourceFileResolution, SourceParser, TraitSpec, TypeResolution as SourceTypeResolution,
-    TypeSpec,
+    ControlSpec as SourceControl, DefSpec as SourceDef, Deprecation, EnumSpec, FieldOverloads,
+    FieldSpec, ImplSpec, ImplValue, MixinSpec, RootSpec, RuleFile, SchemaSpec, ScopesSpec,
+    Severity, SourceFileResolution, SourceParser, TraitSpec,
+    TypeResolution as SourceTypeResolution, TypeSpec,
 };
 
 /// Why lowering did not produce an IR.
@@ -792,7 +792,10 @@ impl<'a> Lowering<'a> {
                 SourceParser::SyntaxOnly => DocumentParser::SyntaxOnly,
                 SourceParser::LuaTable => DocumentParser::LuaTable,
             };
-            let resolution = match rule.resolution {
+            let resolution = match rule
+                .resolution
+                .unwrap_or(self.game.profile.default_file_resolution)
+            {
                 SourceFileResolution::ReplaceByPath => FileResolution::ReplaceByPath,
                 SourceFileResolution::Merge => FileResolution::Merge,
             };
@@ -1013,10 +1016,6 @@ impl<'a> Lowering<'a> {
                     .collect::<Vec<_>>();
                 (exact, patterns, items, forms)
             }
-            SchemaSpec::Map { map } => {
-                let patterns = self.lower_map_into(&context, map, &at.child("map"));
-                (FxHashMap::default(), patterns.to_vec(), None, Vec::new())
-            }
             SchemaSpec::List { list } => {
                 let items = self.lower_expr_text(&context, list);
                 (FxHashMap::default(), Vec::new(), Some(items), Vec::new())
@@ -1110,40 +1109,6 @@ impl<'a> Lowering<'a> {
         self.lower_field(context, &draft)
     }
 
-    /// Lowers one map into a single pattern field, for both the
-    /// `{"map": …}` schema shorthand and a field's `map` payload.
-    fn lower_map_into(
-        &mut self,
-        context: &FieldContext<'_>,
-        map: &MapSpec,
-        at: &At,
-    ) -> Box<[FieldId]> {
-        let spec = FieldSpec {
-            key: Some(map.key.clone()),
-            decimal_places: None,
-            min_literal_id: None,
-            at_suffix: None,
-            repeat_as_reference: false,
-            key_loc: None,
-            value: map.value.clone(),
-            body: map.body.clone(),
-            list: None,
-            map: None,
-            card: "0..*".to_owned(),
-            scope: None,
-            def: None,
-
-            control: None,
-            doc: None,
-            severity: None,
-            deprecated: None,
-            deprecation_diagnostic: None,
-            override_field: None,
-            capabilities: Vec::new(),
-        };
-        Box::new([self.lower_pattern(context, &spec, at)])
-    }
-
     // ---- fields ----------------------------------------------------------
 
     fn lower_field(&mut self, context: &FieldContext<'_>, draft: &FieldDraft<'_>) -> FieldId {
@@ -1176,11 +1141,6 @@ impl<'a> Lowering<'a> {
             let items = self.lower_expr_text(context, list);
             let inline = self.inline_schema("$list");
             self.schemas[inline.index()].items = Some(items);
-            FieldValue::Block(inline)
-        } else if let Some(map) = spec.map.as_ref() {
-            let inline = self.inline_schema("$map");
-            let patterns = self.lower_map_into(context, map, &draft.at.child("map"));
-            self.schemas[inline.index()].patterns = patterns;
             FieldValue::Block(inline)
         } else {
             FieldValue::Scalar(self.opaque())
@@ -1228,8 +1188,11 @@ impl<'a> Lowering<'a> {
             control,
             doc,
             severity: spec.severity.unwrap_or(Severity::Error),
-            deprecated: spec.deprecated.unwrap_or(false),
-            deprecation_diagnostic: spec.deprecation_diagnostic.filter(|enabled| !enabled),
+            deprecated: matches!(
+                spec.deprecated,
+                Some(Deprecation::Enabled(true) | Deprecation::Silent)
+            ),
+            deprecation_diagnostic: (spec.deprecated == Some(Deprecation::Silent)).then_some(false),
             capabilities: spec
                 .capabilities
                 .iter()
@@ -1397,7 +1360,7 @@ impl<'a> Lowering<'a> {
         None
     }
 
-    /// A synthetic schema standing in for an inline `map`/`list` payload. Its
+    /// A synthetic schema standing in for an inline `list` payload. Its
     /// name is reserved (`$…`), so it can never be reached by name.
     fn inline_schema(&mut self, name: &str) -> SchemaId {
         let id = SchemaId(u32::try_from(self.schemas.len()).expect("schema overflow"));
@@ -1519,7 +1482,6 @@ impl<'a> Lowering<'a> {
                 ScalarKind::Date => Matcher::Date,
                 ScalarKind::Loc => Matcher::Loc,
                 ScalarKind::Link => Matcher::Link,
-                ScalarKind::Opaque => Matcher::Opaque,
             },
             Primary::Ref(argument) => self.lower_ref_argument(context, argument),
             Primary::Def(argument) => match argument.segments() {
@@ -2007,21 +1969,21 @@ mod tests {
           "card": "0..*"
         },
         "random_events": {
-          "map": {
-            "key": "int",
-            "value": "ref<event.$S> | '0'"
-          },
+          "body": "random_events<$S>",
           "card": "0..1"
         }
       }
     },
+    "random_events<S>": {
+      "patterns": [{"key":"int", "value":"ref<event.$S> | '0'", "card":"0..*"}]
+    },
+    "decision_entries": {
+      "patterns": [{"key":"def<decision>", "body":"decision_body", "card":"0..*"}]
+    },
     "decision_file": {
       "fields": {
         "country_decisions": {
-          "map": {
-            "key": "def<decision>",
-            "body": "decision_body"
-          },
+          "body": "decision_entries",
           "card": "0..1"
         }
       }
@@ -2230,17 +2192,18 @@ mod tests {
             "/schemas/event_file/fields/country_event"
         );
 
-        // A `def` inside a `map` key is a definition too, reached through the
-        // synthetic map schema.
+        // A definition in a pattern key is reached through the child schema.
         let decision = ir.type_by_name("decision").expect("the decision type");
         let decision_file = ir.schema_by_name("decision_file").expect("decision_file");
         let wrapper = ir
             .lookup(decision_file, "country_decisions", Shape::Block)
             .next()
-            .expect("the map wrapper");
-        let map = ir.child(wrapper, decision_file).expect("the map schema");
-        let entry = ir.schema(map).patterns[0];
-        let def = ir.field(entry).def.as_ref().expect("a map def");
+            .expect("the decision wrapper");
+        let entries = ir
+            .child(wrapper, decision_file)
+            .expect("the decision schema");
+        let entry = ir.schema(entries).patterns[0];
+        let def = ir.field(entry).def.as_ref().expect("a pattern def");
         assert_eq!(def.type_id, decision);
         assert_eq!(def.subtype, None);
         assert_eq!(def.name, DefName::Key);

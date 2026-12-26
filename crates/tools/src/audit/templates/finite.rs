@@ -107,9 +107,9 @@ fn product_candidates(case: &Case) -> Result<BTreeSet<String>, String> {
     let file=serde_json::from_value(json!({
         "traits":{"Template":{}},"types":{"owned_template":{"resolution":"replace","impl":{"Template":{"body":"body"}}}},
         "files":{"definitions":{"path":"templates","ext":"txt","root":"definitions"},"calls":{"path":"events","ext":"txt","root":"calls"}},
-        "schemas":{"definitions":{"map":{"key":"def<owned_template>","body":"body"}},
+        "schemas":{"definitions":{"patterns":[{"key":"def<owned_template>","body":"body","card":"0..*"}]},
             "calls":{"patterns":[{"key":"ref<owned_template>","body":"arguments","card":"0..*"}]},
-            "arguments":{"map":{"key":"scalar","value":"scalar"}},"body":{"fields":fields}}
+            "arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},"body":{"fields":fields}}
     })).map_err(|e|e.to_string())?;
     let ir = std::sync::Arc::new(
         rules::lower::lower(

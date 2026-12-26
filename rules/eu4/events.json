@@ -107,7 +107,6 @@
     "on_actions": {
       "ext": "txt",
       "path": "common/on_actions",
-      "resolution": "replace-by-path",
       "root": "on_actions_file"
     }
   },
@@ -570,11 +569,8 @@
           "override": true
         },
         "random_events": {
-          "card": "0..*",
-          "map": {
-            "key": "int",
-            "value": "ref<event.$S> | '0'"
-          }
+          "body": "random_events<$S>",
+          "card": "0..*"
         },
         "this": {
           "body": "effect",
@@ -3032,6 +3028,15 @@
               "this": "country"
             }
           }
+        }
+      ]
+    },
+    "random_events<S>": {
+      "patterns": [
+        {
+          "card": "0..*",
+          "key": "int",
+          "value": "ref<event.$S> | '0'"
         }
       ]
     }
