@@ -98,6 +98,26 @@ fn first_party_document(path: &str, text: &str) -> (AnalysisHost, DocumentId, An
 }
 
 #[test]
+fn shared_keys_rank_as_local_only_in_their_own_schema() {
+    for (block, label, expected) in [
+        ("trigger", "always", 0),
+        ("immediate", "add_prestige", 0),
+        ("option", "add_prestige", 100),
+    ] {
+        let text = format!("country_event = {{ {block} = {{  }} }}");
+        let (_host, id, snapshot) = first_party_document("events/shared-keys.txt", &text);
+        let position = u32::try_from(text.find("  ").unwrap() + 1).unwrap();
+        let result = complete(&snapshot, &id, position);
+        let item = result
+            .items
+            .iter()
+            .find(|item| item.label == label)
+            .unwrap();
+        assert_eq!(item.sort_score, expected, "{block}: {label}");
+    }
+}
+
+#[test]
 fn event_file_root_offers_all_entries_with_correct_shapes() {
     // An empty event file offers the four real entry keys: two repeatable event blocks,
     // the namespace header, and the normal-or-historical-nations switch.

@@ -73,10 +73,9 @@ pub struct FileRule {
     /// Document parser; defaults to `script`.
     #[serde(default)]
     pub parser: Option<SourceParser>,
-    /// Definition-priority policy; defaults to `merge` (D14: the default must
-    /// cover the corpus majority).
-    #[serde(default = "default_file_resolution")]
-    pub resolution: SourceFileResolution,
+    /// Override the game default for this file category.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<SourceFileResolution>,
     /// Root structure: a schema name, or a field spec with `def` describing a
     /// whole-file symbol instance. Parsers without script structure
     /// (`localisation`, `asset`) may omit it.
@@ -98,6 +97,8 @@ pub enum LoadCondition {
     AlreadyLoaded,
     /// The same integer has already appeared in a list with this key.
     RepeatedId,
+    /// An ID already present when a later definition appends its list.
+    MergedList,
 }
 
 /// A resolved target that requires a load-time warning in one file category.
@@ -140,11 +141,6 @@ impl ExtSpec {
     }
 }
 
-/// The `files` resolution default: `merge` (D14).
-fn default_file_resolution() -> SourceFileResolution {
-    SourceFileResolution::Merge
-}
-
 /// The document parser selected by a [`FileRule`].
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -162,12 +158,13 @@ pub enum SourceParser {
 }
 
 /// The definition-priority policy selected by a [`FileRule`].
-#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SourceFileResolution {
-    /// Later paths shadow earlier ones per file path (default).
+    /// Later paths shadow earlier ones per file path.
     ReplaceByPath,
     /// All definitions remain visible.
+    #[default]
     Merge,
 }
 
@@ -183,18 +180,12 @@ pub enum RootSpec {
     Instance(Box<FieldSpec>),
 }
 
-/// A schema: a full block description, or one of the two schema-level
-/// shorthands (`{"map": …}`, `{"list": …}`).
+/// A block description or a list shorthand.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum SchemaSpec {
     /// Full block description.
     Block(BlockSchema),
-    /// Shorthand for a schema with a single map pattern.
-    Map {
-        /// The homogeneous map.
-        map: MapSpec,
-    },
     /// Shorthand for a schema with only `items`.
     List {
         /// The element type expression for bare values.
@@ -221,10 +212,13 @@ pub struct BlockSchema {
     /// Type expression for bare values in this block (list blocks).
     #[serde(default)]
     pub items: Option<String>,
-    /// Alternative combinations of direct-field occurrence bounds. At least
+    /// Alternative combinations of direct-field counts and values. At least
     /// one complete form must match; ordinary field bounds still apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forms: Vec<BlockForm>,
+    /// Optional execution inputs, independent of structural constraints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader: Option<Box<crate::reader::BlockReader>>,
     /// Whether undeclared keys are allowed; defaults to false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open: bool,
@@ -242,6 +236,9 @@ pub struct BlockForm {
     /// Exact fields are excluded from pattern counts by normal dispatch.
     #[serde(default)]
     pub patterns: BTreeMap<String, String>,
+    /// Required literal values of single, direct scalar fields.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<String, String>,
 }
 
 /// One exact key's field spec, or several shape overloads of it.
@@ -254,8 +251,16 @@ pub enum FieldOverloads {
     Many(Vec<FieldSpec>),
 }
 
+/// Which occurrence supplies the effective scalar, in source order.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RepeatPolicy {
+    First,
+    Last,
+}
+
 /// One field specification (an element of `patterns`, a value of `fields`, or
-/// the `root` instance form). Exactly one of `value` / `body` / `list` / `map`
+/// the `root` instance form). Exactly one of `value` / `body` / `list`
 /// must be present (checked by the compiler).
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -275,6 +280,12 @@ pub struct FieldSpec {
     /// Optional matcher for a dynamic suffix following an at sign.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_suffix: Option<String>,
+    /// Literal read only when this exact scalar is definitely absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    /// Select the first or last direct scalar without changing occurrence counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<RepeatPolicy>,
     /// A scalar `def<T>` declares the first occurrence. Later occurrences reference `T`.
     #[serde(default)]
     pub repeat_as_reference: bool,
@@ -287,9 +298,6 @@ pub struct FieldSpec {
     /// Bare-value list block whose element type is this expression.
     #[serde(default)]
     pub list: Option<String>,
-    /// Homogeneous map block.
-    #[serde(default)]
-    pub map: Option<MapSpec>,
     /// Cardinality, e.g. `"1"`, `"0..1"`, `"2..5"`. Mandatory: the corpus has
     /// no majority value, and the field drives missing/repeated-key
     /// diagnostics, so it is never defaulted (D14).
@@ -309,13 +317,10 @@ pub struct FieldSpec {
     /// Diagnostic severity for violations of this field.
     #[serde(default)]
     pub severity: Option<Severity>,
-    /// Whether the field is deprecated.
+    /// True reports deprecated uses at field severity. "silent" marks them without diagnostics.
     #[serde(default)]
-    pub deprecated: Option<bool>,
-    /// Whether using a deprecated field produces a diagnostic. Defaults to true.
-    #[serde(default)]
-    pub deprecation_diagnostic: Option<bool>,
-    /// Explicit opt-in tags used by schema-query capability filters.
+    pub deprecated: Option<Deprecation>,
+    /// Opt-in tags for schema queries and stable switch selectors.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
     /// Explicitly overrides a mixin-declared field of the same key.
@@ -323,18 +328,15 @@ pub struct FieldSpec {
     pub override_field: Option<bool>,
 }
 
-/// A homogeneous map block: same key and value shapes for every entry.
-#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct MapSpec {
-    /// Key type expression (often `def<…>` or `enum<…>`).
-    pub key: String,
-    /// Scalar type expression for the value.
-    #[serde(default)]
-    pub value: Option<String>,
-    /// Block: schema name (or `"self"`), optionally instantiated.
-    #[serde(default)]
-    pub body: Option<String>,
+/// A boolean flag or the explicit silent mode.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Deprecation {
+    /// Mark the field in editor features without reporting a diagnostic.
+    Silent,
+    /// True enables deprecation diagnostics, false is equivalent to omission.
+    #[serde(untagged)]
+    Enabled(bool),
 }
 
 /// A mixin: a pure structural field bundle.
@@ -405,6 +407,10 @@ pub struct ControlSpec {
     #[serde(default)]
     pub selector_schema: Option<String>,
 }
+
+/// Capability for a scalar predicate with a stable result for identical
+/// keys within a single switch. It does not turn a predicate into a keyword.
+pub const STABLE_SELECTOR: &str = "stable_selector";
 
 /// The closed set of control-flow primitives.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
@@ -733,19 +739,16 @@ mod tests {
           "card": "0..*"
         },
         "random_events": {
-          "map": {
-            "key": "int",
-            "value": "ref<event.$S> | '0'"
-          },
+          "body": "random_events<$S>",
           "card": "0..*"
         }
       }
     },
     "scripted_effects_file": {
-      "map": {
-        "key": "def<scripted_effect>",
-        "body": "effect"
-      }
+      "patterns": [{"key": "def<scripted_effect>", "body": "effect", "card": "0..*"}]
+    },
+    "random_events<S>": {
+      "patterns": [{"key":"int", "value":"ref<event.$S> | '0'", "card":"0..*"}]
     },
     "bare_list": {
       "list": "scalar"
@@ -865,7 +868,7 @@ mod tests {
         ));
         assert!(matches!(
             file.schemas["scripted_effects_file"],
-            SchemaSpec::Map { .. }
+            SchemaSpec::Block(_)
         ));
         assert!(matches!(file.schemas["bare_list"], SchemaSpec::List { .. }));
         let SchemaSpec::Block(actions) = &file.schemas["on_action_body<S>"] else {
@@ -879,11 +882,12 @@ mod tests {
                 decimal_places: None,
                 min_literal_id: None,
                 at_suffix: None,
+                default: None,
+                repeat: None,
                 repeat_as_reference: false,
                 value: None,
                 body: None,
                 list: Some("ref<event.$S>".to_owned()),
-                map: None,
                 card: "0..*".to_owned(),
                 scope: None,
                 def: None,
@@ -892,7 +896,6 @@ mod tests {
                 doc: None,
                 severity: None,
                 deprecated: None,
-                deprecation_diagnostic: None,
                 override_field: None,
                 capabilities: Vec::new(),
             }))
@@ -1014,10 +1017,15 @@ mod tests {
         .expect("deserializes");
         assert!(matches!(overloads, FieldOverloads::Many(ref items) if items.len() == 2));
 
-        let schema: SchemaSpec =
-            serde_json::from_str(r#"{ "map": { "key": "int", "body": "self" } }"#)
-                .expect("deserializes");
-        assert!(matches!(schema, SchemaSpec::Map { .. }));
+        assert!(
+            serde_json::from_str::<SchemaSpec>(r#"{"map":{"key":"int","body":"self"}}"#).is_err()
+        );
+        for removed in [
+            r#"{"map":{"key":"int","value":"bool"},"card":"1"}"#,
+            r#"{"deprecation_diagnostic":false,"card":"1"}"#,
+        ] {
+            assert!(serde_json::from_str::<FieldSpec>(removed).is_err());
+        }
     }
 
     #[test]
@@ -1073,8 +1081,7 @@ mod tests {
         );
     }
 
-    /// D14: `files` resolution defaults to `merge`, and an extension list is
-    /// spelled as an array.
+    /// Omitted resolution stays unset until the game profile is available.
     #[test]
     fn file_defaults_and_extension_lists() {
         let file: RuleFile = serde_json::from_str(
@@ -1088,7 +1095,7 @@ mod tests {
         )
         .expect("deserializes");
         let rule = &file.files["default"];
-        assert_eq!(rule.resolution, SourceFileResolution::Merge);
+        assert_eq!(rule.resolution, None);
         assert_eq!(rule.exclude, vec!["a/vendor".to_owned()]);
         let Some(ExtSpec::Many(exts)) = &rule.ext else {
             panic!("the extension list survives: {:?}", rule.ext);

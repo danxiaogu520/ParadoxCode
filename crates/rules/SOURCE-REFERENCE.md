@@ -45,6 +45,173 @@ alternatives without weakening the requirements of every branch.
 | --- | --- | --- | --- | --- |
 | `fields` | no | `{}` | `{"additionalProperties":{"type":"string"},"type":"object"}` | Exact field names and their occurrence bounds in this form. |
 | `patterns` | no | `{}` | `{"additionalProperties":{"type":"string"},"type":"object"}` | Written pattern indices and their total occurrence bounds in this form. Exact fields are excluded from pattern counts by normal dispatch. |
+| `values` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Required literal values of single, direct scalar fields. |
+
+## BlockReader
+
+Execution inputs for one block. Exact roles are field names, pattern
+roles are zero-based indices. Both become field IDs in compiled rules.
+
+```json
+{
+  "description": "Execution inputs for one block. Exact roles are field names, pattern\nroles are zero-based indices. Both become field IDs in compiled rules.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Choose a numeric threshold or the comparison object's own value.",
+      "properties": {
+        "alternative": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "threshold",
+          "type": "string"
+        },
+        "less_than": {
+          "type": "string"
+        },
+        "use_alternative": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value",
+        "use_alternative",
+        "alternative",
+        "less_than"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Ordered destination/source names compete with a numeric operand.",
+      "properties": {
+        "kind": {
+          "const": "operand",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shorthand": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "value",
+        "shorthand",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "An iterator's entry point determines what an omitted mode does.",
+      "properties": {
+        "amount": {
+          "type": "string"
+        },
+        "distinct": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "fallback": {
+          "$ref": "#/$defs/Selection"
+        },
+        "kind": {
+          "const": "sample",
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "repeating": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "entry",
+        "amount",
+        "mode",
+        "distinct",
+        "repeating",
+        "fallback"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Aliased destination and a computed input with optional scope arguments.",
+      "properties": {
+        "binary": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "const": "export",
+          "type": "string"
+        },
+        "primary": {
+          "type": "string"
+        },
+        "retained_prefix": {
+          "type": "string"
+        },
+        "secondary": {
+          "type": "string"
+        },
+        "target": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unary": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "value",
+        "primary",
+        "secondary",
+        "retained_prefix",
+        "unary",
+        "binary"
+      ],
+      "type": "object"
+    }
+  ]
+}
+```
 
 ## BlockSchema
 
@@ -54,11 +221,12 @@ The full description of one block.
 | --- | --- | --- | --- | --- |
 | `field_key_loc` | no | — | `{"type":["string","null"]}` | Optional localisation template for its own exact keys. `$` preserves the spelling and `${upper}` uppercases it. |
 | `fields` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/FieldOverloads"},"type":"object"}` | Exact keys, hash lookup. |
-| `forms` | no | — | `{"items":{"$ref":"#/$defs/BlockForm"},"type":"array"}` | Alternative combinations of direct-field occurrence bounds. At least one complete form must match; ordinary field bounds still apply. |
+| `forms` | no | — | `{"items":{"$ref":"#/$defs/BlockForm"},"type":"array"}` | Alternative combinations of direct-field counts and values. At least one complete form must match; ordinary field bounds still apply. |
 | `include` | no | `[]` | `{"items":{"type":"string"},"type":"array"}` | Mixin names, expanded at compile time. |
 | `items` | no | `null` | `{"type":["string","null"]}` | Type expression for bare values in this block (list blocks). |
 | `open` | no | — | `{"type":"boolean"}` | Whether undeclared keys are allowed; defaults to false. |
 | `patterns` | no | `[]` | `{"items":{"$ref":"#/$defs/FieldSpec"},"type":"array"}` | Non-exact keys, tried in written order. |
+| `reader` | no | — | `{"anyOf":[{"$ref":"#/$defs/BlockReader"},{"type":"null"}]}` | Optional execution inputs, independent of structural constraints. |
 
 ## CompatSpec
 
@@ -155,6 +323,27 @@ Defines a symbol instance at the field's position.
 | `strip_suffix` | no | `null` | `{"type":["string","null"]}` | Suffix removed from the derived instance name. |
 | `type` | yes | — | `{"type":"string"}` | Type name, optionally with the subtype granted at this position (`"event.country"`). |
 
+## Deprecation
+
+A boolean flag or the explicit silent mode.
+
+```json
+{
+  "anyOf": [
+    {
+      "const": "silent",
+      "description": "Mark the field in editor features without reporting a diagnostic.",
+      "type": "string"
+    },
+    {
+      "description": "True enables deprecation diagnostics, false is equivalent to omission.",
+      "type": "boolean"
+    }
+  ],
+  "description": "A boolean flag or the explicit silent mode."
+}
+```
+
 ## EnumSpec
 
 Literal enum members, optionally paired with named localisation templates for display.
@@ -229,27 +418,27 @@ One exact key's field spec, or several shape overloads of it.
 ## FieldSpec
 
 One field specification (an element of `patterns`, a value of `fields`, or
-the `root` instance form). Exactly one of `value` / `body` / `list` / `map`
+the `root` instance form). Exactly one of `value` / `body` / `list`
 must be present (checked by the compiler).
 
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
 | `at_suffix` | no | — | `{"type":["string","null"]}` | Optional matcher for a dynamic suffix following an at sign. |
 | `body` | no | `null` | `{"type":["string","null"]}` | Block: schema name (or `"self"`), optionally instantiated. |
-| `capabilities` | no | — | `{"items":{"type":"string"},"type":"array"}` | Explicit opt-in tags used by schema-query capability filters. |
+| `capabilities` | no | — | `{"items":{"type":"string"},"type":"array"}` | Opt-in tags for schema queries and stable switch selectors. |
 | `card` | yes | — | `{"type":"string"}` | Cardinality, e.g. `"1"`, `"0..1"`, `"2..5"`. Mandatory: the corpus has no majority value, and the field drives missing/repeated-key diagnostics, so it is never defaulted (D14). |
 | `control` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ControlSpec"},{"type":"null"}]}` | Control-flow primitive (field attribute, never a global key name). |
 | `decimal_places` | no | — | `{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]}` | Maximum significant fractional digits consumed by a decimal reader. |
 | `def` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/DefSpec"},{"type":"null"}]}` | Defines a symbol instance at this position. |
-| `deprecated` | no | `null` | `{"type":["boolean","null"]}` | Whether the field is deprecated. |
-| `deprecation_diagnostic` | no | `null` | `{"type":["boolean","null"]}` | Whether using a deprecated field produces a diagnostic. Defaults to true. |
+| `default` | no | — | `{"type":["string","null"]}` | Literal read only when this exact scalar is definitely absent. |
+| `deprecated` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/Deprecation"},{"type":"null"}]}` | True reports deprecated uses at field severity. "silent" marks them without diagnostics. |
 | `doc` | no | `null` | `{"type":["string","null"]}` | Documentation text. |
 | `key` | no | `null` | `{"type":["string","null"]}` | Key type expression; only meaningful inside `patterns`. |
 | `key_loc` | no | — | `{"type":["string","null"]}` | Literal localisation key for this field, overriding the shared template. |
 | `list` | no | `null` | `{"type":["string","null"]}` | Bare-value list block whose element type is this expression. |
-| `map` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/MapSpec"},{"type":"null"}]}` | Homogeneous map block. |
 | `min_literal_id` | no | — | `{"format":"uint32","minimum":0,"type":["integer","null"]}` | Smallest ID handled as a literal by a scope-or-ID reader. |
 | `override` | no | `null` | `{"type":["boolean","null"]}` | Explicitly overrides a mixin-declared field of the same key. |
+| `repeat` | no | — | `{"anyOf":[{"$ref":"#/$defs/RepeatPolicy"},{"type":"null"}]}` | Select the first or last direct scalar without changing occurrence counts. |
 | `repeat_as_reference` | no | `false` | `{"type":"boolean"}` | A scalar `def<T>` declares the first occurrence. Later occurrences reference `T`. |
 | `scope` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ScopeEffect"},{"type":"null"}]}` | Scope effect: `in` / `push` / `set`. |
 | `severity` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/Severity"},{"type":"null"}]}` | Diagnostic severity for violations of this field. |
@@ -268,7 +457,7 @@ structure is described.
 | `load_warnings` | no | — | `{"items":{"$ref":"#/$defs/LoadWarningSpec"},"type":"array"}` | Scalar references that can be unsafe while this particular database loads. |
 | `parser` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/SourceParser"},{"type":"null"}]}` | Document parser; defaults to `script`. |
 | `path` | yes | — | `{"type":"string"}` | Logical directory prefix (the legacy `game/` prefix is not spelled). |
-| `resolution` | no | `"merge"` | `{"$ref":"#/$defs/SourceFileResolution"}` | Definition-priority policy; defaults to `merge` (D14: the default must cover the corpus majority). |
+| `resolution` | no | — | `{"anyOf":[{"$ref":"#/$defs/SourceFileResolution"},{"type":"null"}]}` | Override the game default for this file category. |
 | `root` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/RootSpec"},{"type":"null"}]}` | Root structure: a schema name, or a field spec with `def` describing a whole-file symbol instance. Parsers without script structure (`localisation`, `asset`) may omit it. |
 | `strict` | no | `null` | `{"type":["boolean","null"]}` | When true, `path` does not recurse into subdirectories. |
 
@@ -342,6 +531,11 @@ When the loader rejects a value or risks keeping an invalid reference.
       "const": "repeated_id",
       "description": "The same integer has already appeared in a list with this key.",
       "type": "string"
+    },
+    {
+      "const": "merged_list",
+      "description": "An ID already present when a later definition appends its list.",
+      "type": "string"
     }
   ]
 }
@@ -368,16 +562,6 @@ Localised enum members keep normal enum validation and completion.
 | `case_sensitive` | no | `false` | `{"type":"boolean"}` | Require exact member spelling in values. |
 | `localisation` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Display labels mapped to localisation-key templates. |
 | `members` | yes | — | `{"items":{"type":"string"},"type":"array"}` | The accepted member spellings. |
-
-## MapSpec
-
-A homogeneous map block: same key and value shapes for every entry.
-
-| Field | Required | Source default | Shape | Meaning |
-| --- | --- | --- | --- | --- |
-| `body` | no | `null` | `{"type":["string","null"]}` | Block: schema name (or `"self"`), optionally instantiated. |
-| `key` | yes | — | `{"type":"string"}` | Key type expression (often `def<…>` or `enum<…>`). |
-| `value` | no | `null` | `{"type":["string","null"]}` | Scalar type expression for the value. |
 
 ## MixinSpec
 
@@ -430,6 +614,21 @@ One scope register.
 | `chain_separator` | no | — | `{"type":["string","null"]}` | Exact separator between repeated names. An empty string joins names directly. |
 | `role` | yes | — | `{"$ref":"#/$defs/RegisterRole"}` | Runtime register selected by this declared spelling. |
 
+## RepeatPolicy
+
+Which occurrence supplies the effective scalar, in source order.
+
+```json
+{
+  "description": "Which occurrence supplies the effective scalar, in source order.",
+  "enum": [
+    "first",
+    "last"
+  ],
+  "type": "string"
+}
+```
+
 ## RootSpec
 
 A [`FileRule`]'s root structure: either a schema name, or one field spec
@@ -453,8 +652,7 @@ carrying `def` for the whole-file-instance case.
 
 ## SchemaSpec
 
-A schema: a full block description, or one of the two schema-level
-shorthands (`{"map": …}`, `{"list": …}`).
+A block description or a list shorthand.
 
 ```json
 {
@@ -464,19 +662,7 @@ shorthands (`{"map": …}`, `{"list": …}`).
       "description": "Full block description."
     },
     {
-      "description": "Shorthand for a schema with a single map pattern.",
-      "properties": {
-        "map": {
-          "$ref": "#/$defs/MapSpec",
-          "description": "The homogeneous map."
-        }
-      },
-      "required": [
-        "map"
-      ],
-      "type": "object"
-    },
-    {
+      "additionalProperties": false,
       "description": "Shorthand for a schema with only `items`.",
       "properties": {
         "list": {
@@ -490,7 +676,7 @@ shorthands (`{"map": …}`, `{"list": …}`).
       "type": "object"
     }
   ],
-  "description": "A schema: a full block description, or one of the two schema-level\nshorthands (`{\"map\": …}`, `{\"list\": …}`)."
+  "description": "A block description or a list shorthand."
 }
 ```
 
@@ -515,6 +701,28 @@ The scope model.
 | `registers` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/RegisterSpec"},"type":"object"}` | Scope registers (`root`, `this`, `prev`, `from`, …). |
 | `single_link_keys` | no | `false` | `{"type":"boolean"}` | In key position, require one link or one unchained register. |
 | `types` | no | `[]` | `{"items":{"type":"string"},"type":"array"}` | Scope type names. `any` is reserved and not listed here. |
+
+## Selection
+
+What a selection block does when the mode is omitted.
+
+```json
+{
+  "description": "What a selection block does when the mode is omitted.",
+  "oneOf": [
+    {
+      "const": "all",
+      "description": "Visit every eligible object.",
+      "type": "string"
+    },
+    {
+      "const": "one",
+      "description": "Draw one eligible object.",
+      "type": "string"
+    }
+  ]
+}
+```
 
 ## Severity
 
@@ -553,7 +761,7 @@ The definition-priority policy selected by a [`FileRule`].
   "oneOf": [
     {
       "const": "replace-by-path",
-      "description": "Later paths shadow earlier ones per file path (default).",
+      "description": "Later paths shadow earlier ones per file path.",
       "type": "string"
     },
     {

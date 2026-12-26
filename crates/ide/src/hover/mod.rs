@@ -8,7 +8,8 @@ mod rules;
 mod symbol;
 mod template;
 
-use self::render::{HoverModel, code_span};
+use self::render::HoverModel;
+pub(crate) use self::render::code_span;
 use crate::resolution::{local_parameter_target, semantic_data, symbol_candidates_for_hover};
 use crate::support::{contains, input_for_document, word_range};
 use crate::types::{CancellationToken, Cancelled, Hover, uncancelled};

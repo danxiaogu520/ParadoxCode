@@ -3391,6 +3391,90 @@ fn ir_scope_values_use_the_enclosing_register_state() {
 }
 
 #[test]
+fn repeated_variable_names_restart_per_block_and_keep_excess_references() {
+    let mut host = host();
+    let source = "test = {
+        set_variable = { which = origin value = 2 }
+        set_variable = { which = target WHICH = origin which = extra }
+        change_variable = { which = second which = origin }
+        random_variable = { which = third which = origin }
+        hidden_effect = { set_variable = { which = nested which = origin } }
+    }";
+    let id = open(&mut host, "common/scripted_effects/ordinal.txt", source);
+    let snapshot = host.snapshot();
+    let hir = snapshot.document(&id).unwrap().hir().unwrap();
+    let defs = hir
+        .definitions()
+        .iter()
+        .filter(|d| d.kind.as_ref() == "variable")
+        .map(|d| d.name.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(defs, ["origin", "target", "second", "third", "nested"]);
+    let mut refs = hir
+        .references()
+        .iter()
+        .filter(|r| r.kind.as_ref() == "variable")
+        .collect::<Vec<_>>();
+    refs.sort_by_key(|r| r.range.start());
+    let names = refs
+        .iter()
+        .map(|r| {
+            assert_eq!(
+                &source[r.range.start() as usize..r.range.end() as usize],
+                r.name
+            );
+            r.name.as_str()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["origin", "extra", "origin", "origin", "origin"]);
+    let first = source.find("origin").unwrap() as u32;
+    let last = source.rfind("origin").unwrap() as u32;
+    let targets = definition(&snapshot, &id, last + 1);
+    assert_eq!(targets.len(), 1, "{targets:?}");
+    assert_eq!(targets[0].range.start(), first);
+    let uses = crate::references(&snapshot, &id, first + 1, false);
+    assert_eq!(uses.len(), 4, "{uses:?}");
+    assert!(
+        diagnostics(&snapshot, &id)
+            .iter()
+            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("at most 2"))
+    );
+}
+
+#[test]
+fn export_target_aliases_share_one_total_in_each_physical_block() {
+    let mut host = host();
+    for (index, (args, valid)) in [
+        ("which = target", true),
+        ("variable_name = target", true),
+        ("", false),
+        ("which = a variable_name = b", false),
+        ("variable_name = b which = a", false),
+        ("which = a WHICH = b", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = open(
+            &mut host,
+            &format!("common/scripted_effects/export-{index}.txt"),
+            &format!(
+                "test = {{ export_to_variable = {{ {args} value = 12 }} export_to_variable = {{ which = other value = 1 }} }}"
+            ),
+        );
+        let issues = diagnostics(&host.snapshot(), &id);
+        assert_eq!(
+            issues
+                .iter()
+                .filter(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("forms"))
+                .count(),
+            usize::from(!valid),
+            "{args}: {issues:#?}"
+        );
+    }
+}
+
+#[test]
 fn ir_block_forms_preserve_alternative_variable_operands() {
     let mut host = host();
     for (name, source) in [
@@ -3449,11 +3533,97 @@ fn ir_block_forms_preserve_alternative_variable_operands() {
 }
 
 #[test]
-fn ir_block_forms_preserve_estate_loyalty_alternatives() {
+fn ir_block_forms_pair_iterator_options() {
     let mut host = host();
-    for (index, source) in ["loyalty = 30", "higher_than_influence = yes"]
+    for name in ["area", "region", "random_owned_province"] {
+        for (index, (args, invalid)) in [
+            ("", false),
+            ("type = random", true),
+            ("amount = 2", true),
+            ("type = random_repeating amount = 2", false),
+        ]
         .into_iter()
         .enumerate()
+        {
+            let id = open(
+                &mut host,
+                &format!("common/scripted_effects/pair-{name}-{index}.txt"),
+                &format!("test = {{ {name} = {{ {args} }} }}"),
+            );
+            let issues = diagnostics(&host.snapshot(), &id);
+            assert_eq!(
+                issues
+                    .iter()
+                    .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("forms")),
+                invalid,
+                "{name} {args}: {issues:#?}"
+            );
+            assert!(
+                !issues.iter().any(|d| matches!(
+                    d.code,
+                    DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
+                )),
+                "{name} {args}: {issues:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn omitted_defaults_in_hover_do_not_satisfy_forms_or_define_symbols() {
+    let mut host = host();
+    let source = "test = { estate_loyalty = { estate = all } }";
+    let id = open(&mut host, "common/scripted_triggers/implicit.txt", source);
+    let snapshot = host.snapshot();
+    let position = source.find("estate_loyalty").unwrap() as u32 + 1;
+    let contents = hover(&snapshot, &id, position).unwrap().contents;
+    assert!(
+        contents.contains("loyalty = 0") && contents.contains("less_than = no"),
+        "{contents}"
+    );
+    assert!(
+        diagnostics(&snapshot, &id)
+            .iter()
+            .any(|d| d.message.contains("forms"))
+    );
+    let source = "test = { set_variable = { which = counter } }";
+    let id = open(&mut host, "common/scripted_effects/implicit.txt", source);
+    let snapshot = host.snapshot();
+    let contents = hover(
+        &snapshot,
+        &id,
+        source.find("set_variable").unwrap() as u32 + 1,
+    )
+    .unwrap()
+    .contents;
+    assert!(contents.contains("value = 0"), "{contents}");
+    let hir = snapshot.document(&id).unwrap().hir().unwrap();
+    assert_eq!(
+        hir.definitions()
+            .iter()
+            .filter(|d| d.kind.as_ref() == "variable")
+            .count(),
+        1
+    );
+    assert!(
+        !hir.references()
+            .iter()
+            .any(|r| r.kind.as_ref() == "variable")
+    );
+}
+
+#[test]
+fn ir_block_forms_preserve_estate_loyalty_alternatives() {
+    let mut host = host();
+    for (index, source) in [
+        "loyalty = 30",
+        "higher_than_influence = yes",
+        "higher_than_influence = no",
+        "loyalty = 30 higher_than_influence = NO less_than = yes",
+        "higher_than_influence = no loyalty = 30",
+    ]
+    .into_iter()
+    .enumerate()
     {
         let id = open(
             &mut host,
@@ -3463,13 +3633,60 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
         assert!(
             !diagnostics(&host.snapshot(), &id)
                 .iter()
-                .any(|diagnostic| diagnostic.code == DiagnosticCode::Cardinality),
+                .any(|diagnostic| matches!(
+                    diagnostic.code,
+                    DiagnosticCode::Cardinality
+                        | DiagnosticCode::InvalidValue
+                        | DiagnosticCode::UnknownKey
+                )),
             "valid form rejected: {source}"
         );
     }
-    for (index, source) in ["", "loyalty = 30 higher_than_influence = yes"]
-        .into_iter()
-        .enumerate()
+    for (index, selector) in [
+        "maybe",
+        "$MODE$",
+        "yes higher_than_influence = no",
+        "yes higher_than_influence = maybe",
+        "yes higher_than_influence = $MODE$",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = open(
+            &mut host,
+            &format!("common/scripted_triggers/estate-unknown-{index}.txt"),
+            &format!(
+                "test = {{ estate_loyalty = {{ estate = all loyalty = 30 higher_than_influence = {selector} }} }}"
+            ),
+        );
+        let issues = diagnostics(&host.snapshot(), &id);
+        assert!(
+            !issues.iter().any(|d| d.message.contains("forms")),
+            "{selector}: {issues:#?}"
+        );
+        if index == 0 {
+            assert!(
+                issues
+                    .iter()
+                    .any(|d| d.code == DiagnosticCode::InvalidValue),
+                "{issues:#?}"
+            );
+        }
+        if index >= 2 {
+            assert!(
+                issues.iter().any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("at most")) ,
+                "{issues:#?}"
+            );
+        }
+    }
+    for (index, source) in [
+        "",
+        "loyalty = 30 higher_than_influence = yes",
+        "higher_than_influence = yes loyalty = 30",
+        "higher_than_influence = no loyalty = 30 higher_than_influence = yes",
+    ]
+    .into_iter()
+    .enumerate()
     {
         let id = open(
             &mut host,
@@ -3564,8 +3781,8 @@ fn overload_host() -> AnalysisHost {
         "traits":{"Template":{}},"types":{"fixture_template":{"impl":{"Template":{"body":"effect"}},"resolution":"replace"},"flag_a":{},"flag_b":{}},
         "schemas":{
             "fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},
-            "definitions":{"map":{"key":"def<fixture_template>","body":"effect"}},
-            "arguments":{"map":{"key":"scalar","value":"scalar"}},
+            "definitions":{"patterns":[{"key":"def<fixture_template>","body":"effect","card":"0..*"}]},
+            "arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},
             "effect":{"fields":{"pick":[
                 {"body":"country_variant","card":"0..*","scope":{"in":["country"],"push":"country"}},
                 {"body":"province_variant","card":"0..*","scope":{"in":["country"],"push":"province"}}
@@ -3758,7 +3975,7 @@ fn script_items_host() -> AnalysisHost {
     super::support::fixture_host(serde_json::json!({
         "traits":{"Template":{}},"types":{"fixture_template":{"impl":{"Template":{"body":"effect"}},"resolution":"replace"}},
         "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},
-            "definitions":{"map":{"key":"def<fixture_template>","body":"effect"}},"arguments":{"map":{"key":"scalar","value":"scalar"}},
+            "definitions":{"patterns":[{"key":"def<fixture_template>","body":"effect","card":"0..*"}]},"arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},
             "effect":{"fields":{"numbers":{"list":"float","card":"0..*"}},"patterns":[{"key":"ref<fixture_template>","body":"arguments","card":"0..*"}]}}
     }))
 }
@@ -3829,8 +4046,8 @@ fn complete_operand_and_parent_siblings_share_completion_and_hover_context() {
 fn completion_edit_round_trips_nested_carriers_and_literal_quote_values() {
     let mut host = super::support::fixture_host(serde_json::json!({
         "traits":{"Template":{}},"types":{"fixture_template":{"impl":{"Template":{"body":"trigger"}},"resolution":"replace"}},
-        "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},"definitions":{"map":{"key":"def<fixture_template>","body":"trigger"}},
-            "arguments":{"map":{"key":"scalar","value":"scalar"}},"trigger":{"fields":{"message":{"value":"'a\"b'","card":"0..*"}},"patterns":[{"key":"ref<fixture_template>","body":"arguments","card":"0..*"}]}}
+        "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},"definitions":{"patterns":[{"key":"def<fixture_template>","body":"trigger","card":"0..*"}]},
+            "arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},"trigger":{"fields":{"message":{"value":"'a\"b'","card":"0..*"}},"patterns":[{"key":"ref<fixture_template>","body":"arguments","card":"0..*"}]}}
     }));
     open(
         &mut host,

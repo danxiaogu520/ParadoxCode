@@ -3,13 +3,11 @@
     "music_assets": {
       "ext": "asset",
       "path": "music",
-      "resolution": "replace-by-path",
       "root": "music_assets_file"
     },
     "music_songs": {
       "ext": "txt",
       "path": "music",
-      "resolution": "replace-by-path",
       "root": "music_songs_file"
     }
   },

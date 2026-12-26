@@ -413,6 +413,8 @@ pub struct AssetPathRewrite {
 pub struct GameProfile {
     /// Stable identity shared with the selected rules artifact.
     pub game_id: String,
+    /// Policy for file categories that omit their own resolution.
+    pub default_file_resolution: crate::source::SourceFileResolution,
     /// Installation recognition data, independent of script-language semantics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<ProfileInstallSpec>,
@@ -753,6 +755,7 @@ impl GameProfile {
     pub fn empty(game_id: impl Into<String>) -> Self {
         Self {
             game_id: game_id.into(),
+            default_file_resolution: Default::default(),
             install: None,
             mod_descriptor: None,
             asset_path_rewrites: BTreeMap::new(),

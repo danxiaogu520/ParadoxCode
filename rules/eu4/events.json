@@ -106,8 +106,15 @@
   "files": {
     "on_actions": {
       "ext": "txt",
+      "load_warnings": [
+        {
+          "condition": "merged_list",
+          "key": "events",
+          "message": "This event is already registered for this on action. The loader skips this occurrence when merging the later definition.",
+          "target": "ref<event>"
+        }
+      ],
       "path": "common/on_actions",
-      "resolution": "replace-by-path",
       "root": "on_actions_file"
     }
   },
@@ -558,6 +565,7 @@
         },
         "events": {
           "card": "0..*",
+          "doc": "The first definition keeps repeated event IDs, including across lists. Later definitions append only IDs absent from the accumulated list. Events are submitted before the embedded effects run.",
           "list": "ref<event.$S>"
         },
         "hidden_effect": {
@@ -570,11 +578,9 @@
           "override": true
         },
         "random_events": {
+          "body": "random_events<$S>",
           "card": "0..*",
-          "map": {
-            "key": "int",
-            "value": "ref<event.$S> | '0'"
-          }
+          "doc": "Every weighted entry is appended, including repeated weights and event IDs. A zero ID is a no-event entry."
         },
         "this": {
           "body": "effect",
@@ -3032,6 +3038,15 @@
               "this": "country"
             }
           }
+        }
+      ]
+    },
+    "random_events<S>": {
+      "patterns": [
+        {
+          "card": "0..*",
+          "key": "int",
+          "value": "ref<event.$S> | '0'"
         }
       ]
     }

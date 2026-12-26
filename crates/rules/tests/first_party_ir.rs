@@ -581,3 +581,87 @@ fn modifier_labels_follow_the_registered_keys_including_nonstandard_spellings() 
         }
     }
 }
+
+#[test]
+fn core_fields_share_their_mixin_origins_and_overload_order() {
+    let ir = ir();
+    for name in ["trigger", "effect", "modifier", "modifier_rule"] {
+        let core = ir.schema(schema(ir, name));
+        let prefix = format!("/mixins/keys__{name}/fields/");
+        assert!(!core.exact.is_empty());
+        for (key, fields) in &core.exact {
+            for (index, &field) in fields.iter().enumerate() {
+                let origin = ir.provenance_of(field).expect("core field origin");
+                let pointer = ir.strings().resolve(origin.pointer);
+                let path = pointer.strip_prefix(&prefix).unwrap_or_else(|| {
+                    panic!("{name} field should come from its shared mixin: {pointer}")
+                });
+                let (spelling, overload) = path.split_once('/').unwrap_or((path, ""));
+                let spelling = spelling.replace("~1", "/").replace("~0", "~");
+                assert_eq!(ir.strings().lookup_folded(&spelling), Some(*key));
+                if fields.len() == 1 {
+                    assert_eq!(overload, "", "{pointer}");
+                } else {
+                    assert_eq!(overload, index.to_string(), "{pointer}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn random_event_tables_keep_weights_scope_and_no_event_literal() {
+    use rules::ir::{Matcher, RefTarget};
+    let ir = ir();
+    let mut scopes = Vec::new();
+    for action in ir.schema_instances("on_action_body") {
+        let scope = ir.schema(action).arguments[0];
+        scopes.push(ir.strings().resolve(scope));
+        let field = exact(ir, action, "random_events", Shape::Block);
+        let table = ir.schema(ir.child(field, action).unwrap());
+        assert_eq!(table.arguments.as_ref(), &[scope]);
+        let [entry] = table.patterns.as_ref() else {
+            panic!("expected one weight pattern")
+        };
+        for id in [field, *entry] {
+            let card = ir.field(id).card;
+            assert_eq!((card.min, card.max), (0, None));
+        }
+        let entry = ir.field(*entry);
+        assert!(matches!(
+            ir.matcher(entry.key),
+            Matcher::Int {
+                min: None,
+                max: None
+            }
+        ));
+        let FieldValue::Scalar(value) = entry.value else {
+            panic!("expected event reference")
+        };
+        let Matcher::Union(parts) = ir.matcher(value) else {
+            panic!("expected event or zero")
+        };
+        assert_eq!(parts.len(), 2);
+        assert!(
+            matches!(ir.matcher(parts[0]), Matcher::Ref(RefTarget::Type{type_id,subtype:Some(actual),strip_prefix:None})
+            if Some(*type_id)==ir.type_by_name("event") && *actual==scope)
+        );
+        assert!(ir.scalar_matches(value, "0", &NoSymbolFacts));
+    }
+    scopes.sort_unstable();
+    assert_eq!(scopes, ["country", "province", "unit"]);
+}
+
+#[test]
+fn eu4_file_categories_replace_by_relative_path() {
+    let ir = ir();
+    assert!(!ir.files.is_empty());
+    for file in &ir.files {
+        assert_eq!(
+            file.resolution,
+            rules::ir::FileResolution::ReplaceByPath,
+            "{}",
+            ir.strings().resolve(file.name)
+        );
+    }
+}

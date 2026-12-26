@@ -79,9 +79,9 @@ filter    = "scope_accepts" "=" name | "shape" "=" ("scalar" | "block")
           | "capability" "=" name | "key" "=" selector ;
 kind      = "int" | "float" | "bool" ;
 selector  = name | literal | "sibling" "<" name ">" ;
-prim      = "scalar" | "int" | "float" | "decimal" | "bool" | "date" | "loc" | "link" | "opaque" ;
+prim      = "scalar" | "int" | "float" | "decimal" | "bool" | "date" | "loc" | "link" ;
 range     = "[" [ number ] ".." [ number ] "]" ;
-ctor      = "ref" | "def" | "enum" | "scope" | "quoted" ;
+ctor      = "ref" | "def" | "enum" | "scope" ;
 arg       = name [ "." name ]            (* ref<event.country>：类型.subtype *)
           | name "strip_prefix" name     (* ref<estate strip_prefix estate_>：去掉词缀 *)
           | param ;
@@ -143,7 +143,6 @@ lexical rules are normative:
 | `scope<country.target_names>` | A single register or link listed in enum `target_names` that resolves to the requested scope. Use this for readers that accept only a subset of scope expressions. |
 | `alias<country>` | Named type expression (§2.4) |
 | `link` | Key position only: any scope link / register / prefix link (§8) |
-| `opaque` | Unchecked text |
 | `a\|b` | Union, tried in written order |
 
 Semantic conventions:
@@ -216,7 +215,7 @@ validation and completion still require the full query constraint.
 The name MUST identify a declared exact sibling in that schema, including fields
 from included mixins. It is valid in direct field key/value expressions and
 schema items, and invalid where no such container is declared (for example a
-scope-link expression or an anonymous map/list child's outer fields). Missing,
+scope-link expression or an anonymous list child's outer fields). Missing,
 duplicate and non-scalar selectors remain distinct invalid states. Unexpanded
 Template arguments or incomplete workspace evidence remain deferred, not valid.
 No ambient `$name`, `$key` or parent-container lookup is introduced.
@@ -280,7 +279,11 @@ A schema combines exact `fields`, ordered `patterns`, `items` for list blocks,
 
 For a scalar `def<T>` field, `repeat_as_reference: true` treats the first
 occurrence as a definition and each following sibling with the same key as
-a reference to `T`. The order restarts in each block.
+a reference to `T`. The order restarts in each physical block and ignores
+nested keys. Excess occurrences retain their symbol roles even when they
+violate `card` or `forms`. An `operand` block reader can extend this order to
+a shorthand key and recognize scope tokens before assigning name roles
+(see section 3.4).
 
 A field can set `at_suffix` to a scalar type expression. A nonempty name
 followed by `@` is checked against that expression after the separator.
@@ -291,11 +294,19 @@ a scope. A known numeric reference below this threshold warns that execution
 will use the scope reader. For example, EU4 `trading_policy_in_node.node`
 accepts literal province IDs starting at 2.
 
-A field with `decimal_places` declares a fixed-point reader. Nonzero
-fractional digits beyond that precision and exponent notation produce a
-warning. A `float[min..max]` range constrains the representable values.
+A numeric field can use `decimal_places` to describe how many fractional
+digits its reader keeps. For example, `"decimal_places": 0` reads `30.5` as
+`30`, and `"decimal_places": 3` reads `-0.1239` as `-0.123`. Type and range
+checks apply to the original input. Conversion follows repeat selection
+and never changes explicit sibling values or occurrence counts. Each
+written value can still produce a precision warning. Extra trailing zeros
+are harmless. Exponent notation has no inferred converted value and warns
+when allowed by the input type. Defaults must be exactly representable.
+Non-numeric alternatives keep their usual meaning.
 
-`forms` expresses alternative combinations of direct-field counts. Every
+A `float[min..max]` range constrains the representable values.
+
+`forms` expresses alternative combinations of direct-field counts and scalar values. Every
 declared field keeps its ordinary type, scope and cardinality checks; the block
 must additionally satisfy at least one complete form. A form names exact fields
 case-insensitively in `fields`, and written pattern indices in `patterns`:
@@ -323,6 +334,36 @@ field/pattern targets and invalid bounds are compile errors, so bake refuses
 them. The compiler resolves constraints to field ids; runtime does not know
 game command names.
 
+A form can also require a literal value on a direct scalar field. For example,
+a numeric threshold is required when the switch is absent, optional for
+`no`, and excluded for `yes`.
+
+```json
+{
+  "fields": {
+    "use_limit": { "value": "bool", "card": "0..1" },
+    "threshold": { "value": "int", "card": "0..1" }
+  },
+  "forms": [
+    { "fields": { "use_limit": "0", "threshold": "1" } },
+    { "values": { "use_limit": "no" } },
+    { "values": { "use_limit": "yes" }, "fields": { "threshold": "0" } }
+  ]
+}
+```
+
+Every entry in `values` requires the field to be present. An absent field
+fails that alternative. Use `fields` with a count of zero to test absence.
+Keys resolve case-insensitively after includes and overrides. Selectors must
+have a single boolean, enum or constant literal declaration. Values are
+strings checked against that matcher, including enum case sensitivity.
+A selector allowing several occurrences must declare `repeat` (§3.1).
+Without a policy, a duplicate selector defers the literal test. An invalid
+or unresolved selected value also defers the test. Within
+a form, any definite failure rules it out. A block fails the forms check
+only when every alternative is ruled out. This check does not change field
+dispatch, binding or execution order.
+
 ### 3.1 Field specifications
 
 A `fields` entry or `patterns` element uses the generated
@@ -330,13 +371,70 @@ A `fields` entry or `patterns` element uses the generated
 cardinality determines missing-required and repeated-entry diagnostics, so a guessed default
 would change script interpretation. Exact field defaults belong to the source model.
 
-**`value` and `body` are strictly distinct.** `value` (and the `"value"` of a
-`map`) is always a type expression; `body` is always a schema name. The two are
-never guessed from each other.
+For applicable overloads of a key, the effective minimum is the greatest
+lower bound and the maximum is the greatest upper bound (including unbounded).
+The minimum counts the whole family. The maximum applies separately to each
+actual key, folded in ASCII. For example, a pattern with `card: "0..1"`
+accepts two different names and rejects a repeated name. To require exactly
+one entry across all names, add `"forms": [{"patterns": {"0": "1"}}]` for
+the first pattern. Counts include excess entries and exclude nested blocks.
+An incomplete block defers missing-entry diagnostics but can still exceed a
+known maximum.
 
-**Schema-level shorthands.** A whole schema written as `{ "map": {...} }` is
-equivalent to a schema with a single pattern; `{ "list": expr }` is equivalent
-to a schema with only `items`.
+**Scalar defaults.** An exact, non-overloaded scalar field can declare a
+literal string such as `"default": "0"`. The compiler checks the spelling
+and bounds against a single bool, int, float, decimal, enum or literal type.
+Templates and symbol definitions or references cannot supply defaults.
+
+A scalar read uses the default only when the field is known to be absent.
+Explicit values follow the same repeat policy described below. Invalid,
+ambiguous or unresolved input never falls back to the default. An explicit
+read keeps its script range when available. An omitted value points to the
+field's rule declaration and has no script range. This describes one field's
+initial value and does not decide which field takes precedence at runtime.
+
+Defaults create no occurrences or symbol bindings. Required fields still
+have to be written. Sibling queries and `forms.values` see only explicit
+input, so a form for omission must still describe that case separately.
+
+**Repeated scalar reads.** An exact scalar field may specify `"repeat": "first"`
+or `"repeat": "last"`. The effective scalar comes from that end of the direct
+occurrences in source order within the physical block. Selection applies even
+when the input exceeds the declared maximum. Every occurrence still undergoes
+ordinary validation and symbol binding. `card`, `forms.fields` and
+`forms.patterns` always count the original occurrences.
+
+```json
+{
+  "fields": {
+    "enabled": { "value": "bool", "card": "0..*", "repeat": "last" },
+    "amount": { "value": "int", "card": "0..1" }
+  },
+  "forms": [
+    { "fields": { "enabled": "0", "amount": "0" } },
+    { "values": { "enabled": "no" }, "fields": { "amount": "0" } },
+    { "values": { "enabled": "yes" }, "fields": { "amount": "1" } }
+  ]
+}
+```
+
+Here `enabled = yes enabled = no` selects `no` and excludes `amount`.
+Reversing the two assignments requires `amount`. Changing the policy to
+`first` reverses these outcomes. A malformed or unbound endpoint never
+falls back to the next occurrence. Omitting `repeat` keeps duplicate
+values unresolved. Ordinary `sibling<…>` projections still require a unique
+selector. Patterns, file roots, blocks, lists, overloaded keys and fields
+using `repeat_as_reference` cannot declare a selection policy.
+
+**Field payloads.** Use `value` for a type expression, `body` for a schema
+name and `list` for bare elements. A schema written as `{ "list": expr }`
+is equivalent to a schema containing only `items`. Use a block with
+`patterns` for entries selected by a key expression.
+
+**Deprecation.** Omission and `false` leave the field active. With
+`"deprecated": true`, the editor marks the field and reports uses at the
+field's `severity`. With `"deprecated": "silent"`, the editor retains the
+mark and lower completion priority without reporting a diagnostic.
 
 ### 3.2 Lookup and shape dispatch
 
@@ -359,8 +457,11 @@ runtime carries no generics:
 ```jsonc
 "on_action_body<S>": { "fields": {
   "events":        { "list": "ref<event.$S>", "card": "0..*" },
-  "random_events": { "map": { "key": "int", "value": "ref<event.$S>|'0'" }, "card": "0..*" }
-}}
+  "random_events": { "body": "random_events<$S>", "card": "0..*" }
+}},
+"random_events<S>": { "patterns": [
+  { "key": "int", "value": "ref<event.$S>|'0'", "card": "0..*" }
+]}
 ```
 
 Constraints, all checked at compile time:
@@ -371,6 +472,70 @@ Constraints, all checked at compile time:
   concrete name or a formal parameter of the enclosing parameterised schema.
 - Each parameterised schema is limited to 64 instances; exceeding the limit is
   an error (§10, check 4).
+
+### 3.4 Block readers
+
+Use an optional `reader` on a block schema when two or more inputs compete
+for the same execution role. Use `repeat`, `default` and `decimal_places`
+for a single field. A reader selects inputs for block hover and for notes
+on existing form diagnostics. It does not evaluate game state, change the
+set of legal forms or suppress a diagnostic on an individual occurrence.
+
+```json
+{
+  "reader": {
+    "kind": "threshold",
+    "value": "loyalty",
+    "use_alternative": "higher_than_influence",
+    "alternative": "estate influence",
+    "less_than": "less_than"
+  }
+}
+```
+
+In this example, `higher_than_influence = yes` selects estate influence
+even if a later `loyalty` supplies a number. With the switch set to `no`,
+the selected numeric field supplies the threshold. `less_than` changes the
+comparison from `>=` to `<` in either case. A default on an unused threshold
+does not appear as the effective operand. `forms.values` continues to test
+only the selected explicit spelling.
+
+A role names a distinct exact scalar field after mixin expansion. Overloads
+are ambiguous. `shorthand` and `target` use zero-based pattern indices,
+as in `forms.patterns`. The compiler checks role types and binds the roles
+to the fields of each schema instance. The four supported kinds are closed.
+
+| Kind | Input selection |
+|---|---|
+| `threshold` | `value` must be numeric. The two switches must be boolean. `alternative` labels the other threshold. |
+| `operand` | `name` uses `repeat_as_reference`. Its ordinary values and `shorthand` keys share a destination followed by a replaceable source. The sole scalar pattern defines the same symbol type and reads the same number as `value`. The direct field uses `repeat: last`. The last numeric write across both spellings supplies the number. |
+| `sample` | Only the literal `entry` activates the reader. An omitted `mode` uses `fallback` (`all` or `one`), even with an explicit `amount`. A recognized `distinct` or `repeating` mode enables integer draws. |
+| `export` | `target` is an enum-keyed definition pattern. Its aliases share one destination, with the last assignment winning. `value` includes a numeric branch with `decimal_places`, ordinary enum members and a literal pattern beginning with `retained_prefix`. |
+
+For `operand`, a token listed in `scopes` selects a scope without defining
+or referencing a variable. A subsequent ordinary name clears this scope
+selection. The source name has priority over a scope read, which in turn
+has priority over the number. Every ordinary source remains a reference
+even if a later one wins. Counts still include scope tokens. A number in a
+shorthand entry supplies its own spelling and range.
+
+For `sample`, an invalid mode literal leaves a previous recognized write
+intact under `repeat: last`. The invalid occurrence still fails the scalar
+check. Once the random path is selected, a missing count gives one draw.
+A distinct request larger than the candidate pool uses replacement from the
+first draw. Equality preserves distinct draws. Empty pools yield no draws.
+
+For `export`, the last numeric spelling wins when it is the final write.
+Otherwise a retained value still takes priority over an ordinary callback.
+The `unary` and `binary` lists name known callbacks consuming `primary` or
+both `primary` and `secondary`. Constants ignore both inputs. The calling
+scope owns the destination. Other callbacks have unknown arity. Repeats
+involving unclassified special values have no inferred winner.
+
+Unbound arguments, guarded source text and ambiguous reads can prevent a
+projection. Template conditions test argument presence, including an explicit
+`no`. Substitution uses the first argument of a repeated name. Field `repeat`
+is applied to the resulting script, independently of argument binding.
 
 ## 4. Files and `def`
 
@@ -396,9 +561,14 @@ are declared with `def` at chosen positions in schemas:
                         "body": "event_body", "card": "0..*" }
   }},
   "decisions_file": { "fields": {
-    "country_decisions": { "map": { "key": "def<decision>", "body": "decision_body" } }
+    "country_decisions": { "body": "decision_entries", "card": "0..*" }
   }},
-  "scripted_effects_file": { "map": { "key": "def<scripted_effect>", "body": "effect" } }
+  "decision_entries": { "patterns": [
+    { "key": "def<decision>", "body": "decision_body", "card": "0..*" }
+  ]},
+  "scripted_effects_file": { "patterns": [
+    { "key": "def<scripted_effect>", "body": "effect", "card": "0..*" }
+  ]}
 }
 ```
 
@@ -414,6 +584,11 @@ The Lua table parser (`"parser": "lua-table"`) checks statically readable
 assignments in `common/defines.lua` and `common/defines/*.lua`. It never
 runs Lua code.
 
+A category's explicit `resolution` overrides `default_file_resolution` in
+`game.json`. Without either setting the policy is `merge`. Both formatting
+modes preserve explicit overrides and leave inherited policies omitted.
+EU4 sets the game default to `replace-by-path`. Type resolution (§7) is independent.
+
 `resolution: "replace-by-path"` applies whole-file masking before symbol
 resolution. A higher layer's descriptor can also hide a lower directory
 using `replace_path`. When a database uses first registration, files in
@@ -428,6 +603,15 @@ to flag a target whose definition has already finished loading. Use
 `repeated_id` for repeated integers among lists with that key in the same
 file category. These checks skip unresolved targets when their matcher
 requires a known symbol.
+
+Use `merged_list` with a single `ref<T>` for lists appended by successive
+top-level objects of the same name in one file category. The initial object
+keeps all its entries, including repeats across lists. For each later object
+the loader skips IDs already present, including ones just appended by that
+object. The check follows effective file order, applies the actual list
+subtype and uses the declared identifier normalization. All source entries
+remain available for navigation. Nested properties and weighted entries
+are outside the list.
 
 A category whose structure the rules do not model still declares a root: an
 open schema (`{ "open": true }`) says "any key, no rules" explicitly instead of
@@ -471,7 +655,7 @@ Field declarations are available regardless of sibling field values; an explicit
 `valuesof` matcher may depend on a same-container selector (§2.3). There is
 no field `when`/`unless` syntax, subtype `when` predicate, or conditional binding
 selection. Type, shape, scope and cardinality checks still apply. Structural
-alternatives based on field counts use `forms` (§3); script control flow is
+alternatives based on direct counts and scalar values use `forms` (§3); script control flow is
 specified separately by `control` (§9).
 
 Every localisation/icon binding is declared at the type level and available
@@ -754,7 +938,7 @@ attributes on field specifications, written in the mixins of
   "else_if":        { "body": "self", "card": "0..*", "control": { "kind": "branch_continue", "guard": "limit" } },
   "else":           { "body": "self", "card": "0..*", "control": { "kind": "branch_continue" } },
   "limit":          { "body": "trigger", "card": "0..1", "control": { "kind": "guard" } },
-  "random_list":    { "map": { "key": "int", "body": "self" }, "card": "0..*", "control": { "kind": "weighted" } },
+  "random_list":    { "body": "random_list_body", "card": "0..*", "control": { "kind": "weighted" } },
   "random":         { "body": "random_body", "card": "0..1", "control": { "kind": "chance" } },       // random_body = self + chance field
   "trigger_switch": { "body": "trigger_switch_body", "card": "0..1", "control": { "kind": "switch", "on": "on_trigger", "selector_schema": "trigger" } },
   "hidden_effect":  { "body": "self", "card": "0..*", "control": { "kind": "transparent" } },
@@ -780,6 +964,14 @@ previously hard-coded behaviour:
 flow; those are ordinary fields (`"body": "trigger"`, `"body": "mtth"`). The
 corresponding hard-coding disappears naturally with the tree-shaped IR.
 `control_flow_keys` is derived from the fields that carry `control`.
+
+Write the selector before the first switch case. A case is read with the
+selector available at that point. Execution visits cases in source order
+and stops at the first match. Set `"capabilities": ["stable_selector"]`
+on a scalar predicate if identical keys always give the same result during
+one switch. The checker reports identical later cases for these predicates
+and repeated boolean arms for `constant`. It keeps all branch bodies and
+defers this proof for ambiguous or unbound selectors.
 
 `constant` preserves a scalar `bool` matcher and adds no schema instances or template expansion.
 EU4 declares it on `always`; ordinary boolean predicates such as `is_capital` are not constants.
@@ -828,11 +1020,17 @@ precise validation is `rulec`'s job (an accepted trade-off).
 
 ### 10.3 Tools
 
+- `rulec audit <source-dir>` reports identical schema and mixin field sets
+  with matching localisation templates, single-overload arrays, and file
+  policies equal to the game default. Findings are advisory. The command
+  never rewrites sources.
+
 - `rulec check` runs parsing and semantic checks over a rule source directory
   and prints diagnostics as text. Editors may call it directly.
 - `rulec fmt <source-dir>` writes the canonical form of the declared language
   source files: two-space JSON, sorted object keys, and omitted defaults.
-  It preserves overload, pattern, and enum-member order, declaration names,
+  Both formatting modes write a single overload as a field object.
+  They preserve overload, pattern, and enum-member order, declaration names,
   literal values, and schema shorthands. Configuration files are not rewritten.
 - `rulec fmt <source-dir> --expanded` mechanically spells out defaults on the
   source structures. Absent optional mechanisms remain `null`; required
@@ -876,7 +1074,7 @@ script keys, scopes, definitions or references.
 
 | Diagnostic | Severity | Trigger |
 |---|---|---|
-| Parse error | error | An illegal identifier or number; a range after a primitive other than `int`/`float`; non-whole `int` bounds or a lower bound above its upper bound; an invalid escape; an unterminated literal or hole; an invalid `arg`; an empty union branch; a union mixing scalar and quoted branches (§2); a malformed link-key template, schema reference, `card`, or `def` name; a missing `card`; a `script` files entry without `root`; a `map` without exactly one of `value`/`body`; a trait binding without exactly one of `loc`/`sprite` |
+| Parse error | error | An illegal identifier or number; a range after a primitive other than `int`/`float`; non-whole `int` bounds or a lower bound above its upper bound; an invalid escape; an unterminated literal or hole; an invalid `arg`; an empty union branch; a malformed link-key template, schema reference, `card`, or `def` name; a missing `card`; a `script` files entry without `root`; a trait binding without exactly one of `loc`/`sprite` |
 | `CardLint` | warning / info | `card` is `0..0` (warning: disables the field rather than bounding it), `N..N` (info: a fixed-length tuple better written as `list` plus the arity), or two overloads of one key disagree on the upper bound (info) |
 | `DuplicateName` | error | A schema, mixin, alias, type, enum, trait, files entry, or scope declaration is defined twice (§1) |
 | `UndefinedReference` | error | A referenced schema, type, enum, mixin, trait, or alias is not defined (§2.4, check 1) |

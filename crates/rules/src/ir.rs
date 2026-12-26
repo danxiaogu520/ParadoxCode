@@ -307,6 +307,39 @@ pub struct LoadWarning {
     pub message: Symbol,
 }
 
+impl LoadWarning {
+    /// Match only an exact list of the declared symbol type. The item matcher
+    /// may additionally restrict membership to a particular subtype.
+    pub fn merged_items(
+        &self,
+        ir: &RulesIr,
+        field: FieldId,
+        schema: SchemaId,
+    ) -> Option<MatcherId> {
+        if self.condition != crate::source::LoadCondition::MergedList {
+            return None;
+        }
+        let Matcher::Literal(key) = ir.matcher(ir.field(field).key) else {
+            return None;
+        };
+        if !ir
+            .strings()
+            .resolve(*key)
+            .eq_ignore_ascii_case(ir.strings().resolve(self.key))
+        {
+            return None;
+        }
+        let matcher = ir.schema(ir.child(field, schema)?).items?;
+        match (ir.matcher(self.target), ir.matcher(matcher)) {
+            (
+                Matcher::Ref(RefTarget::Type { type_id, .. }),
+                Matcher::Ref(RefTarget::Type { type_id: other, .. }),
+            ) if type_id == other => Some(matcher),
+            _ => None,
+        }
+    }
+}
+
 /// What the root of a selected document holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum RootRule {
@@ -367,15 +400,260 @@ pub struct Schema {
     /// Legal combinations of direct-field counts; empty means unrestricted.
     #[serde(default)]
     pub forms: Box<[BlockForm]>,
+    /// Bound execution inputs for this instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader: Option<Box<crate::reader::BlockReader<FieldId, FieldId>>>,
     /// Whether undeclared keys are allowed.
     pub open: bool,
 }
 
-/// One alternative conjunction of direct-field occurrence bounds.
+/// One alternative conjunction of direct-field counts and literal tests.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockForm {
     /// Each clause counts occurrences selected by any of these field ids.
     pub counts: Box<[(Box<[FieldId]>, Card)]>,
+    /// Required values of unambiguous, single-occurrence fields.
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    pub values: Box<[FormValue]>,
+}
+
+/// A literal test resolved against the effective schema after includes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FormValue {
+    /// The single scalar field selected by the exact key.
+    pub field: FieldId,
+    /// Validated literal spelling in the rule string table.
+    pub expected: Symbol,
+}
+
+/// Only a definite mismatch should produce a form diagnostic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormMatch {
+    Match,
+    Mismatch,
+    Unknown,
+}
+
+pub(crate) fn int_matches(value: &str, min: Option<i64>, max: Option<i64>) -> bool {
+    value
+        .parse::<i64>()
+        .is_ok_and(|n| min.is_none_or(|bound| n >= bound) && max.is_none_or(|bound| n <= bound))
+}
+
+/// Provenance of a scalar input. Rule defaults never have a script span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScalarOrigin {
+    Explicit {
+        field: FieldId,
+        range: Option<text::TextRange>,
+    },
+    Default(FieldId),
+}
+
+/// A scalar read retains invalid, deferred and ambiguous states without
+/// filling them with the default. No input means no source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScalarRead<'a> {
+    pub value: crate::query::SiblingValue<'a>,
+    pub origin: Option<ScalarOrigin>,
+}
+
+/// Numeric interpretation of a decimal reader. The original spelling and
+/// provenance remain on ScalarRead, including when the result is unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecimalRead<'a> {
+    Exact(&'a str),
+    Truncated { value: &'a str, places: u8 },
+    UnsupportedExponent,
+}
+
+pub(crate) fn read_decimal(raw: &str, places: u8) -> Option<DecimalRead<'_>> {
+    // Union fields can also contain non-numeric alternatives.
+    if !raw.parse::<f64>().is_ok_and(f64::is_finite) {
+        return None;
+    }
+    if raw.contains(['e', 'E']) {
+        return Some(DecimalRead::UnsupportedExponent);
+    }
+    let Some((whole, fraction)) = raw.split_once('.') else {
+        return Some(DecimalRead::Exact(raw));
+    };
+    let n = usize::from(places);
+    if fraction.trim_end_matches('0').len() <= n {
+        return Some(DecimalRead::Exact(raw));
+    }
+    // Slice decimal digits directly to avoid binary rounding at boundaries.
+    let value = if n == 0 {
+        match whole {
+            "" | "+" | "-" => "0",
+            _ => whole,
+        }
+    } else {
+        &raw[..whole.len() + 1 + n]
+    };
+    Some(DecimalRead::Truncated { value, places })
+}
+
+impl<'a> ScalarRead<'a> {
+    /// Convert only a selected numeric input with a declared precision.
+    pub fn decimal(self, ir: &RulesIr) -> Option<DecimalRead<'a>> {
+        let crate::query::SiblingValue::Scalar(raw) = self.value else {
+            return None;
+        };
+        let (ScalarOrigin::Explicit { field, .. } | ScalarOrigin::Default(field)) = self.origin?;
+        let field = ir.field(field);
+        let places = field.decimal_places?;
+        let FieldValue::Scalar(matcher) = field.value else {
+            return None;
+        };
+        // Occurrence checks also see invalid values and non-numeric union branches.
+        // Only a matching numeric branch has a meaningful precision.
+        fn accepts(ir: &RulesIr, matcher: MatcherId, raw: &str) -> bool {
+            match ir.matcher(matcher) {
+                Matcher::Float { decimal, min, max } => float_matches(raw, *decimal, *min, *max),
+                Matcher::Union(parts) => parts.iter().any(|part| accepts(ir, *part, raw)),
+                _ => false,
+            }
+        }
+        if !accepts(ir, matcher, raw) {
+            return None;
+        }
+        read_decimal(raw, places)
+    }
+
+    /// Validation checks each written occurrence, even if a later one supersedes it.
+    pub fn occurrence(field: FieldId, value: &'a str, range: text::TextRange) -> Self {
+        Self {
+            value: crate::query::SiblingValue::Scalar(value),
+            origin: Some(ScalarOrigin::Explicit {
+                field,
+                range: Some(range),
+            }),
+        }
+    }
+}
+
+impl RulesIr {
+    /// Read a scalar slot, including its declared default on definite absence.
+    /// This does not imply that the slot wins over other execution operands.
+    pub fn read_scalar<'a>(
+        &'a self,
+        id: FieldId,
+        context: &'a impl crate::query::QueryContext,
+        facts: &impl SymbolFacts,
+    ) -> ScalarRead<'a> {
+        use crate::query::SiblingValue;
+        let input = self.explicit_read(id, context, facts);
+        if input.value == SiblingValue::Missing
+            && let Some(default) = self.field(id).default
+        {
+            return ScalarRead {
+                value: SiblingValue::Scalar(self.strings.resolve(default)),
+                origin: Some(ScalarOrigin::Default(id)),
+            };
+        }
+        input
+    }
+
+    /// Forms inspect only explicit input. Never synthesize an occurrence.
+    pub fn effective_scalar<'a>(
+        &self,
+        id: FieldId,
+        context: &'a impl crate::query::QueryContext,
+        facts: &impl SymbolFacts,
+    ) -> crate::query::SiblingValue<'a> {
+        self.explicit_read(id, context, facts).value
+    }
+
+    fn explicit_read<'a>(
+        &self,
+        id: FieldId,
+        context: &'a impl crate::query::QueryContext,
+        facts: &impl SymbolFacts,
+    ) -> ScalarRead<'a> {
+        use crate::query::SiblingValue;
+        let field = self.field(id);
+        let (Matcher::Literal(name), FieldValue::Scalar(matcher)) =
+            (self.matcher(field.key), field.value)
+        else {
+            return ScalarRead {
+                value: SiblingValue::Invalid,
+                origin: None,
+            };
+        };
+        let (input, range) = context.scalar_input(self.strings.resolve(*name), field.repeat);
+        let explicit =
+            range.is_some() || matches!(input, SiblingValue::Scalar(_) | SiblingValue::Invalid);
+        let value = if let SiblingValue::Scalar(value) = input {
+            match self.scalar_outcome_with_context(matcher, value, facts, context) {
+                Some(true) => input,
+                Some(false) => SiblingValue::Invalid,
+                None => SiblingValue::Deferred,
+            }
+        } else {
+            input
+        };
+        ScalarRead {
+            value,
+            origin: explicit.then_some(ScalarOrigin::Explicit { field: id, range }),
+        }
+    }
+
+    /// Alternatives are disjunctive. A false clause defeats an unknown one.
+    pub fn match_forms(
+        &self,
+        forms: &[BlockForm],
+        mut count: impl FnMut(FieldId) -> u32,
+        context: &impl crate::query::QueryContext,
+    ) -> FormMatch {
+        use crate::query::SiblingValue;
+        let mut result = FormMatch::Mismatch;
+        'alternative: for form in forms {
+            for (ids, card) in &form.counts {
+                let n = ids
+                    .iter()
+                    .copied()
+                    .map(&mut count)
+                    .fold(0u32, u32::saturating_add);
+                if n < card.min || card.max.is_some_and(|max| n > max) {
+                    continue 'alternative;
+                }
+            }
+            let mut unknown = false;
+            for test in &form.values {
+                let FieldValue::Scalar(matcher) = self.field(test.field).value else {
+                    return FormMatch::Unknown;
+                };
+                let actual = match self.effective_scalar(test.field, context, &NoSymbolFacts) {
+                    SiblingValue::Missing => continue 'alternative,
+                    SiblingValue::Scalar(value) => value,
+                    _ => {
+                        unknown = true;
+                        continue;
+                    }
+                };
+                let expected = self.strings.resolve(test.expected);
+                let exact = matches!(self.matcher(matcher), Matcher::Enum { id } if self.enum_info(*id).case_sensitive);
+                let matches = if exact {
+                    actual == expected
+                } else {
+                    actual.eq_ignore_ascii_case(expected)
+                };
+                if !matches {
+                    continue 'alternative;
+                }
+            }
+            if !unknown {
+                return FormMatch::Match;
+            }
+            result = FormMatch::Unknown;
+        }
+        if forms.is_empty() {
+            FormMatch::Match
+        } else {
+            result
+        }
+    }
 }
 
 /// One field specification.
@@ -393,6 +671,12 @@ pub struct Field {
     /// Optional matcher for a dynamic suffix following an at sign.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_suffix: Option<MatcherId>,
+    /// Interned rule literal. Only a proven omission can select it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Symbol>,
+    /// Explicit source-order selection for direct scalar reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<crate::source::RepeatPolicy>,
     /// Subsequent scalar definitions of this field refer to the same symbol type.
     #[serde(default)]
     pub repeat_as_reference: bool,
@@ -420,7 +704,7 @@ pub struct Field {
     /// Whether using a deprecated field produces a diagnostic. Defaults to true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deprecation_diagnostic: Option<bool>,
-    /// Explicit opt-in metadata for schema-query capability filters.
+    /// Opt-in tags for schema queries and stable switch selectors.
     #[serde(default)]
     pub capabilities: Box<[Symbol]>,
 }
@@ -1324,6 +1608,11 @@ impl RulesIr {
             hash_debug(&mut hasher, &schema.patterns);
             hash_debug(&mut hasher, &schema.items);
             hash_debug(&mut hasher, &schema.forms);
+            // An absent reader has no serialized state. Preserve the identity of
+            // older rules that do not opt in to block execution semantics.
+            if let Some(reader) = &schema.reader {
+                hash_debug(&mut hasher, reader);
+            }
             hash_debug(&mut hasher, &schema.open);
         }
         let profile =
@@ -1805,9 +2094,7 @@ impl RulesIr {
             Matcher::Pattern(_) | Matcher::Union(_) | Matcher::Query(_) => {
                 unreachable!("container matchers use bounded search")
             }
-            Matcher::Int { min, max } => value.parse::<i64>().is_ok_and(|parsed| {
-                min.is_none_or(|bound| parsed >= bound) && max.is_none_or(|bound| parsed <= bound)
-            }),
+            Matcher::Int { min, max } => int_matches(value, *min, *max),
             Matcher::Float { decimal, min, max } => float_matches(value, *decimal, *min, *max),
             Matcher::Bool => {
                 let folded = value.to_ascii_lowercase();
@@ -1960,6 +2247,81 @@ impl RulesIr {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decimal_read_preserves_exact_inputs_and_truncates_without_rounding() {
+        use DecimalRead::*;
+        for (raw, places, expected) in [
+            ("30.5", 0, "30"),
+            ("50.5", 0, "50"),
+            ("-.5", 0, "0"),
+            ("-0.1239", 3, "-0.123"),
+            ("1.0019999999999999999", 3, "1.001"),
+            ("0.0009", 3, "0.000"),
+        ] {
+            assert_eq!(
+                read_decimal(raw, places),
+                Some(Truncated {
+                    value: expected,
+                    places
+                })
+            );
+        }
+        for (raw, places) in [
+            ("30.000", 0),
+            ("-2147483.648", 3),
+            ("0.123000", 3),
+            ("1.1", 255),
+        ] {
+            assert_eq!(read_decimal(raw, places), Some(Exact(raw)));
+        }
+        assert_eq!(read_decimal("1e3", 3), Some(UnsupportedExponent));
+        for raw in ["NaN", "inf", "modifier:foo", "$V$", "", "1.2x"] {
+            assert_eq!(read_decimal(raw, 3), None);
+        }
+    }
+
+    #[test]
+    fn form_values_use_direct_sibling_evidence_and_preserve_unknowns() {
+        use crate::query::{QueryContext, SiblingValue};
+        struct Context(SiblingValue<'static>);
+        impl QueryContext for Context {
+            fn sibling(&self, name: &str) -> SiblingValue<'_> {
+                match name {
+                    "flag" => self.0,
+                    "mode" => SiblingValue::Scalar("B"),
+                    "kind" => SiblingValue::Scalar("X"),
+                    _ => panic!("unexpected selector {name}"),
+                }
+            }
+        }
+        let source = serde_json::from_str(
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "mixins":{"shared":{"fields":{"flag":{"value":"bool","card":"0..1"}}}},
+            "enums":{"mode":{"case_sensitive":true,"members":["B","b"]}},
+            "schemas":{"s":{"include":["shared"],"fields":{
+              "mode":{"value":"enum<mode>","card":"1"},"kind":{"value":"'x'","card":"1"}},
+              "forms":[{"values":{"FLAG":"yes","mode":"B","kind":"x"}},
+                       {"values":{"flag":"no","mode":"b"}}]}}
+        }"#,
+        )
+        .unwrap();
+        let ir = crate::lower::lower(&[("forms.json".into(), source)], Default::default()).unwrap();
+        let forms = &ir.schema(ir.schema_by_name("s").unwrap()).forms;
+        let check = |value| ir.match_forms(forms, |_| 1, &Context(value));
+        assert_eq!(check(SiblingValue::Scalar("YES")), FormMatch::Match);
+        assert_eq!(check(SiblingValue::Scalar("no")), FormMatch::Mismatch);
+        assert_eq!(check(SiblingValue::Missing), FormMatch::Mismatch);
+        for value in [
+            SiblingValue::Duplicate,
+            SiblingValue::Invalid,
+            SiblingValue::Deferred,
+            SiblingValue::Scalar("maybe"),
+        ] {
+            assert_eq!(check(value), FormMatch::Unknown);
+        }
+    }
 
     #[test]
     fn allocation_free_register_chains_match_the_original_folding() {
@@ -2181,6 +2543,7 @@ mod tests {
             .next()
             .unwrap();
         reordered.schemas[0].forms = vec![BlockForm {
+            values: Box::default(),
             counts: vec![(
                 vec![alpha].into_boxed_slice(),
                 Card {

@@ -12,8 +12,8 @@ use std::fmt;
 
 use crate::expr::{self, Expr, Param, Primary, Segment};
 use crate::source::{
-    EnumSpec, ExtSpec, FieldOverloads, FieldSpec, ImplSpec, ImplValue, MapSpec, MixinSpec,
-    RootSpec, RuleFile, SchemaSpec, Severity, SourceParser, TraitSpec, TypeSpec,
+    EnumSpec, ExtSpec, FieldOverloads, FieldSpec, ImplSpec, ImplValue, MixinSpec, RootSpec,
+    RuleFile, SchemaSpec, Severity, SourceParser, TraitSpec, TypeSpec,
 };
 
 /// One compile diagnostic: provenance plus the finding.
@@ -102,7 +102,7 @@ pub(crate) fn check_with_aliases(sources: &[(String, RuleFile)]) -> (Vec<Diagnos
     let aliases = collect_aliases(sources, &mut diagnostics);
     let mut checker = Checker::new(sources, &aliases, diagnostics);
     checker.collect();
-    checker.check_block_forms();
+    checker.check_blocks();
     checker.check_include_conflicts();
     checker.check_unreachable_overloads();
     checker.check_parameters();
@@ -771,6 +771,10 @@ impl<'a> Checker<'a> {
 
     fn collect(&mut self) {
         self.collect_scopes();
+        // Field defaults may refer to enums declared in any source file.
+        for (file_name, file) in self.sources {
+            self.collect_enums(file_name, file);
+        }
         for (file_name, file) in self.sources {
             self.collect_file(file_name, file);
         }
@@ -952,7 +956,11 @@ impl<'a> Checker<'a> {
                         && let Some(parsed) = self.expr(&at.child(field), raw, &ParamCtx::closed())
                     {
                         if field == "target"
-                            && warning.condition == crate::source::LoadCondition::AlreadyLoaded
+                            && matches!(
+                                warning.condition,
+                                crate::source::LoadCondition::AlreadyLoaded
+                                    | crate::source::LoadCondition::MergedList
+                            )
                             && !matches!(
                                 parsed.alternatives.as_slice(),
                                 [Primary::Ref(expr::Argument::Path(_))]
@@ -963,7 +971,13 @@ impl<'a> Checker<'a> {
                                 &at.child(field),
                                 DiagnosticCode::Parse,
                                 Severity::Error,
-                                "already_loaded requires a single ref<T> target".to_owned(),
+                                match warning.condition {
+                                    crate::source::LoadCondition::MergedList => {
+                                        "merged_list requires a single ref<T> target"
+                                    }
+                                    _ => "already_loaded requires a single ref<T> target",
+                                }
+                                .to_owned(),
                             );
                         }
                         self.collect_refs_from_expr(&at.child(field), &parsed, None);
@@ -993,7 +1007,13 @@ impl<'a> Checker<'a> {
                     self.root_schemas.push(name.clone());
                 }
                 Some(RootSpec::Instance(field)) => {
-                    self.collect_field_payload(&at.child("root"), "", &ParamCtx::closed(), field);
+                    self.collect_field_payload(
+                        &at.child("root"),
+                        "",
+                        &ParamCtx::closed(),
+                        field,
+                        false,
+                    );
                 }
                 None => {}
             }
@@ -1050,27 +1070,6 @@ impl<'a> Checker<'a> {
                         });
                     }
                     self.collect_schema_fields(&at, &name, &formals_for_fields, block);
-                }
-                SchemaSpec::Map { map } => {
-                    self.schemas.insert(name.clone(), def);
-                    let ctx = ParamCtx::schema(&[], &name, false);
-                    let owner = Some(name.as_str());
-                    if let Some(parsed) = self.expr(&at.child("map").child("key"), &map.key, &ctx) {
-                        self.collect_refs_from_expr(&at.child("map").child("key"), &parsed, owner);
-                    }
-                    if let Some(value) = &map.value
-                        && let Some(parsed) =
-                            self.expr(&at.child("map").child("value"), value, &ctx)
-                    {
-                        self.collect_refs_from_expr(
-                            &at.child("map").child("value"),
-                            &parsed,
-                            owner,
-                        );
-                    }
-                    if let Some(body) = &map.body {
-                        self.collect_body_ref(&at.child("map").child("body"), body, &ctx, owner);
-                    }
                 }
                 SchemaSpec::List { list } => {
                     self.schemas.insert(name.clone(), def);
@@ -1177,7 +1176,9 @@ impl<'a> Checker<'a> {
                 },
             );
         }
+    }
 
+    fn collect_enums(&mut self, file_name: &str, file: &'a RuleFile) {
         for (name, spec) in &file.enums {
             let at = At {
                 file: file_name.to_owned(),
@@ -1206,8 +1207,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Collects the fields and patterns of one block schema.
-    fn check_block_forms(&mut self) {
+    /// Validate cross-field constraints after mixins and aliases are available.
+    fn check_blocks(&mut self) {
         for (file, source) in self.sources {
             for (name, schema) in &source.schemas {
                 if let SchemaSpec::Block(block) = schema {
@@ -1215,16 +1216,82 @@ impl<'a> Checker<'a> {
                         file: file.clone(),
                         pointer: join_pointer("/schemas", name),
                     };
-                    self.check_block_form_specs(&at, block);
+                    self.check_block(&at, block);
                 }
             }
         }
     }
 
-    fn check_block_form_specs(&mut self, at: &At, block: &crate::source::BlockSchema) {
+    fn check_block(&mut self, at: &At, block: &crate::source::BlockSchema) {
+        // The schema's own declaration takes precedence over an included field.
+        let lookup = |key: &str| {
+            block
+                .fields
+                .iter()
+                .chain(
+                    block
+                        .include
+                        .iter()
+                        .filter_map(|name| self.mixins.get(name))
+                        .flat_map(|mixin| &mixin.value.fields),
+                )
+                .find(|(name, _)| name.eq_ignore_ascii_case(key))
+                .map(|(_, field)| field)
+        };
+        if let Some(reader) = block.reader.as_deref() {
+            let mut names = BTreeSet::new();
+            let resolved = reader.bind(
+                |role, key| {
+                    if !names.insert(key.to_ascii_lowercase()) {
+                        return Err((role, "reader roles must use distinct fields"));
+                    }
+                    let field = match lookup(key) {
+                        Some(FieldOverloads::One(f)) => f.as_ref(),
+                        Some(FieldOverloads::Many(fields)) if fields.len() == 1 => &fields[0],
+                        _ => {
+                            return Err((
+                                role,
+                                "reader requires one declared, non-overloaded field",
+                            ));
+                        }
+                    };
+                    field
+                        .value
+                        .is_some()
+                        .then_some(field)
+                        .ok_or((role, "reader requires a scalar field"))
+                },
+                |role, index| {
+                    block
+                        .patterns
+                        .get(index)
+                        .filter(|f| f.value.is_some())
+                        .ok_or((role, "reader requires an existing scalar pattern"))
+                },
+            );
+            if let Err((role, message)) = resolved.and_then(|r| {
+                self.check_reader(r)?;
+                if matches!(reader, crate::reader::BlockReader::Operand { .. })
+                    && block.patterns.iter().filter(|p| p.value.is_some()).count() > 1
+                {
+                    return Err((
+                        "shorthand",
+                        "operand shorthand must be the only scalar pattern",
+                    ));
+                }
+                Ok(())
+            }) {
+                report_parse(
+                    &mut self.diagnostics,
+                    &at.child("reader").child(role),
+                    None,
+                    message.into(),
+                );
+            }
+        }
         for (index, form) in block.forms.iter().enumerate() {
             let at = at.child("forms").index(index);
-            if form.fields.is_empty() && form.patterns.is_empty() {
+            if form.fields.is_empty() && form.patterns.is_empty() && form.values.is_empty() {
                 report_parse(
                     &mut self.diagnostics,
                     &at,
@@ -1232,22 +1299,33 @@ impl<'a> Checker<'a> {
                     "a block form must constrain at least one field or pattern".into(),
                 );
             }
+            let mut seen = BTreeSet::new();
+            for (key, expected) in &form.values {
+                let path = at.child("values").child(key);
+                let error = if !seen.insert(key.to_ascii_lowercase()) {
+                    Some("duplicate form selector")
+                } else if let Some(overloads) = lookup(key) {
+                    let bounds = form
+                        .fields
+                        .iter()
+                        .filter(|(name, _)| name.eq_ignore_ascii_case(key))
+                        .filter_map(|(_, raw)| parse_card(raw).ok());
+                    self.check_form_value(overloads, expected, bounds)
+                } else {
+                    Some("form value names an undeclared field")
+                };
+                if let Some(message) = error {
+                    report_parse(
+                        &mut self.diagnostics,
+                        &path,
+                        None,
+                        format!("{message}: `{key}` = `{expected}`"),
+                    );
+                }
+            }
             for (key, card) in &form.fields {
                 let at = at.child("fields").child(key);
-                let exists = block
-                    .fields
-                    .keys()
-                    .any(|name| name.eq_ignore_ascii_case(key))
-                    || block.include.iter().any(|name| {
-                        self.mixins.get(name).is_some_and(|mixin| {
-                            mixin
-                                .value
-                                .fields
-                                .keys()
-                                .any(|name| name.eq_ignore_ascii_case(key))
-                        })
-                    });
-                if !exists {
+                if lookup(key).is_none() {
                     report_parse(
                         &mut self.diagnostics,
                         &at,
@@ -1280,6 +1358,276 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_reader(
+        &self,
+        reader: crate::reader::BlockReader<&FieldSpec, &FieldSpec>,
+    ) -> Result<(), (&'static str, &'static str)> {
+        use crate::expr::ScalarKind;
+        use crate::reader::BlockReader;
+        let parsed = |spec: Option<&str>| {
+            spec.and_then(|s| self.aliases.parse(s).ok())
+                .map(|e| e.alternatives)
+                .unwrap_or_default()
+        };
+        let scalar = |f: &FieldSpec| parsed(f.value.as_deref());
+        let number = |f: &FieldSpec| {
+            matches!(
+                scalar(f).as_slice(),
+                [Primary::Scalar {
+                    kind: ScalarKind::Int | ScalarKind::Float | ScalarKind::Decimal,
+                    ..
+                }]
+            )
+        };
+        let boolean = |f: &FieldSpec| {
+            matches!(
+                scalar(f).as_slice(),
+                [Primary::Scalar {
+                    kind: ScalarKind::Bool,
+                    ..
+                }]
+            )
+        };
+        let mut seen = BTreeSet::new();
+        let mut unique = |s: &str| {
+            !s.trim().is_empty() && !s.contains('$') && seen.insert(s.to_ascii_lowercase())
+        };
+        match reader {
+            BlockReader::Threshold {
+                value,
+                use_alternative,
+                alternative,
+                less_than,
+            } => {
+                if !number(value) {
+                    return Err(("value", "threshold requires a numeric field"));
+                }
+                if !boolean(use_alternative) {
+                    return Err(("use_alternative", "threshold switch must be boolean"));
+                }
+                if !boolean(less_than) {
+                    return Err(("less_than", "comparison switch must be boolean"));
+                }
+                if alternative.trim().is_empty() {
+                    return Err(("alternative", "an alternative threshold needs a label"));
+                }
+            }
+            BlockReader::Operand {
+                name,
+                value,
+                shorthand,
+                scopes,
+            } => {
+                if !name.repeat_as_reference {
+                    return Err(("name", "operand name must use repeat_as_reference"));
+                }
+                if !number(value) || value.repeat != Some(crate::source::RepeatPolicy::Last) {
+                    return Err(("value", "numeric operand must select the last occurrence"));
+                }
+                if parsed(shorthand.key.as_deref()) != scalar(name)
+                    || scalar(value) != scalar(shorthand)
+                    || value.decimal_places != shorthand.decimal_places
+                    || shorthand.def.is_some()
+                {
+                    return Err((
+                        "shorthand",
+                        "shorthand needs the same name definition and numeric reader",
+                    ));
+                }
+                if !scopes.iter().all(|s| unique(s)) {
+                    return Err(("scopes", "scope tokens must be distinct nonempty literals"));
+                }
+            }
+            BlockReader::Sample {
+                entry,
+                amount,
+                mode,
+                distinct,
+                repeating,
+                ..
+            } => {
+                if entry.trim().is_empty() || entry.contains('$') {
+                    return Err(("entry", "entry must name a literal block key"));
+                }
+                if !matches!(
+                    scalar(amount).as_slice(),
+                    [Primary::Scalar {
+                        kind: ScalarKind::Int,
+                        ..
+                    }]
+                ) {
+                    return Err(("amount", "sample size must be an integer"));
+                }
+                if !unique(&distinct)
+                    || !unique(&repeating)
+                    || self.literal_matches(mode, &distinct, false) != Some(true)
+                    || self.literal_matches(mode, &repeating, false) != Some(true)
+                {
+                    return Err((
+                        "mode",
+                        "sampling modes must be distinct members of the mode field",
+                    ));
+                }
+            }
+            BlockReader::Export {
+                target,
+                value,
+                retained_prefix,
+                unary,
+                binary,
+                ..
+            } => {
+                if !matches!(scalar(target).as_slice(), [Primary::Def(_)])
+                    || !matches!(parsed(target.key.as_deref()).as_slice(), [Primary::Enum(_)])
+                {
+                    return Err((
+                        "target",
+                        "export target must define a symbol under an enum key",
+                    ));
+                }
+                let values = scalar(value);
+                let has_prefix = values.iter().any(|item| {
+                    let Primary::Literal(parts) = item else {
+                        return false;
+                    };
+                    matches!(parts.as_slice(),
+                        [expr::LiteralPart::Text(prefix), expr::LiteralPart::Hole(_), ..]
+                        if prefix == &retained_prefix)
+                });
+                if retained_prefix.trim().is_empty() || !has_prefix {
+                    return Err((
+                        "retained_prefix",
+                        "expected a literal prefix of the value matcher",
+                    ));
+                }
+                if value.decimal_places.is_none()
+                    || !values.iter().any(|item| {
+                        matches!(
+                            item,
+                            Primary::Scalar {
+                                kind: ScalarKind::Float | ScalarKind::Decimal,
+                                ..
+                            }
+                        )
+                    })
+                {
+                    return Err((
+                        "value",
+                        "export constants need a numeric branch with decimal_places",
+                    ));
+                }
+                for (role, keys) in [("unary", unary), ("binary", binary)] {
+                    for key in keys {
+                        if !unique(&key)
+                            || !values.iter().any(|item| match item {
+                                Primary::Enum(arg) => first_name(arg)
+                                    .and_then(|name| self.enums.get(&name))
+                                    .is_some_and(|e| e.value.members().contains(&key)),
+                                _ => false,
+                            })
+                        {
+                            return Err((
+                                role,
+                                "export arities must name distinct members of the value enum",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_form_value(
+        &self,
+        overloads: &FieldOverloads,
+        expected: &str,
+        bounds: impl Iterator<Item = (u32, Option<u32>)>,
+    ) -> Option<&'static str> {
+        let field = match overloads {
+            FieldOverloads::One(field) => field.as_ref(),
+            FieldOverloads::Many(fields) if fields.len() == 1 => &fields[0],
+            FieldOverloads::Many(_) => return Some("form selector cannot be overloaded"),
+        };
+        let (mut min, mut max) = parse_card(&field.card).ok()?;
+        if field.repeat.is_none() && max != Some(1) {
+            return Some("a repeated form selector requires an explicit repeat policy");
+        }
+        min = min.max(1);
+        for (lower, upper) in bounds {
+            min = min.max(lower);
+            if let Some(upper) = upper {
+                max = Some(max.map_or(upper, |limit| limit.min(upper)));
+            }
+        }
+        if max.is_some_and(|limit| limit < min) {
+            return Some("form value conflicts with the occurrence bounds");
+        }
+        match self.literal_matches(field, expected, false) {
+            Some(true) => None,
+            Some(false) => Some("invalid form literal"),
+            None => Some("form selector requires a bool, enum or literal field"),
+        }
+    }
+
+    // Both features use closed scalar domains. Forms additionally exclude numbers.
+    fn literal_matches(
+        &self,
+        field: &FieldSpec,
+        expected: &str,
+        allow_numbers: bool,
+    ) -> Option<bool> {
+        let expr = self.aliases.parse(field.value.as_ref()?).ok()?;
+        let valid = match expr.alternatives.as_slice() {
+            [
+                Primary::Scalar {
+                    kind: expr::ScalarKind::Int,
+                    range,
+                },
+            ] if allow_numbers => {
+                let min = range.and_then(|r| r.min).map(|n| n.0 as i64);
+                let max = range.and_then(|r| r.max).map(|n| n.0 as i64);
+                crate::ir::int_matches(expected, min, max)
+            }
+            [
+                Primary::Scalar {
+                    kind: kind @ (expr::ScalarKind::Float | expr::ScalarKind::Decimal),
+                    range,
+                },
+            ] if allow_numbers => crate::ir::float_matches(
+                expected,
+                *kind == expr::ScalarKind::Decimal,
+                range.and_then(|r| r.min).map(|n| n.0),
+                range.and_then(|r| r.max).map(|n| n.0),
+            ),
+
+            [
+                Primary::Scalar {
+                    kind: expr::ScalarKind::Bool,
+                    ..
+                },
+            ] => expected.eq_ignore_ascii_case("yes") || expected.eq_ignore_ascii_case("no"),
+            [Primary::Enum(arg)] => first_name(arg)
+                .and_then(|name| self.enums.get(&name))
+                .is_some_and(|info| {
+                    let exact =
+                        matches!(info.value, EnumSpec::Localised(spec) if spec.case_sensitive);
+                    info.value.members().iter().any(|member| {
+                        if exact {
+                            member == expected
+                        } else {
+                            member.eq_ignore_ascii_case(expected)
+                        }
+                    })
+                }),
+            [Primary::Literal(parts)] => {
+                matches!(parts.as_slice(), [expr::LiteralPart::Text(lit)] if lit.eq_ignore_ascii_case(expected))
+            }
+            _ => return None,
+        };
+        Some(valid)
+    }
+
     fn collect_schema_fields(
         &mut self,
         at: &At,
@@ -1300,7 +1648,7 @@ impl<'a> Checker<'a> {
                     "a pattern must declare a `key` type expression".to_owned(),
                 );
             }
-            self.collect_field_payload(&pattern_at, name, &ctx, pattern);
+            self.collect_field_payload(&pattern_at, name, &ctx, pattern, false);
         }
         if let Some(items) = &block.items
             && let Some(parsed) = self.expr(&at.child("items"), items, &ctx)
@@ -1327,14 +1675,86 @@ impl<'a> Checker<'a> {
                 if indexed {
                     field_at = field_at.index(index);
                 }
-                self.collect_field_payload(&field_at, schema, ctx, field);
+                self.collect_field_payload(&field_at, schema, ctx, field, list.len() == 1);
             }
         }
     }
 
     /// Collects one field specification's mini-syntax, references, calls,
     /// params, and def positions.
-    fn collect_field_payload(&mut self, at: &At, schema: &str, ctx: &ParamCtx, field: &FieldSpec) {
+    fn collect_field_payload(
+        &mut self,
+        at: &At,
+        schema: &str,
+        ctx: &ParamCtx,
+        field: &FieldSpec,
+        single_exact: bool,
+    ) {
+        if let Some(value) = &field.default {
+            let error = if !single_exact || field.value.is_none() {
+                Some("default requires one exact, non-overloaded scalar field")
+            } else if value.contains('$') {
+                Some("default cannot depend on a template parameter")
+            } else {
+                match self.literal_matches(field, value, true) {
+                    Some(true)
+                        if field.decimal_places.is_some_and(|places| {
+                            !matches!(
+                                crate::ir::read_decimal(value, places),
+                                Some(crate::ir::DecimalRead::Exact(_))
+                            )
+                        }) =>
+                    {
+                        Some(
+                            "default must be exactly representable at the declared decimal precision",
+                        )
+                    }
+                    Some(true) => None,
+                    Some(false) => Some("default does not match the field type or bounds"),
+                    None => {
+                        Some("default requires a bool, int, float, decimal, enum or literal field")
+                    }
+                }
+            };
+            if let Some(message) = error {
+                report_parse(
+                    &mut self.diagnostics,
+                    &at.child("default"),
+                    None,
+                    message.into(),
+                );
+            }
+        }
+        if field
+            .capabilities
+            .iter()
+            .any(|tag| tag.eq_ignore_ascii_case(crate::source::STABLE_SELECTOR))
+            && field.value.is_none()
+        {
+            report_parse(
+                &mut self.diagnostics,
+                &at.child("capabilities"),
+                None,
+                "stable_selector requires a scalar value".into(),
+            );
+        }
+        if field.repeat.is_some() {
+            if !single_exact || field.value.is_none() {
+                report_parse(
+                    &mut self.diagnostics,
+                    &at.child("repeat"),
+                    None,
+                    "repeat requires one exact, non-overloaded scalar field".into(),
+                );
+            } else if field.repeat_as_reference {
+                report_parse(
+                    &mut self.diagnostics,
+                    &at.child("repeat"),
+                    None,
+                    "repeat cannot be combined with repeat_as_reference".into(),
+                );
+            }
+        }
         let owner = (!schema.is_empty()).then_some(schema);
         if let Some(control) = &field.control {
             if let Some(selector_schema) = &control.selector_schema {
@@ -1491,38 +1911,13 @@ impl<'a> Checker<'a> {
                 self.collect_refs_from_expr(&at.child("list"), &parsed, owner);
             }
         }
-        if let Some(map) = &field.map {
-            payload_count += 1;
-            let map_at = at.child("map");
-            let map_ctx = ctx.without_siblings();
-            if let Some(parsed) = self.expr(&map_at.child("key"), &map.key, &map_ctx) {
-                self.collect_refs_from_expr(&map_at.child("key"), &parsed, owner);
-            }
-            if let Some(value) = &map.value
-                && let Some(parsed) = self.expr(&map_at.child("value"), value, &map_ctx)
-            {
-                self.collect_refs_from_expr(&map_at.child("value"), &parsed, owner);
-            }
-            if let Some(body) = &map.body {
-                self.collect_body_ref(&map_at.child("body"), body, &map_ctx, owner);
-            }
-            if map.value.is_some() == map.body.is_some() {
-                report(
-                    &mut self.diagnostics,
-                    &map_at,
-                    DiagnosticCode::Parse,
-                    Severity::Error,
-                    "a map must declare exactly one of `value` / `body`".to_owned(),
-                );
-            }
-        }
         if payload_count > 1 {
             report(
                 &mut self.diagnostics,
                 at,
                 DiagnosticCode::Parse,
                 Severity::Error,
-                "a field must declare exactly one of `value` / `body` / `list` / `map`".to_owned(),
+                "a field must declare exactly one of `value` / `body` / `list`".to_owned(),
             );
         }
         self.forbid_params(&at.child("card"), &field.card, "a card");
@@ -1914,7 +2309,7 @@ impl<'a> Checker<'a> {
                     SchemaSpec::Block(block) => {
                         self.check_scope_fields(&at, &block.fields, &block.patterns, &scope_names);
                     }
-                    SchemaSpec::Map { .. } | SchemaSpec::List { .. } => {}
+                    SchemaSpec::List { .. } => {}
                 }
             }
             for (name, mixin) in &file.mixins {
@@ -2494,24 +2889,16 @@ fn field_structure_eq(aliases: &Aliases, left: &FieldSpec, right: &FieldSpec) ->
         }
         _ => false,
     };
-    let map_eq = |left: &Option<MapSpec>, right: &Option<MapSpec>| match (left, right) {
-        (None, None) => true,
-        (Some(left), Some(right)) => {
-            expr_eq(Some(&left.key), Some(&right.key))
-                && expr_eq(left.value.as_deref(), right.value.as_deref())
-                && left.body == right.body
-        }
-        _ => false,
-    };
     expr_eq(left.key.as_deref(), right.key.as_deref())
         && expr_eq(left.value.as_deref(), right.value.as_deref())
         && expr_eq(left.at_suffix.as_deref(), right.at_suffix.as_deref())
         && left.decimal_places == right.decimal_places
         && left.min_literal_id == right.min_literal_id
+        && left.default == right.default
+        && left.repeat == right.repeat
         && left.repeat_as_reference == right.repeat_as_reference
         && left.body == right.body
         && expr_eq(left.list.as_deref(), right.list.as_deref())
-        && map_eq(&left.map, &right.map)
         && left.card == right.card
         && left.scope == right.scope
         && left.def == right.def
@@ -2691,10 +3078,7 @@ mod tests {
       }
     },
     "scripted_effects_file": {
-      "map": {
-        "key": "def<scripted_effect>",
-        "body": "effect"
-      }
+      "patterns": [{"key":"def<scripted_effect>","body":"effect","card":"0..*"}]
     },
     "effect": {
       "fields": {
@@ -2918,13 +3302,12 @@ mod tests {
         }
     }
 
-    /// At schema position `{"map": …}` / `{"list": …}` are the shorthands;
-    /// anything else is a block.
+    /// Only list shorthand lacks a block description.
     fn fill_block_cards(schema: &mut serde_json::Value) {
         let serde_json::Value::Object(block) = schema else {
             return;
         };
-        if block.len() == 1 && (block.contains_key("map") || block.contains_key("list")) {
+        if block.len() == 1 && block.contains_key("list") {
             return;
         }
         if let Some(fields) = block.get_mut("fields") {
@@ -2957,7 +3340,7 @@ mod tests {
         let serde_json::Value::Object(spec) = spec else {
             return;
         };
-        let is_field_spec = ["value", "body", "list", "map"]
+        let is_field_spec = ["value", "body", "list"]
             .iter()
             .any(|key| spec.contains_key(*key));
         if is_field_spec && !spec.contains_key("card") {
@@ -3101,6 +3484,245 @@ mod tests {
                 .all(|diagnostic| diagnostic.code == DiagnosticCode::Parse
                     && diagnostic.pointer.starts_with("/schemas/s/forms/"))
         );
+    }
+
+    #[test]
+    fn list_merge_targets_and_switch_capabilities_require_compatible_types() {
+        let source = serde_json::json!({
+            "files":{"test":{"path":"test","root":"s","load_warnings":[{
+                "key":"ids","condition":"merged_list","target":"int","message":"duplicate"
+            }]}},
+            "schemas":{"s":{"fields":{
+                "ids":{"card":"0..1","list":"int","capabilities":["stable_selector"]}
+            }}}
+        });
+        let ds = run(&[("reader.json", &source.to_string())]);
+        for path in [
+            "/files/test/load_warnings/0/target",
+            "/schemas/s/fields/ids/capabilities",
+        ] {
+            assert!(
+                ds.iter()
+                    .any(|d| d.severity == Severity::Error && d.pointer == path),
+                "{ds:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reader_roles_require_unambiguous_compatible_inputs() {
+        let source = serde_json::json!({
+            "files":{"test":{"path":"test","root":"s"}},
+            "types":{"var":{}},
+            "enums":{"modes":["many","once"], "aliases":["target","output"],"stats":["x","y"]},
+            "schemas":{"s":{
+                "fields":{
+                    "flag":{"card":"0..1","value":"bool"},
+                    "less":{"card":"0..1","value":"bool"},
+                    "mode":{"card":"0..1","value":"enum<modes>"},
+                    "amount":{"card":"0..1","value":"int","repeat":"last"},
+                    "many":[{"card":"1","value":"bool"},{"card":"1","body":"s"}],
+                    "name":{"card":"0..2","value":"def<var>","repeat_as_reference":true},
+                    "untyped":{"card":"1","value":"enum<stats> | decimal | 'extra:{scalar}'"},
+                    "stat":{"card":"1","value":"enum<stats> | decimal | 'extra:{scalar}'","decimal_places":3}
+                },
+                "patterns":[{"key":"def<var>","value":"int","card":"1"},{"key":"enum<aliases>","value":"def<var>","card":"1"}]
+            }}
+        });
+        for (reader, role) in [
+            (
+                serde_json::json!({"kind":"threshold","value":"missing","use_alternative":"flag","alternative":"limit","less_than":"less"}),
+                "value",
+            ),
+            (
+                serde_json::json!({"kind":"threshold","value":"amount","use_alternative":"flag","alternative":"limit","less_than":"FLAG"}),
+                "less_than",
+            ),
+            (
+                serde_json::json!({"kind":"threshold","value":"amount","use_alternative":"many","alternative":"limit","less_than":"less"}),
+                "use_alternative",
+            ),
+            (
+                serde_json::json!({"kind":"threshold","value":"amount","use_alternative":"mode","alternative":"limit","less_than":"less"}),
+                "use_alternative",
+            ),
+            (
+                serde_json::json!({"kind":"operand","name":"name","value":"amount","shorthand":2,"scopes":[]}),
+                "shorthand",
+            ),
+            (
+                serde_json::json!({"kind":"operand","name":"flag","value":"amount","shorthand":0,"scopes":[]}),
+                "name",
+            ),
+            (
+                serde_json::json!({"kind":"operand","name":"name","value":"amount","shorthand":0,"scopes":["HERE","here"]}),
+                "scopes",
+            ),
+            (
+                serde_json::json!({"kind":"operand","name":"name","value":"amount","shorthand":0,"scopes":[]}),
+                "shorthand",
+            ),
+            (
+                serde_json::json!({"kind":"sample","entry":"s","amount":"amount","mode":"mode","distinct":"once","repeating":"unknown","fallback":"one"}),
+                "mode",
+            ),
+            (
+                serde_json::json!({"kind":"export","target":1,"value":"stat","primary":"flag","secondary":"less","retained_prefix":"extra:","unary":["x"],"binary":["x"]}),
+                "binary",
+            ),
+            (
+                serde_json::json!({"kind":"export","target":1,"value":"stat","primary":"flag","secondary":"less","retained_prefix":"other:","unary":[],"binary":[]}),
+                "retained_prefix",
+            ),
+            (
+                serde_json::json!({"kind":"export","target":1,"value":"untyped","primary":"flag","secondary":"less","retained_prefix":"extra:","unary":[],"binary":[]}),
+                "value",
+            ),
+        ] {
+            let mut case = source.clone();
+            case["schemas"]["s"]["reader"] = reader;
+            let ds = run(&[("reader.json", &case.to_string())]);
+            assert!(
+                ds.iter().any(|d| d.severity == Severity::Error
+                    && d.pointer == format!("/schemas/s/reader/{role}")),
+                "{ds:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn defaults_must_survive_decimal_conversion() {
+        let ds = run(&[(
+            "defaults.json",
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "schemas":{"s":{"fields":{
+                "exact":{"value":"float","card":"1","decimal_places":0,"default":"30.0"},
+                "loss":{"value":"float","card":"1","decimal_places":0,"default":"30.5"},
+                "exp":{"value":"float","card":"1","decimal_places":3,"default":"1e2"}
+            }}}
+        }"#,
+        )]);
+        assert_eq!(errors(&ds).len(), 2, "{ds:?}");
+        for name in ["loss", "exp"] {
+            assert!(
+                ds.iter()
+                    .any(|d| d.pointer == format!("/schemas/s/fields/{name}/default")
+                        && d.message.contains("exactly representable"))
+            );
+        }
+    }
+
+    #[test]
+    fn defaults_check_closed_domains_and_point_at_the_declaration() {
+        let diagnostics = run(&[
+            (
+                "defaults.json",
+                r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "types":{"var":{}},
+            "schemas":{"s":{"fields":{
+                "flag":{"value":"bool","card":"1","default":"true"},
+                "mode":{"value":"enum<mode>","card":"1","default":"a"},
+                "low":{"value":"int[1..]","card":"1","default":"0"},
+                "num":{"value":"float[..5]","card":"1","default":"5.1"},
+                "dec":{"value":"decimal","card":"1","default":"1e3"},
+                "name":{"value":"def<var>","card":"1","default":"a"},
+                "ref":{"value":"ref<var>","card":"1","default":"x"},
+                "hole":{"value":"bool","card":"1","default":"$ARG$"},
+                "child":{"body":"s","card":"1","default":"0"},
+                "mixed":[{"value":"bool","card":"1","default":"yes"},{"body":"s","card":"1"}],
+                "literal":{"value":"'ok'","card":"0..1","default":"OK"},
+                "bounded":{"value":"decimal[-1..1]","card":"1","default":"-1.0"},
+                "integer":{"value":"int[0..5]","card":"1","default":"5"},
+                "good":{"value":"enum<mode>","card":"1","default":"A"}
+            },"patterns":[{"key":"scalar","value":"int","card":"0..*","default":"1"}]}}
+        }"#,
+            ),
+            (
+                "later.json",
+                r#"{"enums":{"mode":{"case_sensitive":true,"members":["A","B"]}}}"#,
+            ),
+        ]);
+        for name in [
+            "flag", "mode", "low", "num", "dec", "name", "ref", "hole", "child", "mixed/0",
+        ] {
+            assert!(
+                diagnostics.iter().any(|d| d.severity == Severity::Error
+                    && d.pointer == format!("/schemas/s/fields/{name}/default")),
+                "{diagnostics:#?}"
+            );
+        }
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.pointer == "/schemas/s/patterns/0/default")
+        );
+        assert_eq!(errors(&diagnostics).len(), 11, "{diagnostics:#?}");
+    }
+
+    #[test]
+    fn repeat_rejects_ambiguous_targets_and_impossible_counts() {
+        let diagnostics = run(&[(
+            "repeat.json",
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "types":{"var":{}},
+            "schemas":{"s":{
+                "fields":{
+                    "node":{"body":"s","card":"0..1","repeat":"first"},
+                    "mixed":[{"value":"bool","card":"0..1","repeat":"first"},{"body":"s","card":"0..1"}],
+                    "which":{"value":"def<var>","card":"0..2","repeat":"last","repeat_as_reference":true},
+                    "flag":{"value":"bool","card":"0..2","repeat":"last"}
+                },
+                "patterns":[{"key":"scalar","value":"int","card":"0..*","repeat":"last"}],
+                "forms":[{"fields":{"flag":"3"},"values":{"flag":"yes"}}]
+            }}
+        }"#,
+        )]);
+        for path in [
+            "fields/node/repeat",
+            "fields/mixed/0/repeat",
+            "fields/which/repeat",
+            "patterns/0/repeat",
+            "forms/0/values/flag",
+        ] {
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.pointer == format!("/schemas/s/{path}")
+                        && d.severity == Severity::Error),
+                "{diagnostics:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn form_values_reject_invalid_targets_literals_and_bounds() {
+        let diagnostics = run(&[(
+            "forms.json",
+            r#"{
+          "files":{"test":{"path":"test","root":"s"}},
+          "enums":{"mode":{"case_sensitive":true,"members":["A","B"]}},
+          "schemas":{"s":{
+            "fields":{"flag":{"value":"bool","card":"0..1"},"mode":{"value":"enum<mode>","card":"1"},
+              "many":{"value":"bool","card":"0..*"},"child":{"body":"s","card":"0..1"},
+              "mixed":[{"value":"bool","card":"0..1"},{"body":"s","card":"0..1"}]},
+            "forms":[{"values":{"missing":"yes"}},{"values":{"flag":"maybe"}},
+              {"values":{"mode":"a"}},{"values":{"many":"no"}},{"values":{"child":"ok"}},
+              {"values":{"mixed":"yes"}},{"values":{"FLAG":"no"},"fields":{"flag":"0"}},
+              {"values":{"flag":"no","FLAG":"yes"}}]
+          }}
+        }"#,
+        )]);
+        for index in 0..8 {
+            assert!(
+                diagnostics.iter().any(|d| d.severity == Severity::Error
+                    && d.pointer
+                        .starts_with(&format!("/schemas/s/forms/{index}/values/"))),
+                "{diagnostics:#?}"
+            );
+        }
     }
 
     #[test]
@@ -3507,17 +4129,16 @@ mod tests {
         );
     }
 
-    /// D14: `map` needs exactly one value shape, and a trait binding is
-    /// either a localisation key or a sprite — never neither, never both.
+    /// A field payload and a trait binding each select one shape.
     #[test]
-    fn maps_and_bindings_declare_exactly_one_shape() {
+    fn fields_and_bindings_reject_conflicting_shapes() {
         let diagnostics = run(&[(
             "core.json",
             r#"{
               "files": { "e": { "path": "e", "ext": "txt", "root": "s" } },
               "schemas": { "s": { "fields": {
-                "both":  { "map": { "key": "scalar", "value": "bool", "body": "s" } },
-                "neither": { "map": { "key": "scalar" } }
+                "both":  { "value":"bool", "body":"s" },
+                "conflict": { "value":"bool", "list":"bool" }
               }}},
               "traits": {"T": {}},
               "types": {"test": {"impl": {"T": {
@@ -3526,7 +4147,6 @@ mod tests {
               }}}}
             }"#,
         )]);
-        // Two `map` payloads and two type implementation bindings are each malformed.
         assert_eq!(
             errors(&diagnostics),
             vec![
@@ -3627,9 +4247,8 @@ mod tests {
             r#"{ "fields": { "value": { "value": "valuesof<source,key=sibling<missing>>" } } }"#,
             r#"{ "items": "valuesof<source,key=sibling<missing>>" }"#,
             r#"{ "list": "valuesof<source,key=sibling<missing>>" }"#,
-            r#"{ "map": { "key": "valuesof<source,key=sibling<missing>>", "value": "scalar" } }"#,
+            r#"{ "patterns": [{"key": "valuesof<source,key=sibling<missing>>", "value": "scalar"}] }"#,
             r#"{ "fields": { "on_trigger": { "value": "scalar" }, "value": { "list": "valuesof<source,key=sibling<on_trigger>>" } } }"#,
-            r#"{ "fields": { "on_trigger": { "value": "scalar" }, "value": { "map": { "key": "valuesof<source,key=sibling<on_trigger>>", "value": "scalar" } } } }"#,
         ] {
             let json = format!(
                 r#"{{ "schemas": {{ "root": {schema}, "source": {{ "fields": {{ "value": {{ "value": "int" }} }} }} }} }}"#

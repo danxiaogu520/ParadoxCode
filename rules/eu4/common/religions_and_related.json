@@ -2214,10 +2214,17 @@
           }
         }
       },
+      "forms": [
+        {
+          "patterns": {
+            "0": "5"
+          }
+        }
+      ],
       "patterns": [
         {
           "body": "modifier",
-          "card": "5..5",
+          "card": "0..1",
           "key": "def<religious_reform>",
           "scope": {
             "set": {

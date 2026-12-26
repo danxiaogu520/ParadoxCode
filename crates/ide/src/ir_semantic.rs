@@ -807,11 +807,6 @@ fn schema_diagnostics(
     Ok(result)
 }
 
-/// Rule-only overload groups that can impose an occurrence bound. Keep every
-/// overload in a retained group: an unbounded or differently scoped alternative
-/// still participates in the effective bounds at each source location.
-struct CardinalityGroups(Vec<(MatcherId, Vec<FieldId>)>);
-
 /// Point queries over schema ranges, preserving the linear lookup's shortest
 /// containing range and source-order tie break. Subtree end bounds avoid
 /// visiting disjoint earlier blocks for every scalar in a large document.
@@ -891,40 +886,6 @@ impl<'a> SchemaFactIndex<'a> {
     }
 }
 
-fn cardinality_groups(
-    snapshot: &AnalysisSnapshot,
-    schema: SchemaId,
-) -> std::sync::Arc<CardinalityGroups> {
-    let key = format!("ir-cardinality-groups:{}", schema.index());
-    if let Some(groups) = snapshot
-        .query_cache()
-        .get::<CardinalityGroups>(snapshot.revision(), &key)
-    {
-        return groups;
-    }
-    let ir = snapshot.ir();
-    let mut groups = BTreeMap::<MatcherId, Vec<FieldId>>::new();
-    for id in ir.fields(schema) {
-        groups.entry(ir.field(id).key).or_default().push(id);
-    }
-    let groups = std::sync::Arc::new(CardinalityGroups(
-        groups
-            .into_iter()
-            .filter(|(_, ids)| {
-                ids.iter()
-                    .any(|id| ir.field(*id).card.min != 0 || ir.field(*id).card.max.is_some())
-            })
-            .collect(),
-    ));
-    snapshot.query_cache().insert(
-        snapshot.revision(),
-        engine::CacheDomain::Index,
-        key,
-        std::sync::Arc::clone(&groups),
-    );
-    groups
-}
-
 fn append_selector_errors(
     ir: &RulesIr,
     failures: impl IntoIterator<Item = (rules::ir::Symbol, rules::query::QueryState)>,
@@ -963,8 +924,7 @@ fn schema_diagnostics_at_depth(
     let schema_index = SchemaFactIndex::new(hir.schema_facts());
     let mut diagnostics = Vec::new();
     let template_arguments = template_argument_key_ranges(snapshot, hir, cancellation)?;
-    let mut direct_counts =
-        BTreeMap::<(TextRange, FieldId), BTreeMap<String, (u32, TextRange)>>::new();
+    let mut blocks = BTreeMap::<_, hir::cardinality::BlockOccurrences>::new();
     let mut unbound_keys = BTreeSet::new();
     let mut selector_errors = BTreeSet::new();
     let properties = hir.properties();
@@ -1212,12 +1172,10 @@ fn schema_diagnostics_at_depth(
                 ));
             }
         }
-        direct_counts
-            .entry((parent_schema.range, selected))
+        blocks
+            .entry((parent_schema.range, parent_schema.schema))
             .or_default()
-            .entry(property.key.to_ascii_lowercase())
-            .or_insert((0, property.key_range))
-            .0 += 1;
+            .record(selected, property);
         if field.deprecated && field.deprecation_diagnostic.unwrap_or(true) {
             let mut diagnostic = Diagnostic::new(
                 DiagnosticCode::InvalidValue,
@@ -1276,10 +1234,9 @@ fn schema_diagnostics_at_depth(
         }
         if let Some(scalar) = &property.scalar
             && !binding_dependent(scalar.range)
-            && let Some(message) = hir::checking::scalar_reader_warning(
+            && let Some((range, message)) = hir::checking::scalar_reader_warning(
                 ir,
-                field,
-                &scalar.value,
+                rules::ir::ScalarRead::occurrence(selected, &scalar.value, scalar.range),
                 &parent_schema.state,
                 &facts,
                 &context,
@@ -1288,7 +1245,7 @@ fn schema_diagnostics_at_depth(
             diagnostics.push(Diagnostic::new(
                 DiagnosticCode::InvalidValue,
                 Severity::Warning,
-                scalar.range,
+                range,
                 message,
             ));
         }
@@ -1406,18 +1363,15 @@ fn schema_diagnostics_at_depth(
             || (partial_root
                 && fact.range.start() == 0
                 && fact.range.end() as usize == hir.syntax().source().len());
+        let empty = hir::cardinality::BlockOccurrences::default();
+        let occurrences = blocks.get(&(fact.range, fact.schema)).unwrap_or(&empty);
         if !partial
             && !schema.forms.is_empty()
-            && !schema.forms.iter().any(|form| {
-                form.counts.iter().all(|(ids, card)| {
-                    let count = ids
-                        .iter()
-                        .filter_map(|id| direct_counts.get(&(fact.range, *id)))
-                        .flat_map(|counts| counts.values())
-                        .fold(0_u32, |total, (count, _)| total.saturating_add(*count));
-                    count >= card.min && card.max.is_none_or(|max| count <= max)
-                })
-            })
+            && ir.match_forms(
+                &schema.forms,
+                |id| occurrences.count(id),
+                &query_index.in_container(fact.range).defer_templates(true),
+            ) == rules::ir::FormMatch::Mismatch
         {
             let forms = schema
                 .forms
@@ -1437,122 +1391,91 @@ fn schema_diagnostics_at_depth(
                             };
                             format!("`{name}` × {bounds}")
                         })
+                        .chain(form.values.iter().map(|test| {
+                            let name = matcher_key_name(ir, ir.field(test.field).key);
+                            let prefix = match ir.field(test.field).repeat {
+                                Some(rules::source::RepeatPolicy::First) => "first ",
+                                Some(rules::source::RepeatPolicy::Last) => "last ",
+                                None => "",
+                            };
+                            format!("{prefix}`{name} = {}`", ir.strings.resolve(test.expected))
+                        }))
                         .collect::<Vec<_>>()
                         .join(", ")
                 })
                 .collect::<Vec<_>>()
                 .join("; or ");
-            diagnostics.push(Diagnostic::new(
+            let mut diagnostic = Diagnostic::new(
                 DiagnosticCode::Cardinality,
                 DiagnosticCode::Cardinality.severity(),
                 TextRange::empty(fact.range.start()),
                 format!("block must match one of these forms: {forms}"),
-            ));
-        }
-        let overloads = cardinality_groups(snapshot, fact.schema);
-        for (key, ids) in &overloads.0 {
-            let applicable = ids
-                .iter()
-                .copied()
-                .filter(|id| {
-                    let field = ir.field(*id);
-                    field.scope.as_ref().is_none_or(|scope| {
-                        scope.scopes_in.is_empty()
-                            || fact.state.current.first().is_some_and(|current| {
-                                matches!(current, ScopeValue::Known(_))
-                                    && scope_allows(ir, current, &scope.scopes_in)
-                            })
-                    })
+            );
+            if schema.reader.is_some()
+                && !hir.has_parameter_conditional_in(fact.range)
+                && let Some(owner) = query_index.owner(fact.range)
+                && !hir.syntax().errors().iter().any(|error| {
+                    fact.range.start() <= error.range.start()
+                        && error.range.start() <= fact.range.end()
                 })
-                .collect::<Vec<_>>();
-            if applicable.is_empty() {
-                continue;
-            }
-            let hidden_event_option = ir.strings.resolve(schema.name) == "event_body"
-                && matcher_key_name(ir, *key) == "option"
-                && hidden_event_bodies.contains(&fact.range);
-            let min = if hidden_event_option {
-                0
-            } else {
-                applicable
-                    .iter()
-                    .map(|id| ir.field(*id).card.min)
-                    .max()
-                    .unwrap_or(0)
-            };
-            let max = if applicable.iter().any(|id| ir.field(*id).card.max.is_none()) {
-                None
-            } else {
-                applicable
-                    .iter()
-                    .filter_map(|id| ir.field(*id).card.max)
-                    .max()
-            };
-            if min == 0 && max.is_none() {
-                continue;
-            }
-            let mut counts = BTreeMap::<String, (u32, TextRange)>::new();
-            for id in &applicable {
-                if let Some(occurrences) = direct_counts.get(&(fact.range, *id)) {
-                    for (name, (count, first)) in occurrences {
-                        let entry = counts.entry(name.clone()).or_insert((0, *first));
-                        entry.0 = entry.0.saturating_add(*count);
-                    }
-                }
-            }
-            let count = counts
-                .values()
-                .fold(0_u32, |total, (count, _)| total.saturating_add(*count));
-            let anchor = counts
-                .values()
-                .map(|(_, range)| *range)
-                .min_by_key(|range| range.start())
-                .unwrap_or(fact.range);
-            let field = ir.field(applicable[0]);
-            if !partial && count < min {
-                let name = matcher_key_name(ir, *key);
-                diagnostics.push(field_diagnostic(
+                && let Some(read) = hir::reader::read_block(
                     ir,
                     fact.schema,
-                    applicable[0],
-                    Diagnostic::new(
-                        DiagnosticCode::Cardinality,
-                        severity(field.severity),
-                        hir.properties()
-                            .iter()
-                            .find(|property| property.value_range == Some(fact.range))
-                            .map_or(TextRange::empty(anchor.start()), |property| {
-                                property.key_range
-                            }),
-                        if min == 1 {
-                            format!("this block is missing required key `{name}`")
-                        } else {
-                            format!("`{name}` must occur at least {min} times")
-                        },
+                    &owner.key,
+                    &query_index.in_container(fact.range).defer_templates(true),
+                    &facts,
+                )
+                && let Some(note) = crate::reader::summary(ir, read)
+            {
+                diagnostic.notes.push(note);
+            }
+            diagnostics.push(diagnostic);
+        }
+        for issue in occurrences.violations(ir, fact.schema, &fact.state, partial) {
+            let field = ir.field(issue.field);
+            let (range, message) = if let Some((name, anchor)) = issue.excess {
+                let max = issue.maximum.expect("excess has a finite maximum");
+                (
+                    anchor,
+                    format!(
+                        "`{name}` may occur at most {max} {}",
+                        if max == 1 { "time" } else { "times" }
                     ),
-                ));
-            }
-            // Pattern cardinality limits repeated instances of the same key,
-            // not the entire vocabulary accepted by that pattern.
-            for (name, (count, anchor)) in counts {
-                if max.is_some_and(|max| count > max) {
-                    diagnostics.push(field_diagnostic(
-                        ir,
-                        fact.schema,
-                        applicable[0],
-                        Diagnostic::new(
-                            DiagnosticCode::Cardinality,
-                            severity(field.severity),
-                            anchor,
-                            format!(
-                                "`{name}` may occur at most {} {}",
-                                max.unwrap_or_default(),
-                                if max == Some(1) { "time" } else { "times" }
-                            ),
-                        ),
-                    ));
+                )
+            } else {
+                let name = matcher_key_name(ir, field.key);
+                if ir.strings.resolve(schema.name) == "event_body"
+                    && name == "option"
+                    && hidden_event_bodies.contains(&fact.range)
+                {
+                    continue;
                 }
-            }
+                let min = issue.minimum;
+                let range = hir
+                    .properties()
+                    .iter()
+                    .find(|property| property.value_range == Some(fact.range))
+                    .map_or(TextRange::empty(fact.range.start()), |property| {
+                        property.key_range
+                    });
+                let message = if min == 1 {
+                    format!("this block is missing required key `{name}`")
+                } else {
+                    format!("`{name}` must occur at least {min} times")
+                };
+                (range, message)
+            };
+            diagnostics.push(field_diagnostic(
+                ir,
+                fact.schema,
+                issue.field,
+                Diagnostic::new(
+                    DiagnosticCode::Cardinality,
+                    severity(field.severity),
+                    range,
+                    message,
+                ),
+            ));
         }
     }
     for value in hir.bare_values() {

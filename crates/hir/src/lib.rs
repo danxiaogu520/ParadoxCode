@@ -10,7 +10,7 @@ use text::LogicalPath;
 
 pub mod analysis;
 pub mod block_checking;
-mod cardinality;
+pub mod cardinality;
 pub mod checking;
 mod collector;
 mod incremental;
@@ -20,6 +20,7 @@ mod memo_facts;
 mod model;
 mod parameters;
 pub mod query;
+pub mod reader;
 mod scope;
 pub mod template;
 pub mod template_instance;

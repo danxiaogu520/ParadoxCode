@@ -363,6 +363,62 @@ fn ir_field_hover(
                             .iter()
                             .any(|reference| contains(reference.owner_range, position)),
                     );
+            if key
+                && fields.len() == 1
+                && let FieldValue::Block(child) = field.value
+                && let Some(range) = property.value_range
+                && !hir.has_parameter_conditional_in(range)
+                && !hir
+                    .syntax()
+                    .errors()
+                    .iter()
+                    .any(|error| contains(range, error.range.start()))
+            {
+                // These are initial values of omitted fields, not execution results.
+                let block = std::cell::LazyCell::new(|| {
+                    hir::query::PropertyQueryContext::in_container(hir.properties(), range)
+                        .defer_templates(true)
+                });
+                let execution = ir.schema(child).reader.as_ref().and_then(|_| {
+                    hir::reader::read_block(
+                        ir,
+                        child,
+                        &property.key,
+                        &block,
+                        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+                    )
+                });
+                if let Some(summary) = execution.and_then(|read| crate::reader::summary(ir, read)) {
+                    model.push_section(summary);
+                }
+                let unused = execution.and_then(|read| read.unused_default(ir, child));
+                let mut defaults = Vec::new();
+                for (name, ids) in &ir.schema(child).exact {
+                    let [id] = ids.as_ref() else { continue };
+                    if ir.field(*id).default.is_none() || unused == Some(*id) {
+                        continue;
+                    }
+                    let read = ir.read_scalar(
+                        *id,
+                        &*block,
+                        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+                    );
+                    if let (
+                        Some(rules::ir::ScalarOrigin::Default(_)),
+                        rules::query::SiblingValue::Scalar(value),
+                    ) = (read.origin, read.value)
+                    {
+                        defaults.push(code_span(&format!(
+                            "{} = {value}",
+                            ir.strings().resolve(*name)
+                        )));
+                    }
+                }
+                if !defaults.is_empty() {
+                    defaults.sort();
+                    model.push_section(format!("Omitted field defaults: {}", defaults.join(", ")));
+                }
+            }
             let spelling = if key {
                 property.key.as_str()
             } else {

@@ -28,7 +28,6 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                 ("exclude", json!([])),
                 ("load_warnings", json!([])),
                 ("parser", json!("script")),
-                ("resolution", json!("merge")),
                 ("root", Value::Null),
             ],
         );
@@ -38,9 +37,7 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
         .into_iter()
         .flat_map(|m| m.values_mut())
     {
-        if spec.get("map").is_some() {
-            map(&mut spec["map"], expanded);
-        } else if spec.get("list").is_none() {
+        if spec.get("list").is_none() {
             fields(&mut spec["fields"], expanded);
             for pattern in spec["patterns"].as_array_mut().into_iter().flatten() {
                 field(pattern, expanded);
@@ -49,7 +46,11 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                 defaults(
                     form,
                     expanded,
-                    &[("fields", json!({})), ("patterns", json!({}))],
+                    &[
+                        ("fields", json!({})),
+                        ("patterns", json!({})),
+                        ("values", json!({})),
+                    ],
                 );
             }
             defaults(
@@ -62,6 +63,7 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                     ("patterns", json!([])),
                     ("items", Value::Null),
                     ("forms", json!([])),
+                    ("reader", Value::Null),
                     ("open", json!(false)),
                 ],
             );
@@ -175,6 +177,9 @@ fn fields(value: &mut Value, expanded: bool) {
         .into_iter()
         .flat_map(|m| m.values_mut())
     {
+        if let Some([only]) = overloads.as_array_mut().map(Vec::as_mut_slice) {
+            *overloads = only.take();
+        }
         if let Some(overloads) = overloads.as_array_mut() {
             for spec in overloads {
                 field(spec, expanded);
@@ -186,9 +191,6 @@ fn fields(value: &mut Value, expanded: bool) {
 }
 
 fn field(value: &mut Value, expanded: bool) {
-    if value["map"].is_object() {
-        map(&mut value["map"], expanded);
-    }
     if value["scope"].is_object() {
         defaults(
             &mut value["scope"],
@@ -229,28 +231,20 @@ fn field(value: &mut Value, expanded: bool) {
             ("decimal_places", Value::Null),
             ("min_literal_id", Value::Null),
             ("at_suffix", Value::Null),
+            ("default", Value::Null),
+            ("repeat", Value::Null),
             ("repeat_as_reference", json!(false)),
             ("value", Value::Null),
             ("body", Value::Null),
             ("list", Value::Null),
-            ("map", Value::Null),
             ("scope", Value::Null),
             ("def", Value::Null),
             ("control", Value::Null),
             ("doc", Value::Null),
             ("severity", json!("error")),
             ("deprecated", json!(false)),
-            ("deprecation_diagnostic", json!(true)),
             ("override", json!(false)),
         ],
-    );
-}
-
-fn map(value: &mut Value, expanded: bool) {
-    defaults(
-        value,
-        expanded,
-        &[("value", Value::Null), ("body", Value::Null)],
     );
 }
 
@@ -277,13 +271,194 @@ mod tests {
     use crate::{GameProfile, lower};
 
     #[test]
+    fn file_policy_and_deprecation_survive_both_formatting_modes() {
+        use crate::ir::FileResolution::{Merge, ReplaceByPath};
+        use crate::source::SourceFileResolution;
+        let source: RuleFile = serde_json::from_value(json!({
+            "files": {
+                "inherited": {"path":"a", "root":"s"},
+                "merged": {"path":"b", "root":"s", "resolution":"merge"},
+                "replaced": {"path":"c", "root":"s", "resolution":"replace-by-path"}
+            },
+            "schemas":{"s":{"fields":{
+                "current":{"value":"bool","card":"1"},
+                "old":{"value":"bool","card":"1","deprecated":true},
+                "quiet":{"value":"bool","card":"1","deprecated":"silent"}
+            }}}
+        }))
+        .unwrap();
+        for expanded in [false, true] {
+            let rendered = render(&source, expanded).unwrap();
+            let parsed: RuleFile = serde_json::from_str(&rendered).unwrap();
+            for (name, rule) in &source.files {
+                assert_eq!(parsed.files[name].resolution, rule.resolution);
+            }
+            for policy in [
+                SourceFileResolution::Merge,
+                SourceFileResolution::ReplaceByPath,
+            ] {
+                let mut profile = GameProfile::empty("test");
+                profile.default_file_resolution = policy;
+                let ir = lower::lower(
+                    &[("test.json".into(), parsed.clone())],
+                    GameConfig { profile },
+                )
+                .unwrap();
+                let inherited = if policy == SourceFileResolution::Merge {
+                    Merge
+                } else {
+                    ReplaceByPath
+                };
+                for (name, expected) in [
+                    ("inherited", inherited),
+                    ("merged", Merge),
+                    ("replaced", ReplaceByPath),
+                ] {
+                    let file = ir
+                        .files
+                        .iter()
+                        .find(|f| ir.strings().resolve(f.name) == name)
+                        .unwrap();
+                    assert_eq!(file.resolution, expected);
+                }
+                let schema = ir.schema(ir.schema_by_name("s").unwrap());
+                for (name, marked, diagnostic) in [
+                    ("current", false, None),
+                    ("old", true, None),
+                    ("quiet", true, Some(false)),
+                ] {
+                    let field =
+                        ir.field(schema.exact[&ir.strings().lookup_folded(name).unwrap()][0]);
+                    assert_eq!(
+                        (field.deprecated, field.deprecation_diagnostic),
+                        (marked, diagnostic)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn readers_bind_included_fields_and_roundtrip_as_part_of_the_rule_hash() {
+        let mut hashes = Vec::new();
+        for fallback in ["all", "one"] {
+            let source: RuleFile = serde_json::from_value(json!({
+                "files":{"test":{"path":"test","root":"s"}},
+                "enums":{"kinds":["distinct","again"]},
+                "mixins":{"m":{"fields":{"n":{"value":"int","card":"0..1"}}}},
+                "schemas":{"s":{"include":["m"],"fields":{"select":{"value":"enum<kinds>","card":"0..1","repeat":"last"}},
+                    "reader":{"kind":"sample","entry":"sample","amount":"N","mode":"select","distinct":"distinct","repeating":"again","fallback":fallback}}}
+            })).unwrap();
+            for expanded in [false, true] {
+                let rendered = render(&source, expanded).unwrap();
+                let parsed: RuleFile = serde_json::from_str(&rendered).unwrap();
+                assert_eq!(render(&parsed, expanded).unwrap(), rendered);
+                let ir =
+                    lower::lower(&[("sample.json".into(), parsed)], GameConfig::default()).unwrap();
+                let schema = ir.schema_by_name("s").unwrap();
+                let Some(crate::reader::BlockReader::Sample { amount, .. }) =
+                    ir.schema(schema).reader.as_deref()
+                else {
+                    panic!("missing reader")
+                };
+                assert_eq!(
+                    Some(*amount),
+                    ir.lookup_exact(schema, "n", crate::ir::Shape::Scalar)
+                        .next()
+                );
+                hashes.push(ir.rule_hash());
+            }
+        }
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[2], hashes[3]);
+        assert_ne!(hashes[0], hashes[2]);
+    }
+
+    #[test]
+    fn scalar_defaults_survive_formatting_and_affect_the_rule_hash() {
+        let mut hashes = Vec::new();
+        for value in ["yes", "no"] {
+            let source:RuleFile=serde_json::from_value(json!({
+                "files":{"test":{"path":"test","root":"s"}},
+                "schemas":{"s":{"fields":{"default":{"value":"bool","card":"0..1","default":value}}}}
+            })).unwrap();
+            for expanded in [false, true] {
+                let rendered = render(&source, expanded).unwrap();
+                let parsed: RuleFile = serde_json::from_str(&rendered).unwrap();
+                assert_eq!(render(&parsed, expanded).unwrap(), rendered);
+                let ir =
+                    lower::lower(&[("test.json".into(), parsed)], GameConfig::default()).unwrap();
+                let schema = ir.schema(ir.schema_by_name("s").unwrap());
+                let field =
+                    ir.field(schema.exact[&ir.strings.lookup_folded("default").unwrap()][0]);
+                assert_eq!(ir.strings.resolve(field.default.unwrap()), value);
+                hashes.push(ir.rule_hash());
+            }
+        }
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[2], hashes[3]);
+        assert_ne!(hashes[0], hashes[2]);
+    }
+
+    #[test]
+    fn repeat_policy_roundtrips_and_invalidates_rule_hash() {
+        let mut hashes = Vec::new();
+        for policy in ["first", "last"] {
+            let source: RuleFile = serde_json::from_value(json!({
+                "files":{"test":{"path":"test","root":"s"}},
+                "schemas":{"s":{"fields":{"flag":{"value":"bool","card":"0..*","repeat":policy}},
+                    "forms":[{"fields":{"flag":"2"},"values":{"flag":"yes"}}]}}
+            }))
+            .unwrap();
+            for expanded in [false, true] {
+                let parsed: RuleFile =
+                    serde_json::from_str(&render(&source, expanded).unwrap()).unwrap();
+                assert_eq!(
+                    render(&parsed, expanded).unwrap(),
+                    render(&source, expanded).unwrap()
+                );
+                let ir =
+                    lower::lower(&[("test.json".into(), parsed)], GameConfig::default()).unwrap();
+                hashes.push(ir.rule_hash());
+            }
+        }
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[2], hashes[3]);
+        assert_ne!(hashes[0], hashes[2]);
+    }
+
+    #[test]
+    fn singleton_overloads_format_as_plain_fields() {
+        let spec = json!({"value": "bool", "card": "0..1", "override": true});
+        let source: RuleFile = serde_json::from_value(json!({
+            "schemas": {"s": {"fields": {"foo": [spec]}}},
+            "mixins": {"m": {"fields": {"bar": [spec]}}}
+        }))
+        .unwrap();
+        for expanded in [false, true] {
+            let rendered = render(&source, expanded).unwrap();
+            let value: Value = serde_json::from_str(&rendered).unwrap();
+            for field in [
+                &value["schemas"]["s"]["fields"]["foo"],
+                &value["mixins"]["m"]["fields"]["bar"],
+            ] {
+                assert_eq!(field["value"], "bool");
+                assert_eq!(field["card"], "0..1");
+                assert_eq!(field["override"], true);
+            }
+            let parsed = serde_json::from_str(&rendered).unwrap();
+            assert_eq!(render(&parsed, expanded).unwrap(), rendered);
+        }
+    }
+
+    #[test]
     fn formatting_preserves_ir_and_order_in_both_modes() {
         let source: RuleFile = serde_json::from_value(json!({
             "files": {"test": {"path":"test", "root":"s"}},
             "schemas": {"s": {"fields": {
                 "open": {"value":"bool", "card":"0..1", "deprecated":false},
                 "items": [{"value":"int", "card":"0..*"}, {"value":"'other'", "card":"0..*"}],
-                "decl": {"map":{"key":"def<thing>", "value":"enum<choices>"}, "card":"0..*"}
+                "decl": {"value":"enum<choices>", "card":"0..*"}
             }, "patterns":[{"key":"'z'", "value":"int", "card":"0..*"},
                            {"key":"'a'", "value":"int", "card":"0..*"}]}},
             "types": {"thing": {"impl":{"Localised":{"name":{"loc":"$"}}}}},

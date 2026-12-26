@@ -94,8 +94,8 @@ pub(crate) fn quoted_script_snapshot(text: &str) -> (AnalysisHost, DocumentId) {
         "types":{"fixture_template":{"impl":{"Template":{"body":"trigger"}},"resolution":"replace"}},
         "schemas":{
             "fixture_root":{"fields":{"__templates":{"body":"template_definitions","card":"0..*"}}},
-            "template_definitions":{"map":{"key":"def<fixture_template>","body":"trigger"}},
-            "template_arguments":{"map":{"key":"scalar","value":"scalar"}},
+            "template_definitions":{"patterns":[{"key":"def<fixture_template>","body":"trigger","card":"0..*"}]},
+            "template_arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},
             "trigger":{"fields":{"foo":{"value":"bool","card":"0..*"}},
                 "patterns":[{"key":"ref<fixture_template>","body":"template_arguments","card":"0..*"}]}
         }

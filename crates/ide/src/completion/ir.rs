@@ -652,6 +652,11 @@ fn try_ir_completion_inner(
                 }
             }
         }
+        // A schema's own keys__ bundle ranks like local declarations. Other
+        // schemas borrowing the same bundle still prefer their local fields.
+        let schema_name = ir.strings().resolve(ir.schema(schema_fact.schema).name);
+        let local_fields = format!("/schemas/{schema_name}/fields/");
+        let own_bundle = format!("/mixins/keys__{schema_name}/fields/");
         for field_id in ir.fields(schema_fact.schema) {
             cancellation.checkpoint()?;
             let field = ir.field(field_id);
@@ -700,10 +705,8 @@ fn try_ir_completion_inner(
             };
             let provenance_rank = 100
                 * u32::from(ir.provenance_of(field_id).is_some_and(|origin| {
-                    !ir.strings().resolve(origin.pointer).starts_with(&format!(
-                        "/schemas/{}/fields/",
-                        ir.strings().resolve(ir.schema(schema_fact.schema).name)
-                    ))
+                    let pointer = ir.strings().resolve(origin.pointer);
+                    !pointer.starts_with(&local_fields) && !pointer.starts_with(&own_bundle)
                 }));
             for label in labels {
                 cancellation.checkpoint()?;

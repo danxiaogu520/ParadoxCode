@@ -634,6 +634,34 @@ fn variable_writes_and_reads_have_distinct_symbol_roles() {
 }
 
 #[test]
+fn estate_loyalty_reads_integer_thresholds_without_rejecting_fractions() {
+    let ds = event(
+        "country",
+        "estate_loyalty = { estate = all loyalty = 30.5 }
+         estate_loyalty = { estate = all loyalty = 50.5 }
+         estate_loyalty = { estate = all loyalty = 30.000 }
+         estate_loyalty = { estate = all loyalty = 31 }",
+        "",
+    );
+    assert_eq!(ds.len(), 2, "{ds:?}");
+    for integer in ["30", "50"] {
+        assert!(
+            ds.iter().any(|d| d.severity == crate::Severity::Warning
+                && d.message
+                    .contains(&format!("integer reader uses `{integer}`"))),
+            "{ds:?}"
+        );
+    }
+    let ds = event(
+        "country",
+        "estate_loyalty = { estate = all loyalty = 100.5 }",
+        "",
+    );
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].severity, crate::Severity::Error);
+}
+
+#[test]
 fn variables_report_precision_loss_and_signed_thousandth_overflow() {
     let ds = event(
         "country",
@@ -1507,6 +1535,31 @@ fn government_attribute_references_see_all_repeated_reform_blocks() {
             "{name} {result:?}"
         );
     }
+}
+
+#[test]
+fn integer_reader_warning_points_to_the_template_argument() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let def = DocumentId::new("file:///tmp/common/scripted_triggers/threshold.txt");
+    host.open_document(
+        def,
+        1,
+        "threshold = { estate_loyalty = { estate = all loyalty = $N$ } }".into(),
+        None,
+    )
+    .unwrap();
+    let id = DocumentId::new("file:///tmp/events/threshold.txt");
+    let text = "country_event = { id = 222 hidden = yes is_triggered_only = yes trigger = {
+        threshold = { N = 30.0 }
+        threshold = { N = 30.5 }
+    } }";
+    host.open_document(id.clone(), 1, text.to_owned(), None)
+        .unwrap();
+    let ds = diagnostics(&host.snapshot(), &id);
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert!(ds[0].message.contains("integer reader uses `30`"), "{ds:?}");
+    let span = ds[0].range;
+    assert_eq!(&text[span.start() as usize..span.end() as usize], "30.5");
 }
 
 #[test]

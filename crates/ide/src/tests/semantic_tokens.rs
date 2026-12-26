@@ -162,6 +162,14 @@ fn control_flow_keys_are_keywords_above_functions() {
 }
 
 #[test]
+fn a_stable_switch_selector_remains_an_ordinary_trigger() {
+    let text = "country_event = { trigger = { religion = catholic } }";
+    let (host, id) = snapshot(text);
+    let tokens = token_spellings(&host, &id, text);
+    assert!(tokens.contains(&("religion".to_owned(), SemanticTokenType::Function, false)));
+}
+
+#[test]
 fn quoted_values_stay_strings_and_quoted_keys_stay_properties() {
     let text = "monarch_names = { \"Friedrich #0\" = 100 }\n";
     let (host, id) = snapshot(text);

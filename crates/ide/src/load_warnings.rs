@@ -8,7 +8,7 @@ use engine::{AnalysisSnapshot, DocumentSource};
 use hir::{HirFile, HirProperty};
 use rules::ir::{FileRule, LoadWarning, Matcher, RefTarget, RulesIr};
 use rules::source::LoadCondition;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use text::{LogicalPath, TextRange};
 use vfs::ListingPath;
 
@@ -32,6 +32,16 @@ pub(crate) fn check(
                 ir.strings().resolve(warning.message).to_owned(),
             )
         };
+        if warning.condition == LoadCondition::MergedList {
+            let mut lists = BTreeMap::new();
+            visit_previous(snapshot, file_rule, path, cancellation, |earlier| {
+                merge_lists(earlier, warning, &facts, &mut lists, cancellation, |_| {})
+            })?;
+            merge_lists(hir, warning, &facts, &mut lists, cancellation, |range| {
+                result.push(warn(range))
+            })?;
+            continue;
+        }
         if warning.condition == LoadCondition::RepeatedId {
             let mut seen = previous_ids(snapshot, file_rule, path, warning, cancellation)?;
             visit_ids(hir, warning, &facts, cancellation, |id, range| {
@@ -139,15 +149,8 @@ fn previous_ids(
     warning: &LoadWarning,
     cancellation: &CancellationToken,
 ) -> Result<BTreeSet<i32>, Cancelled> {
-    let earlier = |other: &LogicalPath| {
-        ListingPath::new(Some(other)) < ListingPath::new(Some(path))
-            && snapshot
-                .ir()
-                .file_rule(other)
-                .is_some_and(|(_, rule)| rule.name == file_rule.name)
-    };
     let mut seen = BTreeSet::new();
-    let mut collect = |hir: &HirFile| {
+    visit_previous(snapshot, file_rule, path, cancellation, |hir| {
         visit_ids(
             hir,
             warning,
@@ -157,6 +160,99 @@ fn previous_ids(
                 seen.insert(id);
             },
         )
+    })?;
+    Ok(seen)
+}
+
+/// A first object keeps its own duplicates. A later object tests each
+/// incoming ID against the destination *after* each preceding insertion.
+/// Only membership and object existence matter when reading earlier files.
+fn merge_lists(
+    hir: &HirFile,
+    warning: &LoadWarning,
+    facts: &WorkspaceFacts<'_>,
+    lists: &mut BTreeMap<String, BTreeSet<String>>,
+    cancellation: &CancellationToken,
+    mut skipped: impl FnMut(TextRange),
+) -> Result<(), Cancelled> {
+    let ir = facts.snapshot.ir();
+    let Matcher::Ref(RefTarget::Type { type_id, .. }) = ir.matcher(warning.target) else {
+        return Ok(());
+    };
+    let ty = ir.type_info(*type_id);
+    let values = hir.bare_values();
+    let key = ir.strings().resolve(warning.key);
+    for root in hir
+        .properties()
+        .iter()
+        .filter(|p| p.top_level && p.scalar.is_none())
+    {
+        cancellation.checkpoint()?;
+        let Some(range) = root.value_range else {
+            continue;
+        };
+        if !hir
+            .field_fact_at(root.key_range)
+            .is_some_and(|fact| !fact.fields.is_empty())
+            || root.key.contains('$')
+        {
+            continue;
+        }
+        let merging = lists.contains_key(&root.key);
+        let seen = lists.entry(root.key.clone()).or_default();
+        for list in hir
+            .properties_in_range(range)
+            .filter(|p| p.path.len() == root.path.len() + 1 && p.key.eq_ignore_ascii_case(key))
+        {
+            cancellation.checkpoint()?;
+            let Some(items) = list.value_range else {
+                continue;
+            };
+            // Require an actual list of the requested type. A nested effect
+            // or similarly named weighted block must not participate.
+            let Some(matcher) = hir.field_fact_at(list.key_range).and_then(|fact| {
+                fact.fields
+                    .iter()
+                    .find_map(|id| warning.merged_items(ir, *id, fact.schema))
+            }) else {
+                continue;
+            };
+            if hir.properties_in_range(items).next().is_some() {
+                continue;
+            }
+            let start = values.partition_point(|v| v.range.start() < items.start());
+            for value in values[start..]
+                .iter()
+                .take_while(|v| v.range.end() <= items.end())
+            {
+                cancellation.checkpoint()?;
+                if recognized(warning, &value.value, facts)
+                    && ir.scalar_outcome(matcher, &value.value, facts) == Some(true)
+                {
+                    let id = ty.identifier(&value.value);
+                    if !seen.insert(ty.name_key(&id).into_owned()) && merging {
+                        skipped(value.range);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn visit_previous(
+    snapshot: &AnalysisSnapshot,
+    file_rule: &FileRule,
+    path: &LogicalPath,
+    cancellation: &CancellationToken,
+    mut collect: impl FnMut(&HirFile) -> Result<(), Cancelled>,
+) -> Result<(), Cancelled> {
+    let earlier = |other: &LogicalPath| {
+        ListingPath::new(Some(other)) < ListingPath::new(Some(path))
+            && snapshot
+                .ir()
+                .file_rule(other)
+                .is_some_and(|(_, rule)| rule.name == file_rule.name)
     };
     let hidden = overlay_file_ids(snapshot);
     for (id, file) in snapshot.source_files() {
@@ -183,5 +279,5 @@ fn previous_ids(
             collect(hir)?;
         }
     }
-    Ok(seen)
+    Ok(())
 }

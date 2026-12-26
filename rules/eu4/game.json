@@ -1,4 +1,5 @@
 {
+  "default_file_resolution": "replace-by-path",
   "asset_path_rewrites": {
     "shader": {
       "from": ".lua",
@@ -519,6 +520,6 @@
     "customizable_localization"
   ],
   "source_encoding": "windows-1252",
-  "source_format_version": 14,
+  "source_format_version": 15,
   "target_game_version": "1.37.5"
 }
