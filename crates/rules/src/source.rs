@@ -246,6 +246,14 @@ pub enum FieldOverloads {
     Many(Vec<FieldSpec>),
 }
 
+/// Which occurrence supplies the effective scalar, in source order.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RepeatPolicy {
+    First,
+    Last,
+}
+
 /// One field specification (an element of `patterns`, a value of `fields`, or
 /// the `root` instance form). Exactly one of `value` / `body` / `list`
 /// must be present (checked by the compiler).
@@ -267,6 +275,9 @@ pub struct FieldSpec {
     /// Optional matcher for a dynamic suffix following an at sign.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_suffix: Option<String>,
+    /// Select the first or last direct scalar without changing occurrence counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<RepeatPolicy>,
     /// A scalar `def<T>` declares the first occurrence. Later occurrences reference `T`.
     #[serde(default)]
     pub repeat_as_reference: bool,
@@ -859,6 +870,7 @@ mod tests {
                 decimal_places: None,
                 min_literal_id: None,
                 at_suffix: None,
+                repeat: None,
                 repeat_as_reference: false,
                 value: None,
                 body: None,

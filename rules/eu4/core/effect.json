@@ -7575,6 +7575,7 @@
           "card": "0..1",
           "doc": "Number of provinces to select. Specify together with type.",
           "override": true,
+          "repeat": "last",
           "value": "int[1..]"
         },
         "else": {
@@ -7613,6 +7614,7 @@
           "card": "0..1",
           "doc": "Select provinces with random or random_repeating. Specify together with amount.",
           "override": true,
+          "repeat": "last",
           "value": "enum<random_repeating>"
         }
       },
@@ -8039,6 +8041,7 @@
           "card": "0..1",
           "decimal_places": 3,
           "doc": "A fixed-point number. Use a second which to read another variable.",
+          "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "which": {
@@ -17917,6 +17920,7 @@
           "card": "0..1",
           "doc": "Number of provinces to select. Specify together with type.",
           "override": true,
+          "repeat": "last",
           "value": "int[1..]"
         },
         "else": {
@@ -17955,6 +17959,7 @@
           "card": "0..1",
           "doc": "Select provinces with random or random_repeating. Specify together with amount.",
           "override": true,
+          "repeat": "last",
           "value": "enum<random_repeating>"
         }
       },
@@ -19338,6 +19343,7 @@
           "card": "0..1",
           "decimal_places": 3,
           "doc": "A fixed-point number. Use a second which to read another variable.",
+          "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "which": {
@@ -19547,6 +19553,7 @@
           "card": "0..1",
           "doc": "Number of provinces to select. Specify together with type.",
           "override": true,
+          "repeat": "last",
           "value": "int"
         },
         "else": {
@@ -19585,6 +19592,7 @@
           "card": "0..1",
           "doc": "Select provinces with random or random_repeating. Specify together with amount.",
           "override": true,
+          "repeat": "last",
           "value": "enum<random_repeating>"
         }
       },
@@ -20133,6 +20141,7 @@
           "card": "0..1",
           "decimal_places": 3,
           "doc": "A fixed-point number. Use a second which to read another variable.",
+          "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "which": {

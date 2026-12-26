@@ -4,6 +4,7 @@
 //! rule field. Repeated containers with the same path must never share selectors.
 use crate::HirProperty;
 use rules::query::{QueryContext, SiblingValue};
+use rules::source::RepeatPolicy;
 use std::borrow::Cow;
 use text::TextRange;
 
@@ -182,6 +183,16 @@ impl<'a> PropertyQueryContext<'a> {
 
 impl QueryContext for PropertyQueryContext<'_> {
     fn sibling(&self, name: &str) -> SiblingValue<'_> {
+        self.select(name, None)
+    }
+
+    fn repeated_sibling(&self, name: &str, policy: RepeatPolicy) -> SiblingValue<'_> {
+        self.select(name, Some(policy))
+    }
+}
+
+impl PropertyQueryContext<'_> {
+    fn select(&self, name: &str, policy: Option<RepeatPolicy>) -> SiblingValue<'_> {
         let mut found = None;
         let mut unknown_key = false;
         for property in self.properties.iter() {
@@ -192,10 +203,15 @@ impl QueryContext for PropertyQueryContext<'_> {
                 continue;
             }
             if property.key.eq_ignore_ascii_case(name) {
-                if found.is_some() {
+                if policy.is_none() && found.is_some() {
                     return SiblingValue::Duplicate;
                 }
                 found = Some(*property);
+                match policy {
+                    Some(RepeatPolicy::First) => break,
+                    Some(RepeatPolicy::Last) => unknown_key = false,
+                    None => {}
+                }
             }
         }
         if unknown_key {
@@ -204,6 +220,9 @@ impl QueryContext for PropertyQueryContext<'_> {
         let Some(property) = found else {
             return SiblingValue::Missing;
         };
+        if policy.is_some() && property.operator.is_none() {
+            return SiblingValue::Deferred;
+        }
         let Some(scalar) = &property.scalar else {
             return if property.value_range.is_none() || property.operator.is_none() {
                 SiblingValue::Deferred
@@ -230,9 +249,27 @@ pub struct OwnedQueryContext {
 #[derive(Clone, Debug)]
 pub(crate) enum OwnedSibling {
     Scalar(String),
-    Duplicate,
+    Repeated(Box<[OwnedSibling; 2]>),
     Invalid,
     Deferred,
+}
+
+impl OwnedSibling {
+    fn scalar_bytes(&self) -> usize {
+        match self {
+            Self::Scalar(text) => text.len(),
+            _ => 0,
+        }
+    }
+
+    fn evidence(&self) -> SiblingValue<'_> {
+        match self {
+            Self::Scalar(text) => SiblingValue::Scalar(text),
+            Self::Repeated(_) => SiblingValue::Duplicate,
+            Self::Deferred => SiblingValue::Deferred,
+            Self::Invalid => SiblingValue::Invalid,
+        }
+    }
 }
 
 impl OwnedQueryContext {
@@ -244,19 +281,21 @@ impl OwnedQueryContext {
         use std::collections::btree_map::Entry;
         match std::sync::Arc::make_mut(&mut self.values).entry(name.to_ascii_lowercase()) {
             Entry::Vacant(entry) => {
-                self.retained_bytes += entry.key().len()
-                    + 64
-                    + match &value {
-                        OwnedSibling::Scalar(value) => value.len(),
-                        _ => 0,
-                    };
+                self.retained_bytes += entry.key().len() + 64 + value.scalar_bytes();
                 entry.insert(value);
             }
             Entry::Occupied(mut entry) => {
-                if let OwnedSibling::Scalar(value) = entry.get() {
-                    self.retained_bytes -= value.len();
+                // Retain only the two endpoints. Ordinary sibling queries continue
+                // to see a duplicate, including on Template argument sites.
+                self.retained_bytes += value.scalar_bytes();
+                if let OwnedSibling::Repeated(pair) = entry.get_mut() {
+                    self.retained_bytes -= pair[1].scalar_bytes();
+                    pair[1] = value;
+                } else {
+                    self.retained_bytes += std::mem::size_of::<[OwnedSibling; 2]>();
+                    let first = entry.insert(OwnedSibling::Deferred);
+                    entry.insert(OwnedSibling::Repeated(Box::new([first, value])));
                 }
-                entry.insert(OwnedSibling::Duplicate);
             }
         }
     }
@@ -293,20 +332,23 @@ impl PropertyQueryContext<'_> {
 
 impl QueryContext for OwnedQueryContext {
     fn sibling(&self, name: &str) -> SiblingValue<'_> {
-        if matches!(
-            self.values.get(&name.to_ascii_lowercase()),
-            Some(OwnedSibling::Duplicate)
-        ) {
-            return SiblingValue::Duplicate;
+        let entry = self.values.get(&name.to_ascii_lowercase());
+        if self.unknown_key && !matches!(entry, Some(OwnedSibling::Repeated(_))) {
+            return SiblingValue::Deferred;
         }
+        entry.map_or(SiblingValue::Missing, OwnedSibling::evidence)
+    }
+
+    fn repeated_sibling(&self, name: &str, policy: RepeatPolicy) -> SiblingValue<'_> {
         if self.unknown_key {
             return SiblingValue::Deferred;
         }
         match self.values.get(&name.to_ascii_lowercase()) {
-            Some(OwnedSibling::Scalar(value)) => SiblingValue::Scalar(value),
-            Some(OwnedSibling::Duplicate) => SiblingValue::Duplicate,
-            Some(OwnedSibling::Invalid) => SiblingValue::Invalid,
-            Some(OwnedSibling::Deferred) => SiblingValue::Deferred,
+            Some(OwnedSibling::Repeated(pair)) => match policy {
+                RepeatPolicy::First => pair[0].evidence(),
+                RepeatPolicy::Last => pair[1].evidence(),
+            },
+            Some(value) => value.evidence(),
             None => SiblingValue::Missing,
         }
     }
@@ -358,6 +400,91 @@ mod tests {
             ScopeState::initial(ScopeValue::Unknown),
             &Facts,
         )
+    }
+
+    #[test]
+    fn repeated_form_selectors_keep_raw_counts_and_only_read_the_chosen_endpoint() {
+        use rules::ir::FormMatch::{Match, Mismatch, Unknown};
+        let source = serde_json::from_str(
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "mixins":{"m":{"fields":{"a":{"card":"0..*","value":"bool","repeat":"first"}}}},
+            "schemas":{"s":{"include":["m"],
+                "fields":{"b":{"card":"0..*","value":"bool","repeat":"last"}},
+                "forms":[{"fields":{"a":"2","b":"2"},"values":{"a":"yes","b":"no"}}]}}
+        }"#,
+        )
+        .unwrap();
+        let ir = rules::lower::lower(&[("test.json".into(), source)], Default::default()).unwrap();
+        let schema = ir.schema(ir.schema_by_name("s").unwrap());
+        for (text, expected) in [
+            ("A = yes a = no b = yes B = no", Match),
+            ("a = no a = yes b = yes b = no", Mismatch),
+            ("a = yes a = no b = no b = yes", Mismatch),
+            ("a = yes b = no b = no", Mismatch),
+            ("a = yes a = no b = no b = bad", Unknown),
+            ("a = $ARG$ a = yes b = yes b = no", Unknown),
+            ("a = yes a = $ARG$ b = $ARG$ b = no", Match),
+            ("a = yes a = no b = no b = $ARG$", Unknown),
+            ("a = yes a = no b = no b = no b = no", Mismatch),
+        ] {
+            let hir = lower(&ir, text, "s");
+            let props = hir.properties();
+            let context =
+                PropertyQueryContext::for_property(props, &props[0]).defer_templates(true);
+            let owned = context.to_owned();
+            let count = |id| {
+                let rules::ir::Matcher::Literal(name) = ir.matcher(ir.field(id).key) else {
+                    panic!()
+                };
+                props
+                    .iter()
+                    .filter(|p| p.key.eq_ignore_ascii_case(ir.strings().resolve(*name)))
+                    .count() as u32
+            };
+            assert_eq!(
+                ir.match_forms(&schema.forms, count, &context),
+                expected,
+                "{text}"
+            );
+            assert_eq!(
+                ir.match_forms(&schema.forms, count, &owned),
+                expected,
+                "{text}"
+            );
+            assert_eq!(context.sibling("b"), SiblingValue::Duplicate);
+            assert_eq!(owned.sibling("b"), SiblingValue::Duplicate);
+        }
+    }
+
+    #[test]
+    fn eu4_last_scalar_read_keeps_an_invalid_endpoint_unresolved() {
+        let ir = game::eu4::first_party_ir().unwrap();
+        for (schema, key, first, last) in [
+            ("trigger__estate_loyalty", "loyalty", "100", "0"),
+            ("effect__set_variable", "value", "6", "8"),
+            ("effect__region", "amount", "2", "5"),
+            ("effect__area", "type", "random", "random_repeating"),
+        ] {
+            let field = ir
+                .lookup_exact(ir.schema_by_name(schema).unwrap(), key, Shape::Scalar)
+                .next()
+                .unwrap();
+            for (end, expected) in [
+                (last, SiblingValue::Scalar(last)),
+                ("bad", SiblingValue::Invalid),
+            ] {
+                let text = format!("{key} = {first} {key} = {end}");
+                let hir = lower(&ir, &text, schema);
+                let props = hir.properties();
+                let context = PropertyQueryContext::for_property(props, &props[0]);
+                assert_eq!(
+                    ir.effective_scalar(field, &context, &NoSymbolFacts),
+                    expected,
+                    "{schema} {text}"
+                );
+            }
+        }
     }
 
     #[test]

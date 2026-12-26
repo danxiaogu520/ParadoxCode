@@ -230,6 +230,7 @@ fn field(value: &mut Value, expanded: bool) {
             ("decimal_places", Value::Null),
             ("min_literal_id", Value::Null),
             ("at_suffix", Value::Null),
+            ("repeat", Value::Null),
             ("repeat_as_reference", json!(false)),
             ("value", Value::Null),
             ("body", Value::Null),
@@ -333,6 +334,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn repeat_policy_roundtrips_and_invalidates_rule_hash() {
+        let mut hashes = Vec::new();
+        for policy in ["first", "last"] {
+            let source: RuleFile = serde_json::from_value(json!({
+                "files":{"test":{"path":"test","root":"s"}},
+                "schemas":{"s":{"fields":{"flag":{"value":"bool","card":"0..*","repeat":policy}},
+                    "forms":[{"fields":{"flag":"2"},"values":{"flag":"yes"}}]}}
+            }))
+            .unwrap();
+            for expanded in [false, true] {
+                let parsed: RuleFile =
+                    serde_json::from_str(&render(&source, expanded).unwrap()).unwrap();
+                assert_eq!(
+                    render(&parsed, expanded).unwrap(),
+                    render(&source, expanded).unwrap()
+                );
+                let ir =
+                    lower::lower(&[("test.json".into(), parsed)], GameConfig::default()).unwrap();
+                hashes.push(ir.rule_hash());
+            }
+        }
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[2], hashes[3]);
+        assert_ne!(hashes[0], hashes[2]);
     }
 
     #[test]

@@ -270,6 +270,7 @@ must be present (checked by the compiler).
 | `list` | no | `null` | `{"type":["string","null"]}` | Bare-value list block whose element type is this expression. |
 | `min_literal_id` | no | — | `{"format":"uint32","minimum":0,"type":["integer","null"]}` | Smallest ID handled as a literal by a scope-or-ID reader. |
 | `override` | no | `null` | `{"type":["boolean","null"]}` | Explicitly overrides a mixin-declared field of the same key. |
+| `repeat` | no | — | `{"anyOf":[{"$ref":"#/$defs/RepeatPolicy"},{"type":"null"}]}` | Select the first or last direct scalar without changing occurrence counts. |
 | `repeat_as_reference` | no | `false` | `{"type":"boolean"}` | A scalar `def<T>` declares the first occurrence. Later occurrences reference `T`. |
 | `scope` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ScopeEffect"},{"type":"null"}]}` | Scope effect: `in` / `push` / `set`. |
 | `severity` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/Severity"},{"type":"null"}]}` | Diagnostic severity for violations of this field. |
@@ -439,6 +440,21 @@ One scope register.
 | `chain` | no | `null` | `{"type":["boolean","null"]}` | Whether the register chains (`prev_prev`, `fromfrom`, …). |
 | `chain_separator` | no | — | `{"type":["string","null"]}` | Exact separator between repeated names. An empty string joins names directly. |
 | `role` | yes | — | `{"$ref":"#/$defs/RegisterRole"}` | Runtime register selected by this declared spelling. |
+
+## RepeatPolicy
+
+Which occurrence supplies the effective scalar, in source order.
+
+```json
+{
+  "description": "Which occurrence supplies the effective scalar, in source order.",
+  "enum": [
+    "first",
+    "last"
+  ],
+  "type": "string"
+}
+```
 
 ## RootSpec
 

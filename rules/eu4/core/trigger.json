@@ -14299,15 +14299,18 @@
         "higher_than_influence": {
           "card": "0..1",
           "doc": "Use influence as the threshold when yes. With no, loyalty defaults to zero if omitted.",
+          "repeat": "last",
           "value": "bool"
         },
         "less_than": {
           "card": "0..1",
           "doc": "Use a strict lower-than comparison against the selected threshold.",
+          "repeat": "last",
           "value": "bool"
         },
         "loyalty": {
           "card": "0..1",
+          "repeat": "last",
           "value": "float[0.0..100.0]"
         }
       },

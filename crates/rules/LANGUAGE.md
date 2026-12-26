@@ -342,13 +342,14 @@ a numeric threshold is required when the switch is absent, optional for
 }
 ```
 
-Every entry in `values` requires one occurrence. An absent field fails
-that alternative. Use `fields` with a count of zero to test absence explicitly.
+Every entry in `values` requires the field to be present. An absent field
+fails that alternative. Use `fields` with a count of zero to test absence.
 Keys resolve case-insensitively after includes and overrides. Selectors must
-have a single declaration with maximum count one and a boolean, enum or
-constant literal matcher. Values are strings checked against that matcher,
-including enum case sensitivity. Repeated, invalid or unresolved selectors
-defer the literal test while ordinary field diagnostics still apply. Within
+have a single boolean, enum or constant literal declaration. Values are
+strings checked against that matcher, including enum case sensitivity.
+A selector allowing several occurrences must declare `repeat` (§3.1).
+Without a policy, a duplicate selector defers the literal test. An invalid
+or unresolved selected value also defers the test. Within
 a form, any definite failure rules it out. A block fails the forms check
 only when every alternative is ruled out. This check does not change field
 dispatch, binding or execution order.
@@ -369,6 +370,35 @@ one entry across all names, add `"forms": [{"patterns": {"0": "1"}}]` for
 the first pattern. Counts include excess entries and exclude nested blocks.
 An incomplete block defers missing-entry diagnostics but can still exceed a
 known maximum.
+
+**Repeated scalar reads.** An exact scalar field may specify `"repeat": "first"`
+or `"repeat": "last"`. The effective scalar comes from that end of the direct
+occurrences in source order within the physical block. Selection applies even
+when the input exceeds the declared maximum. Every occurrence still undergoes
+ordinary validation and symbol binding. `card`, `forms.fields` and
+`forms.patterns` always count the original occurrences.
+
+```json
+{
+  "fields": {
+    "enabled": { "value": "bool", "card": "0..*", "repeat": "last" },
+    "amount": { "value": "int", "card": "0..1" }
+  },
+  "forms": [
+    { "fields": { "enabled": "0", "amount": "0" } },
+    { "values": { "enabled": "no" }, "fields": { "amount": "0" } },
+    { "values": { "enabled": "yes" }, "fields": { "amount": "1" } }
+  ]
+}
+```
+
+Here `enabled = yes enabled = no` selects `no` and excludes `amount`.
+Reversing the two assignments requires `amount`. Changing the policy to
+`first` reverses these outcomes. A malformed or unbound endpoint never
+falls back to the next occurrence. Omitting `repeat` keeps duplicate
+values unresolved. Ordinary `sibling<…>` projections still require a unique
+selector. Patterns, file roots, blocks, lists, overloaded keys and fields
+using `repeat_as_reference` cannot declare a selection policy.
 
 **Field payloads.** Use `value` for a type expression, `body` for a schema
 name and `list` for bare elements. A schema written as `{ "list": expr }`

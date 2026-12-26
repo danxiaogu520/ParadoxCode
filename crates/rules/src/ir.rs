@@ -399,6 +399,36 @@ pub enum FormMatch {
 }
 
 impl RulesIr {
+    /// Read one exact scalar. Unknown or invalid endpoints never fall back
+    /// to another occurrence. The caller supplies the physical block context.
+    pub fn effective_scalar<'a>(
+        &self,
+        id: FieldId,
+        context: &'a impl crate::query::QueryContext,
+        facts: &impl SymbolFacts,
+    ) -> crate::query::SiblingValue<'a> {
+        use crate::query::SiblingValue;
+        let field = self.field(id);
+        let (Matcher::Literal(name), FieldValue::Scalar(matcher)) =
+            (self.matcher(field.key), field.value)
+        else {
+            return SiblingValue::Invalid;
+        };
+        let name = self.strings.resolve(*name);
+        let selected = match field.repeat {
+            Some(policy) => context.repeated_sibling(name, policy),
+            None => context.sibling(name),
+        };
+        if let SiblingValue::Scalar(value) = selected {
+            return match self.scalar_outcome_with_context(matcher, value, facts, context) {
+                Some(true) => selected,
+                Some(false) => SiblingValue::Invalid,
+                None => SiblingValue::Deferred,
+            };
+        }
+        selected
+    }
+
     /// Alternatives are disjunctive. A false clause defeats an unknown one.
     pub fn match_forms(
         &self,
@@ -421,19 +451,12 @@ impl RulesIr {
             }
             let mut unknown = false;
             for test in &form.values {
-                let field = self.field(test.field);
-                let (Matcher::Literal(name), FieldValue::Scalar(matcher)) =
-                    (self.matcher(field.key), field.value)
-                else {
+                let FieldValue::Scalar(matcher) = self.field(test.field).value else {
                     return FormMatch::Unknown;
                 };
-                let actual = match context.sibling(self.strings.resolve(*name)) {
+                let actual = match self.effective_scalar(test.field, context, &NoSymbolFacts) {
                     SiblingValue::Missing => continue 'alternative,
-                    SiblingValue::Scalar(value)
-                        if self.scalar_matches(matcher, value, &NoSymbolFacts) =>
-                    {
-                        value
-                    }
+                    SiblingValue::Scalar(value) => value,
                     _ => {
                         unknown = true;
                         continue;
@@ -478,6 +501,9 @@ pub struct Field {
     /// Optional matcher for a dynamic suffix following an at sign.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_suffix: Option<MatcherId>,
+    /// Explicit source-order selection for direct scalar reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<crate::source::RepeatPolicy>,
     /// Subsequent scalar definitions of this field refer to the same symbol type.
     #[serde(default)]
     pub repeat_as_reference: bool,

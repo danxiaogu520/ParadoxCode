@@ -3599,9 +3599,15 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
             "valid form rejected: {source}"
         );
     }
-    for (index, selector) in ["maybe", "$MODE$", "yes higher_than_influence = no"]
-        .into_iter()
-        .enumerate()
+    for (index, selector) in [
+        "maybe",
+        "$MODE$",
+        "yes higher_than_influence = no",
+        "yes higher_than_influence = maybe",
+        "yes higher_than_influence = $MODE$",
+    ]
+    .into_iter()
+    .enumerate()
     {
         let id = open(
             &mut host,
@@ -3623,9 +3629,9 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
                 "{issues:#?}"
             );
         }
-        if index == 2 {
+        if index >= 2 {
             assert!(
-                issues.iter().any(|d| d.code == DiagnosticCode::Cardinality),
+                issues.iter().any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("at most")) ,
                 "{issues:#?}"
             );
         }
@@ -3634,6 +3640,7 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
         "",
         "loyalty = 30 higher_than_influence = yes",
         "higher_than_influence = yes loyalty = 30",
+        "higher_than_influence = no loyalty = 30 higher_than_influence = yes",
     ]
     .into_iter()
     .enumerate()

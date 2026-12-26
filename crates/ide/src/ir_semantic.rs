@@ -1394,7 +1394,12 @@ fn schema_diagnostics_at_depth(
                         })
                         .chain(form.values.iter().map(|test| {
                             let name = matcher_key_name(ir, ir.field(test.field).key);
-                            format!("`{name} = {}`", ir.strings.resolve(test.expected))
+                            let prefix = match ir.field(test.field).repeat {
+                                Some(rules::source::RepeatPolicy::First) => "first ",
+                                Some(rules::source::RepeatPolicy::Last) => "last ",
+                                None => "",
+                            };
+                            format!("{prefix}`{name} = {}`", ir.strings.resolve(test.expected))
                         }))
                         .collect::<Vec<_>>()
                         .join(", ")

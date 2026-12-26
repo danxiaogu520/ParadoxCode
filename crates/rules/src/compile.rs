@@ -993,7 +993,13 @@ impl<'a> Checker<'a> {
                     self.root_schemas.push(name.clone());
                 }
                 Some(RootSpec::Instance(field)) => {
-                    self.collect_field_payload(&at.child("root"), "", &ParamCtx::closed(), field);
+                    self.collect_field_payload(
+                        &at.child("root"),
+                        "",
+                        &ParamCtx::closed(),
+                        field,
+                        false,
+                    );
                 }
                 None => {}
             }
@@ -1231,13 +1237,13 @@ impl<'a> Checker<'a> {
                 let path = at.child("values").child(key);
                 let error = if !seen.insert(key.to_ascii_lowercase()) {
                     Some("duplicate form selector")
-                } else if form.fields.iter().any(|(name, bounds)| {
-                    name.eq_ignore_ascii_case(key)
-                        && parse_card(bounds).is_ok_and(|(min, max)| min > 1 || max == Some(0))
-                }) {
-                    Some("form value requires exactly one occurrence")
                 } else if let Some(overloads) = lookup(key) {
-                    self.check_form_value(overloads, expected)
+                    let bounds = form
+                        .fields
+                        .iter()
+                        .filter(|(name, _)| name.eq_ignore_ascii_case(key))
+                        .filter_map(|(_, raw)| parse_card(raw).ok());
+                    self.check_form_value(overloads, expected, bounds)
                 } else {
                     Some("form value names an undeclared field")
                 };
@@ -1285,14 +1291,30 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn check_form_value(&self, overloads: &FieldOverloads, expected: &str) -> Option<&'static str> {
+    fn check_form_value(
+        &self,
+        overloads: &FieldOverloads,
+        expected: &str,
+        bounds: impl Iterator<Item = (u32, Option<u32>)>,
+    ) -> Option<&'static str> {
         let field = match overloads {
             FieldOverloads::One(field) => field.as_ref(),
             FieldOverloads::Many(fields) if fields.len() == 1 => &fields[0],
             FieldOverloads::Many(_) => return Some("form selector cannot be overloaded"),
         };
-        if !matches!(parse_card(&field.card), Ok((_, Some(1)))) {
-            return Some("form selector must permit at most one occurrence");
+        let (mut min, mut max) = parse_card(&field.card).ok()?;
+        if field.repeat.is_none() && max != Some(1) {
+            return Some("a repeated form selector requires an explicit repeat policy");
+        }
+        min = min.max(1);
+        for (lower, upper) in bounds {
+            min = min.max(lower);
+            if let Some(upper) = upper {
+                max = Some(max.map_or(upper, |limit| limit.min(upper)));
+            }
+        }
+        if max.is_some_and(|limit| limit < min) {
+            return Some("form value conflicts with the occurrence bounds");
         }
         let expr = field
             .value
@@ -1348,7 +1370,7 @@ impl<'a> Checker<'a> {
                     "a pattern must declare a `key` type expression".to_owned(),
                 );
             }
-            self.collect_field_payload(&pattern_at, name, &ctx, pattern);
+            self.collect_field_payload(&pattern_at, name, &ctx, pattern, false);
         }
         if let Some(items) = &block.items
             && let Some(parsed) = self.expr(&at.child("items"), items, &ctx)
@@ -1375,14 +1397,38 @@ impl<'a> Checker<'a> {
                 if indexed {
                     field_at = field_at.index(index);
                 }
-                self.collect_field_payload(&field_at, schema, ctx, field);
+                self.collect_field_payload(&field_at, schema, ctx, field, list.len() == 1);
             }
         }
     }
 
     /// Collects one field specification's mini-syntax, references, calls,
     /// params, and def positions.
-    fn collect_field_payload(&mut self, at: &At, schema: &str, ctx: &ParamCtx, field: &FieldSpec) {
+    fn collect_field_payload(
+        &mut self,
+        at: &At,
+        schema: &str,
+        ctx: &ParamCtx,
+        field: &FieldSpec,
+        single_exact: bool,
+    ) {
+        if field.repeat.is_some() {
+            if !single_exact || field.value.is_none() {
+                report_parse(
+                    &mut self.diagnostics,
+                    &at.child("repeat"),
+                    None,
+                    "repeat requires one exact, non-overloaded scalar field".into(),
+                );
+            } else if field.repeat_as_reference {
+                report_parse(
+                    &mut self.diagnostics,
+                    &at.child("repeat"),
+                    None,
+                    "repeat cannot be combined with repeat_as_reference".into(),
+                );
+            }
+        }
         let owner = (!schema.is_empty()).then_some(schema);
         if let Some(control) = &field.control {
             if let Some(selector_schema) = &control.selector_schema {
@@ -2522,6 +2568,7 @@ fn field_structure_eq(aliases: &Aliases, left: &FieldSpec, right: &FieldSpec) ->
         && expr_eq(left.at_suffix.as_deref(), right.at_suffix.as_deref())
         && left.decimal_places == right.decimal_places
         && left.min_literal_id == right.min_literal_id
+        && left.repeat == right.repeat
         && left.repeat_as_reference == right.repeat_as_reference
         && left.body == right.body
         && expr_eq(left.list.as_deref(), right.list.as_deref())
@@ -3110,6 +3157,42 @@ mod tests {
                 .all(|diagnostic| diagnostic.code == DiagnosticCode::Parse
                     && diagnostic.pointer.starts_with("/schemas/s/forms/"))
         );
+    }
+
+    #[test]
+    fn repeat_rejects_ambiguous_targets_and_impossible_counts() {
+        let diagnostics = run(&[(
+            "repeat.json",
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "types":{"var":{}},
+            "schemas":{"s":{
+                "fields":{
+                    "node":{"body":"s","card":"0..1","repeat":"first"},
+                    "mixed":[{"value":"bool","card":"0..1","repeat":"first"},{"body":"s","card":"0..1"}],
+                    "which":{"value":"def<var>","card":"0..2","repeat":"last","repeat_as_reference":true},
+                    "flag":{"value":"bool","card":"0..2","repeat":"last"}
+                },
+                "patterns":[{"key":"scalar","value":"int","card":"0..*","repeat":"last"}],
+                "forms":[{"fields":{"flag":"3"},"values":{"flag":"yes"}}]
+            }}
+        }"#,
+        )]);
+        for path in [
+            "fields/node/repeat",
+            "fields/mixed/0/repeat",
+            "fields/which/repeat",
+            "patterns/0/repeat",
+            "forms/0/values/flag",
+        ] {
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.pointer == format!("/schemas/s/{path}")
+                        && d.severity == Severity::Error),
+                "{diagnostics:#?}"
+            );
+        }
     }
 
     #[test]

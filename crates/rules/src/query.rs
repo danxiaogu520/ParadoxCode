@@ -79,6 +79,16 @@ pub enum SiblingValue<'a> {
 pub trait QueryContext {
     fn sibling(&self, name: &str) -> SiblingValue<'_>;
 
+    /// Only explicit scalar reads select endpoints. Contexts without ordered
+    /// evidence keep duplicates unresolved, as do ordinary sibling queries.
+    fn repeated_sibling(
+        &self,
+        name: &str,
+        _policy: crate::source::RepeatPolicy,
+    ) -> SiblingValue<'_> {
+        self.sibling(name)
+    }
+
     /// Validation/completion require call eligibility. Identity-only projections
     /// may retain a known source target even when its invocation is invalid.
     fn check_call_arguments(&self) -> bool {
@@ -111,6 +121,13 @@ impl<C: QueryContext + ?Sized> QueryContext for ReferenceQueryContext<'_, C> {
     fn sibling(&self, name: &str) -> SiblingValue<'_> {
         self.context.sibling(name)
     }
+    fn repeated_sibling(
+        &self,
+        name: &str,
+        policy: crate::source::RepeatPolicy,
+    ) -> SiblingValue<'_> {
+        self.context.repeated_sibling(name, policy)
+    }
     fn check_call_arguments(&self) -> bool {
         false
     }
@@ -132,6 +149,13 @@ impl<C: QueryContext + ?Sized> QueryContext for QueryContextWithFacts<'_, C> {
     }
     fn sibling(&self, name: &str) -> SiblingValue<'_> {
         self.context.sibling(name)
+    }
+    fn repeated_sibling(
+        &self,
+        name: &str,
+        policy: crate::source::RepeatPolicy,
+    ) -> SiblingValue<'_> {
+        self.context.repeated_sibling(name, policy)
     }
     fn template_accepts_no_arguments(
         &self,
