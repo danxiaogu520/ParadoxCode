@@ -569,6 +569,14 @@ impl HirFile {
         &self.parameter_conditionals
     }
 
+    /// A guarded statement inside a block may disappear at a call site, even
+    /// when none of the statement's keys or values contain a substitution.
+    pub fn has_parameter_conditional_in(&self, range: TextRange) -> bool {
+        self.parameter_conditionals
+            .iter()
+            .any(|guard| range.start() <= guard.range.start() && guard.range.end() <= range.end())
+    }
+
     /// Returns inferred local parameter definitions in source order.
     #[must_use]
     pub fn parameter_definitions(&self) -> &[HirParameterDefinition] {

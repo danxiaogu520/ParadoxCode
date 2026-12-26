@@ -18,6 +18,7 @@ mod messages;
 mod mission;
 mod navigation;
 mod quick_fix;
+mod reader;
 mod resolution;
 pub mod search;
 mod semantic;

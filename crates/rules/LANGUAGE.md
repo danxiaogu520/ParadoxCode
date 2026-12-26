@@ -281,7 +281,9 @@ For a scalar `def<T>` field, `repeat_as_reference: true` treats the first
 occurrence as a definition and each following sibling with the same key as
 a reference to `T`. The order restarts in each physical block and ignores
 nested keys. Excess occurrences retain their symbol roles even when they
-violate `card` or `forms`.
+violate `card` or `forms`. An `operand` block reader can extend this order to
+a shorthand key and recognize scope tokens before assigning name roles
+(see section 3.4).
 
 A field can set `at_suffix` to a scalar type expression. A nonempty name
 followed by `@` is checked against that expression after the separator.
@@ -471,6 +473,70 @@ Constraints, all checked at compile time:
 - Each parameterised schema is limited to 64 instances; exceeding the limit is
   an error (§10, check 4).
 
+### 3.4 Block readers
+
+Use an optional `reader` on a block schema when two or more inputs compete
+for the same execution role. Use `repeat`, `default` and `decimal_places`
+for a single field. A reader selects inputs for block hover and for notes
+on existing form diagnostics. It does not evaluate game state, change the
+set of legal forms or suppress a diagnostic on an individual occurrence.
+
+```json
+{
+  "reader": {
+    "kind": "threshold",
+    "value": "loyalty",
+    "use_alternative": "higher_than_influence",
+    "alternative": "estate influence",
+    "less_than": "less_than"
+  }
+}
+```
+
+In this example, `higher_than_influence = yes` selects estate influence
+even if a later `loyalty` supplies a number. With the switch set to `no`,
+the selected numeric field supplies the threshold. `less_than` changes the
+comparison from `>=` to `<` in either case. A default on an unused threshold
+does not appear as the effective operand. `forms.values` continues to test
+only the selected explicit spelling.
+
+A role names a distinct exact scalar field after mixin expansion. Overloads
+are ambiguous. `shorthand` and `target` use zero-based pattern indices,
+as in `forms.patterns`. The compiler checks role types and binds the roles
+to the fields of each schema instance. The four supported kinds are closed.
+
+| Kind | Input selection |
+|---|---|
+| `threshold` | `value` must be numeric. The two switches must be boolean. `alternative` labels the other threshold. |
+| `operand` | `name` uses `repeat_as_reference`. Its ordinary values and `shorthand` keys share a destination followed by a replaceable source. The sole scalar pattern defines the same symbol type and reads the same number as `value`. The direct field uses `repeat: last`. The last numeric write across both spellings supplies the number. |
+| `sample` | Only the literal `entry` activates the reader. An omitted `mode` uses `fallback` (`all` or `one`), even with an explicit `amount`. A recognized `distinct` or `repeating` mode enables integer draws. |
+| `export` | `target` is an enum-keyed definition pattern. Its aliases share one destination, with the last assignment winning. `value` includes a numeric branch with `decimal_places`, ordinary enum members and a literal pattern beginning with `retained_prefix`. |
+
+For `operand`, a token listed in `scopes` selects a scope without defining
+or referencing a variable. A subsequent ordinary name clears this scope
+selection. The source name has priority over a scope read, which in turn
+has priority over the number. Every ordinary source remains a reference
+even if a later one wins. Counts still include scope tokens. A number in a
+shorthand entry supplies its own spelling and range.
+
+For `sample`, an invalid mode literal leaves a previous recognized write
+intact under `repeat: last`. The invalid occurrence still fails the scalar
+check. Once the random path is selected, a missing count gives one draw.
+A distinct request larger than the candidate pool uses replacement from the
+first draw. Equality preserves distinct draws. Empty pools yield no draws.
+
+For `export`, the last numeric spelling wins when it is the final write.
+Otherwise a retained value still takes priority over an ordinary callback.
+The `unary` and `binary` lists name known callbacks consuming `primary` or
+both `primary` and `secondary`. Constants ignore both inputs. The calling
+scope owns the destination. Other callbacks have unknown arity. Repeats
+involving unclassified special values have no inferred winner.
+
+Unbound arguments, guarded source text and ambiguous reads can prevent a
+projection. Template conditions test argument presence, including an explicit
+`no`. Substitution uses the first argument of a repeated name. Field `repeat`
+is applied to the resulting script, independently of argument binding.
+
 ## 4. Files and `def`
 
 The `files` section replaces `catalog/file-categories.json` and every path
@@ -537,6 +603,15 @@ to flag a target whose definition has already finished loading. Use
 `repeated_id` for repeated integers among lists with that key in the same
 file category. These checks skip unresolved targets when their matcher
 requires a known symbol.
+
+Use `merged_list` with a single `ref<T>` for lists appended by successive
+top-level objects of the same name in one file category. The initial object
+keeps all its entries, including repeats across lists. For each later object
+the loader skips IDs already present, including ones just appended by that
+object. The check follows effective file order, applies the actual list
+subtype and uses the declared identifier normalization. All source entries
+remain available for navigation. Nested properties and weighted entries
+are outside the list.
 
 A category whose structure the rules do not model still declares a root: an
 open schema (`{ "open": true }`) says "any key, no rules" explicitly instead of
@@ -889,6 +964,14 @@ previously hard-coded behaviour:
 flow; those are ordinary fields (`"body": "trigger"`, `"body": "mtth"`). The
 corresponding hard-coding disappears naturally with the tree-shaped IR.
 `control_flow_keys` is derived from the fields that carry `control`.
+
+Write the selector before the first switch case. A case is read with the
+selector available at that point. Execution visits cases in source order
+and stops at the first match. Set `"capabilities": ["stable_selector"]`
+on a scalar predicate if identical keys always give the same result during
+one switch. The checker reports identical later cases for these predicates
+and repeated boolean arms for `constant`. It keeps all branch bodies and
+defers this proof for ambiguous or unbound selectors.
 
 `constant` preserves a scalar `bool` matcher and adds no schema instances or template expansion.
 EU4 declares it on `always`; ordinary boolean predicates such as `is_capital` are not constants.

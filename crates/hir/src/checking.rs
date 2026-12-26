@@ -1566,8 +1566,6 @@ pub fn control_lints<E>(
                 else {
                     continue;
                 };
-                // A switch executes only the first matching branch. Restrict
-                // the proof to a single constant selector and literal booleans.
                 let on_key = ir.strings().resolve(on);
                 let children = || {
                     hir.properties_in_range(property.range)
@@ -1579,29 +1577,65 @@ pub fn control_lints<E>(
                     && selectors.next().is_none()
                     && !binding_dependent(selector.range)
                     && !source.is_some_and(|s| s.has_uncertain_text(property.range))
-                    && ir
-                        .lookup_exact(selector_schema, &selector.value, Shape::Scalar)
-                        .any(|id| {
-                            ir.field(id)
-                                .control
-                                .as_ref()
-                                .is_some_and(|c| c.kind == ControlKind::Constant)
-                        })
+                    && !children().any(|c| binding_dependent(c.key_range))
+                    && !hir.has_parameter_conditional_in(property.range)
                 {
-                    let mut seen = [false; 2];
-                    for child in children().filter(|child| {
-                        child.scalar.is_none() && !binding_dependent(child.key_range)
-                    }) {
-                        let value = child.key.eq_ignore_ascii_case("yes");
-                        if (value || child.key.eq_ignore_ascii_case("no"))
-                            && std::mem::replace(&mut seen[usize::from(value)], true)
-                        {
-                            diagnostics.push(ConstraintEvidence::new(
-                                IssueKind::ConstantCondition,
-                                IssueKind::ConstantCondition.severity(),
-                                child.key_range,
-                                format!("duplicate `{}` branch is unreachable because the switch runs only the first match", child.key),
-                            ));
+                    let mut fields =
+                        ir.lookup_exact(selector_schema, &selector.value, Shape::Scalar);
+                    let Some(selected) = fields.next() else {
+                        continue;
+                    };
+                    if fields.next().is_some() {
+                        continue;
+                    }
+                    // Parsing a case consumes the selector available at that point.
+                    // The sibling query still checks its domain and supplies completions.
+                    let cases = || {
+                        children()
+                            .filter(|child| child.scalar.is_none() && child.value_range.is_some())
+                    };
+                    if let Some(early) =
+                        cases().find(|c| c.key_range.start() < selector.range.start())
+                    {
+                        diagnostics.push(ConstraintEvidence::new(
+                            IssueKind::Value,
+                            rules::source::Severity::Warning,
+                            early.key_range,
+                            format!("place `{on_key}` before the first switch case so its key can be read"),
+                        ));
+                        continue;
+                    }
+                    let predicate = ir.field(selected);
+                    let constant = predicate
+                        .control
+                        .as_ref()
+                        .is_some_and(|c| c.kind == ControlKind::Constant);
+                    let stable = ir
+                        .strings()
+                        .lookup_folded(rules::source::STABLE_SELECTOR)
+                        .is_some_and(|tag| predicate.capabilities.contains(&tag));
+                    if constant || stable {
+                        // Keep every body and its bindings. Only identical, deterministic
+                        // tests can prove that an arm is unreachable.
+                        let mut seen = std::collections::BTreeSet::new();
+                        for child in cases() {
+                            let key = if !constant {
+                                child.key.as_str()
+                            } else if child.key.eq_ignore_ascii_case("yes") {
+                                "yes"
+                            } else if child.key.eq_ignore_ascii_case("no") {
+                                "no"
+                            } else {
+                                continue;
+                            };
+                            if !seen.insert(key) {
+                                diagnostics.push(ConstraintEvidence::new(
+                                    IssueKind::ConstantCondition,
+                                    IssueKind::ConstantCondition.severity(),
+                                    child.key_range,
+                                    format!("duplicate `{}` branch is unreachable because the switch runs only the first match", child.key),
+                                ));
+                            }
                         }
                     }
                 }

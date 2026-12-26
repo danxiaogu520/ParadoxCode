@@ -97,6 +97,8 @@ pub enum LoadCondition {
     AlreadyLoaded,
     /// The same integer has already appeared in a list with this key.
     RepeatedId,
+    /// An ID already present when a later definition appends its list.
+    MergedList,
 }
 
 /// A resolved target that requires a load-time warning in one file category.
@@ -214,6 +216,9 @@ pub struct BlockSchema {
     /// one complete form must match; ordinary field bounds still apply.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forms: Vec<BlockForm>,
+    /// Optional execution inputs, independent of structural constraints.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader: Option<Box<crate::reader::BlockReader>>,
     /// Whether undeclared keys are allowed; defaults to false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open: bool,
@@ -315,7 +320,7 @@ pub struct FieldSpec {
     /// True reports deprecated uses at field severity. "silent" marks them without diagnostics.
     #[serde(default)]
     pub deprecated: Option<Deprecation>,
-    /// Explicit opt-in tags used by schema-query capability filters.
+    /// Opt-in tags for schema queries and stable switch selectors.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
     /// Explicitly overrides a mixin-declared field of the same key.
@@ -402,6 +407,10 @@ pub struct ControlSpec {
     #[serde(default)]
     pub selector_schema: Option<String>,
 }
+
+/// Capability for a scalar predicate with a stable result for identical
+/// keys within a single switch. It does not turn a predicate into a keyword.
+pub const STABLE_SELECTOR: &str = "stable_selector";
 
 /// The closed set of control-flow primitives.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]

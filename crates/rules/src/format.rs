@@ -63,6 +63,7 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                     ("patterns", json!([])),
                     ("items", Value::Null),
                     ("forms", json!([])),
+                    ("reader", Value::Null),
                     ("open", json!(false)),
                 ],
             );
@@ -335,6 +336,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn readers_bind_included_fields_and_roundtrip_as_part_of_the_rule_hash() {
+        let mut hashes = Vec::new();
+        for fallback in ["all", "one"] {
+            let source: RuleFile = serde_json::from_value(json!({
+                "files":{"test":{"path":"test","root":"s"}},
+                "enums":{"kinds":["distinct","again"]},
+                "mixins":{"m":{"fields":{"n":{"value":"int","card":"0..1"}}}},
+                "schemas":{"s":{"include":["m"],"fields":{"select":{"value":"enum<kinds>","card":"0..1","repeat":"last"}},
+                    "reader":{"kind":"sample","entry":"sample","amount":"N","mode":"select","distinct":"distinct","repeating":"again","fallback":fallback}}}
+            })).unwrap();
+            for expanded in [false, true] {
+                let rendered = render(&source, expanded).unwrap();
+                let parsed: RuleFile = serde_json::from_str(&rendered).unwrap();
+                assert_eq!(render(&parsed, expanded).unwrap(), rendered);
+                let ir =
+                    lower::lower(&[("sample.json".into(), parsed)], GameConfig::default()).unwrap();
+                let schema = ir.schema_by_name("s").unwrap();
+                let Some(crate::reader::BlockReader::Sample { amount, .. }) =
+                    ir.schema(schema).reader.as_deref()
+                else {
+                    panic!("missing reader")
+                };
+                assert_eq!(
+                    Some(*amount),
+                    ir.lookup_exact(schema, "n", crate::ir::Shape::Scalar)
+                        .next()
+                );
+                hashes.push(ir.rule_hash());
+            }
+        }
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[2], hashes[3]);
+        assert_ne!(hashes[0], hashes[2]);
     }
 
     #[test]

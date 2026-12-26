@@ -71,6 +71,13 @@ impl<'a> PropertyQueryIndex<'a> {
         PropertyQueryContext::borrowed(siblings)
     }
 
+    /// Return the direct owner of a physical value range.
+    pub fn owner(&self, container: TextRange) -> Option<&'a HirProperty> {
+        self.containers
+            .get(&container)
+            .map(|index| &self.properties[*index])
+    }
+
     pub fn in_container(&self, container: TextRange) -> PropertyQueryContext<'_> {
         match self.containers.get(&container) {
             Some(&parent) => PropertyQueryContext::borrowed(&self.children[parent]),
@@ -172,6 +179,19 @@ impl<'a> PropertyQueryContext<'a> {
                     .as_ref()
                     .map_or(property.key_range, |scalar| scalar.range)
             })
+    }
+
+    /// Ordered slot readers cannot infer roles across a potential key or argument hole.
+    pub(crate) fn known_entries(&self) -> Option<&[&'a HirProperty]> {
+        (!self.properties.iter().any(|p| {
+            p.operator.is_none()
+                || self.unknown(p.key_range)
+                || (self.defer_templates && p.key.contains('$'))
+                || p.scalar.as_ref().is_some_and(|s| {
+                    self.unknown(s.range) || (self.defer_templates && s.value.contains('$'))
+                })
+        }))
+        .then_some(&self.properties)
     }
 
     fn unknown(&self, range: TextRange) -> bool {

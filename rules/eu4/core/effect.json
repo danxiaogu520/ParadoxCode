@@ -1587,7 +1587,7 @@
         "area": {
           "body": "effect__area",
           "card": "0..*",
-          "doc": "Refers to the area that the current province scope is in.",
+          "doc": "Visits every eligible province in the current province's area by default. Supply type and amount together to draw a sample.",
           "scope": {
             "in": [
               "province"
@@ -4751,7 +4751,7 @@
         "random_owned_province": {
           "body": "effect__random_owned_province",
           "card": "0..*",
-          "doc": "Runs effects in one random province owned by this country. Includes its provinces occupied by others and excludes foreign provinces it occupies.",
+          "doc": "Selects one eligible owned province by default. Supply type and amount together for multiple draws. Includes provinces occupied by others and excludes foreign provinces occupied by this country.",
           "scope": {
             "in": [
               "country"
@@ -4888,7 +4888,7 @@
         "region": {
           "body": "effect__region",
           "card": "0..*",
-          "doc": "Refers to the region that the current province scope is in.",
+          "doc": "Visits every eligible province in the current province's region by default. Supply type and amount together to draw a sample.",
           "scope": {
             "in": [
               "province"
@@ -6491,7 +6491,7 @@
             "on": "on_trigger",
             "selector_schema": "trigger"
           },
-          "doc": "The trigger_switch scope is used in conjuction with triggers that return discrete values. You list each trigger value you wish to act on, and add the effects within."
+          "doc": "Write on_trigger before the cases. The first matching case runs in source order."
         },
         "undiscover_country": {
           "card": "0..*",
@@ -7750,7 +7750,16 @@
           "card": "0..*",
           "key": "link"
         }
-      ]
+      ],
+      "reader": {
+        "amount": "amount",
+        "distinct": "random",
+        "entry": "area",
+        "fallback": "all",
+        "kind": "sample",
+        "mode": "type",
+        "repeating": "random_repeating"
+      }
     },
     "effect__area_used": {
       "fields": {
@@ -8046,7 +8055,7 @@
         },
         "which": {
           "card": "0..2",
-          "doc": "Name the destination first. A second which reads another variable in place of the numeric operand.",
+          "doc": "The first name is the destination. The last source name takes priority over the numeric operand. ROOT and PREV select a scope without occupying a name slot.",
           "repeat_as_reference": true,
           "value": "def<variable>"
         }
@@ -8088,7 +8097,17 @@
           "key": "def<variable>",
           "value": "float[-2147483.648..2147483.647]"
         }
-      ]
+      ],
+      "reader": {
+        "kind": "operand",
+        "name": "which",
+        "scopes": [
+          "ROOT",
+          "PREV"
+        ],
+        "shorthand": 0,
+        "value": "value"
+      }
     },
     "effect__colonial_region": {
       "fields": {
@@ -13779,7 +13798,7 @@
         },
         "who": {
           "card": "0..1",
-          "doc": "Scope that supplies the source value. Use one scope link, country tag, province ID or event target.",
+          "doc": "Select the primary source for a computed value. A numeric constant ignores both scope arguments. The destination stays in the calling scope.",
           "value": "alias<export_scope>"
         },
         "with": {
@@ -13798,10 +13817,26 @@
       "patterns": [
         {
           "card": "0..1",
+          "doc": "Both keys name the destination in the calling scope. A later assignment replaces the previous name.",
           "key": "enum<which_varname>",
           "value": "def<variable>"
         }
-      ]
+      ],
+      "reader": {
+        "binary": [
+          "opinion",
+          "capital_distance"
+        ],
+        "kind": "export",
+        "primary": "who",
+        "retained_prefix": "modifier:",
+        "secondary": "with",
+        "target": 0,
+        "unary": [
+          "war_exhaustion"
+        ],
+        "value": "value"
+      }
     },
     "effect__extend_country_modifier": {
       "fields": {
@@ -18095,7 +18130,16 @@
           "card": "0..*",
           "key": "link"
         }
-      ]
+      ],
+      "reader": {
+        "amount": "amount",
+        "distinct": "random",
+        "entry": "random_owned_province",
+        "fallback": "one",
+        "kind": "sample",
+        "mode": "type",
+        "repeating": "random_repeating"
+      }
     },
     "effect__random_privateering_country": {
       "fields": {
@@ -19348,7 +19392,7 @@
         },
         "which": {
           "card": "0..2",
-          "doc": "Name the destination first. A second which reads another variable in place of the numeric operand.",
+          "doc": "The first name is the destination. The last source name takes priority over the numeric operand. ROOT and PREV select a scope without occupying a name slot.",
           "repeat_as_reference": true,
           "value": "def<variable>"
         }
@@ -19390,7 +19434,17 @@
           "key": "def<variable>",
           "value": "float[-2147483.648..2147483.647]"
         }
-      ]
+      ],
+      "reader": {
+        "kind": "operand",
+        "name": "which",
+        "scopes": [
+          "ROOT",
+          "PREV"
+        ],
+        "shorthand": 0,
+        "value": "value"
+      }
     },
     "effect__random_war_enemy_country": {
       "fields": {
@@ -19728,7 +19782,16 @@
           "card": "0..*",
           "key": "link"
         }
-      ]
+      ],
+      "reader": {
+        "amount": "amount",
+        "distinct": "random",
+        "entry": "region",
+        "fallback": "all",
+        "kind": "sample",
+        "mode": "type",
+        "repeating": "random_repeating"
+      }
     },
     "effect__remove_casus_belli": {
       "fields": {
@@ -20147,7 +20210,7 @@
         },
         "which": {
           "card": "0..2",
-          "doc": "Name the destination first. A second which reads another variable in place of the numeric operand.",
+          "doc": "The first name is the destination. The last source name takes priority over the numeric operand. ROOT and PREV select a scope without occupying a name slot.",
           "repeat_as_reference": true,
           "value": "def<variable>"
         }
@@ -20189,7 +20252,17 @@
           "key": "def<variable>",
           "value": "float[-2147483.648..2147483.647]"
         }
-      ]
+      ],
+      "reader": {
+        "kind": "operand",
+        "name": "which",
+        "scopes": [
+          "ROOT",
+          "PREV"
+        ],
+        "shorthand": 0,
+        "value": "value"
+      }
     },
     "effect__spawn_large_scaled_rebels": {
       "fields": {

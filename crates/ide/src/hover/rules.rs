@@ -367,6 +367,7 @@ fn ir_field_hover(
                 && fields.len() == 1
                 && let FieldValue::Block(child) = field.value
                 && let Some(range) = property.value_range
+                && !hir.has_parameter_conditional_in(range)
                 && !hir
                     .syntax()
                     .errors()
@@ -378,10 +379,23 @@ fn ir_field_hover(
                     hir::query::PropertyQueryContext::in_container(hir.properties(), range)
                         .defer_templates(true)
                 });
+                let execution = ir.schema(child).reader.as_ref().and_then(|_| {
+                    hir::reader::read_block(
+                        ir,
+                        child,
+                        &property.key,
+                        &block,
+                        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+                    )
+                });
+                if let Some(summary) = execution.and_then(|read| crate::reader::summary(ir, read)) {
+                    model.push_section(summary);
+                }
+                let unused = execution.and_then(|read| read.unused_default(ir, child));
                 let mut defaults = Vec::new();
                 for (name, ids) in &ir.schema(child).exact {
                     let [id] = ids.as_ref() else { continue };
-                    if ir.field(*id).default.is_none() {
+                    if ir.field(*id).default.is_none() || unused == Some(*id) {
                         continue;
                     }
                     let read = ir.read_scalar(

@@ -1,4 +1,5 @@
 //! HIR facts lowered from the compiled Rules IR.
+use crate::reader::NameRole;
 use parser::ParsedFile;
 mod prefix;
 mod roots;
@@ -491,10 +492,12 @@ fn descend(
             .iter()
             .any(|id| ir.field(*id).repeat_as_reference);
     let mut ordinals = crate::cardinality::KeyOccurrences::default();
+    let mut slots = crate::reader::OperandSlots::default();
     let mut next_sibling = 0;
     for (position, index) in indices.iter().copied().enumerate() {
         out.query_context = query_context.clone();
         let p = &props[index];
+        let mut role = slots.record(ir, schema, p);
         let root_memo = if p.top_level && !needs_query && !ordered_root {
             out.root_memo.clone()
         } else {
@@ -778,13 +781,17 @@ fn descend(
         }
         // Advance only on demand. Include siblings replayed from a prefix memo,
         // without counting children or counting one property per overload.
-        let mut ordinal = 1;
-        if candidates
-            .iter()
-            .any(|id| ir.field(*id).repeat_as_reference)
+        if role.is_none()
+            && candidates
+                .iter()
+                .any(|id| ir.field(*id).repeat_as_reference)
         {
+            let mut ordinal = 1;
             for sibling in &indices[next_sibling..=position] {
                 ordinal = ordinals.record(&props[*sibling]);
+            }
+            if ordinal > 1 {
+                role = Some(NameRole::Source);
             }
             next_sibling = position + 1;
         }
@@ -838,7 +845,7 @@ fn descend(
                     &mut branch_seen,
                     branch_self_schema,
                     scalar_symbol_fields.as_ref(),
-                    ordinal,
+                    role,
                     id,
                 );
                 branches.push(branch);
@@ -924,7 +931,7 @@ fn descend(
                     seen,
                     branch_self_schema,
                     scalar_symbol_fields.as_ref(),
-                    ordinal,
+                    role,
                     id,
                 );
             }
@@ -962,7 +969,7 @@ fn lower_field_candidate(
     seen: &mut std::collections::BTreeSet<(u32, u32)>,
     branch_self_schema: Option<SchemaId>,
     scalar_symbol_fields: Option<&Vec<FieldId>>,
-    ordinal: u32,
+    role: Option<NameRole>,
     id: FieldId,
 ) {
     let p = &props[index];
@@ -983,6 +990,33 @@ fn lower_field_candidate(
             })
         });
         out.runtime_parameter_guards.push((p.range, guard));
+    }
+    // Explicit names and shorthand keys share a destination and one source.
+    // Keep every source reference, even when a later write supersedes it.
+    if let Some(role @ (NameRole::NonSymbol | NameRole::Source)) = role
+        && (field.repeat_as_reference
+            || matches!(ir.schema(schema).reader.as_deref(),
+            Some(rules::reader::BlockReader::Operand { shorthand, .. }) if *shorthand == id))
+        && let Some(scalar) = &p.scalar
+        && let rules::ir::FieldValue::Scalar(matcher) = field.value
+    {
+        let (target, name, range) = if field.repeat_as_reference {
+            (matcher, &scalar.value, scalar.range)
+        } else {
+            (field.key, &p.key, p.key_range)
+        };
+        if let Matcher::Def { type_id, subtype } = ir.matcher(target) {
+            if role == NameRole::Source {
+                out.references.push(HirReference {
+                    kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
+                    name: ir.type_info(*type_id).identifier(name).into_owned(),
+                    range,
+                    origin: HirReferenceOrigin::SemanticTyped,
+                    subtype: subtype.map(|subtype| ir.strings().resolve(subtype).into()),
+                });
+            }
+            return;
+        }
     }
     let key_def_is_field_def = matches!(
         (&field.def, ir.matcher(field.key)),
@@ -1019,19 +1053,6 @@ fn lower_field_candidate(
         && let Some(scalar) = &p.scalar
         && let Matcher::Def { type_id, subtype } = ir.matcher(matcher)
     {
-        if field.repeat_as_reference && ordinal > 1 {
-            out.references.push(HirReference {
-                kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
-                name: ir
-                    .type_info(*type_id)
-                    .identifier(&scalar.value)
-                    .into_owned(),
-                range: scalar.range,
-                origin: HirReferenceOrigin::SemanticTyped,
-                subtype: subtype.map(|subtype| ir.strings().resolve(subtype).into()),
-            });
-            return;
-        }
         let mut value_subtypes = candidate_subtypes.clone();
         if let Some(subtype) = subtype {
             value_subtypes.insert(*type_id, *subtype);
@@ -1157,13 +1178,19 @@ fn lower_field_candidate(
                 state: child_state.clone(),
             });
         }
-        // A localisation list can contribute display fields even if its block
-        // contains no properties. Other bare lists keep their existing lowering path.
+        // Retain identities from merged lists before load-time filtering. Even
+        // an ignored entry remains a reference for navigation and rename.
         if !children[index].is_empty()
-            || ir
-                .schema(child_schema)
-                .items
-                .is_some_and(|item| matcher_has_localisation_reference(ir, item))
+            || ir.schema(child_schema).items.is_some_and(|item| {
+                matcher_has_localisation_reference(ir, item)
+                    || (p.path.len() == 2
+                        && matches!(ir.matcher(item), Matcher::Ref(_))
+                        && ir.file_rule(path).is_some_and(|(_, file)| {
+                            file.load_warnings
+                                .iter()
+                                .any(|warning| warning.merged_items(ir, id, schema).is_some())
+                        }))
+            })
         {
             descend(
                 ir,

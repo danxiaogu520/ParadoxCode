@@ -307,6 +307,39 @@ pub struct LoadWarning {
     pub message: Symbol,
 }
 
+impl LoadWarning {
+    /// Match only an exact list of the declared symbol type. The item matcher
+    /// may additionally restrict membership to a particular subtype.
+    pub fn merged_items(
+        &self,
+        ir: &RulesIr,
+        field: FieldId,
+        schema: SchemaId,
+    ) -> Option<MatcherId> {
+        if self.condition != crate::source::LoadCondition::MergedList {
+            return None;
+        }
+        let Matcher::Literal(key) = ir.matcher(ir.field(field).key) else {
+            return None;
+        };
+        if !ir
+            .strings()
+            .resolve(*key)
+            .eq_ignore_ascii_case(ir.strings().resolve(self.key))
+        {
+            return None;
+        }
+        let matcher = ir.schema(ir.child(field, schema)?).items?;
+        match (ir.matcher(self.target), ir.matcher(matcher)) {
+            (
+                Matcher::Ref(RefTarget::Type { type_id, .. }),
+                Matcher::Ref(RefTarget::Type { type_id: other, .. }),
+            ) if type_id == other => Some(matcher),
+            _ => None,
+        }
+    }
+}
+
 /// What the root of a selected document holds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum RootRule {
@@ -367,6 +400,9 @@ pub struct Schema {
     /// Legal combinations of direct-field counts; empty means unrestricted.
     #[serde(default)]
     pub forms: Box<[BlockForm]>,
+    /// Bound execution inputs for this instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reader: Option<Box<crate::reader::BlockReader<FieldId, FieldId>>>,
     /// Whether undeclared keys are allowed.
     pub open: bool,
 }
@@ -668,7 +704,7 @@ pub struct Field {
     /// Whether using a deprecated field produces a diagnostic. Defaults to true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deprecation_diagnostic: Option<bool>,
-    /// Explicit opt-in metadata for schema-query capability filters.
+    /// Opt-in tags for schema queries and stable switch selectors.
     #[serde(default)]
     pub capabilities: Box<[Symbol]>,
 }
@@ -1572,6 +1608,11 @@ impl RulesIr {
             hash_debug(&mut hasher, &schema.patterns);
             hash_debug(&mut hasher, &schema.items);
             hash_debug(&mut hasher, &schema.forms);
+            // An absent reader has no serialized state. Preserve the identity of
+            // older rules that do not opt in to block execution semantics.
+            if let Some(reader) = &schema.reader {
+                hash_debug(&mut hasher, reader);
+            }
             hash_debug(&mut hasher, &schema.open);
         }
         let profile =

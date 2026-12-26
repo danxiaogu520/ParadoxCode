@@ -18,6 +18,7 @@ pub mod ir;
 pub mod lower;
 pub mod pattern;
 pub mod query;
+pub mod reader;
 pub mod source;
 pub mod template;
 

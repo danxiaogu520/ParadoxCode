@@ -1626,7 +1626,7 @@
         "area": {
           "body": "effect__area",
           "card": "0..*",
-          "doc": "Refers to the area that the current province scope is in.",
+          "doc": "Visits every eligible province in the current province's area by default. Supply type and amount together to draw a sample.",
           "scope": {
             "in": [
               "province"
@@ -4828,7 +4828,7 @@
         "random_owned_province": {
           "body": "effect__random_owned_province",
           "card": "0..*",
-          "doc": "Runs effects in one random province owned by this country. Includes its provinces occupied by others and excludes foreign provinces it occupies.",
+          "doc": "Selects one eligible owned province by default. Supply type and amount together for multiple draws. Includes provinces occupied by others and excludes foreign provinces occupied by this country.",
           "scope": {
             "in": [
               "country"
@@ -4965,7 +4965,7 @@
         "region": {
           "body": "effect__region",
           "card": "0..*",
-          "doc": "Refers to the region that the current province scope is in.",
+          "doc": "Visits every eligible province in the current province's region by default. Supply type and amount together to draw a sample.",
           "scope": {
             "in": [
               "province"
@@ -6576,7 +6576,7 @@
             "on": "on_trigger",
             "selector_schema": "trigger"
           },
-          "doc": "The trigger_switch scope is used in conjuction with triggers that return discrete values. You list each trigger value you wish to act on, and add the effects within."
+          "doc": "Write on_trigger before the cases. The first matching case runs in source order."
         },
         "undiscover_country": {
           "card": "0..*",
@@ -9096,7 +9096,7 @@
         "area": {
           "body": "effect__area",
           "card": "0..*",
-          "doc": "Refers to the area that the current province scope is in.",
+          "doc": "Visits every eligible province in the current province's area by default. Supply type and amount together to draw a sample.",
           "scope": {
             "in": [
               "province"
@@ -12348,7 +12348,7 @@
         "random_owned_province": {
           "body": "effect__random_owned_province",
           "card": "0..*",
-          "doc": "Runs effects in one random province owned by this country. Includes its provinces occupied by others and excludes foreign provinces it occupies.",
+          "doc": "Selects one eligible owned province by default. Supply type and amount together for multiple draws. Includes provinces occupied by others and excludes foreign provinces occupied by this country.",
           "scope": {
             "in": [
               "country"
@@ -12485,7 +12485,7 @@
         "region": {
           "body": "effect__region",
           "card": "0..*",
-          "doc": "Refers to the region that the current province scope is in.",
+          "doc": "Visits every eligible province in the current province's region by default. Supply type and amount together to draw a sample.",
           "scope": {
             "in": [
               "province"
@@ -14101,7 +14101,7 @@
             "on": "on_trigger",
             "selector_schema": "trigger"
           },
-          "doc": "The trigger_switch scope is used in conjuction with triggers that return discrete values. You list each trigger value you wish to act on, and add the effects within."
+          "doc": "Write on_trigger before the cases. The first matching case runs in source order."
         },
         "undiscover_country": {
           "card": "0..*",

@@ -47,6 +47,172 @@ alternatives without weakening the requirements of every branch.
 | `patterns` | no | `{}` | `{"additionalProperties":{"type":"string"},"type":"object"}` | Written pattern indices and their total occurrence bounds in this form. Exact fields are excluded from pattern counts by normal dispatch. |
 | `values` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Required literal values of single, direct scalar fields. |
 
+## BlockReader
+
+Execution inputs for one block. Exact roles are field names, pattern
+roles are zero-based indices. Both become field IDs in compiled rules.
+
+```json
+{
+  "description": "Execution inputs for one block. Exact roles are field names, pattern\nroles are zero-based indices. Both become field IDs in compiled rules.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Choose a numeric threshold or the comparison object's own value.",
+      "properties": {
+        "alternative": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "threshold",
+          "type": "string"
+        },
+        "less_than": {
+          "type": "string"
+        },
+        "use_alternative": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value",
+        "use_alternative",
+        "alternative",
+        "less_than"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Ordered destination/source names compete with a numeric operand.",
+      "properties": {
+        "kind": {
+          "const": "operand",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shorthand": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "value",
+        "shorthand",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "An iterator's entry point determines what an omitted mode does.",
+      "properties": {
+        "amount": {
+          "type": "string"
+        },
+        "distinct": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "fallback": {
+          "$ref": "#/$defs/Selection"
+        },
+        "kind": {
+          "const": "sample",
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "repeating": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "entry",
+        "amount",
+        "mode",
+        "distinct",
+        "repeating",
+        "fallback"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Aliased destination and a computed input with optional scope arguments.",
+      "properties": {
+        "binary": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "const": "export",
+          "type": "string"
+        },
+        "primary": {
+          "type": "string"
+        },
+        "retained_prefix": {
+          "type": "string"
+        },
+        "secondary": {
+          "type": "string"
+        },
+        "target": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unary": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "target",
+        "value",
+        "primary",
+        "secondary",
+        "retained_prefix",
+        "unary",
+        "binary"
+      ],
+      "type": "object"
+    }
+  ]
+}
+```
+
 ## BlockSchema
 
 The full description of one block.
@@ -60,6 +226,7 @@ The full description of one block.
 | `items` | no | `null` | `{"type":["string","null"]}` | Type expression for bare values in this block (list blocks). |
 | `open` | no | — | `{"type":"boolean"}` | Whether undeclared keys are allowed; defaults to false. |
 | `patterns` | no | `[]` | `{"items":{"$ref":"#/$defs/FieldSpec"},"type":"array"}` | Non-exact keys, tried in written order. |
+| `reader` | no | — | `{"anyOf":[{"$ref":"#/$defs/BlockReader"},{"type":"null"}]}` | Optional execution inputs, independent of structural constraints. |
 
 ## CompatSpec
 
@@ -258,7 +425,7 @@ must be present (checked by the compiler).
 | --- | --- | --- | --- | --- |
 | `at_suffix` | no | — | `{"type":["string","null"]}` | Optional matcher for a dynamic suffix following an at sign. |
 | `body` | no | `null` | `{"type":["string","null"]}` | Block: schema name (or `"self"`), optionally instantiated. |
-| `capabilities` | no | — | `{"items":{"type":"string"},"type":"array"}` | Explicit opt-in tags used by schema-query capability filters. |
+| `capabilities` | no | — | `{"items":{"type":"string"},"type":"array"}` | Opt-in tags for schema queries and stable switch selectors. |
 | `card` | yes | — | `{"type":"string"}` | Cardinality, e.g. `"1"`, `"0..1"`, `"2..5"`. Mandatory: the corpus has no majority value, and the field drives missing/repeated-key diagnostics, so it is never defaulted (D14). |
 | `control` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ControlSpec"},{"type":"null"}]}` | Control-flow primitive (field attribute, never a global key name). |
 | `decimal_places` | no | — | `{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]}` | Maximum significant fractional digits consumed by a decimal reader. |
@@ -363,6 +530,11 @@ When the loader rejects a value or risks keeping an invalid reference.
     {
       "const": "repeated_id",
       "description": "The same integer has already appeared in a list with this key.",
+      "type": "string"
+    },
+    {
+      "const": "merged_list",
+      "description": "An ID already present when a later definition appends its list.",
       "type": "string"
     }
   ]
@@ -529,6 +701,28 @@ The scope model.
 | `registers` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/RegisterSpec"},"type":"object"}` | Scope registers (`root`, `this`, `prev`, `from`, …). |
 | `single_link_keys` | no | `false` | `{"type":"boolean"}` | In key position, require one link or one unchained register. |
 | `types` | no | `[]` | `{"items":{"type":"string"},"type":"array"}` | Scope type names. `any` is reserved and not listed here. |
+
+## Selection
+
+What a selection block does when the mode is omitted.
+
+```json
+{
+  "description": "What a selection block does when the mode is omitted.",
+  "oneOf": [
+    {
+      "const": "all",
+      "description": "Visit every eligible object.",
+      "type": "string"
+    },
+    {
+      "const": "one",
+      "description": "Draw one eligible object.",
+      "type": "string"
+    }
+  ]
+}
+```
 
 ## Severity
 

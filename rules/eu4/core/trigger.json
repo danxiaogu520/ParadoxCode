@@ -2482,7 +2482,7 @@
         "estate_loyalty": {
           "body": "trigger__estate_loyalty",
           "card": "0..*",
-          "doc": "Returns true if the estate X in the country has at least Y loyalty.",
+          "doc": "Compares loyalty with a whole-number threshold or the estate's influence. By default equality passes. With less_than = yes only strictly lower loyalty passes. With estate = all every estate must pass.",
           "scope": {
             "in": [
               "country"
@@ -10029,6 +10029,9 @@
           }
         },
         "religion": {
+          "capabilities": [
+            "stable_selector"
+          ],
           "card": "0..*",
           "doc": "Returns true if the country/province has religion X. Within province scope religion = secondary returns true if the province religion matches the secondary/syncretic religion of the owner.",
           "scope": {
@@ -14338,7 +14341,14 @@
             "higher_than_influence": "yes"
           }
         }
-      ]
+      ],
+      "reader": {
+        "alternative": "estate influence",
+        "kind": "threshold",
+        "less_than": "less_than",
+        "use_alternative": "higher_than_influence",
+        "value": "loyalty"
+      }
     },
     "trigger__estate_territory": {
       "fields": {

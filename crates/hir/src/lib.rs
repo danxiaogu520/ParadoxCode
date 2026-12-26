@@ -20,6 +20,7 @@ mod memo_facts;
 mod model;
 mod parameters;
 pub mod query;
+pub mod reader;
 mod scope;
 pub mod template;
 pub mod template_instance;

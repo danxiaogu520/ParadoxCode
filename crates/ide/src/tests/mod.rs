@@ -8,6 +8,7 @@ mod hover_improvements;
 mod ir;
 mod localisation;
 mod navigation;
+mod readers;
 mod rename;
 mod scope;
 mod search;

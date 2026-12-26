@@ -1035,7 +1035,27 @@ impl<'a> Lowering<'a> {
                 (FxHashMap::default(), Vec::new(), Some(items), Vec::new())
             }
         };
+        let reader = match source.spec {
+            SchemaSpec::Block(block) => block.reader.as_ref().and_then(|reader| {
+                reader
+                    .bind(
+                        |_, key| {
+                            let name = self.strings.intern_folded(key);
+                            exact
+                                .get(&name)
+                                .and_then(|ids| ids.first())
+                                .copied()
+                                .ok_or(())
+                        },
+                        |_, index| patterns.get(index).copied().ok_or(()),
+                    )
+                    .ok()
+                    .map(Box::new)
+            }),
+            SchemaSpec::List { .. } => None,
+        };
         let schema = &mut self.schemas[job.schema.index()];
+        schema.reader = reader;
         schema.exact = exact;
         schema.patterns = patterns.into_boxed_slice();
         schema.items = items;

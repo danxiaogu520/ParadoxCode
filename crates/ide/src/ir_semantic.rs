@@ -1405,12 +1405,31 @@ fn schema_diagnostics_at_depth(
                 })
                 .collect::<Vec<_>>()
                 .join("; or ");
-            diagnostics.push(Diagnostic::new(
+            let mut diagnostic = Diagnostic::new(
                 DiagnosticCode::Cardinality,
                 DiagnosticCode::Cardinality.severity(),
                 TextRange::empty(fact.range.start()),
                 format!("block must match one of these forms: {forms}"),
-            ));
+            );
+            if schema.reader.is_some()
+                && !hir.has_parameter_conditional_in(fact.range)
+                && let Some(owner) = query_index.owner(fact.range)
+                && !hir.syntax().errors().iter().any(|error| {
+                    fact.range.start() <= error.range.start()
+                        && error.range.start() <= fact.range.end()
+                })
+                && let Some(read) = hir::reader::read_block(
+                    ir,
+                    fact.schema,
+                    &owner.key,
+                    &query_index.in_container(fact.range).defer_templates(true),
+                    &facts,
+                )
+                && let Some(note) = crate::reader::summary(ir, read)
+            {
+                diagnostic.notes.push(note);
+            }
+            diagnostics.push(diagnostic);
         }
         for issue in occurrences.violations(ir, fact.schema, &fact.state, partial) {
             let field = ir.field(issue.field);
