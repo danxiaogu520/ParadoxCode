@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-26
+
 ### Added
 
 - The GitHub project and VS Code extension now share a compass and braces logo.
@@ -28,6 +30,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from a control to its definition.
 
 ### Changed
+
+- The Marketplace overview highlights common editing workflows and links to the full user guide.
 
 - Event and mission previews now share typography settings. Set
   `paradoxcode.preview.fontFamilies` to choose fonts or enable `paradoxcode.preview.gameFonts`
@@ -1607,7 +1611,8 @@ Initial alpha release of the game-neutral `pdx-lsp` engine with an EU4-first pro
 - Fuzz targets for script/localisation parsing, incremental edits, typed CST walks, HIR lowering,
   formatting, line indexing, and first-party rule parsing.
 
-[Unreleased]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.5.6...v0.6.0
