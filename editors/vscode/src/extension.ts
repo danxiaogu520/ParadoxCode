@@ -1557,7 +1557,7 @@ export function activate(context: vscode.ExtensionContext): void {
             void MissionPreviewPanel.refresh(client);
         }
     }, 150);
-    const eventPreview = new EventPreviewPanel(() => client);
+    const eventPreview = new EventPreviewPanel(() => client, context.extensionUri);
     let restartTask = Promise.resolve();
     const restart = () => {
         restartTask = restartTask

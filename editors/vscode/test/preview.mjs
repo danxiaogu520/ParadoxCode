@@ -10,7 +10,10 @@ const realRequire = createRequire(import.meta.url);
 let now = 0;
 let discoveries = 0;
 let fontDiscoveries = 0;
-const settings = {};
+let fontLoads = 0;
+const localFonts = [' Test Latin ', '测试中文', '</style><script>', 'x";color:red', 12, ''];
+const expectedFamily = '"Test Latin", "测试中文", var(--vscode-font-family, sans-serif)';
+const settings = { 'preview.fontFamilies': localFonts };
 const document = {
     uri: { fsPath: '/mod/missions/tree.txt', toString: () => 'file:///mod/missions/tree.txt' },
     version: 1, getText: () => 'tree = { slot = 1 }',
@@ -33,7 +36,7 @@ const vscode = {
 class Store {
     async spriteUrls() { return {}; }
     async flagUrls(tags) { return tags.has('FRA') ? new Map([['FRA', flagUrl]]) : new Map(); }
-    async loadFonts() { return {}; }
+    async loadFonts() { fontLoads++; return {}; }
 }
 const flagUrl = 'data:image/png;base64,flag';
 const module = { exports: {} };
@@ -45,6 +48,7 @@ const imports = id => {
         findChineseFontMod: () => { fontDiscoveries++; return '/font'; },
     };
     if (id === './transparentLoc') return { realUriOf: doc => doc.uri };
+    if (id === './previewFonts') return realRequire(join(extension, 'out/previewFonts.js'));
     if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
     if (id === './webviewI18n' || id === 'vscode-languageclient/node') return {};
     return realRequire(id);
@@ -55,13 +59,17 @@ const panelClass = module.exports.MissionPreviewPanel;
 const initialStore = panelClass.store();
 for (let i = 0; i < 100; i++) assert.equal(panelClass.store(), initialStore);
 assert.equal(discoveries, 1);
-assert.equal(fontDiscoveries, 1);
+assert.equal(fontDiscoveries, 0, 'local fonts skip Workshop discovery');
+settings['preview.gameFonts'] = true;
+panelClass.store();
+assert.equal(fontDiscoveries, 1, 'bitmap fonts opt in to Workshop discovery');
 settings['preview.chineseFontMod'] = '/new-font';
 panelClass.store();
-assert.equal(discoveries, 2, 'settings immediately invalidate discovery');
+assert.equal(discoveries, 3, 'settings immediately invalidate discovery');
 now = 30_000;
 panelClass.store();
-assert.equal(discoveries, 3, 'new installations are discovered periodically');
+assert.equal(discoveries, 4, 'new installations are discovered periodically');
+delete settings['preview.gameFonts'];
 
 panelClass.panel = { webview: { postMessage: message => messages.push(message) } };
 const pending = [];
@@ -75,6 +83,11 @@ assert.equal(messages.some(message => message.type === 'error'), false, 'cancell
 const payload = { documentUri: document.uri.toString(), documentVersion: 1, nodes: [], arrows: [], groups: [], external: [], diagnostics: [] };
 pending[1].resolve(payload);
 await second;
+await new Promise(resolve => setImmediate(resolve));
+const localOptions = messages.find(message => message.type === 'options');
+assert.equal(localOptions.gameFonts, false);
+assert.equal(localOptions.fontFamily, expectedFamily);
+assert.equal(fontLoads, 0, 'default mission preview skips atlas loading');
 assert.equal(messages.filter(message => message.type === 'preview').length, 1);
 const third = panelClass.refresh(client);
 document.version++;
@@ -91,7 +104,7 @@ export function createRenderer(script) {
     const frames = [];
     const canvasContext = new Proxy({
         measureText: text => { measures++; return { width: text.length * 7 }; },
-        fillText: (...args) => painted.push(args),
+        fillText: (...args) => painted.push([...args, canvasContext.font]),
         drawImage: (...args) => images.push(args),
     }, { get: (target, name) => target[name] ?? (() => {}) });
     class Element {
@@ -112,6 +125,7 @@ export function createRenderer(script) {
     const elements = new Map();
     const doc = {
         body: {}, documentElement: {}, querySelectorAll: () => [],
+        fonts: { addEventListener: (name, callback) => handlers.set(name, callback) },
         getElementById: id => {
             if (!elements.has(id)) elements.set(id, new Element());
             return elements.get(id);
@@ -125,7 +139,10 @@ export function createRenderer(script) {
     };
     runInNewContext(script, { window, document: doc,
         acquireVsCodeApi: () => ({ postMessage() {}, getState: () => ({}), setState() {} }),
-        getComputedStyle: () => ({ fontFamily: 'sans-serif', color: '#ffffff', getPropertyValue: () => '' }),
+        getComputedStyle: element => ({
+            fontFamily: element.style?.fontFamily?.replace('var(--vscode-font-family, sans-serif)', 'sans-serif') || 'sans-serif',
+            color: '#ffffff', getPropertyValue: () => '',
+        }),
         Image: class {
             complete = true;
             naturalWidth = 32;
@@ -138,6 +155,7 @@ export function createRenderer(script) {
         click: id => { elements.get(id).events.get('click')({}); flush(); },
         message: data => { handlers.get('message')({ data }); flush(); },
         resize: () => { handlers.get('resize')(); flush(); },
+        fontsLoaded: () => { handlers.get('loadingdone')(); flush(); },
         painted, images, get measures() { return measures; },
     };
 }
@@ -159,6 +177,14 @@ assert.equal(JSON.stringify(view.painted), firstPaint, 'cached layouts preserve 
 const beforeResize = view.measures;
 view.resize();
 assert.ok(view.measures - beforeResize >= firstMeasurements, 'theme/viewport changes invalidate title layouts');
+const beforeFontChange = view.measures;
+view.painted.length = 0;
+view.message(localOptions);
+assert.ok(view.measures - beforeFontChange >= firstMeasurements, 'changing the font reflows titles');
+assert.ok(view.painted.some(([text, , , font]) => text.startsWith('Mission') && font.endsWith('"Test Latin", "测试中文", sans-serif')));
+const beforeLoad = view.measures;
+view.fontsLoaded();
+assert.ok(view.measures - beforeLoad >= firstMeasurements, 'loaded web fonts replace cached fallback widths');
 console.log('mission preview title layout checks passed');
 
 const focusPayload = { ...payload, nodes: [{ ...nodes[0], x: 3000, title: { value: 'Zed' } }],
@@ -189,20 +215,22 @@ await fourth;
 await new Promise(resolve => setImmediate(resolve));
 assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA'], flagUrl);
 
+const joinPath = (...parts) => parts.join('/');
+const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 'https://preview.test/' + path };
 // Exercise the event panel's HTML, text-only fallback, and source navigation.
 {
     const htmlLocation = { uri: 'file:///mod/localisation/a.yml', range: { start: { line: 3, character: 2 }, end: { line: 3, character: 5 } } };
     const eventLocation = { ...htmlLocation, uri: 'file:///mod/events/a.txt' };
     const received = {};
     const listen = name => callback => { received[name] = callback; return { dispose() { delete received[name]; } }; };
-    const panel = { visible: true, viewColumn: 2, webview: { html: '', onDidReceiveMessage: listen('message') },
+    const panel = { visible: true, viewColumn: 2, webview: { ...webResources, html: '', onDidReceiveMessage: listen('message') },
         onDidDispose: listen('close'), onDidChangeViewState: listen('visible'), reveal() {}, dispose() { received.close(); } };
     const uri = value => ({ toString: () => value });
     let opened;
-    const api = { ...vscode, Uri: { parse: uri }, ViewColumn: { One: 1, Beside: -2 },
+    const api = { ...vscode, Uri: { parse: uri, joinPath }, ViewColumn: { One: 1, Beside: -2 },
         Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
         Range: class { constructor(start, end) { Object.assign(this, { start, end }); } },
-        workspace: { openTextDocument: async uri => ({ uri }), onDidChangeTextDocument: listen('edit') },
+        workspace: { ...vscode.workspace, openTextDocument: async uri => ({ uri }), onDidChangeTextDocument: listen('edit') },
         window: { createWebviewPanel: () => panel, visibleTextEditors: [], showTextDocument(doc, options) { opened = { doc, options }; } } };
     const exports = {};
     const card = { kind: 'event', event: { id: 'a.1', titleKey: 'a.t', title: { value: '§G<Title>§!' },
@@ -212,6 +240,7 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
     store.textureFile = async () => ({ url: 'data:image/png;base64,chrome', width: 656, height: 223 });
     const imports = id => {
         if (id === 'vscode') return api;
+        if (id === './previewFonts') return realRequire(join(extension, 'out/previewFonts.js'));
         if (id === './previewPanel') return { MissionPreviewPanel: { store: () => store } };
         if (id === './gameAssets') return realRequire(join(extension, 'out/gameAssets.js'));
         if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
@@ -220,8 +249,12 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
     };
     runInNewContext(readFileSync(join(extension, 'out/eventPreviewPanel.js'), 'utf8'),
         { exports, require: imports, setTimeout, clearTimeout });
-    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }));
+    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext');
     await controller.show({ kind: 'event', id: 'a.1', location: eventLocation });
+    assert.ok(panel.webview.html.includes('font-src https://preview.test;'));
+    assert.ok(panel.webview.html.includes('href="https://preview.test/ext/media/fonts/preview.css"'));
+    assert.ok(panel.webview.html.includes(`body{font-family:${expectedFamily};`));
+    assert.ok(!panel.webview.html.includes('</style><script>'));
     assert.ok(panel.webview.html.includes('&lt;Title&gt;'));
     assert.ok(panel.webview.html.includes('Conditional description'));
     const generation = Number(panel.webview.html.match(/generation:(\d+)/)[1]);
@@ -250,10 +283,10 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
 {
     const eventLocation = { uri: 'file:///mod/events/f.txt', range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } };
     const locLocation = { ...eventLocation, uri: 'file:///mod/localisation/f.yml' };
-    const panel = { visible: true, viewColumn: 2, webview: { html: '', onDidReceiveMessage: () => ({ dispose() {} }) },
+    const panel = { visible: true, viewColumn: 2, webview: { ...webResources, html: '', onDidReceiveMessage: () => ({ dispose() {} }) },
         onDidDispose: () => ({ dispose() {} }), onDidChangeViewState: () => ({ dispose() {} }), reveal() {}, dispose() {} };
     const eventSettings = { 'preview.gameFonts': true };
-    const api = { ...vscode, Uri: { parse: value => ({ toString: () => value }) }, ViewColumn: { One: 1, Beside: -2 },
+    const api = { ...vscode, Uri: { joinPath, parse: value => ({ toString: () => value }) }, ViewColumn: { One: 1, Beside: -2 },
         Position: class { constructor(line, character) { Object.assign(this, { line, character }); } },
         Range: class { constructor(start, end) { Object.assign(this, { start, end }); } },
         workspace: {
@@ -313,6 +346,7 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
     const exports = {};
     const imports = id => {
         if (id === 'vscode') return api;
+        if (id === './previewFonts') return realRequire(join(extension, 'out/previewFonts.js'));
         if (id === './previewPanel') return { MissionPreviewPanel: { store: () => store } };
         if (id === './gameAssets') return realRequire(join(extension, 'out/gameAssets.js'));
         if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
@@ -321,7 +355,7 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
     };
     runInNewContext(readFileSync(join(extension, 'out/eventPreviewPanel.js'), 'utf8'),
         { exports, require: imports, setTimeout, clearTimeout });
-    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }));
+    const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext');
 
     // 1. English event uses vic_29s (shaded) for title and vic_18 for desc/options, without decoding Chinese fonts.
     await controller.show({ kind: 'event', id: 'font.1', location: eventLocation });
@@ -363,13 +397,15 @@ assert.equal(messages.find(message => message.type === 'assets')?.textures['@FRA
     assert.ok(!panel.webview.html.includes('renderEventBitmapPreview('), 'missing Chinese fonts degrade to HTML');
     assert.ok(panel.webview.html.includes('测试标题'));
 
-    // 4. Disabling paradoxcode.preview.gameFonts skips all font loading and emits pure HTML.
+    // 4. Default settings skip all bitmap loading, even with a Chinese mod installed.
     enableChinese = true;
-    eventSettings['preview.gameFonts'] = false;
+    delete eventSettings['preview.gameFonts'];
+    eventSettings['preview.fontFamilies'] = [];
     requestedFonts.length = 0;
     card.event.title = { language: 'english', value: 'Plain' };
     await controller.show({ kind: 'event', id: 'font.1', location: eventLocation });
     assert.deepEqual(requestedFonts, []);
+    assert.ok(panel.webview.html.includes('body{font-family:var(--vscode-font-family, sans-serif);'));
     assert.ok(!panel.webview.html.includes('renderEventBitmapPreview('));
 
     // 5. Execute media/event-preview.js directly in a mock DOM/Canvas environment:

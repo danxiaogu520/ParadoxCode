@@ -341,13 +341,30 @@ Path to the mod folder that provides the Chinese bitmap fonts (`gfx/fonts/zh-han
 }
 ```
 
-### `paradoxcode.preview.gameFonts`
+### `paradoxcode.preview.fontFamilies`
 
-Render mission titles and event previews with the game's bitmap fonts (vanilla `vic_29s` for event titles and `vic_18` for mission titles, event descriptions, and options; Chinese fonts from a located Chinese localisation mod) instead of the system font.
+Font families for mission titles and event text, in priority order. Choose installed families or `Preview Latin`, `Preview Chinese` and `Preview Map`. An empty list uses the VS Code interface font.
 
 ```json
 {
-  "default": true,
+  "default": [
+    "Preview Latin",
+    "Preview Chinese"
+  ],
+  "items": {
+    "type": "string"
+  },
+  "type": "array"
+}
+```
+
+### `paradoxcode.preview.gameFonts`
+
+Prefer EU4 bitmap fonts for mission titles and event text. Missing glyphs fall back to the local fonts in `paradoxcode.preview.fontFamilies`.
+
+```json
+{
+  "default": false,
   "type": "boolean"
 }
 ```

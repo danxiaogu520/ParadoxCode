@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
 import { FRAME_SPRITE, FontAssets, GameAssetStore, findChineseFontMod, findGameDirectory } from './gameAssets';
 import { parseLocFormat } from './hoverCards';
+import { previewFontFamily, useGameFonts } from './previewFonts';
 import { realUriOf } from './transparentLoc';
 import { missionPreviewStrings, webviewI18nMessage } from './webviewI18n';
 import type { PreviewTarget } from './eventPreviewPanel';
@@ -92,6 +93,7 @@ type OutboundMessage =
         showExternalPrerequisites: boolean;
         showDiagnostics: boolean;
         gameFonts: boolean;
+        fontFamily: string;
     };
 
 /** Webview messages received from the renderer. */
@@ -346,7 +348,7 @@ export class MissionPreviewPanel {
      * directories change. Shared with the hover texture preview middleware. */
     public static store(): GameAssetStore {
         const config = vscode.workspace.getConfiguration('paradoxcode');
-        const gameFonts = config.get<boolean>('preview.gameFonts', true);
+        const gameFonts = useGameFonts(config);
         const configuredGame = config.get<string>('gameDirectory', '');
         const configuredFont = config.get<string>('preview.chineseFontMod', '');
         const configuredMod = config.get<string>('modDirectory', '');
@@ -422,7 +424,7 @@ export class MissionPreviewPanel {
             store.flagUrls(tags),
         ]);
         const config = vscode.workspace.getConfiguration('paradoxcode');
-        const gameFonts = config.get<boolean>('preview.gameFonts', true);
+        const gameFonts = useGameFonts(config);
         let fonts: FontAssets | undefined;
         if (
             gameFonts &&
@@ -468,14 +470,15 @@ export class MissionPreviewPanel {
     }
 
     private static postOptions(panel: vscode.WebviewPanel): void {
-        const config = vscode.workspace.getConfiguration('paradoxcode.preview');
+        const config = vscode.workspace.getConfiguration('paradoxcode');
         MissionPreviewPanel.post(panel, {
             type: 'options',
-            zoomSensitivity: config.get<number>('zoomSensitivity', 1),
-            showTextures: config.get<boolean>('showTextures', true),
-            showExternalPrerequisites: config.get<boolean>('showExternalPrerequisites', true),
-            showDiagnostics: config.get<boolean>('showDiagnostics', true),
-            gameFonts: config.get<boolean>('gameFonts', true),
+            zoomSensitivity: config.get<number>('preview.zoomSensitivity', 1),
+            showTextures: config.get<boolean>('preview.showTextures', true),
+            showExternalPrerequisites: config.get<boolean>('preview.showExternalPrerequisites', true),
+            showDiagnostics: config.get<boolean>('preview.showDiagnostics', true),
+            gameFonts: useGameFonts(config),
+            fontFamily: previewFontFamily(config),
         });
     }
 

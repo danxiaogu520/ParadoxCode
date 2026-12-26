@@ -53,6 +53,7 @@
     let FONT_FAMILY = getComputedStyle(document.body).fontFamily || 'sans-serif';
 
     const canvas = document.getElementById('tree');
+    let titleFamily = FONT_FAMILY;
     const status = document.getElementById('status');
     const tooltip = document.getElementById('tooltip');
     const seriesEntries = document.getElementById('series-entries');
@@ -134,7 +135,8 @@
         showTextures: true,
         showExternalPrerequisites: true,
         showDiagnostics: true,
-        gameFonts: true,
+        gameFonts: false,
+        fontFamily: '',
     };
     let drawPending = false;
     let groupWidths = new WeakMap();
@@ -160,6 +162,7 @@
     function refreshTheme() {
         COLORS = readColors();
         FONT_FAMILY = getComputedStyle(document.body).fontFamily || 'sans-serif';
+        titleFamily = getComputedStyle(canvas).fontFamily || FONT_FAMILY;
         groupWidths = new WeakMap();
         externalWidths.clear();
         titleLayouts = new WeakMap();
@@ -173,6 +176,12 @@
             scheduleDraw();
         }).observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
     }
+
+    // First paint may have measured fallback glyphs while a face was loading.
+    document.fonts?.addEventListener('loadingdone', () => {
+        titleLayouts = new WeakMap();
+        scheduleDraw();
+    });
 
     function resize() {
         refreshTheme();
@@ -609,6 +618,11 @@
     }
 
     function measureStyled(layout, text) {
+        if (!layout.font) {
+            // Measure the shaped word, including kerning and ligatures.
+            ctx.font = layout.sysFont;
+            return ctx.measureText(text).width;
+        }
         let width = 0;
         let prev = 0;
         for (const ch of text) {
@@ -747,7 +761,7 @@
         let pen = x;
         let prev = 0;
         let run = null; // pending system-font run { text, color }
-        const flushRun = () => {
+        const flushRun = (advance = true) => {
             if (!run || !run.text) {
                 return;
             }
@@ -756,7 +770,7 @@
             ctx.textBaseline = 'alphabetic';
             ctx.fillStyle = run.color ?? layout.defaultColor;
             ctx.fillText(run.text, pen, lineTop + layout.baseline);
-            pen += ctx.measureText(run.text).width;
+            if (advance) pen += ctx.measureText(run.text).width;
             run = null;
         };
         for (const token of tokens) {
@@ -803,7 +817,7 @@
                 prev = codePoint;
             }
         }
-        flushRun();
+        flushRun(false);
     }
 
     function drawArrowHead(pos, direction) {
@@ -1002,30 +1016,22 @@
         const title = node.title ? node.title.value : '';
         const label = title || node.id;
         const font = options.gameFonts ? titleFont(node.title) : null;
+        // Keep two lines within the frame's 38px title slot. The native
+        // bold face follows vic_18's 13px baseline and 18px line spacing.
+        const size = (font ? font.base : 14) * zoom;
+        const layout = {
+            font,
+            zoom,
+            defaultColor: textured ? COLORS.texturedText : COLORS.text,
+            baseline: (font ? font.base : 13) * zoom,
+            flagHeight: size,
+            sysFont: `bold ${size}px ${titleFamily}`,
+        };
+        const lineHeight = (font ? font.lineHeight : 18) * zoom;
         if (textured) {
             const slotX = pos.x + EMT_TITLE_X * zoom;
             const slotY = pos.y + EMT_TITLE_Y * zoom;
             const slotW = EMT_TITLE_WIDTH * zoom;
-            // Top-aligned like the game's title label: two font line-heights
-            // fit the frame's slot exactly (2 × 18px in 38px for vic_18).
-            const layout = font
-                ? {
-                    font,
-                    zoom,
-                    defaultColor: COLORS.texturedText,
-                    baseline: font.base * zoom,
-                    flagHeight: font.base * zoom,
-                    sysFont: `${Math.max(8, font.base * zoom)}px ${FONT_FAMILY}`,
-                }
-                : {
-                    font: null,
-                    zoom,
-                    defaultColor: COLORS.texturedText,
-                    baseline: 8 * zoom,
-                    flagHeight: Math.max(8, 10 * zoom),
-                    sysFont: `bold ${Math.max(8, 10 * zoom)}px ${FONT_FAMILY}`,
-                };
-            const lineHeight = (font ? font.lineHeight : 11) * zoom;
             const lines = titleLines(node, label, slotW, layout);
             lines.forEach((line, index) => {
                 drawStyledLine(line.tokens, slotX + (slotW - line.width) / 2, slotY + index * lineHeight, layout);
@@ -1033,24 +1039,6 @@
             return;
         }
         const h = NODE_HEIGHT * zoom;
-        const layout = font
-            ? {
-                font,
-                zoom,
-                defaultColor: COLORS.text,
-                baseline: font.base * zoom,
-                flagHeight: font.base * zoom,
-                sysFont: `${Math.max(9, font.base * zoom)}px ${FONT_FAMILY}`,
-            }
-            : {
-                font: null,
-                zoom,
-                defaultColor: COLORS.text,
-                baseline: 9 * zoom,
-                flagHeight: Math.max(9, 11 * zoom),
-                sysFont: `${Math.max(9, 11 * zoom)}px ${FONT_FAMILY}`,
-            };
-        const lineHeight = (font ? font.lineHeight : 13) * zoom;
         const lines = titleLines(node, label, w - 12, layout);
         const blockHeight = lines.length * lineHeight;
         const startY = pos.y + h / 2 - blockHeight / 2;
@@ -1456,6 +1444,8 @@
             // (system font — the bitmap font only exists as an atlas).
             tooltip.replaceChildren();
             const titleLine = document.createElement('div');
+            titleLine.style.fontFamily = titleFamily;
+            titleLine.style.fontWeight = '700';
             const label = (node.title && node.title.value) || node.id;
             for (const segment of parseLocFormat(label).segments) {
                 const flag = options.showTextures && segment.flag && textureUrls[segment.text];
@@ -1548,12 +1538,19 @@
             setAssets(message);
         } else if (message.type === 'options') {
             if (options.showTextures !== (message.showTextures !== false)) titleLayouts = new WeakMap();
+            const fontFamily = message.fontFamily || '';
+            if (options.fontFamily !== fontFamily) {
+                canvas.style.fontFamily = fontFamily;
+                // CanvasRenderingContext2D.font needs the resolved VS Code family.
+                titleFamily = getComputedStyle(canvas).fontFamily || FONT_FAMILY;
+            }
             options = {
                 zoomSensitivity: Math.min(2, Math.max(0.5, Number(message.zoomSensitivity) || 1)),
                 showTextures: message.showTextures !== false,
                 showExternalPrerequisites: message.showExternalPrerequisites !== false,
                 showDiagnostics: message.showDiagnostics !== false,
-                gameFonts: message.gameFonts !== false,
+                gameFonts: message.gameFonts === true,
+                fontFamily,
             };
             renderSummary();
             scheduleDraw();

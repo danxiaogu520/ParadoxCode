@@ -1,0 +1,41 @@
+@font-face {
+    font-family: "Preview Latin";
+    src: url("./latin-regular.otf") format("opentype");
+    font-weight: 400;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Preview Latin";
+    src: url("./latin-bold.otf") format("opentype");
+    font-weight: 700;
+    font-display: swap;
+}
+
+/* Match the Chinese mod's slots. The weight selects the Latin face:
+   regular vic_29s pairs with the heavier Chinese heading, while bold
+   vic_18 and vic_18_black pair with the screen-optimized body face.
+   Restrict the Chinese faces to CJK so Latin text keeps its own face. */
+@font-face {
+    font-family: "Preview Chinese";
+    src: url("./chinese-heading.ttf") format("truetype");
+    font-weight: 400;
+    font-display: swap;
+    unicode-range: U+2010-205E, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+@font-face {
+    font-family: "Preview Chinese";
+    src: url("./chinese-body.ttf") format("truetype");
+    font-weight: 700;
+    font-display: swap;
+    unicode-range: U+2010-205E, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}
+
+@font-face {
+    font-family: "Preview Map";
+    src: url("./chinese-map.ttf") format("truetype");
+    font-weight: 400 700;
+    font-display: swap;
+    unicode-range: U+2010-205E, U+2E80-9FFF, U+F900-FAFF, U+FE30-FE4F, U+FF00-FFEF;
+}

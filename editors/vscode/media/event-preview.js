@@ -438,13 +438,14 @@
                     continue;
                 }
                 const fallback = block.fallback ? fonts.get(block.fallback) : null;
-                const defaultColor = block.defaultColor || getComputedStyle(slot).color || bodyStyle.color || '#ffffff';
+                const slotStyle = getComputedStyle(slot);
+                const defaultColor = block.defaultColor || slotStyle.color || bodyStyle.color || '#ffffff';
                 const layout = {
                     font,
                     fallback: fontReady(fallback) ? fallback : null,
                     defaultColor,
                     flagHeight: font.base,
-                    sysFont: `${Math.max(8, font.base)}px ${sysFontFamily}`,
+                    sysFont: `${slotStyle.fontWeight || 'normal'} ${Math.max(8, font.base)}px ${sysFontFamily}`,
                 };
 
                 const padLeft = Math.max(0, -font.minX, layout.fallback ? -layout.fallback.minX : 0);
@@ -512,6 +513,7 @@
         Promise.all(pending).then(() => {
             paintAll();
             if (onPainted) onPainted();
+            document.fonts?.addEventListener('loadingdone', paintAll);
             if (hasThemeColorBlock && typeof MutationObserver !== 'undefined') {
                 new MutationObserver(() => {
                     glyphTintCache.clear();
