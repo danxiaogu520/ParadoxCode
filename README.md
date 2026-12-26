@@ -1,34 +1,64 @@
-<img src="editors/vscode/media/paradoxcode.png" width="96" height="96" alt="ParadoxCode logo">
+<p align="center">
+  <img src="editors/vscode/media/paradoxcode.png" width="100" height="100" alt="ParadoxCode">
+</p>
+<h1 align="center">ParadoxCode</h1>
+<p align="center">
+  <strong>Language tools for Europa Universalis IV modders</strong><br>
+  Edit scripts, trace references and preview events in VS Code.
+</p>
+<p align="center">
+  <a href="https://github.com/danxiaogu520/ParadoxCode/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/danxiaogu520/ParadoxCode?color=167A78"></a>
+  <a href="https://github.com/danxiaogu520/ParadoxCode/actions/workflows/quick-ci.yml"><img alt="CI" src="https://github.com/danxiaogu520/ParadoxCode/actions/workflows/quick-ci.yml/badge.svg?branch=main"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode"><img alt="Visual Studio Marketplace" src="https://img.shields.io/badge/VS_Code-Marketplace-2374B9"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-EDB538"></a>
+</p>
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode"><strong>Install for VS Code</strong></a> ·
+  <a href="editors/vscode/README.md">User guide</a> ·
+  <a href="https://github.com/danxiaogu520/ParadoxCode/releases">Releases</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-# ParadoxCode
+![Illustration of the voyage.1 script alongside its localised event, A New Horizon](.github/assets/event.svg)
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+*Event preview illustration.* Hover an event ID such as `voyage.1` and choose **Preview Event**. Click **Set sail!** in the preview to open the `voyage.1.a` localisation entry.
 
-ParadoxCode is an independent, open-source language toolkit for Europa Universalis IV modding.
-Its Rust language server and VS Code extension help you edit, navigate, and validate scripts
-across your mod, dependencies, and base game files.
+## Quick start
 
-## Start using it
+Install from [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode) or run the following command with the VS Code CLI.
 
-Install [ParadoxCode from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode).
-The [VS Code guide](editors/vscode/README.md#setup) covers installation, first use, and troubleshooting.
-For another editor, see the [language-server integration guide](crates/pdc/README.md).
+```sh
+code --install-extension paradoxcode.paradoxcode-vscode
+```
 
-## Find the right reference
+1. Open your mod’s root folder in VS Code, the one containing `common/` or `events/`. Trust the workspace if you trust its contents.
+2. Open a script. If ParadoxCode can’t find EU4, select the game installation in the **Get Started** walkthrough.
+3. Select an event ID and run **ParadoxCode: Search** from the Command Palette to find its definition across your mod, dependencies and the base game.
 
-| I want to… | Start here |
+See [setup and troubleshooting](editors/vscode/README.md#setup) for VSIX installation. For other editors, connect the [Rust language server](crates/pdc/README.md#other-editors) over stdio.
+
+## Inside the editor
+
+- **Trace overrides.** Filter [search results](editors/vscode/README.md#search) by source to see which definition wins when two mods use the same file path.
+- **Check scripts as you edit.** Use completions and rule hovers, inspect [diagnostics](crates/ide/DIAGNOSTICS.md) in the Problems panel and rename symbols in writable mod files.
+- **Find text by what players see.** Search for a translated phrase, open its localisation key and follow references back to the script.
+- **Explore mission trees.** Hover a prerequisite in `required_missions` and choose **Locate in Mission Tree** to centre the tree on that mission.
+
+> **Coming in 0.7.0** · The [development branch](CHANGELOG.md#unreleased) adds a unified preview for GUI files, missions and events, scope-aware localisation completions and platform-specific VSIX packages with a bundled server for offline use.
+
+## Documentation
+
+| Topic | Guides |
 | --- | --- |
-| Configure the extension | [Generated settings and commands reference](editors/vscode/REFERENCE.md) |
-| Use editor search | [VS Code search guide](editors/vscode/README.md#search) |
-| Understand a diagnostic | [Diagnostic guide](crates/ide/DIAGNOSTICS.md) |
-| Build, test, or contribute | [Contributor guide](CONTRIBUTING.md) |
-| Understand the architecture | [Architecture and crate dependencies](CONTRIBUTING.md#architecture) |
-| Maintain EU4 rules | [Rule-package guide](rules/README.md) and [language semantics](crates/rules/LANGUAGE.md) |
-| Run local corpus/performance audits | [Local experiment tools](lab/README.md) |
-| Download a release or see what changed | [GitHub Releases](https://github.com/danxiaogu520/ParadoxCode/releases) and [changelog](CHANGELOG.md) |
-| Maintain or publish the project | [Governance](GOVERNANCE.md) and [release runbook](RELEASING.md) |
+| VS Code | [Settings and commands](editors/vscode/REFERENCE.md) · [Dependencies](editors/vscode/README.md#workspace-and-dependencies) · [Previews](editors/vscode/README.md#preview) |
+| EU4 rules | [Rule packages](rules/README.md) · [Language semantics](crates/rules/LANGUAGE.md) |
+| Development | [Architecture](CONTRIBUTING.md#architecture) · [Local experiments and performance](lab/README.md) |
+| Project | [Changelog](CHANGELOG.md) · [Governance](GOVERNANCE.md) · [Release process](RELEASING.md) |
 
-ParadoxCode is **not affiliated with or endorsed by Paradox Interactive**. Europa Universalis IV
-and Paradox Interactive are trademarks of their respective owners.
-The source is [MIT licensed](LICENSE); game files, local caches, and external rule corpora are not redistributed.
-Report vulnerabilities privately through [SECURITY.md](SECURITY.md).
+## Contributing
+
+[Report a bug or suggest a feature](https://github.com/danxiaogu520/ParadoxCode/issues). To build, test or submit a change, start with the [contributor guide](CONTRIBUTING.md). Report vulnerabilities privately through the [security policy](SECURITY.md).
+
+---
+
+ParadoxCode is an independent [MIT-licensed](LICENSE) project **not affiliated with or endorsed by Paradox Interactive**. Europa Universalis IV and Paradox Interactive are trademarks of their respective owners. Game files, local caches and external rule corpora are excluded from distribution.

@@ -1,33 +1,64 @@
-<img src="editors/vscode/media/paradoxcode.png" width="96" height="96" alt="ParadoxCode 标志">
+<p align="center">
+  <img src="editors/vscode/media/paradoxcode.png" width="100" height="100" alt="ParadoxCode">
+</p>
+<h1 align="center">ParadoxCode</h1>
+<p align="center">
+  <strong>《欧陆风云 IV》模组开发工具</strong><br>
+  在 VS Code 中编写脚本、追踪引用、预览事件。
+</p>
+<p align="center">
+  <a href="https://github.com/danxiaogu520/ParadoxCode/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/danxiaogu520/ParadoxCode?color=167A78"></a>
+  <a href="https://github.com/danxiaogu520/ParadoxCode/actions/workflows/quick-ci.yml"><img alt="CI" src="https://github.com/danxiaogu520/ParadoxCode/actions/workflows/quick-ci.yml/badge.svg?branch=main"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode"><img alt="Visual Studio Marketplace" src="https://img.shields.io/badge/VS_Code-Marketplace-2374B9"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-EDB538"></a>
+</p>
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode"><strong>安装 VS Code 扩展</strong></a> ·
+  <a href="editors/vscode/README.md">使用指南</a> ·
+  <a href="https://github.com/danxiaogu520/ParadoxCode/releases">下载发行版</a> ·
+  <a href="README.md">English</a>
+</p>
 
-# ParadoxCode
+![事件预览示意图，左侧为 voyage.1 脚本，右侧为本地化后的事件窗口 A New Horizon](.github/assets/event.svg)
 
-[English](README.md) | 简体中文
+*事件预览示意图。* 将鼠标悬停在 `voyage.1` 这样的事件 ID 上，选择 **预览事件**。在预览中点击 **Set sail!**，即可跳转到 `voyage.1.a` 对应的本地化条目。
 
-ParadoxCode 是面向《欧陆风云 IV》模组开发的独立开源语言工具。
-它由 Rust 语言服务器和 VS Code 扩展组成，支持脚本编辑、代码导航和诊断，可联合分析模组、依赖与原版游戏文件。
+## 快速开始
 
-## 开始使用
+从 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode) 安装扩展，或使用 VS Code 命令行安装。
 
-从 [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode) 安装 ParadoxCode。
-市场版已内置对应平台的语言服务器，首次启动无需访问 GitHub。离线安装时，选择与扩展运行环境匹配的 `paradoxcode-vscode-<版本>-<平台>.vsix`。通用包仍支持从 GitHub 下载并校验服务器。
-安装、首次使用和故障排查见 [VS Code 使用指南](editors/vscode/README.md#setup)。
-其他编辑器见 [语言服务器接入指南](crates/pdc/README.md)。
+```sh
+code --install-extension paradoxcode.paradoxcode-vscode
+```
 
-## 按问题查找
+1. 在 VS Code 中打开模组根目录，也就是包含 `common/` 或 `events/` 的那一层。确认来源可靠后，信任该工作区。
+2. 打开一个脚本文件。如果扩展未找到游戏，在 ParadoxCode 入门向导中选择 EU4 安装目录。
+3. 选中一个事件 ID，在命令面板中运行 **ParadoxCode: 搜索**，查找它在当前模组、依赖模组和原版游戏中的定义。
 
-| 我想做什么 | 文档入口 |
+手动安装 VSIX 和故障排查见[安装指南](editors/vscode/README.md#setup)。使用其他编辑器时，可通过标准输入输出接入 [Rust 语言服务器](crates/pdc/README.md#other-editors)。
+
+## 编辑器功能
+
+- **排查覆盖关系**。两个模组包含同路径文件时，按来源筛选[搜索结果](editors/vscode/README.md#search)，确认最终生效的定义。
+- **边写边检查**。通过补全和悬停提示查看规则，在“问题”面板中查看[诊断信息](crates/ide/DIAGNOSTICS.md)，也可以在可写的模组文件中重命名符号。
+- **从译文反查脚本**。用玩家看到的一段文字搜索本地化条目，再通过键名查找引用它的脚本。
+- **定位前置任务**。将鼠标悬停在 `required_missions` 中的任务 ID 上，选择在任务树中定位，即可将对应节点移到视图中央。
+
+> **0.7.0 预告** · [开发分支](CHANGELOG.md#unreleased)已加入统一的 GUI、任务树和事件预览面板，支持按作用域补全本地化命令，并提供内置语言服务器的分平台 VSIX 离线安装包。
+
+## 文档导航
+
+| 主题 | 入口 |
 | --- | --- |
-| 配置扩展 | [自动生成的设置和命令参考](editors/vscode/REFERENCE.md) |
-| 使用编辑器搜索 | [VS Code 搜索指南](editors/vscode/README.md#search) |
-| 理解诊断 | [诊断指南](crates/ide/DIAGNOSTICS.md) |
-| 编译、测试或贡献 | [贡献指南](CONTRIBUTING.md) |
-| 理解架构 | [架构与 crate 依赖](CONTRIBUTING.md#architecture) |
-| 维护 EU4 规则 | [规则包指南](rules/README.md)与[语言语义](crates/rules/LANGUAGE.md) |
-| 运行本地语料或性能审计 | [本地实验工具](lab/README.md) |
-| 下载发行版或查看变更 | [GitHub Releases](https://github.com/danxiaogu520/ParadoxCode/releases) 与 [变更日志](CHANGELOG.md) |
-| 维护或发布项目 | [治理约定](GOVERNANCE.md)与[发布手册](RELEASING.md) |
+| VS Code | [设置与命令](editors/vscode/REFERENCE.md) · [工作区与依赖](editors/vscode/README.md#workspace-and-dependencies) · [预览](editors/vscode/README.md#preview) |
+| EU4 规则 | [规则包](rules/README.md) · [语言语义](crates/rules/LANGUAGE.md) |
+| 开发 | [项目架构](CONTRIBUTING.md#architecture) · [本地实验与性能测试](lab/README.md) |
+| 项目维护 | [变更日志](CHANGELOG.md) · [治理约定](GOVERNANCE.md) · [发布手册](RELEASING.md) |
 
-ParadoxCode **与 Paradox Interactive 无任何关联，也未获得其背书**。相关游戏与品牌商标归各自权利人所有。
-源码采用 [MIT 许可证](LICENSE)，游戏文件、本地缓存与外部规则语料不随项目分发。
-安全问题请按 [SECURITY.md](SECURITY.md)私下报告。
+## 参与贡献
+
+欢迎[报告问题或提出功能建议](https://github.com/danxiaogu520/ParadoxCode/issues)。编译、测试和提交改动请参阅[贡献指南](CONTRIBUTING.md)。安全漏洞请按照[安全政策](SECURITY.md)私下报告。
+
+---
+
+ParadoxCode 是采用 [MIT 许可证](LICENSE)的独立开源项目，**与 Paradox Interactive 无关联，也未获得其背书**。相关游戏与品牌商标归各自权利人所有。项目不分发游戏文件、本地缓存或外部规则语料。
