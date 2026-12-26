@@ -643,6 +643,28 @@ impl ConstraintEvidence {
 /// An unrecognized suffix leaves the complete spelling in the name table.
 pub fn scalar_reader_warning(
     ir: &RulesIr,
+    read: rules::ir::ScalarRead<'_>,
+    state: &ScopeState,
+    facts: &dyn SymbolFacts,
+    context: &impl QueryContext,
+) -> Option<(text::TextRange, String)> {
+    let rules::ir::ScalarRead {
+        origin:
+            Some(rules::ir::ScalarOrigin::Explicit {
+                field,
+                range: Some(range),
+            }),
+        value: rules::query::SiblingValue::Scalar(value),
+    } = read
+    else {
+        return None;
+    };
+    let message = reader_message(ir, ir.field(field), value, state, facts, context)?;
+    Some((range, message))
+}
+
+fn reader_message(
+    ir: &RulesIr,
     field: &rules::ir::Field,
     value: &str,
     state: &ScopeState,
@@ -1107,10 +1129,9 @@ pub fn check_fragment<E>(
         }
         if accepted
             && let Some(scalar) = &property.scalar
-            && let Some(explanation) = scalar_reader_warning(
+            && let Some((range, explanation)) = scalar_reader_warning(
                 ir,
-                ir.field(selected),
-                &scalar.value,
+                rules::ir::ScalarRead::occurrence(selected, &scalar.value, scalar.range),
                 &parent.state,
                 facts,
                 &query_context,
@@ -1119,7 +1140,7 @@ pub fn check_fragment<E>(
             result.push(ConstraintEvidence {
                 severity: rules::source::Severity::Warning,
                 kind: IssueKind::Value,
-                range: scalar.range,
+                range,
                 explanation,
                 container: parent.range,
             });

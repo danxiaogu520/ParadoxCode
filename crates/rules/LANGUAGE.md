@@ -371,6 +371,22 @@ the first pattern. Counts include excess entries and exclude nested blocks.
 An incomplete block defers missing-entry diagnostics but can still exceed a
 known maximum.
 
+**Scalar defaults.** An exact, non-overloaded scalar field can declare a
+literal string such as `"default": "0"`. The compiler checks the spelling
+and bounds against a single bool, int, float, decimal, enum or literal type.
+Templates and symbol definitions or references cannot supply defaults.
+
+A scalar read uses the default only when the field is known to be absent.
+Explicit values follow the same repeat policy described below. Invalid,
+ambiguous or unresolved input never falls back to the default. An explicit
+read keeps its script range when available. An omitted value points to the
+field's rule declaration and has no script range. This describes one field's
+initial value and does not decide which field takes precedence at runtime.
+
+Defaults create no occurrences or symbol bindings. Required fields still
+have to be written. Sibling queries and `forms.values` see only explicit
+input, so a form for omission must still describe that case separately.
+
 **Repeated scalar reads.** An exact scalar field may specify `"repeat": "first"`
 or `"repeat": "last"`. The effective scalar comes from that end of the direct
 occurrences in source order within the physical block. Selection applies even

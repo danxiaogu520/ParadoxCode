@@ -183,16 +183,28 @@ impl<'a> PropertyQueryContext<'a> {
 
 impl QueryContext for PropertyQueryContext<'_> {
     fn sibling(&self, name: &str) -> SiblingValue<'_> {
-        self.select(name, None)
+        self.select(name, None).0
     }
 
     fn repeated_sibling(&self, name: &str, policy: RepeatPolicy) -> SiblingValue<'_> {
-        self.select(name, Some(policy))
+        self.select(name, Some(policy)).0
+    }
+
+    fn scalar_input(
+        &self,
+        name: &str,
+        repeat: Option<RepeatPolicy>,
+    ) -> (SiblingValue<'_>, Option<TextRange>) {
+        self.select(name, repeat)
     }
 }
 
 impl PropertyQueryContext<'_> {
-    fn select(&self, name: &str, policy: Option<RepeatPolicy>) -> SiblingValue<'_> {
+    fn select(
+        &self,
+        name: &str,
+        policy: Option<RepeatPolicy>,
+    ) -> (SiblingValue<'_>, Option<TextRange>) {
         let mut found = None;
         let mut unknown_key = false;
         for property in self.properties.iter() {
@@ -204,7 +216,7 @@ impl PropertyQueryContext<'_> {
             }
             if property.key.eq_ignore_ascii_case(name) {
                 if policy.is_none() && found.is_some() {
-                    return SiblingValue::Duplicate;
+                    return (SiblingValue::Duplicate, None);
                 }
                 found = Some(*property);
                 match policy {
@@ -215,26 +227,30 @@ impl PropertyQueryContext<'_> {
             }
         }
         if unknown_key {
-            return SiblingValue::Deferred;
+            return (SiblingValue::Deferred, None);
         }
         let Some(property) = found else {
-            return SiblingValue::Missing;
+            return (SiblingValue::Missing, None);
         };
-        if policy.is_some() && property.operator.is_none() {
-            return SiblingValue::Deferred;
-        }
-        let Some(scalar) = &property.scalar else {
-            return if property.value_range.is_none() || property.operator.is_none() {
+        let span = Some(
+            property
+                .scalar
+                .as_ref()
+                .map_or(property.key_range, |s| s.range),
+        );
+        let value = match property.scalar.as_ref() {
+            _ if property.operator.is_none() => SiblingValue::Deferred,
+            None if property.value_range.is_none() => SiblingValue::Deferred,
+            None => SiblingValue::Invalid,
+            Some(scalar)
+                if self.unknown(scalar.range)
+                    || self.defer_templates && scalar.value.contains('$') =>
+            {
                 SiblingValue::Deferred
-            } else {
-                SiblingValue::Invalid
-            };
+            }
+            Some(scalar) => SiblingValue::Scalar(&scalar.value),
         };
-        if self.unknown(scalar.range) || self.defer_templates && scalar.value.contains('$') {
-            SiblingValue::Deferred
-        } else {
-            SiblingValue::Scalar(&scalar.value)
-        }
+        (value, span)
     }
 }
 
@@ -400,6 +416,99 @@ mod tests {
             ScopeState::initial(ScopeValue::Unknown),
             &Facts,
         )
+    }
+
+    #[test]
+    fn defaults_require_proven_absence_and_keep_explicit_provenance() {
+        use rules::ir::{FormMatch, ScalarOrigin};
+        let source = serde_json::from_str(
+r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "mixins":{"m":{"fields":{"a":{"value":"bool","card":"1","default":"no","repeat":"first"}}}},
+            "schemas":{"s":{"include":["m"],"fields":{
+                "b":{"value":"bool","card":"0..1","default":"no","repeat":"last"},
+                "c":{"value":"bool","card":"0..1","default":"yes"},
+                "d":{"value":"bool","card":"0..1"}
+            },"forms":[{"values":{"a":"no"}}]}}
+        }"#,
+).unwrap();
+        let ir =
+            rules::lower::lower(&[("defaults.json".into(), source)], Default::default()).unwrap();
+        let schema = ir.schema_by_name("s").unwrap();
+        let id = |name| ir.lookup_exact(schema, name, Shape::Scalar).next().unwrap();
+        let empty = PropertyQueryContext::in_container(&[], TextRange::empty(0));
+        let read = ir.read_scalar(id("a"), &empty, &NoSymbolFacts);
+        assert_eq!(read.value, SiblingValue::Scalar("no"));
+        assert_eq!(read.origin, Some(ScalarOrigin::Default(id("a"))));
+        assert!(
+            ir.strings
+                .resolve(ir.provenance_of(id("a")).unwrap().pointer)
+                .contains("/mixins/m/fields/a")
+        );
+        assert_eq!(
+            ir.read_scalar(id("d"), &empty, &NoSymbolFacts).value,
+            SiblingValue::Missing
+        );
+        assert_eq!(
+            ir.read_scalar(id("a"), &rules::query::NoQueryContext, &NoSymbolFacts)
+                .value,
+            SiblingValue::Deferred
+        );
+        assert_eq!(
+            ir.effective_scalar(id("a"), &empty, &NoSymbolFacts),
+            SiblingValue::Missing
+        );
+        assert_eq!(
+            ir.match_forms(&ir.schema(schema).forms, |_| 0, &empty),
+            FormMatch::Mismatch
+        );
+        let state = ScopeState::initial(ScopeValue::Unknown);
+        assert_eq!(
+            crate::cardinality::BlockOccurrences::default()
+                .violations(&ir, schema, &state, false)
+                .len(),
+            1
+        );
+        let hir = lower(&ir, "a = no A = yes b = yes B = no c = yes c = no", "s");
+        let props = hir.properties();
+        let ctx = PropertyQueryContext::for_property(props, &props[0]);
+        for (name, index) in [("a", 0usize), ("b", 3)] {
+            let read = ir.read_scalar(id(name), &ctx, &NoSymbolFacts);
+            assert_eq!(read.value, SiblingValue::Scalar("no"));
+            assert_eq!(
+                read.origin,
+                Some(ScalarOrigin::Explicit {
+                    field: id(name),
+                    range: Some(props[index].scalar.as_ref().unwrap().range)
+                })
+            );
+            assert_eq!(
+                ir.read_scalar(id(name), &ctx.to_owned(), &NoSymbolFacts)
+                    .value,
+                read.value
+            );
+        }
+        assert_eq!(
+            ir.match_forms(&ir.schema(schema).forms, |_| 2, &ctx),
+            FormMatch::Match
+        );
+        assert_eq!(
+            ir.read_scalar(id("c"), &ctx, &NoSymbolFacts).value,
+            SiblingValue::Duplicate
+        );
+        for (text, expected) in [
+            ("b = yes b = bad", SiblingValue::Invalid),
+            ("b = $V$", SiblingValue::Deferred),
+            ("$KEY$ = no", SiblingValue::Deferred),
+            ("b =", SiblingValue::Invalid),
+        ] {
+            let hir = lower(&ir, text, "s");
+            let ctx = PropertyQueryContext::for_property(hir.properties(), &hir.properties()[0])
+                .defer_templates(true);
+            let read = ir.read_scalar(id("b"), &ctx, &NoSymbolFacts);
+            assert_eq!(read.value, expected, "{text}");
+            assert!(!matches!(read.origin, Some(ScalarOrigin::Default(_))));
+        }
     }
 
     #[test]

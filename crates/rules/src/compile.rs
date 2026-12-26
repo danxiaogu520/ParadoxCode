@@ -771,6 +771,10 @@ impl<'a> Checker<'a> {
 
     fn collect(&mut self) {
         self.collect_scopes();
+        // Field defaults may refer to enums declared in any source file.
+        for (file_name, file) in self.sources {
+            self.collect_enums(file_name, file);
+        }
         for (file_name, file) in self.sources {
             self.collect_file(file_name, file);
         }
@@ -1162,7 +1166,9 @@ impl<'a> Checker<'a> {
                 },
             );
         }
+    }
 
+    fn collect_enums(&mut self, file_name: &str, file: &'a RuleFile) {
         for (name, spec) in &file.enums {
             let at = At {
                 file: file_name.to_owned(),
@@ -1316,20 +1322,51 @@ impl<'a> Checker<'a> {
         if max.is_some_and(|limit| limit < min) {
             return Some("form value conflicts with the occurrence bounds");
         }
-        let expr = field
-            .value
-            .as_ref()
-            .and_then(|value| self.aliases.parse(value).ok());
-        let valid = match expr.as_ref().map(|e| e.alternatives.as_slice()) {
-            Some(
-                [
-                    Primary::Scalar {
-                        kind: expr::ScalarKind::Bool,
-                        ..
-                    },
-                ],
-            ) => expected.eq_ignore_ascii_case("yes") || expected.eq_ignore_ascii_case("no"),
-            Some([Primary::Enum(arg)]) => first_name(arg)
+        match self.literal_matches(field, expected, false) {
+            Some(true) => None,
+            Some(false) => Some("invalid form literal"),
+            None => Some("form selector requires a bool, enum or literal field"),
+        }
+    }
+
+    // Both features use closed scalar domains. Forms additionally exclude numbers.
+    fn literal_matches(
+        &self,
+        field: &FieldSpec,
+        expected: &str,
+        allow_numbers: bool,
+    ) -> Option<bool> {
+        let expr = self.aliases.parse(field.value.as_ref()?).ok()?;
+        let valid = match expr.alternatives.as_slice() {
+            [
+                Primary::Scalar {
+                    kind: expr::ScalarKind::Int,
+                    range,
+                },
+            ] if allow_numbers => {
+                let min = range.and_then(|r| r.min).map(|n| n.0 as i64);
+                let max = range.and_then(|r| r.max).map(|n| n.0 as i64);
+                crate::ir::int_matches(expected, min, max)
+            }
+            [
+                Primary::Scalar {
+                    kind: kind @ (expr::ScalarKind::Float | expr::ScalarKind::Decimal),
+                    range,
+                },
+            ] if allow_numbers => crate::ir::float_matches(
+                expected,
+                *kind == expr::ScalarKind::Decimal,
+                range.and_then(|r| r.min).map(|n| n.0),
+                range.and_then(|r| r.max).map(|n| n.0),
+            ),
+
+            [
+                Primary::Scalar {
+                    kind: expr::ScalarKind::Bool,
+                    ..
+                },
+            ] => expected.eq_ignore_ascii_case("yes") || expected.eq_ignore_ascii_case("no"),
+            [Primary::Enum(arg)] => first_name(arg)
                 .and_then(|name| self.enums.get(&name))
                 .is_some_and(|info| {
                     let exact =
@@ -1342,12 +1379,12 @@ impl<'a> Checker<'a> {
                         }
                     })
                 }),
-            Some([Primary::Literal(parts)]) => {
+            [Primary::Literal(parts)] => {
                 matches!(parts.as_slice(), [expr::LiteralPart::Text(lit)] if lit.eq_ignore_ascii_case(expected))
             }
-            _ => return Some("form selector requires a bool, enum or literal field"),
+            _ => return None,
         };
-        (!valid).then_some("invalid form literal")
+        Some(valid)
     }
 
     fn collect_schema_fields(
@@ -1412,6 +1449,29 @@ impl<'a> Checker<'a> {
         field: &FieldSpec,
         single_exact: bool,
     ) {
+        if let Some(value) = &field.default {
+            let error = if !single_exact || field.value.is_none() {
+                Some("default requires one exact, non-overloaded scalar field")
+            } else if value.contains('$') {
+                Some("default cannot depend on a template parameter")
+            } else {
+                match self.literal_matches(field, value, true) {
+                    Some(true) => None,
+                    Some(false) => Some("default does not match the field type or bounds"),
+                    None => {
+                        Some("default requires a bool, int, float, decimal, enum or literal field")
+                    }
+                }
+            };
+            if let Some(message) = error {
+                report_parse(
+                    &mut self.diagnostics,
+                    &at.child("default"),
+                    None,
+                    message.into(),
+                );
+            }
+        }
         if field.repeat.is_some() {
             if !single_exact || field.value.is_none() {
                 report_parse(
@@ -2568,6 +2628,7 @@ fn field_structure_eq(aliases: &Aliases, left: &FieldSpec, right: &FieldSpec) ->
         && expr_eq(left.at_suffix.as_deref(), right.at_suffix.as_deref())
         && left.decimal_places == right.decimal_places
         && left.min_literal_id == right.min_literal_id
+        && left.default == right.default
         && left.repeat == right.repeat
         && left.repeat_as_reference == right.repeat_as_reference
         && left.body == right.body
@@ -3157,6 +3218,54 @@ mod tests {
                 .all(|diagnostic| diagnostic.code == DiagnosticCode::Parse
                     && diagnostic.pointer.starts_with("/schemas/s/forms/"))
         );
+    }
+
+    #[test]
+    fn defaults_check_closed_domains_and_point_at_the_declaration() {
+        let diagnostics = run(&[
+            (
+                "defaults.json",
+                r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "types":{"var":{}},
+            "schemas":{"s":{"fields":{
+                "flag":{"value":"bool","card":"1","default":"true"},
+                "mode":{"value":"enum<mode>","card":"1","default":"a"},
+                "low":{"value":"int[1..]","card":"1","default":"0"},
+                "num":{"value":"float[..5]","card":"1","default":"5.1"},
+                "dec":{"value":"decimal","card":"1","default":"1e3"},
+                "name":{"value":"def<var>","card":"1","default":"a"},
+                "ref":{"value":"ref<var>","card":"1","default":"x"},
+                "hole":{"value":"bool","card":"1","default":"$ARG$"},
+                "child":{"body":"s","card":"1","default":"0"},
+                "mixed":[{"value":"bool","card":"1","default":"yes"},{"body":"s","card":"1"}],
+                "literal":{"value":"'ok'","card":"0..1","default":"OK"},
+                "bounded":{"value":"decimal[-1..1]","card":"1","default":"-1.0"},
+                "integer":{"value":"int[0..5]","card":"1","default":"5"},
+                "good":{"value":"enum<mode>","card":"1","default":"A"}
+            },"patterns":[{"key":"scalar","value":"int","card":"0..*","default":"1"}]}}
+        }"#,
+            ),
+            (
+                "later.json",
+                r#"{"enums":{"mode":{"case_sensitive":true,"members":["A","B"]}}}"#,
+            ),
+        ]);
+        for name in [
+            "flag", "mode", "low", "num", "dec", "name", "ref", "hole", "child", "mixed/0",
+        ] {
+            assert!(
+                diagnostics.iter().any(|d| d.severity == Severity::Error
+                    && d.pointer == format!("/schemas/s/fields/{name}/default")),
+                "{diagnostics:#?}"
+            );
+        }
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.pointer == "/schemas/s/patterns/0/default")
+        );
+        assert_eq!(errors(&diagnostics).len(), 11, "{diagnostics:#?}");
     }
 
     #[test]

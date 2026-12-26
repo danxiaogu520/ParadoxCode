@@ -20140,6 +20140,7 @@
         "value": {
           "card": "0..1",
           "decimal_places": 3,
+          "default": "0",
           "doc": "A fixed-point number. Use a second which to read another variable.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"

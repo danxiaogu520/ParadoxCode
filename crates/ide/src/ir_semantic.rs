@@ -1234,10 +1234,9 @@ fn schema_diagnostics_at_depth(
         }
         if let Some(scalar) = &property.scalar
             && !binding_dependent(scalar.range)
-            && let Some(message) = hir::checking::scalar_reader_warning(
+            && let Some((range, message)) = hir::checking::scalar_reader_warning(
                 ir,
-                field,
-                &scalar.value,
+                rules::ir::ScalarRead::occurrence(selected, &scalar.value, scalar.range),
                 &parent_schema.state,
                 &facts,
                 &context,
@@ -1246,7 +1245,7 @@ fn schema_diagnostics_at_depth(
             diagnostics.push(Diagnostic::new(
                 DiagnosticCode::InvalidValue,
                 Severity::Warning,
-                scalar.range,
+                range,
                 message,
             ));
         }

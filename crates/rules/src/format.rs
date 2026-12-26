@@ -230,6 +230,7 @@ fn field(value: &mut Value, expanded: bool) {
             ("decimal_places", Value::Null),
             ("min_literal_id", Value::Null),
             ("at_suffix", Value::Null),
+            ("default", Value::Null),
             ("repeat", Value::Null),
             ("repeat_as_reference", json!(false)),
             ("value", Value::Null),
@@ -334,6 +335,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn scalar_defaults_survive_formatting_and_affect_the_rule_hash() {
+        let mut hashes = Vec::new();
+        for value in ["yes", "no"] {
+            let source:RuleFile=serde_json::from_value(json!({
+                "files":{"test":{"path":"test","root":"s"}},
+                "schemas":{"s":{"fields":{"default":{"value":"bool","card":"0..1","default":value}}}}
+            })).unwrap();
+            for expanded in [false, true] {
+                let rendered = render(&source, expanded).unwrap();
+                let parsed: RuleFile = serde_json::from_str(&rendered).unwrap();
+                assert_eq!(render(&parsed, expanded).unwrap(), rendered);
+                let ir =
+                    lower::lower(&[("test.json".into(), parsed)], GameConfig::default()).unwrap();
+                let schema = ir.schema(ir.schema_by_name("s").unwrap());
+                let field =
+                    ir.field(schema.exact[&ir.strings.lookup_folded("default").unwrap()][0]);
+                assert_eq!(ir.strings.resolve(field.default.unwrap()), value);
+                hashes.push(ir.rule_hash());
+            }
+        }
+        assert_eq!(hashes[0], hashes[1]);
+        assert_eq!(hashes[2], hashes[3]);
+        assert_ne!(hashes[0], hashes[2]);
     }
 
     #[test]

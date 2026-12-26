@@ -398,35 +398,107 @@ pub enum FormMatch {
     Unknown,
 }
 
+pub(crate) fn int_matches(value: &str, min: Option<i64>, max: Option<i64>) -> bool {
+    value
+        .parse::<i64>()
+        .is_ok_and(|n| min.is_none_or(|bound| n >= bound) && max.is_none_or(|bound| n <= bound))
+}
+
+/// Provenance of a scalar input. Rule defaults never have a script span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScalarOrigin {
+    Explicit {
+        field: FieldId,
+        range: Option<text::TextRange>,
+    },
+    Default(FieldId),
+}
+
+/// A scalar read retains invalid, deferred and ambiguous states without
+/// filling them with the default. No input means no source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScalarRead<'a> {
+    pub value: crate::query::SiblingValue<'a>,
+    pub origin: Option<ScalarOrigin>,
+}
+
+impl<'a> ScalarRead<'a> {
+    /// Validation checks each written occurrence, even if a later one supersedes it.
+    pub fn occurrence(field: FieldId, value: &'a str, range: text::TextRange) -> Self {
+        Self {
+            value: crate::query::SiblingValue::Scalar(value),
+            origin: Some(ScalarOrigin::Explicit {
+                field,
+                range: Some(range),
+            }),
+        }
+    }
+}
+
 impl RulesIr {
-    /// Read one exact scalar. Unknown or invalid endpoints never fall back
-    /// to another occurrence. The caller supplies the physical block context.
+    /// Read a scalar slot, including its declared default on definite absence.
+    /// This does not imply that the slot wins over other execution operands.
+    pub fn read_scalar<'a>(
+        &'a self,
+        id: FieldId,
+        context: &'a impl crate::query::QueryContext,
+        facts: &impl SymbolFacts,
+    ) -> ScalarRead<'a> {
+        use crate::query::SiblingValue;
+        let input = self.explicit_read(id, context, facts);
+        if input.value == SiblingValue::Missing
+            && let Some(default) = self.field(id).default
+        {
+            return ScalarRead {
+                value: SiblingValue::Scalar(self.strings.resolve(default)),
+                origin: Some(ScalarOrigin::Default(id)),
+            };
+        }
+        input
+    }
+
+    /// Forms inspect only explicit input. Never synthesize an occurrence.
     pub fn effective_scalar<'a>(
         &self,
         id: FieldId,
         context: &'a impl crate::query::QueryContext,
         facts: &impl SymbolFacts,
     ) -> crate::query::SiblingValue<'a> {
+        self.explicit_read(id, context, facts).value
+    }
+
+    fn explicit_read<'a>(
+        &self,
+        id: FieldId,
+        context: &'a impl crate::query::QueryContext,
+        facts: &impl SymbolFacts,
+    ) -> ScalarRead<'a> {
         use crate::query::SiblingValue;
         let field = self.field(id);
         let (Matcher::Literal(name), FieldValue::Scalar(matcher)) =
             (self.matcher(field.key), field.value)
         else {
-            return SiblingValue::Invalid;
+            return ScalarRead {
+                value: SiblingValue::Invalid,
+                origin: None,
+            };
         };
-        let name = self.strings.resolve(*name);
-        let selected = match field.repeat {
-            Some(policy) => context.repeated_sibling(name, policy),
-            None => context.sibling(name),
-        };
-        if let SiblingValue::Scalar(value) = selected {
-            return match self.scalar_outcome_with_context(matcher, value, facts, context) {
-                Some(true) => selected,
+        let (input, range) = context.scalar_input(self.strings.resolve(*name), field.repeat);
+        let explicit =
+            range.is_some() || matches!(input, SiblingValue::Scalar(_) | SiblingValue::Invalid);
+        let value = if let SiblingValue::Scalar(value) = input {
+            match self.scalar_outcome_with_context(matcher, value, facts, context) {
+                Some(true) => input,
                 Some(false) => SiblingValue::Invalid,
                 None => SiblingValue::Deferred,
-            };
+            }
+        } else {
+            input
+        };
+        ScalarRead {
+            value,
+            origin: explicit.then_some(ScalarOrigin::Explicit { field: id, range }),
         }
-        selected
     }
 
     /// Alternatives are disjunctive. A false clause defeats an unknown one.
@@ -501,6 +573,9 @@ pub struct Field {
     /// Optional matcher for a dynamic suffix following an at sign.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_suffix: Option<MatcherId>,
+    /// Interned rule literal. Only a proven omission can select it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Symbol>,
     /// Explicit source-order selection for direct scalar reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeat: Option<crate::source::RepeatPolicy>,
@@ -1916,9 +1991,7 @@ impl RulesIr {
             Matcher::Pattern(_) | Matcher::Union(_) | Matcher::Query(_) => {
                 unreachable!("container matchers use bounded search")
             }
-            Matcher::Int { min, max } => value.parse::<i64>().is_ok_and(|parsed| {
-                min.is_none_or(|bound| parsed >= bound) && max.is_none_or(|bound| parsed <= bound)
-            }),
+            Matcher::Int { min, max } => int_matches(value, *min, *max),
             Matcher::Float { decimal, min, max } => float_matches(value, *decimal, *min, *max),
             Matcher::Bool => {
                 let folded = value.to_ascii_lowercase();

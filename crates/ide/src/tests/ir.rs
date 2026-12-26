@@ -3570,6 +3570,49 @@ fn ir_block_forms_pair_iterator_options() {
 }
 
 #[test]
+fn omitted_defaults_in_hover_do_not_satisfy_forms_or_define_symbols() {
+    let mut host = host();
+    let source = "test = { estate_loyalty = { estate = all } }";
+    let id = open(&mut host, "common/scripted_triggers/implicit.txt", source);
+    let snapshot = host.snapshot();
+    let position = source.find("estate_loyalty").unwrap() as u32 + 1;
+    let contents = hover(&snapshot, &id, position).unwrap().contents;
+    assert!(
+        contents.contains("loyalty = 0") && contents.contains("less_than = no"),
+        "{contents}"
+    );
+    assert!(
+        diagnostics(&snapshot, &id)
+            .iter()
+            .any(|d| d.message.contains("forms"))
+    );
+    let source = "test = { set_variable = { which = counter } }";
+    let id = open(&mut host, "common/scripted_effects/implicit.txt", source);
+    let snapshot = host.snapshot();
+    let contents = hover(
+        &snapshot,
+        &id,
+        source.find("set_variable").unwrap() as u32 + 1,
+    )
+    .unwrap()
+    .contents;
+    assert!(contents.contains("value = 0"), "{contents}");
+    let hir = snapshot.document(&id).unwrap().hir().unwrap();
+    assert_eq!(
+        hir.definitions()
+            .iter()
+            .filter(|d| d.kind.as_ref() == "variable")
+            .count(),
+        1
+    );
+    assert!(
+        !hir.references()
+            .iter()
+            .any(|r| r.kind.as_ref() == "variable")
+    );
+}
+
+#[test]
 fn ir_block_forms_preserve_estate_loyalty_alternatives() {
     let mut host = host();
     for (index, source) in [

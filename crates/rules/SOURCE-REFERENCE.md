@@ -263,6 +263,7 @@ must be present (checked by the compiler).
 | `control` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ControlSpec"},{"type":"null"}]}` | Control-flow primitive (field attribute, never a global key name). |
 | `decimal_places` | no | — | `{"format":"uint8","maximum":255,"minimum":0,"type":["integer","null"]}` | Maximum significant fractional digits consumed by a decimal reader. |
 | `def` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/DefSpec"},{"type":"null"}]}` | Defines a symbol instance at this position. |
+| `default` | no | — | `{"type":["string","null"]}` | Literal read only when this exact scalar is definitely absent. |
 | `deprecated` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/Deprecation"},{"type":"null"}]}` | True reports deprecated uses at field severity. "silent" marks them without diagnostics. |
 | `doc` | no | `null` | `{"type":["string","null"]}` | Documentation text. |
 | `key` | no | `null` | `{"type":["string","null"]}` | Key type expression; only meaningful inside `patterns`. |

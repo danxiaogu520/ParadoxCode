@@ -328,6 +328,7 @@ struct FieldKey {
     decimal_places: Option<u8>,
     min_literal_id: Option<u32>,
     at_suffix: Option<MatcherId>,
+    default: Option<Symbol>,
     repeat: Option<crate::source::RepeatPolicy>,
     repeat_as_reference: bool,
     key: MatcherId,
@@ -1186,6 +1187,10 @@ impl<'a> Lowering<'a> {
                 .at_suffix
                 .as_deref()
                 .map(|raw| self.lower_expr_text(context, raw)),
+            default: spec
+                .default
+                .as_deref()
+                .map(|s| self.strings.intern_verbatim(s)),
             repeat: spec.repeat,
             repeat_as_reference: spec.repeat_as_reference,
             key_loc: spec
@@ -1219,6 +1224,7 @@ impl<'a> Lowering<'a> {
             decimal_places: field.decimal_places,
             min_literal_id: field.min_literal_id,
             at_suffix: field.at_suffix,
+            default: field.default,
             repeat: field.repeat,
             repeat_as_reference: field.repeat_as_reference,
             key: field.key,

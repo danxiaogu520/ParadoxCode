@@ -89,6 +89,20 @@ pub trait QueryContext {
         self.sibling(name)
     }
 
+    /// Select once so a repeated value and its optional source span agree.
+    /// Retained Template contexts may have no physical range.
+    fn scalar_input(
+        &self,
+        name: &str,
+        repeat: Option<crate::source::RepeatPolicy>,
+    ) -> (SiblingValue<'_>, Option<text::TextRange>) {
+        let value = match repeat {
+            Some(policy) => self.repeated_sibling(name, policy),
+            None => self.sibling(name),
+        };
+        (value, None)
+    }
+
     /// Validation/completion require call eligibility. Identity-only projections
     /// may retain a known source target even when its invocation is invalid.
     fn check_call_arguments(&self) -> bool {
@@ -128,6 +142,13 @@ impl<C: QueryContext + ?Sized> QueryContext for ReferenceQueryContext<'_, C> {
     ) -> SiblingValue<'_> {
         self.context.repeated_sibling(name, policy)
     }
+    fn scalar_input(
+        &self,
+        name: &str,
+        repeat: Option<crate::source::RepeatPolicy>,
+    ) -> (SiblingValue<'_>, Option<text::TextRange>) {
+        self.context.scalar_input(name, repeat)
+    }
     fn check_call_arguments(&self) -> bool {
         false
     }
@@ -156,6 +177,13 @@ impl<C: QueryContext + ?Sized> QueryContext for QueryContextWithFacts<'_, C> {
         policy: crate::source::RepeatPolicy,
     ) -> SiblingValue<'_> {
         self.context.repeated_sibling(name, policy)
+    }
+    fn scalar_input(
+        &self,
+        name: &str,
+        repeat: Option<crate::source::RepeatPolicy>,
+    ) -> (SiblingValue<'_>, Option<text::TextRange>) {
+        self.context.scalar_input(name, repeat)
     }
     fn template_accepts_no_arguments(
         &self,
