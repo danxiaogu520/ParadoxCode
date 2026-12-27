@@ -275,9 +275,21 @@ fn transparent_script_globs_option_scopes_eligibility() {
         &root,
         &root_uri,
         json!({"transparentScriptGlobs": []}),
-        vec![decode_request(&events)],
+        vec![
+            decode_request(&events),
+            decode_request(&root.join("events/not-on-disk.txt")),
+            encode_request(&events, b"name = \"abc\""),
+            decode_request(&yml),
+        ],
     );
     assert_eq!(run.result(2), &json!({"eligible": false}));
+    assert_eq!(
+        run.result(3),
+        &json!({"eligible": false}),
+        "skip before reading"
+    );
+    assert_eq!(run.error(4)["code"], -32602);
+    assert_eq!(run.result(5)["profile"], "localisation");
 
     fs::remove_dir_all(root).expect("cleanup");
 }
@@ -296,7 +308,7 @@ fn transparent_script_globs_option_is_validated() {
         resolved.transparent_script_globs.patterns(),
         &["events/**".to_owned()]
     );
-    // Absent globs fall back to the editor default.
+    // Preserve the protocol default for external clients.
     let resolved =
         resolve_source_roots(Some(&root), Some(json!({})), &token).expect("default globs resolve");
     assert_eq!(

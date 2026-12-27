@@ -40,7 +40,8 @@ pub use escape::{
     file_unencodable_kind, script_roundtrip_is_canonical, unencodable_kind,
 };
 pub use file::{
-    Direction, FileConversionError, convert_editor_buffer, decode_buffer, encode_buffer,
+    Direction, FileConversionError, broken_script_escape, convert_editor_buffer, decode_buffer,
+    encode_buffer,
 };
 
 /// Bumped whenever encoding output for identical input changes (escape set adjustments,

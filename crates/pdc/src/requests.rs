@@ -451,6 +451,9 @@ impl SnapshotRequestContext {
         let params = typed_params::<TranscodeDecodeParams>(params, "transcode decode")?;
         self.ensure_active()?;
         let path = transcode_target_path(&params.path)?;
+        let Some(profile) = self.transcode_profile_for(&path) else {
+            return Ok(json!({ "eligible": false }));
+        };
         let bytes = match params.bytes.as_deref() {
             Some(hex) => decode_hex(hex).ok_or_else(|| {
                 RpcError::new(INVALID_PARAMS, "bytes must be an even-length hex string")
@@ -468,9 +471,6 @@ impl SnapshotRequestContext {
                 format!("transcode is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes per file"),
             ));
         }
-        let Some(profile) = self.transcode_profile_for(&path) else {
-            return Ok(json!({ "eligible": false }));
-        };
         let profile_name = transcode_profile_name(profile);
         let has_markers = bytes.iter().any(|byte| (0x10..=0x13).contains(byte));
         let form = if !has_markers {
@@ -1985,6 +1985,9 @@ impl SnapshotRequestContext {
             return typed_value(Vec::<TextEdit>::new(), "formatting response");
         };
         let _client_options = params.options;
+        if skip_txt_formatting(params.text_document.uri.as_str(), document.text()) {
+            return typed_value(Vec::<TextEdit>::new(), "formatting response");
+        }
         let logical_path = self.snapshot.logical_path_for_document(document);
         let result = game::eu4::format_document(parsed, logical_path.as_ref(), self.snapshot.ir());
         self.ensure_active()?;
@@ -2051,6 +2054,14 @@ impl SnapshotRequestContext {
             .ok_or_else(|| RpcError::new(INVALID_PARAMS, "position is not valid UTF-16"))
             .map(|offset| (id, offset))
     }
+}
+
+/// Even intact EU4dll payloads can contain script punctuation. A text formatter
+/// cannot verify their original bytes, so neither formatting path rewrites them.
+pub(crate) fn skip_txt_formatting(path: &str, source: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("txt"))
+        && source.contains(|ch| matches!(ch, '\u{10}'..='\u{13}' | '\u{fffd}'))
 }
 
 pub(crate) fn bounded_results<T>(mut values: Vec<T>, maximum: usize) -> (Vec<T>, bool) {

@@ -186,6 +186,35 @@ fn decode_run(mut input: &[u8], output: &mut Vec<u8>) {
     }
 }
 
+/// Return the byte offset of the first visibly damaged script escape.
+///
+/// The editor may have read the two payload bytes as a single UTF-8 character
+/// or as two Windows-1252 characters. Only report damage when neither reading
+/// is valid. This never decodes a document or constructs replacement text.
+#[must_use]
+pub fn broken_script_escape(text: &str) -> Option<usize> {
+    fn first_error(bytes: &[u8], profile: Profile) -> Option<usize> {
+        let mut index = 0;
+        while let Some(offset) = bytes[index..]
+            .iter()
+            .position(|byte| (0x10..=0x13).contains(byte))
+        {
+            let start = index + offset;
+            let Ok((next, _)) = escape_at(bytes, start, bytes.len(), profile) else {
+                return Some(start);
+            };
+            index = next;
+        }
+        None
+    }
+
+    let bytes = text.as_bytes();
+    let projected = first_error(bytes, Profile::Localisation)?;
+    let raw = first_error(bytes, Profile::Script)?;
+    // Do not point at an earlier marker known to be valid in one reading.
+    Some(projected.max(raw))
+}
+
 fn escape_at(
     input: &[u8],
     start: usize,
@@ -291,6 +320,29 @@ fn encode_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damage_check_accepts_both_editor_readings_and_skips_payload_markers() {
+        for valid in [
+            "中文 🌎",
+            "\u{10}©",
+            "\u{10}ýV",
+            "\u{10}\u{10}U",
+            "\u{11}=f",
+            "\u{11}/f",
+        ] {
+            assert_eq!(broken_script_escape(valid), None, "{valid:?}");
+            let damaged = format!("{valid} # \u{10}\n");
+            assert_eq!(
+                broken_script_escape(&damaged),
+                Some(valid.len() + 3),
+                "{damaged:?}"
+            );
+        }
+        for broken in ["\u{10}", "\u{11}a", "\u{12}\r\n", "\u{13}\""] {
+            assert_eq!(broken_script_escape(broken), Some(0));
+        }
+    }
 
     #[test]
     fn worker_chunks_match_serial_bytes_in_source_order() {

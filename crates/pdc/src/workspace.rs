@@ -76,9 +76,8 @@ struct WorkspaceInitializationOptions {
     vanilla_mode: Option<String>,
     /// Preferred localisation language order used by hover and mission titles.
     preferred_localisation_languages: Option<Vec<String>>,
-    /// Workspace-relative glob patterns of the script files the transparent-localisation
-    /// view is offered for. Absent means the editor default (`**/*.txt`); an explicitly
-    /// empty list keeps the transparent view localisation-only.
+    /// Workspace-relative script globs for clients using the conversion requests.
+    /// The protocol default is `**/*.txt`. VS Code sends an empty list to opt out.
     transparent_script_globs: Option<Vec<String>>,
     /// Source-root layers eligible to contribute completion members.
     completion_source_layers: Option<Vec<String>>,

@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import { acquireServerClient, serverExecutable } from './serverClient';
 
 export type Direction = 'encode' | 'decode';
-export type Profile = 'localisation' | 'script';
+export type Profile = 'localisation';
 
 export class ConversionRefused extends Error {
     constructor(message: string, readonly offset?: number) { super(message); }

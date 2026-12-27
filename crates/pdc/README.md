@@ -44,14 +44,18 @@ conditions to simulate visibility without executing script effects. See the
 
 ## Editor transcoding
 
-The VS Code extension starts the matched server executable with
-`--transcode-stdio <localisation|script> <encode|decode>`. This mode reads the input
+The VS Code extension manages localisation YML only. It starts the matched server with
+`--transcode-stdio localisation <encode|decode>`. This mode reads the input
 bytes from stdin and writes converted bytes to stdout without loading game rules or an index.
 Multiline inputs of 512 KiB or more can use up to four threads, including the calling thread.
 Chunks end at line boundaries and are joined in source order. Small inputs use a single thread.
 A content refusal exits with status 2 and structured JSON on stderr. The extension validates
-the result before changing a buffer or replacing a file. Existing LSP conversion requests
-remain available to other clients.
+the result before changing a buffer or replacing a file. The extension sends
+`transparentScriptGlobs: []` to opt out of script conversion. VS Code handles TXT reads
+and saves. See [TXT encoding warnings](../../editors/vscode/GUIDE.md#txt-encoding-warnings).
+
+Other clients can still use the existing LSP conversion requests or the `script`
+profile on standard input. These interfaces return data to the caller without saving files.
 
 ## External MCP integration
 

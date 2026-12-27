@@ -1,7 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { ConversionRefused, convertBytes } from './byteCodec';
-import { convertSelection } from './scriptSelection';
 import { replaceFile } from './replaceFile';
 
 export const PDCLOC_SCHEME = 'pdcloc';
@@ -591,7 +590,7 @@ async function maybeAutoOpenDecodedView(
     }
 }
 
-/** Register manual and selection commands, and lazily enable the managed YML view. */
+/** Register manual localisation commands and lazily enable the managed YML view. */
 export async function activateTransparentLocalisation(
     context: vscode.ExtensionContext,
     log: vscode.OutputChannel,
@@ -645,8 +644,6 @@ export async function activateTransparentLocalisation(
         ),
         vscode.window.onDidChangeActiveTextEditor(updateEntryContext),
         vscode.workspace.onDidChangeWorkspaceFolders(updateEntryContext),
-        vscode.commands.registerCommand('paradoxcode.localisation.encodeSelection', () => convertSelection('encode')),
-        vscode.commands.registerCommand('paradoxcode.localisation.decodeSelection', () => convertSelection('decode')),
     );
     updateEntryContext();
     let registered = false;

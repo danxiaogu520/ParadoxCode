@@ -1608,6 +1608,7 @@ fn memory_transport_resolves_completion_items_by_data() {
 fn memory_transport_formats_safe_text_and_refuses_recovered_syntax() {
     let valid_uri = "file:///tmp/missions/format-valid.txt";
     let unsafe_uri = "file:///tmp/format-unsafe.txt";
+    let special_uri = "file:///tmp/format-encoded.TXT";
     let source = r#"root={task={name="汉😀" required_missions={a b a} effect="if={x=yes y=yes}"}}"#;
     let input = frames([
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp","name":"test"}],"capabilities":{}}}),
@@ -1616,7 +1617,9 @@ fn memory_transport_formats_safe_text_and_refuses_recovered_syntax() {
         json!({"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":valid_uri},"options":{"tabSize":2,"insertSpaces":true}}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":unsafe_uri,"languageId":"eu4","version":1,"text":"country_event = {"}}}),
         json!({"jsonrpc":"2.0","id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":unsafe_uri},"options":{"tabSize":4,"insertSpaces":true}}}),
-        json!({"jsonrpc":"2.0","id":4,"method":"shutdown","params":{}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":special_uri,"languageId":"eu4","version":1,"text":"root={name=\"\u{10}-N\"}"}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":special_uri},"options":{"tabSize":4,"insertSpaces":true}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"shutdown","params":{}}),
         json!({"jsonrpc":"2.0","method":"exit"}),
     ]);
     let mut output = Vec::new();
@@ -1655,6 +1658,7 @@ fn memory_transport_formats_safe_text_and_refuses_recovered_syntax() {
     );
     let unsafe_edits = typed_result::<Vec<lsp_types::TextEdit>>(&responses, 3);
     assert!(unsafe_edits.is_empty());
+    assert!(typed_result::<Vec<lsp_types::TextEdit>>(&responses, 4).is_empty());
 }
 
 #[test]
