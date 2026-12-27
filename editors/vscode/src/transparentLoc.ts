@@ -27,18 +27,37 @@ const utf8Bom = Buffer.from([0xef, 0xbb, 0xbf]);
 
 async function encodeLocalisation(input: Uint8Array): Promise<Buffer> {
     const encoded = await convertBytes('localisation', 'encode', input);
+    return withBom(encoded);
+}
+
+function withBom(encoded: Buffer): Buffer {
     return encoded.subarray(0, 3).equals(utf8Bom) ? encoded : Buffer.concat([utf8Bom, encoded]);
 }
 
-/** Zero-based line number of a byte offset, from the passthrough bytes. */
-function lineAt(bytes: Uint8Array, offset: number): number {
-    let lines = 0;
-    for (let index = 0; index < offset && index < bytes.length; index += 1) {
-        if (bytes[index] === 0x0a) {
-            lines += 1;
-        }
+// A recovered view contains only readable scalars and any literal exceptions.
+// JS indices and TextDocument.positionAt both count UTF-16 code units.
+const viewException = /[\x10-\x13\u0100-\u0fff\u{10000}-\u{10ffff}]/u;
+
+function diagnoseView(document: vscode.TextDocument, diagnostics: vscode.DiagnosticCollection): void {
+    if (document.uri.scheme !== PDCLOC_SCHEME) return;
+    const issues: vscode.Diagnostic[] = [];
+    const text = document.getText();
+    for (const match of text.matchAll(new RegExp(viewException.source, 'gu'))) {
+        const start = match.index!;
+        const point = match[0].codePointAt(0)!;
+        const broken = point < 0x100;
+        const range = new vscode.Range(document.positionAt(start), document.positionAt(start + match[0].length));
+        const message = broken
+            ? vscode.l10n.t('Damaged escape marker. Check the original bytes before replacing it.')
+            : vscode.l10n.t('U+{0} cannot be encoded for EU4. Only existing occurrences can be preserved.',
+                point.toString(16).toUpperCase().padStart(4, '0'));
+        const diagnostic = new vscode.Diagnostic(range, message,
+            broken ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
+        diagnostic.source = 'paradoxcode';
+        diagnostic.code = broken ? 'LocalisationMixedEncoding' : 'LocalisationUnencodableCodePoint';
+        issues.push(diagnostic);
     }
-    return lines;
+    diagnostics.set(document.uri, issues);
 }
 
 /**
@@ -67,10 +86,6 @@ function isShownInDiff(uri: vscode.Uri): boolean {
 class PdclocFileSystemProvider implements vscode.FileSystemProvider {
     private readonly emitter = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
     private readonly watchers = new Set<vscode.FileSystemWatcher>();
-
-    constructor(
-        private readonly diagnostics: vscode.DiagnosticCollection,
-    ) {}
 
     readonly onDidChangeFile = this.emitter.event;
 
@@ -120,18 +135,10 @@ class PdclocFileSystemProvider implements vscode.FileSystemProvider {
         this.requireLocalisation(real);
         const original = await fs.readFile(real.fsPath);
         try {
-            const decoded = await convertBytes('localisation', 'decode', original);
-            this.diagnostics.delete(uri);
-            return decoded;
+            return await convertBytes('localisation', 'decode', original);
         } catch (error) {
             if (!(error instanceof ConversionRefused) || error.offset === undefined) throw error;
-            const line = lineAt(original, error.offset);
-            const diagnostic = new vscode.Diagnostic(new vscode.Range(line, 0, line, 0),
-                error.message, vscode.DiagnosticSeverity.Error);
-            diagnostic.source = 'paradoxcode';
-            diagnostic.code = 'LocalisationMixedEncoding';
-            this.diagnostics.set(uri, [diagnostic]);
-            return original;
+            return convertBytes('localisation', 'recover', original);
         }
     }
 
@@ -139,14 +146,22 @@ class PdclocFileSystemProvider implements vscode.FileSystemProvider {
         const real = this.requireReal(uri);
         this.requireLocalisation(real);
         const before = await fs.stat(real.fsPath);
-        const encoded = await encodeLocalisation(content);
+        let encoded: Buffer;
+        if (viewException.test(Buffer.from(content).toString('utf8'))) {
+            const original = await fs.readFile(real.fsPath);
+            const size = Buffer.alloc(4);
+            size.writeUInt32BE(original.length);
+            const saved = await convertBytes('localisation', 'save', Buffer.concat([size, original, content]));
+            encoded = withBom(saved);
+        } else {
+            encoded = await encodeLocalisation(content);
+        }
         await replaceFile(real.fsPath, encoded, async () => {
             const current = await fs.stat(real.fsPath);
             if (current.mtimeMs !== before.mtimeMs || current.ctimeMs !== before.ctimeMs || current.size !== before.size) {
                 throw vscode.FileSystemError.NoPermissions(vscode.l10n.t('The file changed during conversion. Retry the save.'));
             }
         });
-        this.diagnostics.delete(uri);
     }
 
     async readDirectory(): Promise<[string, vscode.FileType][]> {
@@ -319,7 +334,7 @@ async function openDecodedView(uri: vscode.Uri | undefined): Promise<void> {
     }
     // Eligibility is the only gate for this explicit command: readFile
     // dispatches on the actual form — plain files pass through byte-identical,
-    // escaped and mixed files decode, damaged files show as-is with an error.
+    // escaped and mixed files decode, damaged markers remain visible in the decoded text.
     // Carry the cursor over: a search jump lands on the raw file first (with
     // its match selection), and the flip to the twin must not strand the user
     // at the top of the file instead of their target.
@@ -596,7 +611,7 @@ export async function activateTransparentLocalisation(
     log: vscode.OutputChannel,
 ): Promise<vscode.Disposable> {
     const diagnostics = vscode.languages.createDiagnosticCollection('paradoxcode.transparent');
-    const provider = new PdclocFileSystemProvider(diagnostics);
+    const provider = new PdclocFileSystemProvider();
 
     const statusItem = vscode.window.createStatusBarItem(
         'paradoxcode.transparentLoc',
@@ -720,7 +735,14 @@ export async function activateTransparentLocalisation(
                     void vscode.commands.executeCommand('setContext', PEEKING_RAW_CONTEXT, false);
                 }
             }),
-            vscode.workspace.onDidOpenTextDocument(autoOpenDocument),
+            vscode.workspace.onDidOpenTextDocument(document => {
+                diagnoseView(document, diagnostics);
+                autoOpenDocument(document);
+            }),
+            vscode.workspace.onDidChangeTextDocument(({ document }) => diagnoseView(document, diagnostics)),
+            vscode.workspace.onDidCloseTextDocument(document => {
+                if (document.uri.scheme === PDCLOC_SCHEME) diagnostics.delete(document.uri);
+            }),
         );
         updateStatus();
         // `onLanguage` activation can happen after VS Code has already opened

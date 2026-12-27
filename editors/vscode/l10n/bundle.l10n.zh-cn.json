@@ -294,6 +294,8 @@
   "No results match this query and its filters.": "没有符合查询和筛选条件的结果。",
   "Context": "上下文",
   "Indexing… Search will refresh when the workspace is ready.": "正在建立索引…工作区就绪后将刷新搜索。",
+  "Damaged escape marker. Check the original bytes before replacing it.": "转义标记损坏，请在替换前核对原始字节。",
+  "U+{0} cannot be encoded for EU4. Only existing occurrences can be preserved.": "U+{0} 无法转换为 EU4 编码，只能保留原有字符。",
   "Damaged escape sequence at byte {0}.": "字节 {0} 处的转义序列已损坏。",
   "EU4dll": "EU4dll",
   "Invalid UTF-8 in the localisation file.": "本地化文件包含无效的 UTF-8 字节。",

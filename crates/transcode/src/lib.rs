@@ -41,7 +41,7 @@ pub use escape::{
 };
 pub use file::{
     Direction, FileConversionError, broken_script_escape, convert_editor_buffer, decode_buffer,
-    encode_buffer,
+    encode_buffer, read_localisation_view, save_localisation_view,
 };
 
 /// Bumped whenever encoding output for identical input changes (escape set adjustments,

@@ -212,8 +212,13 @@ Choose **ParadoxCode › Localisation: Encoding Mode** in workspace settings. It
 - In **Automatic**, a managed YML opens as readable Chinese and saves in EU4dll format on the
   editor's normal save schedule. The status bar identifies the decoded view. Mode changes apply live. A dirty decoded editor keeps its original save behaviour until closed. The raw-view and
   peek commands remain available for inspecting disk contents.
-- Conversion uses the matching server executable's isolated binary stream. Damage or an
-  unencodable character refuses the operation. Existing valid escapes remain byte-exact on encode. Encoded YML starts with a UTF-8 BOM.
+- **Automatic** keeps damaged markers visible and decodes the surrounding text. Diagnostics
+  mark damaged escapes and characters that EU4 cannot encode. You can edit other text and
+  retain existing exceptions in their entries. Adding or duplicating an exception blocks
+  saving. Inspect the raw view before repairing a damaged sequence.
+- **Manual** conversion still rejects damaged escapes. Manual encoding rejects unencodable
+  characters and preserves existing valid escapes byte for byte. Both modes use the matching
+  server executable's isolated binary stream. Encoded YML starts with a UTF-8 BOM.
 - Editing and transcoding remain available on large YML files. Live language analysis pauses for
   a buffer exceeding the server's 16 MiB text or 32 MiB message limit and resumes when the text fits.
 
