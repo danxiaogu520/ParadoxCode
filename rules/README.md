@@ -72,6 +72,23 @@ builds the country scope at `0xa0bae` and passes it to `0x727e60`.
 The interaction establishes the scope once for all three blocks. Scripted
 effects used in other contexts inherit the root of their own caller.
 
+### ROOT in scripted triggers and effects
+
+Check the entry scope and the caller's `ROOT` together. For instance,
+`seize_land_estate_effect` runs in country scope. Its rebel switch eventually
+evaluates `owned_by = ROOT` and `is_state_core = root` on provinces. Both
+accept a country root or the owner of a province root. A province event can
+therefore enter `owner` and use this effect while retaining its province root.
+
+On EU4 1.37.5 the `owned_by` reader at `0xc3cad0` and the province branch
+of `is_state_core` at `0xbef9e2` use `0xb979b0`. The root path at `0xb97993`
+loads `CEventScope+0x10`. The country lookup at `0x6f7c50` reads the country
+tag at `+0x2c` or resolves the owner at `province+0x468`. The country branch
+of `is_state_core` at `0xbefa67` instead uses `0xb97b40` to read the root
+province ID at `+0x28`. Both branches test the same core lists via `0xa28530`
+and `0x98840`. The `set_capital` effect at `0x5fc490` also needs a province
+operand, read from the root at `0x5edaea`.
+
 ### Script tokens and assignments
 
 The text lexer at `0x170e700` dispatches `#`, `;` and `!` to the same

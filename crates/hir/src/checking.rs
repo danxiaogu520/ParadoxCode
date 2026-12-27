@@ -429,6 +429,16 @@ pub fn pattern_matches(
         == Some(true)
 }
 
+/// Whether a scalar can consume a scope expression. A union may also accept
+/// the spelling through a non-scope arm, so validate the whole matcher.
+pub fn matcher_has_scope(ir: &RulesIr, matcher: MatcherId) -> bool {
+    match ir.matcher(matcher) {
+        Matcher::Scope(_) | Matcher::ScopedEnum { .. } | Matcher::Link => true,
+        Matcher::Union(items) => items.iter().any(|id| matcher_has_scope(ir, *id)),
+        _ => false,
+    }
+}
+
 /// Checks scope links and registers against actual input/output scope context.
 pub fn scope_expression_allowed(
     ir: &RulesIr,
@@ -635,6 +645,12 @@ pub fn scalar_validation_cancellable_with_context<E>(
         }
     };
     let mut budget = rules::pattern::SearchBudget::new(Default::default(), &mut cancelled);
+    let mut unresolved_scope = false;
+    let mut check_scope = |text: &str, expected| {
+        let answer = scope_validation(ir, text, expected, state, facts);
+        unresolved_scope |= answer == Validation::Unknown;
+        validation_bool(answer)
+    };
     let known = rules::pattern::evaluate_with_context(
         ir,
         matcher,
@@ -654,9 +670,9 @@ pub fn scalar_validation_cancellable_with_context<E>(
             Matcher::Scope(expected)
             | Matcher::ScopedEnum {
                 scope: expected, ..
-            } => validation_bool(scope_validation(ir, text, *expected, state, facts)),
+            } => check_scope(text, *expected),
             Matcher::Link if !crate::is_ir_scope_key(ir, text) => Some(false),
-            Matcher::Link => validation_bool(scope_validation(ir, text, None, state, facts)),
+            Matcher::Link => check_scope(text, None),
             _ => scalar_primitive(ir, id, text, facts),
         },
     );
@@ -670,9 +686,11 @@ pub fn scalar_validation_cancellable_with_context<E>(
             .limits
             .insert(crate::analysis::AnalysisLimit::PatternSearch);
     } else if known.is_none() {
-        coverage
-            .residuals
-            .insert(crate::analysis::ResidualReason::Binding);
+        coverage.residuals.insert(if unresolved_scope {
+            crate::analysis::ResidualReason::Scope
+        } else {
+            crate::analysis::ResidualReason::Binding
+        });
     }
     Ok(crate::analysis::Analysis {
         value: match known {
@@ -1220,6 +1238,7 @@ pub fn check_fragment<E>(
         }
         let mut accepted = false;
         let mut unknown = false;
+        let mut pending = crate::analysis::AnalysisCoverage::default();
         let mut selected = scoped[0];
         for id in &scoped {
             let outcome =
@@ -1228,6 +1247,7 @@ pub fn check_fragment<E>(
                         if (source.has_hole(scalar.range)
                             || source.has_uncertain_text(scalar.range)) =>
                     {
+                        pending.residuals.insert(ResidualReason::Binding);
                         Validation::Unknown
                     }
                     // EU4's constant predicate reader (0xb98ca0) tests only for
@@ -1250,7 +1270,7 @@ pub fn check_fragment<E>(
                             &query_context,
                             checkpoint,
                         )?;
-                        coverage.merge(&checked.coverage);
+                        pending.merge(&checked.coverage);
                         checked.value
                     }
                     (FieldValue::Scalar(_), None) => Validation::Invalid,
@@ -1267,8 +1287,10 @@ pub fn check_fragment<E>(
                 Validation::Invalid => {}
             }
         }
-        if !accepted && unknown {
-            coverage.residuals.insert(ResidualReason::Binding);
+        if !accepted {
+            // One successful overload proves the value even if an earlier
+            // alternative depended on the caller's as-yet unknown ROOT.
+            coverage.merge(&pending);
         }
         let selector_failures = if !accepted && !unknown {
             scoped
@@ -1298,9 +1320,13 @@ pub fn check_fragment<E>(
                 }
             }
         } else if !accepted && !unknown {
+            let scope_operand = property.scalar.as_ref().is_some_and(|scalar| {
+                matches!(ir.field(selected).value, FieldValue::Scalar(matcher)
+                    if matcher_has_scope(ir, matcher) && crate::is_ir_scope_link(ir, &scalar.value))
+            });
             result.push(ConstraintEvidence {
-                severity: ir.field(selected).severity,
-                kind: IssueKind::Value,
+                severity: if scope_operand { IssueKind::Scope.severity() } else { ir.field(selected).severity },
+                kind: if scope_operand { IssueKind::Scope } else { IssueKind::Value },
                 range: property
                     .scalar
                     .as_ref()
@@ -1316,6 +1342,21 @@ pub fn check_fragment<E>(
                         } else {
                             ""
                         };
+                        if scope_operand {
+                            if let Some(ScopeValue::Known(types)) =
+                                crate::ir_scope_register_value(ir, &parent.state, &scalar.value)
+                                && let [actual] = types.as_ref()
+                            {
+                                return format!(
+                                    "`{value}{suffix}` resolves to `{actual}`, which `{}` cannot use as its operand in this call",
+                                    property.key
+                                );
+                            }
+                            return format!(
+                                "scope operand `{value}{suffix}` is not valid for `{}` in this call",
+                                property.key
+                            );
+                        }
                         format!(
                             "value `{value}{suffix}` of `{}` does not satisfy its rule",
                             property.key

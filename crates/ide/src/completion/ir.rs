@@ -468,11 +468,10 @@ fn try_ir_completion_inner(
             || matches!(current, hir::ScopeValue::Known(scopes) if scopes.iter().all(|scope| scope.eq_ignore_ascii_case("any"))))
         && let Some(owner) = hir.definitions().iter().find(|definition| contains(definition.range, position)
             && crate::semantic::dynamic_definition_type(snapshot, &definition.kind))
-        && let crate::template_contracts::ScopeContract::Scopes(scopes) =
-            crate::template_contracts::template_contract_with_cancellation(snapshot, &owner.kind, &owner.name, cancellation)?
-        && scopes.len() == 1
     {
-        state.current = vec![hir::ScopeValue::known_single(&scopes[0])];
+        crate::template_contracts::seed_definition_scope(
+            snapshot, &owner.kind, &owner.name, state, cancellation,
+        )?;
     }
     if let Some(property) = value_property {
         let Some(fact) = hir.field_fact_at(property.key_range) else {
@@ -714,22 +713,15 @@ fn try_ir_completion_inner(
                     continue;
                 };
                 if let Some(kind) = &template_kind
-                    && let crate::template_contracts::ScopeContract::Scopes(expected) =
-                        crate::template_contracts::template_contract_with_cancellation(
-                            snapshot,
-                            kind,
-                            &label,
-                            cancellation,
-                        )?
-                    && let Some(current) = state.current.first()
+                    && !crate::template_contracts::allows_call(
+                        snapshot,
+                        kind,
+                        &label,
+                        state,
+                        cancellation,
+                    )?
                 {
-                    let expected = expected
-                        .iter()
-                        .filter_map(|name| ir.strings().lookup_folded(name))
-                        .collect::<Vec<_>>();
-                    if !ir_semantic::scope_allows(ir, current, &expected) {
-                        continue;
-                    }
+                    continue;
                 }
                 if field.card.max.is_some_and(|max| {
                     existing_counts

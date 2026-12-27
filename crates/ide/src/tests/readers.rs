@@ -3,6 +3,7 @@ use super::support::*;
 
 mod assignments;
 mod numeric;
+mod scopes;
 mod templates;
 mod weights;
 

@@ -93,9 +93,15 @@ fn has_structural_reads(template: &hir::Template, snapshot: &AnalysisSnapshot) -
                 }
                 fields.iter().any(|id| {
                     let field = ir.field(*id);
+                    // A fixed operand such as ROOT is still supplied by the
+                    // caller. Even a one-line script must check that register.
+                    let scope_operand = matches!(field.value, rules::ir::FieldValue::Scalar(matcher)
+                        if hir::checking::matcher_has_scope(ir, matcher)
+                            && (bound || matches!(value.fragments.as_slice(),
+                                [TemplateFragment::Literal(text)] if hir::is_ir_scope_link(ir, text))));
                     // A matcher alone cannot tell whether the consuming field
                     // truncates a number, changes its radix or ignores an ID.
-                    (bound
+                    scope_operand || (bound
                         && (field.decimal_places.is_some()
                             || field.auto_radix
                             || field.min_literal_id.is_some()
@@ -431,7 +437,10 @@ pub(crate) fn argument_projection<'a>(
             value: &property.key,
         });
     }
-    if evidence.kind != hir::checking::IssueKind::Value {
+    if !matches!(
+        evidence.kind,
+        hir::checking::IssueKind::Value | hir::checking::IssueKind::Scope
+    ) {
         return None;
     }
     let properties = body.hir.properties();

@@ -223,6 +223,7 @@ pub fn text_diagnostics_with_cancellation(
         );
     };
     if input.file.is_none()
+        && input.document.is_none()
         && input.format == FileFormat::Script
         && let Some(hir) = input
             .hir

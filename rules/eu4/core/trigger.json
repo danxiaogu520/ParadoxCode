@@ -6890,7 +6890,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "In country scope, returns true if the country has a state core on the province with the ID X. In province scope, returns true if the specified country has a claim on the province.",
+            "doc": "Checks whether the current country has a state core on the specified province. ROOT must refer to a province when used as the operand.",
             "scope": {
               "in": [
                 "country"
@@ -6903,7 +6903,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "In country scope, returns true if the country has a state core on the province with the ID X. In province scope, returns true if the specified country has a claim on the province.",
+            "doc": "Checks whether the specified country has a state core on the current province. A province ROOT supplies its owner as the country.",
             "scope": {
               "in": [
                 "province"
@@ -9537,7 +9537,7 @@
         },
         "owned_by": {
           "card": "0..*",
-          "doc": "Returns true if the province is owned by the country X.",
+          "doc": "Checks whether the specified country owns the current province. ROOT can supply a country directly or the owner of a province.",
           "scope": {
             "in": [
               "province"

@@ -160,12 +160,12 @@ argument. Check the wrapper's argument list and the active optional segments.
 
 ## WrongScope
 
-The key is valid, but not in the scope where it appears (for example a
-province-only effect used from country scope, or a scripted trigger/effect
-called from a scope its entry contract rejects). The `expected:` line lists
-the scopes the key works from; for dynamic definitions it lists the entry
-contract. Move the call into an appropriate scope block, or use a scope
-command to change the current scope first.
+A command or its operand needs a different scope. Check both the current
+scope and the caller's `ROOT`, including inside scripted triggers and effects.
+For example, `set_capital = ROOT` needs a country as the current scope and
+a province as `ROOT`. A province event can use `owner` to enter country scope
+while keeping the province root. In a country event, supply the target
+province directly or use a register that refers to a province.
 
 ## DynamicDefinitionCycle
 
@@ -212,9 +212,12 @@ or dedent the branch into one.
 
 ## EmptyScopeContract
 
-A scripted trigger/effect declares an entry scope contract but its body
-never establishes that scope. The contract can never be satisfied; fix the
-body or drop the contract.
+The analyzer could find no combination of entry scope and `ROOT` that
+satisfies the unconditional statements of a scripted trigger or effect.
+For example, `set_capital = ROOT` requires a province root, while
+`ROOT = { add_prestige = 1 }` requires a country root. Change one of the
+targets or move the operations into separate scripts. Requirements inside
+parameter guards are checked when a call selects the branch.
 
 ## ModifierScopeMismatch
 

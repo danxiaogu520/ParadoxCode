@@ -18,6 +18,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- EU4 scripted triggers and effects now check `ROOT` operands even in
+  single-command scripts. Hovers and completions account for which roots
+  work with each entry scope. Batch diagnostics locate conflicting scope
+  requirements in the active mod file when it overrides a vanilla file.
 - EU4 scripted triggers and effects keep the first definition of each
   case-sensitive name. Calls use its parameters, scopes and body even when a
   later file repeats the name.

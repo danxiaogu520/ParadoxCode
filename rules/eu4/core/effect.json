@@ -5852,7 +5852,7 @@
         },
         "set_capital": {
           "card": "0..*",
-          "doc": "Changes the capital of the scoped country to the selected province ID.",
+          "doc": "Moves the current country's capital to the specified province. With set_capital = ROOT, the caller's root must be a province.",
           "scope": {
             "in": [
               "country"

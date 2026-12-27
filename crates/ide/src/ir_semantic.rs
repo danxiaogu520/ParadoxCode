@@ -1304,8 +1304,8 @@ fn schema_diagnostics_at_depth(
             ) {
                 continue;
             }
-            let wrong_scope =
-                matcher_has_scope(ir, matcher) && hir::is_ir_scope_link(ir, &scalar.value);
+            let wrong_scope = hir::checking::matcher_has_scope(ir, matcher)
+                && hir::is_ir_scope_link(ir, &scalar.value);
             let texture = asset_category(ir, matcher);
             let mut diagnostic = Diagnostic::new(
                 if wrong_scope {
@@ -1788,14 +1788,6 @@ fn diagnostic_range<T: std::fmt::Display>(name: &str, min: Option<T>, max: Optio
         (Some(min), None) => format!("a {name} of at least {min}"),
         (None, Some(max)) => format!("a {name} of at most {max}"),
         (None, None) => format!("a {name}"),
-    }
-}
-
-fn matcher_has_scope(ir: &RulesIr, matcher: MatcherId) -> bool {
-    match ir.matcher(matcher) {
-        Matcher::Scope(_) | Matcher::ScopedEnum { .. } => true,
-        Matcher::Union(items) => items.iter().any(|item| matcher_has_scope(ir, *item)),
-        _ => false,
     }
 }
 
