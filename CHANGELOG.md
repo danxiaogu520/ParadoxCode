@@ -19,6 +19,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Automatic localisation editing now reads EDG escape variants, highlights damaged
+  markers in context and preserves existing encoding exceptions when saving other edits.
 - EU4 and localisation files now respect your VS Code preferences for accepting
   suggestions with Enter and inserting or replacing text during completion.
 

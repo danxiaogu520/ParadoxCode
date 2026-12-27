@@ -59,7 +59,9 @@ function host(root, settings = {}) {
                 assert.equal(name, 'setContext'); state.contexts.set(key, value);
             },
         },
-        languages: { createDiagnosticCollection: () => ({ dispose() {}, delete() {}, set() {} }) },
+        languages: { createDiagnosticCollection: () => ({
+            dispose() {}, delete() { state.issues = []; }, set(_, issues) { state.issues = issues; },
+        }) },
         window: {
             get activeTextEditor() { return state.active; },
             onDidChangeActiveTextEditor: event('active'),
@@ -102,10 +104,11 @@ function host(root, settings = {}) {
             if (id === './byteCodec') return { ConversionRefused: Error, async convertBytes(profile, direction, bytes) {
                 const method = direction === 'encode' ? 'pdc/transcodeEncode' : 'pdc/transcodeDecode';
                 const params = {bytes: Buffer.from(bytes).toString('hex'), profile};
-                state.requests.push({method, params});
+                state.requests.push({method, params, direction});
                 if (!state.wholeFileTranscode) throw new Error('updated ParadoxCode server required');
                 const response = state.respond(method, params);
-                if (response.refused === 'brokenEscape') throw new Error('Damaged escape sequence at byte ' + response.offsets[0]);
+                if (response.refused === 'brokenEscape') throw Object.assign(
+                    new Error('Damaged escape sequence at byte ' + response.offsets[0]), { offset: response.offsets[0] });
                 if (response.refused) throw new Error('cannot be round-tripped');
                 return Buffer.from(response.bytes, 'hex');
             } };
@@ -305,6 +308,38 @@ try {
         assert.deepEqual(readFileSync(document.uri.fsPath), original);
         assert.match(state.messages.at(-1), /byte 2/i);
         assert.throws(() => readFileSync(`${document.uri.fsPath}.pre-transcode.bak`), /ENOENT/);
+    });
+
+    await test('automatic recovery diagnoses decoded positions and frames the original bytes for save', async () => {
+        const state = host(root, { encodingMode: 'automatic' });
+        await state.activate();
+        const doc = state.document('localisation/recovery.yml', '是\x12 T孔˜');
+        doc.uri = doc.uri.with({ scheme: 'pdcloc' });
+        const original = Buffer.from('\ufeff\x10/f\x12 T\x12TR˜');
+        writeFileSync(doc.uri.fsPath, original);
+        const provider = state.providers[0].provider;
+        state.respond = () => state.requests.at(-1).direction === 'decode'
+            ? { refused: 'brokenEscape', offsets: [6] } : { bytes: Buffer.from(doc.text).toString('hex') };
+        assert.equal((await provider.readFile(doc.uri)).toString(), doc.text);
+        assert.equal(state.requests.at(-1).direction, 'recover');
+        state.emit('open', doc);
+        assert.equal(state.issues.length, 2);
+        assert.equal(state.issues[0].range.args[0].character, 1);
+        assert.equal(state.issues[1].range.args[0].character, 5);
+        state.respond = () => ({ bytes: original.toString('hex') });
+        await provider.writeFile(doc.uri, Buffer.from(doc.text));
+        const request = state.requests.at(-1);
+        assert.equal(request.direction, 'save');
+        const frame = Buffer.from(request.params.bytes, 'hex');
+        assert.equal(frame.readUInt32BE(), original.length);
+        assert.deepEqual(frame.subarray(4), Buffer.concat([original, Buffer.from(doc.text)]));
+        doc.text = '好😀';
+        state.emit('change', { document: doc });
+        assert.equal(state.issues.length, 1);
+        assert.equal(state.issues[0].range.args[1].character, 3);
+        doc.text = '好';
+        state.emit('change', { document: doc });
+        assert.equal(state.issues.length, 0);
     });
 
     await test('automatic saves write a BOM and preserve the file on refusal', async () => {

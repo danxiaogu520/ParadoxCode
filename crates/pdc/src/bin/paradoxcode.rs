@@ -7,18 +7,33 @@ fn transcode_stdio(profile: &str, direction: &str) -> Result<(), pdc::LspError> 
         "script" => Profile::Script,
         _ => return Err(pdc::LspError::Protocol("unknown transcode profile".into())),
     };
-    let direction = match direction {
-        "encode" => Direction::Encode(EscapeSet::Paratranz),
-        "decode" => Direction::Decode,
+    let mut input = Vec::new();
+    std::io::stdin().lock().read_to_end(&mut input)?;
+    let result = match direction {
+        "encode" => transcode::convert_editor_buffer(
+            &input,
+            profile,
+            Direction::Encode(EscapeSet::Paratranz),
+        ),
+        "decode" => transcode::convert_editor_buffer(&input, profile, Direction::Decode),
+        "recover" if profile == Profile::Localisation => transcode::read_localisation_view(&input),
+        "save" if profile == Profile::Localisation => {
+            // A big-endian u32 length, original disk bytes, then the edited view.
+            let (original, edited) = input
+                .split_first_chunk::<4>()
+                .and_then(|(size, bytes)| {
+                    bytes.split_at_checked(u32::from_be_bytes(*size) as usize)
+                })
+                .ok_or_else(|| pdc::LspError::Protocol("invalid localisation save frame".into()))?;
+            transcode::save_localisation_view(original, edited)
+        }
         _ => {
             return Err(pdc::LspError::Protocol(
                 "unknown transcode direction".into(),
             ));
         }
     };
-    let mut input = Vec::new();
-    std::io::stdin().lock().read_to_end(&mut input)?;
-    match transcode::convert_editor_buffer(&input, profile, direction) {
+    match result {
         Ok(bytes) => std::io::stdout().lock().write_all(&bytes)?,
         Err(error) => {
             let refusal = match error {
