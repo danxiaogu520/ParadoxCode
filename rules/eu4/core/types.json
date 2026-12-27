@@ -1899,21 +1899,23 @@
       "open": true
     },
     "scripted_effect": {
+      "case_sensitive": true,
       "impl": {
         "Template": {
           "body": "effect"
         }
       },
-      "resolution": "replace"
+      "resolution": "first"
     },
     "scripted_function": {},
     "scripted_trigger": {
+      "case_sensitive": true,
       "impl": {
         "Template": {
           "body": "trigger"
         }
       },
-      "resolution": "replace"
+      "resolution": "first"
     },
     "sprite": {
       "resolution": "replace"

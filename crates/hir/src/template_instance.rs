@@ -1,5 +1,5 @@
 //! Whole-container Template specialization shared by indexing and IDE projections.
-use crate::analysis::AnalysisCoverage;
+use crate::analysis::{AnalysisCoverage, AnalysisLimit};
 use crate::{HirFile, HirProperty, ScopeState};
 use rules::ir::{RulesIr, SchemaId, SymbolFacts};
 use std::collections::{BTreeMap, BTreeSet};
@@ -332,16 +332,17 @@ fn instantiate_validation<E>(
     reject_parameter: Option<&str>,
     checkpoint: &mut impl FnMut() -> Result<(), E>,
 ) -> Result<Option<TemplateInstance>, E> {
+    let budget = parser::ScriptParseBudget::default();
     let mut rendered = crate::template_text::render_expanded(
         ir,
         facts,
-        template,
+        template.clone(),
         bindings,
         raw,
         present,
         schema,
         state.clone(),
-        1024 * 1024,
+        budget.bytes,
         checkpoint,
     )?;
     for marker in markers {
@@ -351,8 +352,31 @@ fn instantiate_validation<E>(
             }
         }
     }
-    let progress =
-        parser::parse_script_prefix_bounded(&rendered.text, Default::default(), checkpoint)?;
+    let progress = parser::parse_script_prefix_bounded(&rendered.text, budget, checkpoint)?;
+    // Preserve the ordinary prefix (including every proven rejection) unless
+    // a second bounded traversal proves all the repeated bodies equivalent.
+    if markers.is_empty()
+        && rendered.coverage.residuals.is_empty()
+        && rendered
+            .coverage
+            .limits
+            .iter()
+            .all(|l| matches!(l, AnalysisLimit::TextBytes | AnalysisLimit::ParseNodes))
+        && !matches!(
+            progress.frontier,
+            Some((parser::ScriptParseLimit::Depth, _))
+        )
+        && (rendered.coverage.limits.contains(&AnalysisLimit::TextBytes)
+            || matches!(
+                progress.frontier,
+                Some((parser::ScriptParseLimit::Nodes, _))
+            ))
+        && let Some(instance) = instantiate_shared(
+            ir, facts, template, bindings, raw, present, schema, &state, goal, checkpoint,
+        )?
+    {
+        return Ok(Some(instance));
+    }
     if let Some((limit, frontier)) = progress.frontier {
         rendered
             .coverage
@@ -385,6 +409,73 @@ fn instantiate_validation<E>(
         facts,
         &rendered.trial_holes,
     );
+    finish_instance(ir, facts, goal, rendered, hir, checkpoint).map(Some)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn instantiate_shared<E>(
+    ir: &RulesIr,
+    facts: &dyn SymbolFacts,
+    template: Arc<crate::Template>,
+    bindings: &BTreeMap<String, String>,
+    raw: &BTreeMap<String, String>,
+    present: &BTreeSet<String>,
+    schema: SchemaId,
+    state: &ScopeState,
+    goal: InstanceGoal,
+    checkpoint: &mut impl FnMut() -> Result<(), E>,
+) -> Result<Option<TemplateInstance>, E> {
+    let budget = parser::ScriptParseBudget::default();
+    let rendered = crate::template_text::render_expanded_impl(
+        ir,
+        facts,
+        template,
+        bindings,
+        raw,
+        present,
+        schema,
+        state.clone(),
+        budget.bytes,
+        16 * 1024 * 1024,
+        true,
+        checkpoint,
+    )?;
+    if rendered.shared_bodies.is_empty() || !rendered.coverage.is_known() {
+        return Ok(None);
+    }
+    let progress = parser::parse_script_prefix_bounded(&rendered.text, budget, checkpoint)?;
+    let Some(parsed) = progress
+        .parsed
+        .filter(|file| progress.frontier.is_none() && file.errors().is_empty())
+    else {
+        return Ok(None);
+    };
+    let hir = crate::lower_ir_schema_with_holes(
+        Arc::new(parsed),
+        ir,
+        schema,
+        Default::default(),
+        state.clone(),
+        facts,
+        &[],
+    );
+    checkpoint()?;
+    if !hir.analysis_coverage().is_complete()
+        || !crate::checking::shared_bodies_match(ir, &hir, &rendered.shared_bodies, checkpoint)?
+    {
+        return Ok(None);
+    }
+    finish_instance(ir, facts, goal, rendered, hir, checkpoint).map(Some)
+}
+
+fn finish_instance<E>(
+    ir: &RulesIr,
+    facts: &dyn SymbolFacts,
+    goal: InstanceGoal,
+    rendered: crate::template_text::RenderedTemplate,
+    hir: HirFile,
+    checkpoint: &mut impl FnMut() -> Result<(), E>,
+) -> Result<TemplateInstance, E> {
     let mut coverage = rendered.coverage.clone();
     coverage.merge(hir.analysis_coverage());
     let evidence = if goal == InstanceGoal::Facts {
@@ -394,12 +485,12 @@ fn instantiate_validation<E>(
         coverage.merge(&checked.coverage);
         checked.value
     };
-    Ok(Some(TemplateInstance {
+    Ok(TemplateInstance {
         rendered,
         hir,
         evidence,
         coverage,
-    }))
+    })
 }
 
 /// Exact generated-to-root binding projection. A token spanning several root

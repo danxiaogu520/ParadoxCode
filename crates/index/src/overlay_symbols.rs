@@ -89,13 +89,14 @@ impl OverlaySymbols {
                     );
             }
         }
-        for hir in overlays {
+        for (i, hir) in overlays.iter().enumerate() {
             for definition in hir.definitions() {
                 let key = (
                     definition.kind.to_ascii_lowercase(),
                     result.name(&definition.kind, &definition.name),
                 );
-                if counts.get(&key) == Some(&1)
+                if (counts.get(&key) == Some(&1)
+                    || result.first.get(&key) == Some(&(i, definition.range)))
                     && let Some(template) =
                         hir.dynamic_template(&definition.kind, &definition.name, definition.range)
                 {

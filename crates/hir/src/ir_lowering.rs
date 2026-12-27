@@ -1340,12 +1340,23 @@ fn lower_template_arguments(
             children.iter().map(|index| &props[*index]),
         )
     };
+    let reference_start = out.references.len();
+    let mut affixed = std::collections::BTreeMap::<_, Option<HirReference>>::new();
     for call in &body.rendered.calls {
-        let Some((parameter, relative)) = &call.source else {
+        let partial;
+        let (parameter, relative) = if let Some(exact) = &call.source {
+            exact
+        } else {
+            // A single inserted substring is useful for navigation. Keep
+            // the incomplete edit coverage even if we can identify it.
             out.analysis_coverage
                 .limits
                 .insert(crate::analysis::AnalysisLimit::Output);
-            continue;
+            let Some(source) = call.affixed_source() else {
+                continue;
+            };
+            partial = source;
+            &partial
         };
         let Some(range) = crate::template_instance::project_binding_range(
             parameter,
@@ -1358,16 +1369,27 @@ fn lower_template_arguments(
                 .insert(crate::analysis::AnalysisLimit::Output);
             continue;
         };
-        out.references.push(HirReference {
+        let reference = HirReference {
             kind: call.kind.clone().into(),
             name: call.name.clone(),
             range,
             origin: crate::HirReferenceOrigin::DynamicDefinition,
             subtype: None,
-        });
+        };
+        if call.source.is_some() {
+            out.references.push(reference);
+        } else {
+            affixed
+                .entry(range)
+                .and_modify(|existing| {
+                    if existing.as_ref() != Some(&reference) {
+                        *existing = None;
+                    }
+                })
+                .or_insert(Some(reference));
+        }
     }
     let definition_start = out.definitions.len();
-    let reference_start = out.references.len();
     let binding_start = out.binding_references.len();
     let mut origins = std::collections::BTreeMap::new();
     for definition in body.hir.definitions() {
@@ -1460,6 +1482,14 @@ fn lower_template_arguments(
             definition.selection_range,
         ))
     });
+    if !affixed.is_empty() {
+        // An exact reference takes precedence. Two different generated
+        // names using the same argument have no unique cursor target.
+        for reference in &out.references[reference_start..] {
+            affixed.remove(&reference.range);
+        }
+        out.references.extend(affixed.into_values().flatten());
+    }
     dedup_template_references(&mut out.references, reference_start);
     dedup_template_references(&mut out.binding_references, binding_start);
 }

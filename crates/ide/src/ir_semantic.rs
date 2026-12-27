@@ -1890,7 +1890,12 @@ fn template_argument_diagnostics(
         };
         if hir.definitions().iter().any(|definition| {
             definition.kind.eq_ignore_ascii_case(&kind)
-                && definition.name.eq_ignore_ascii_case(&property.key)
+                && crate::resolution::same_symbol_name(
+                    snapshot,
+                    &kind,
+                    &definition.name,
+                    &property.key,
+                )
                 && definition.range.start() <= property.range.start()
                 && property.range.end() <= definition.range.end()
         }) {
@@ -1984,11 +1989,12 @@ fn template_argument_diagnostics(
             );
             missing.extend(unconditional.iter().cloned());
         }
-        let mut projected_references = Vec::new();
+        let mut projected_rejections = Vec::new();
         // A missing stand-alone operand can swallow the following key when
         // reparsed. Report the binding once, then validate supplied arguments
         // against their definition sites independently.
         if missing.is_empty()
+            && required.missing_in_calls.is_empty()
             && crate::ir_template::needs_body_analysis(snapshot, &summary)
             && let Some(body) =
                 crate::ir_template::analyse_body(snapshot, hir, property, None, cancellation)?
@@ -2038,9 +2044,9 @@ fn template_argument_diagnostics(
                         continue;
                     }
                 }
-                use crate::ir_template::ScalarWarning;
-                let warning = crate::ir_template::scalar_warning(ir, &body, evidence);
-                if matches!(warning, Some(ScalarWarning::CheckedAtDefinition)) {
+                use crate::ir_template::ArgumentProjection;
+                let projection = crate::ir_template::argument_projection(ir, &body, evidence);
+                if matches!(projection, Some(ArgumentProjection::CheckedAtDefinition)) {
                     continue;
                 }
                 let code = constraint_code(evidence.kind);
@@ -2052,10 +2058,11 @@ fn template_argument_diagnostics(
                     range,
                     format!("Template `{}`: {}", summary.name, evidence.explanation),
                 );
-                if let Some(ScalarWarning::Reference { matcher, value }) = warning {
-                    projected_references.push((matcher, value.to_owned(), range));
+                if let Some(ArgumentProjection::Rejection { site, value }) = projection {
+                    projected_rejections.push((site, value.to_owned(), diagnostic));
+                } else {
+                    diagnostics.push(diagnostic);
                 }
-                diagnostics.push(diagnostic);
             }
         }
         let mut counts = BTreeMap::<String, u32>::new();
@@ -2132,18 +2139,27 @@ fn template_argument_diagnostics(
                 let invalid = sites
                     .iter()
                     .filter(|site| !site.accepts(snapshot, &argument.key, &scalar.value))
-                    // The instance names the consuming field and the actual
-                    // symbol. Keep that detail when argument validation rejects
-                    // exactly the same reference at exactly the same range.
+                    // The argument and the rendered body can reject the same
+                    // occurrence. Only merge equal ranges, values and fields.
+                    // Keep field-specific reference warnings and parameter errors.
                     .filter(|site| {
-                        !projected_references.iter().any(|(matcher, value, range)| {
-                            *range == scalar.range
-                                && site.severity == RuleSeverity::Warning
-                                && matches!(&site.domain, crate::ir_template::Domain::Value(ids)
-                                    if ids.as_slice() == [*matcher])
+                        let same = |(usage, value, projected): &(
+                            crate::ir_template::RejectionSite,
+                            String,
+                            Diagnostic,
+                        )| {
+                            projected.range == scalar.range
+                                && projected.severity == severity(site.severity)
+                                && usage.matches(site)
                                 && site.rendered_value(&argument.key, &scalar.value).as_ref()
                                     == Some(value)
-                        })
+                        };
+                        if site.severity == RuleSeverity::Warning {
+                            !projected_rejections.iter().any(same)
+                        } else {
+                            projected_rejections.retain(|item| !same(item));
+                            true
+                        }
                     })
                     .collect::<Vec<_>>();
                 if !invalid.is_empty() {
@@ -2209,6 +2225,27 @@ fn template_argument_diagnostics(
                     ),
                 ));
             }
+        }
+        diagnostics.extend(
+            projected_rejections
+                .into_iter()
+                .map(|(_, _, diagnostic)| diagnostic),
+        );
+        for (callee, names) in &required.missing_in_calls {
+            let listed = names
+                .iter()
+                .map(|name| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            diagnostics.push(Diagnostic::new(
+                DiagnosticCode::Cardinality,
+                DiagnosticCode::Cardinality.severity(),
+                property.key_range,
+                format!(
+                    "scripted `{}` calls `{callee}` without required parameter(s) {listed}",
+                    summary.name
+                ),
+            ));
         }
         if !missing.is_empty() {
             let listed = missing
@@ -2279,7 +2316,12 @@ fn template_argument_key_ranges(
         };
         if hir.definitions().iter().any(|definition| {
             definition.kind.eq_ignore_ascii_case(&kind)
-                && definition.name.eq_ignore_ascii_case(&invocation.key)
+                && crate::resolution::same_symbol_name(
+                    snapshot,
+                    &kind,
+                    &definition.name,
+                    &invocation.key,
+                )
                 && definition.range.start() <= invocation.range.start()
                 && invocation.range.end() <= definition.range.end()
         }) {

@@ -3,6 +3,7 @@ use super::support::*;
 
 mod assignments;
 mod numeric;
+mod templates;
 mod weights;
 
 fn open(host: &mut AnalysisHost, path: &str, text: &str) -> DocumentId {

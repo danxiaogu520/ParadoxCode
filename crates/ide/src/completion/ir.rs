@@ -1038,7 +1038,12 @@ fn template_invocation_at<'a>(
             })?;
             if hir.definitions().iter().any(|definition| {
                 definition.kind.eq_ignore_ascii_case(&kind)
-                    && definition.name.eq_ignore_ascii_case(&property.key)
+                    && crate::resolution::same_symbol_name(
+                        snapshot,
+                        &kind,
+                        &definition.name,
+                        &property.key,
+                    )
                     && definition.range.start() <= property.range.start()
                     && property.range.end() <= definition.range.end()
             }) {

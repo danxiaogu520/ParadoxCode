@@ -18,6 +18,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- EU4 scripted triggers and effects keep the first definition of each
+  case-sensitive name. Calls use its parameters, scopes and body even when a
+  later file repeats the name.
+- Large script expansions can reuse repeated literal blocks. Checks now reach
+  later arguments and report invalid forwarded names, missing arguments of
+  nested calls and precision loss after substitution.
+- EU4 crown land interactions use the acting country as `ROOT` in triggers,
+  effects and AI weights, including calls to scripted triggers and effects.
+- Find References on a mission ID includes uses in scripted calls, even when
+  its title and description share the same source range.
+- Go to Definition can follow a scripted name assembled from fixed text and
+  one argument. Renaming through a partial name stays disabled.
 - EU4 rules now handle repeated event and government reform fields, the four
   great project tiers, institution spread conditions and idea purchase triggers.
   Leader death reasons link to their localisation keys.

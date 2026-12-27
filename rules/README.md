@@ -40,6 +40,38 @@ the rules. The dispatchers at `0xb8ba90` and `0x5dec50` cover built-in
 triggers and effects. The name lookup at `0xb89f60` also handles keys from
 loaded game data, including institution names.
 
+### Scripted trigger and effect registration
+
+The two loaders call the same registration routine at `0xacc000` from
+`0xacea29` and `0xacbd19`. The name comparison at `0xacc1d6` leads to a
+balanced skip of the duplicate body at `0xacc200`. Only a new name reaches
+the insertion at `0xacc31f` and the template reader at `0xdb04d0`. The
+trigger lookup via `0x1fd1a0` and the effect lookup at `0xacc3c0` both
+compare exact names. The two rule types therefore use `first` and
+`case_sensitive`. Root declarations can repeat so the diagnostic points
+to the ignored definition and links back to the active one.
+
+The parameter reader at `0xdb0990` rejects unknown names before optional
+segments are selected at `0xdb1410` and text is substituted at `0xdb1800`.
+Each call has its own argument list. A name supplied twice uses its first
+value. A wrapper must pass the value on explicitly, even when both scripts
+use the same parameter name.
+
+`tooltip` and `hidden_effect` share the child dispatcher at `0x5dec50`
+(vtable offset `+0x20` of `0x1c9c4f0` and `0x1c9c620`). The execute slot
+`+0x78` returns immediately for `tooltip` at `0x955a0`. A named script
+inside that block still needs valid arguments when the engine reads it.
+
+### Crown land interactions
+
+An interaction starts in the acting country, including its `ROOT`. The
+trigger check at `0x412a78` and the effect dispatch at `0x728033` both
+point `CEventScope+0x10` at the new scope, clear the province at `+0x28`
+and set the country at `+0x2c` before calling the script. AI evaluation
+builds the country scope at `0xa0bae` and passes it to `0x727e60`.
+The interaction establishes the scope once for all three blocks. Scripted
+effects used in other contexts inherit the root of their own caller.
+
 ### Script tokens and assignments
 
 The text lexer at `0x170e700` dispatches `#`, `;` and `!` to the same

@@ -66,6 +66,11 @@ Template analysis stopped at a resource or recovery boundary. The message names 
 work; already proven errors remain visible. This information does not declare the script invalid
 or claim that unchecked statements passed. Completion and hover retain the same coverage state.
 
+When the text or syntax tree exceeds its budget, a second bounded pass can check a repeated
+literal block once in the same schema and scope. Each occurrence still counts in its parent.
+Parameters and conditional selections keep their own checks. The original partial result
+remains available if the repeated bodies cannot be verified.
+
 ## UnknownKey
 
 The key is not valid where it appears. The message names the container
@@ -73,6 +78,9 @@ The key is not valid where it appears. The message names the container
 correction, including a rename quick fix, when exactly one sibling key is
 close. Conditions inside effect blocks and effects inside trigger blocks
 are called out explicitly.
+
+An unexpected script argument names the selected trigger or effect. For a generated
+argument name, inspect its spelling at the highlighted substitution.
 
 ## LoadTimeReference
 
@@ -94,11 +102,11 @@ did-you-mean suggestion is included when a close key exists.
 
 ## AmbiguousDefinition
 
-Two definitions share one name (for example two events with the same id, or
-two sprites with the same name). Resolution follows later-wins: the last
-definition is the effective one, and the diagnostic points at it with a
-related location on the earlier definition it shadows. Rename one of the
-two.
+Two definitions share one name. The rule for the definition type determines
+which one remains active. EU4 scripted triggers and effects keep the first
+exact spelling. The warning on a later duplicate links to the active body.
+Types that keep the last definition link back to the earlier one it shadows.
+Rename one of the definitions if both should be usable.
 
 ## InvalidValue
 
@@ -146,6 +154,9 @@ than allowed. Block findings anchor on the key that owns the block
 opening brace. Over-quota findings anchor on the entry past the quota
 and render as unnecessary (dimmed) code, since removing that entry is the
 fix.
+
+For nested script calls the message identifies the callee missing a required
+argument. Check the wrapper's argument list and the active optional segments.
 
 ## WrongScope
 

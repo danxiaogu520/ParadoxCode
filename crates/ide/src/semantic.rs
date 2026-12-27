@@ -46,6 +46,32 @@ pub(crate) fn dynamic_definition_summary(
     resolve_dynamic_definition(snapshot, owner_kind, owner_name).map(|resolved| resolved.summary)
 }
 
+/// A name-based scope or recursion result describes only the active body.
+/// The ignored definition has its own duplicate diagnostic.
+pub(crate) fn owns_template_diagnostic(
+    snapshot: &AnalysisSnapshot,
+    input: &crate::support::ParsedInput,
+    definition: &hir::HirDefinition,
+) -> bool {
+    let ir = snapshot.ir();
+    let Some(ty) = ir.type_by_name(&definition.kind) else {
+        return true;
+    };
+    if ir.type_info(ty).resolution != rules::ir::TypeResolution::First {
+        return true;
+    }
+    let facts = crate::ir_queries::SnapshotSymbolFacts { snapshot };
+    facts
+        .first_definition(ty, &definition.name)
+        .is_none_or(|winner| {
+            winner.location.range == definition.range
+                && match &winner.location.document {
+                    Some(doc) => input.document.as_ref() == Some(doc),
+                    None => winner.location.file == input.file,
+                }
+        })
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct ResolvedDynamicDefinition {
     pub(crate) summary: DynamicDefinitionSummary,
@@ -84,7 +110,31 @@ fn resolve_dynamic_definition_uncached(
     owner_kind: &str,
     owner_name: &str,
 ) -> Option<ResolvedDynamicDefinition> {
-    hir::template::template_body(snapshot.ir(), snapshot.ir().type_by_name(owner_kind)?)?;
+    let ir = snapshot.ir();
+    let type_id = ir.type_by_name(owner_kind)?;
+    hir::template::template_body(ir, type_id)?;
+    let ty = ir.type_info(type_id);
+    if ty.resolution == rules::ir::TypeResolution::First {
+        let facts = crate::ir_queries::SnapshotSymbolFacts { snapshot };
+        let owner = facts.first_definition(type_id, owner_name)?.location;
+        let summary = if let Some(document) = owner.document {
+            let hir = snapshot.document(&document)?.hir()?;
+            dynamic_summary_in_hir(hir, owner_kind, owner_name, owner.range)
+        } else {
+            snapshot
+                .index()
+                .shard(owner.file?)?
+                .dynamic_definitions
+                .iter()
+                .find(|summary| {
+                    summary.definition_range == owner.range
+                        && summary.kind.eq_ignore_ascii_case(owner_kind)
+                        && ty.same_name(&summary.name, owner_name)
+                })?
+                .clone()
+        };
+        return Some(ResolvedDynamicDefinition { summary });
+    }
     let mut overlay_candidates = Vec::new();
     for document in snapshot
         .documents()
@@ -96,7 +146,7 @@ fn resolve_dynamic_definition_uncached(
         };
         for definition in hir.definitions().iter().filter(|definition| {
             definition.kind.eq_ignore_ascii_case(owner_kind)
-                && definition.name.eq_ignore_ascii_case(owner_name)
+                && ty.same_name(&definition.name, owner_name)
         }) {
             overlay_candidates.push(ResolvedDynamicDefinition {
                 summary: dynamic_summary_in_hir(
@@ -191,8 +241,7 @@ fn definition_snippet_plan(
     kind: &str,
     name: &str,
 ) -> Arc<Option<DefinitionSnippet>> {
-    let kind = kind.to_ascii_lowercase();
-    let name = name.to_ascii_lowercase();
+    let (kind, name) = crate::resolution::symbol_key(snapshot, kind, name);
     let revision = snapshot.revision();
     if let Some(plan) = probe_query_cache(
         snapshot,
@@ -1162,10 +1211,11 @@ mod snippet_cache_tests {
         )
         .unwrap();
         let old = host.snapshot();
-        prewarm_definition_snippet(&old, "scripted_effect", "sample");
+        prewarm_definition_snippet(&old, "scripted_effect", "Sample");
+        assert!(definition_snippet_if_present(&old, "scripted_effect", "SaMpLe").is_none());
         assert_eq!(
-            definition_snippet_if_present(&old, "scripted_effect", "SaMpLe").unwrap(),
-            "SaMpLe = {\n\tVALUE = $0\n}"
+            definition_snippet_if_present(&old, "scripted_effect", "Sample").unwrap(),
+            "Sample = {\n\tVALUE = $0\n}"
         );
         let plan = definition_snippet_plan(&old, "scripted_effect", "Sample");
         let event = engine::DocumentId::new("file:///snippet-cache/events/other.txt");
@@ -1178,7 +1228,7 @@ mod snippet_cache_tests {
         .unwrap();
         assert!(Arc::ptr_eq(
             &plan,
-            &definition_snippet_plan(&host.snapshot(), "scripted_effect", "sample")
+            &definition_snippet_plan(&host.snapshot(), "scripted_effect", "Sample")
         ));
         host.apply_document_changes(
             &event,
@@ -1191,7 +1241,7 @@ mod snippet_cache_tests {
         .unwrap();
         assert!(Arc::ptr_eq(
             &plan,
-            &definition_snippet_plan(&host.snapshot(), "scripted_effect", "sample")
+            &definition_snippet_plan(&host.snapshot(), "scripted_effect", "Sample")
         ));
         host.apply_document_changes(
             &id,

@@ -53,6 +53,8 @@ pub struct ParameterSite {
     pub origin: (String, String),
     /// Scalar matcher, key or Template consumption.
     pub domain: Domain,
+    /// The unique consuming scalar field, before its union matcher is flattened.
+    pub scalar_field: Option<rules::ir::FieldId>,
     /// Severity of the consuming field when this argument fails validation.
     pub severity: rules::source::Severity,
     /// Definition-side token with forwarded substitutions.
@@ -172,7 +174,7 @@ fn parameter_sites_with<E>(
         checkpoint,
         coverage: AnalysisCoverage::default(),
         sites: Vec::new(),
-        missing: BTreeSet::new(),
+        required: RequiredParameters::default(),
         completed: HashSet::new(),
         visiting: HashSet::new(),
         budget: nodes,
@@ -218,7 +220,7 @@ pub fn definition_parameter_sites<E>(
         checkpoint,
         coverage: AnalysisCoverage::default(),
         sites: Vec::new(),
-        missing: BTreeSet::new(),
+        required: RequiredParameters::default(),
         completed: HashSet::new(),
         visiting: HashSet::new(),
         budget: 262_144,
@@ -277,6 +279,24 @@ pub fn missing_parameters_with_inputs<E>(
     state: ScopeState,
     checkpoint: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Analysis<BTreeSet<String>>, E> {
+    let active = active_requirements(ir, facts, kind, name, inputs, state, checkpoint)?;
+    let mut missing = active.value.missing;
+    missing.extend(active.value.missing_in_calls.into_values().flatten());
+    Ok(Analysis {
+        value: missing,
+        coverage: active.coverage,
+    })
+}
+
+fn active_requirements<E>(
+    ir: &rules::ir::RulesIr,
+    facts: &dyn rules::ir::SymbolFacts,
+    kind: &str,
+    name: &str,
+    inputs: &BindingInputs,
+    state: ScopeState,
+    checkpoint: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Analysis<RequiredParameters>, E> {
     let bindings = &inputs.values;
     let env = bindings
         .iter()
@@ -289,17 +309,19 @@ pub fn missing_parameters_with_inputs<E>(
         checkpoint,
         coverage: AnalysisCoverage::default(),
         sites: Vec::new(),
-        missing: BTreeSet::new(),
+        required: RequiredParameters::default(),
         completed: HashSet::new(),
         visiting: HashSet::new(),
         budget: 262_144,
         all_branches: false,
-        include_display_only: false,
+        // A tooltip still compiles named scripts. Only execution checks
+        // (such as the caller's scope) may ignore its effects.
+        include_display_only: true,
         origin: (String::new(), String::new()),
     };
     interpreter.call(kind, name, &env, &inputs.present, state)?;
     Ok(Analysis {
-        value: interpreter.missing,
+        value: interpreter.required,
         coverage: interpreter.coverage,
     })
 }
@@ -308,7 +330,19 @@ pub fn missing_parameters_with_inputs<E>(
 #[derive(Clone, Debug, Default)]
 pub struct RequiredParameters {
     pub unconditional: BTreeSet<String>,
+    /// Missing arguments of the public invocation.
     pub missing: BTreeSet<String>,
+    /// Arguments omitted by a wrapper, grouped by the actual callee.
+    pub missing_in_calls: BTreeMap<String, BTreeSet<String>>,
+    /// A nested argument map is rejected before its body can be read.
+    pub rejected_call: bool,
+}
+
+impl RequiredParameters {
+    /// Both public and internal calls must have valid bindings.
+    pub fn has_binding_error(&self) -> bool {
+        !self.missing.is_empty() || !self.missing_in_calls.is_empty() || self.rejected_call
+    }
 }
 
 /// The authoritative required-argument inference for both direct invocations and
@@ -331,7 +365,7 @@ pub fn required_parameters_with_inputs<E>(
     let key = format!(
         "required:{}:{}:{inputs:?}:{state:?}",
         kind.to_ascii_lowercase(),
-        name.to_ascii_lowercase()
+        name
     );
     if let Some(cached) = memo.get::<CachedRequired>(&key)
         && cached.reads.validate_and_replay(facts, checkpoint)?
@@ -352,6 +386,8 @@ pub fn required_parameters_with_inputs<E>(
                     .missing
                     .iter()
                     .chain(&checked.value.unconditional)
+                    .chain(checked.value.missing_in_calls.keys())
+                    .chain(checked.value.missing_in_calls.values().flatten())
                     .map(|s| s.len() + 64)
                     .sum::<usize>(),
             )
@@ -387,9 +423,10 @@ fn required_parameters_uncached<E>(
         facts,
         dependent: std::cell::Cell::new(false),
     };
-    let active =
-        missing_parameters_with_inputs(ir, &suppressed, kind, name, inputs, state, checkpoint)?;
-    let mut coverage = active.coverage;
+    let Analysis {
+        mut value,
+        mut coverage,
+    } = active_requirements(ir, &suppressed, kind, name, inputs, state, checkpoint)?;
     if !facts.facts_complete() {
         coverage.limits.insert(AnalysisLimit::FactStability);
     }
@@ -401,60 +438,43 @@ fn required_parameters_uncached<E>(
         .type_by_name(kind)
         .and_then(|ty| facts.template(ty, name))
     {
-        let mut remaining = 262_144usize;
-        let mut error = None;
-        let reads = template
-            .program
-            .unconditional_reads_with_checkpoint(&mut || {
-                if let Err(failure) = checkpoint() {
-                    error = Some(failure);
-                    return true;
-                }
-                if remaining == 0 {
-                    return true;
-                }
-                remaining -= 1;
-                false
-            });
-        if let Some(error) = error {
-            return Err(error);
-        }
-        if let Some(reads) = reads {
-            for name in template.program.parameters.iter() {
-                checkpoint()?;
-                if remaining == 0 {
-                    coverage.limits.insert(AnalysisLimit::Nodes);
-                    break;
-                }
-                remaining -= 1;
-                if reads.contains(name.as_ref())
-                    && !inputs
-                        .present
-                        .iter()
-                        .any(|supplied| supplied.as_str() == name.as_ref())
-                {
-                    unconditional.insert(name.to_string());
-                }
-            }
+        if let Some(reads) = direct_reads(&template.program, None, &mut 262_144, checkpoint)? {
+            unconditional = reads.difference(&inputs.present).cloned().collect();
         } else {
             coverage.limits.insert(AnalysisLimit::Nodes);
         }
     } else {
         coverage.limits.insert(AnalysisLimit::UnavailableTemplate);
     }
-    let mut names = BTreeMap::new();
-    for name in unconditional.iter().chain(active.value.iter()) {
-        if !inputs.present.iter().any(|supplied| supplied == name) {
-            names.entry(name.clone()).or_insert_with(|| name.clone());
+    value.missing.extend(unconditional.iter().cloned());
+    value.unconditional = unconditional;
+    Ok(Analysis { value, coverage })
+}
+
+/// Keep signatures, forwarded operands and reparsed argument maps on the
+/// same bounded interpretation of optional segments and bare placeholders.
+pub(super) fn direct_reads<E>(
+    program: &TemplateProgram,
+    active: Option<&BTreeSet<String>>,
+    remaining: &mut usize,
+    checkpoint: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Option<BTreeSet<String>>, E> {
+    let mut error = None;
+    let reads = program.reads_with_checkpoint(active, &mut || {
+        if let Err(failure) = checkpoint() {
+            error = Some(failure);
+            return true;
         }
+        if *remaining == 0 {
+            return true;
+        }
+        *remaining -= 1;
+        false
+    });
+    if let Some(error) = error {
+        return Err(error);
     }
-    Ok(Analysis {
-        value: RequiredParameters {
-            unconditional,
-            missing: names.into_values().collect(),
-        },
-        coverage,
-    })
+    Ok(reads)
 }
 
 struct RequirednessFacts<'a> {
@@ -549,7 +569,7 @@ struct Interpreter<'a, E> {
     checkpoint: &'a mut dyn FnMut() -> Result<(), E>,
     coverage: AnalysisCoverage,
     sites: Vec<ParameterSite>,
-    missing: BTreeSet<String>,
+    required: RequiredParameters,
     visiting: HashSet<StateKey>,
     completed: HashSet<StateKey>,
     budget: usize,
@@ -570,7 +590,7 @@ impl<E> Interpreter<'_, E> {
         let memo = self.facts.template_memo();
         let mut work = vec![Task::Call {
             kind: kind.to_ascii_lowercase(),
-            name: name.to_ascii_lowercase(),
+            name: name.to_owned(),
             env: Arc::new(env.clone()),
             active: Arc::new(active.clone()),
             state,
@@ -658,8 +678,26 @@ impl<E> Interpreter<'_, E> {
                         && let Some(template) = self.facts.template(type_id, &name)
                         && let Some(schema) = template_body(self.ir, type_id)
                     {
+                        let nested = self.visiting.len() > 1;
+                        // Native compilation rejects unknown names before testing guards
+                        // or substituting any value. The rendered map supplies the span.
+                        if nested
+                            && active
+                                .iter()
+                                .any(|key| !template.program.parameters.contains(key.as_str()))
+                        {
+                            self.required.rejected_call = true;
+                            self.visiting.remove(&key);
+                            self.completed.insert(key);
+                            continue;
+                        }
                         if self.parameter.is_empty() {
-                            self.require_program(&template.program, env.as_ref(), active.as_ref())?;
+                            self.require_program(
+                                &template.program,
+                                env.as_ref(),
+                                active.as_ref(),
+                                nested.then_some(name.as_str()),
+                            )?;
                             if self.budget == 0 {
                                 self.coverage.limits.insert(AnalysisLimit::Nodes);
                                 continue;
@@ -747,92 +785,35 @@ impl<E> Interpreter<'_, E> {
         program: &TemplateProgram,
         env: &Environment,
         active: &BTreeSet<String>,
+        callee: Option<&str>,
     ) -> Result<(), E> {
-        let mut pending = vec![0];
-        while let Some(block) = pending.pop() {
-            for instruction in program.blocks[block].iter() {
-                (self.checkpoint)()?;
-                if self.budget == 0 {
-                    self.coverage.limits.insert(AnalysisLimit::Nodes);
-                    return Ok(());
+        let Some(reads) = direct_reads(program, Some(active), &mut self.budget, self.checkpoint)?
+        else {
+            self.coverage.limits.insert(AnalysisLimit::Nodes);
+            return Ok(());
+        };
+        for name in reads.difference(active) {
+            if let Some(callee) = callee {
+                // Explicit forwarding is already a read in the caller. A name
+                // absent from the map cannot be supplied by an outer namesake.
+                if !env.contains_key(name) {
+                    self.required
+                        .missing_in_calls
+                        .entry(callee.to_owned())
+                        .or_default()
+                        .insert(name.clone());
                 }
-                self.budget -= 1;
-                match instruction {
-                    TemplateInstruction::Recover(_) => {
-                        self.coverage
-                            .limits
-                            .insert(AnalysisLimit::StructuralRecovery);
-                    }
-                    TemplateInstruction::Consume(_) => {}
-                    TemplateInstruction::When {
-                        name,
-                        negated,
-                        block,
-                    } => {
-                        if self.all_branches || active.contains(name.as_ref()) != *negated {
-                            pending.push(*block);
-                        }
-                    }
-                    TemplateInstruction::Dispatch(property) => {
-                        self.required_token(&property.key, env, active)?;
-                        match &property.value {
-                            TemplateOperand::Scalar(token) => {
-                                self.required_token(token, env, active)?
-                            }
-                            TemplateOperand::Block(block) => pending.push(*block),
-                        }
-                    }
-                }
+            } else {
+                self.required.missing.insert(name.clone());
             }
         }
         Ok(())
     }
 
-    fn required_token(
-        &mut self,
-        token: &TemplateToken,
-        env: &Environment,
-        active: &BTreeSet<String>,
-    ) -> Result<(), E> {
-        if token.quoted || token.fragments.len() != 1 {
-            return Ok(());
-        }
-        for part in &token.fragments {
-            (self.checkpoint)()?;
-            if self.budget == 0 {
-                self.coverage.limits.insert(AnalysisLimit::Nodes);
-                return Ok(());
-            }
-            self.budget -= 1;
-            let TemplateFragment::Parameter { name, range } = part else {
-                continue;
-            };
-            if active.contains(name.as_ref()) {
-                continue;
-            }
-            let substituted = substitute(
-                &TemplateToken {
-                    range: *range,
-                    quoted: false,
-                    fragments: vec![part.clone()],
-                },
-                env,
-            );
-            self.missing.extend(
-                substituted
-                    .fragments
-                    .into_iter()
-                    .filter_map(|part| match part {
-                        TemplateFragment::Parameter { name, .. } => Some(name.to_string()),
-                        _ => None,
-                    }),
-            );
-        }
-        Ok(())
-    }
     fn add(
         &mut self,
         domain: Domain,
+        scalar_field: Option<rules::ir::FieldId>,
         severity: rules::source::Severity,
         token: TemplateToken,
         state: &ScopeState,
@@ -842,7 +823,15 @@ impl<E> Interpreter<'_, E> {
             self.coverage.residuals.insert(ResidualReason::Binding);
         }
         if token.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{name,..} if name.as_ref() == self.parameter)) {
-            self.sites.push(ParameterSite{origin:self.origin.clone(),domain,severity,token,state:state.clone(),query_context:query_context.clone()});
+            self.sites.push(ParameterSite {
+                origin: self.origin.clone(),
+                domain,
+                scalar_field,
+                severity,
+                token,
+                state: state.clone(),
+                query_context: query_context.clone(),
+            });
         }
     }
 
@@ -894,6 +883,7 @@ impl<E> Interpreter<'_, E> {
                 };
                 self.add(
                     domain,
+                    None,
                     rules::source::Severity::Error,
                     substitute(token, env),
                     &state,
@@ -927,6 +917,7 @@ impl<E> Interpreter<'_, E> {
                     };
                     self.add(
                         domain,
+                        None,
                         rules::source::Severity::Error,
                         token,
                         &state,
@@ -972,15 +963,20 @@ impl<E> Interpreter<'_, E> {
                 if let Some(kind) = callee {
                     let mut child_env = Environment::new();
                     let mut child_active = BTreeSet::new();
-                    if let TemplateOperand::Block(block) = &property.value {
-                        forward_program(
+                    if let TemplateOperand::Block(block) = &property.value
+                        && !forward_program(
                             &program,
                             *block,
                             env,
                             active,
                             &mut child_env,
                             &mut child_active,
-                        );
+                        )
+                    {
+                        // A whole list supplied by a text splice has no static
+                        // argument names. Dispatch it after rendering the map.
+                        self.coverage.residuals.insert(ResidualReason::Binding);
+                        return Ok(());
                     }
                     work.push(Task::Call {
                         kind,
@@ -1010,6 +1006,7 @@ impl<E> Interpreter<'_, E> {
                             );
                             self.add(
                                 domain,
+                                (fields.len() == 1).then_some(fields[0]),
                                 ir.field(fields[0]).severity,
                                 token,
                                 &state,
@@ -1232,7 +1229,7 @@ fn forward_program(
     active: &BTreeSet<String>,
     out: &mut Environment,
     child_active: &mut BTreeSet<String>,
-) {
+) -> bool {
     let mut pending = vec![(block, 0)];
     while let Some((block, index)) = pending.pop() {
         let Some(instruction) = program.blocks[block].get(index) else {
@@ -1245,6 +1242,9 @@ fn forward_program(
                 negated,
                 block,
             } if active.contains(name.as_ref()) != *negated => pending.push((*block, 0)),
+            TemplateInstruction::Consume(token) if token.fragments.iter().any(|fragment| {
+                matches!(fragment, TemplateFragment::Parameter { name, .. } if active.contains(name.as_ref()))
+            }) => return false,
             TemplateInstruction::Dispatch(property) => {
                 if let Some(key) = literal(&substitute(&property.key, env))
                     && let TemplateOperand::Scalar(value) = &property.value
@@ -1266,6 +1266,7 @@ fn forward_program(
             _ => {}
         }
     }
+    true
 }
 
 fn substitute(token: &TemplateToken, env: &Environment) -> TemplateToken {
@@ -1637,7 +1638,13 @@ mod tests {
             )
             .unwrap();
             assert!(result.coverage.is_known(), "{name}: {:?}", result.coverage);
-            assert_eq!(result.missing.contains("N"), missing, "{name}");
+            assert_eq!(result.has_binding_error(), missing, "{name}");
+            if name == "forwarded" {
+                assert!(result.missing.is_empty());
+                assert!(result.missing_in_calls["required"].contains("N"));
+            } else {
+                assert_eq!(result.missing.contains("N"), missing, "{name}");
+            }
             assert_eq!(result.unconditional.contains("N"), unconditional, "{name}");
         }
         // A present editing hole activates its guard without inventing a missing argument.

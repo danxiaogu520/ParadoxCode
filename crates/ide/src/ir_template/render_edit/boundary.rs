@@ -98,7 +98,7 @@ fn safe<E>(
     checkpoint()?;
     let key = (
         kind.to_ascii_lowercase(),
-        name.to_ascii_lowercase(),
+        name.to_owned(),
         bindings.clone(),
         present.clone(),
     );

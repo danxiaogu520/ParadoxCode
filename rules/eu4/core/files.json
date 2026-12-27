@@ -1138,6 +1138,12 @@
           "def": {
             "name": "field:key",
             "type": "estate_interaction"
+          },
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
           }
         }
       }
@@ -1600,7 +1606,7 @@
       "patterns": [
         {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "key": "def<scripted_effect>"
         }
       ]
@@ -1661,7 +1667,7 @@
       "patterns": [
         {
           "body": "trigger",
-          "card": "0..1",
+          "card": "0..*",
           "key": "def<scripted_trigger>"
         }
       ]

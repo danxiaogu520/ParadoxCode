@@ -36,11 +36,7 @@ pub(crate) struct TrackingFacts<'a> {
 }
 impl TrackingFacts<'_> {
     fn read(&self, ty: TypeId, name: &str) {
-        let folded = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            std::borrow::Cow::Owned(name.to_ascii_lowercase())
-        } else {
-            std::borrow::Cow::Borrowed(name)
-        };
+        let folded = self.ir.type_info(ty).name_key(name);
         let mut reads = self
             .reads
             .lock()
@@ -62,9 +58,14 @@ impl TrackingFacts<'_> {
                     .strings
                     .resolve(self.ir.type_info(ty).name)
                     .to_ascii_lowercase();
-                names.into_keys().map(move |name| SymbolDependency {
-                    kind: kind.clone(),
-                    name: Some(name),
+                // Invalidation buckets are folded, but answers for case-sensitive
+                // names must stay distinct within a file's discovery round.
+                names.into_keys().map(move |mut name| {
+                    name.make_ascii_lowercase();
+                    SymbolDependency {
+                        kind: kind.clone(),
+                        name: Some(name),
+                    }
                 })
             })
             .collect()
@@ -97,11 +98,7 @@ impl SymbolFacts for TrackingFacts<'_> {
         self.facts.template(ty, name)
     }
     fn type_member(&self, ty: TypeId, name: &str) -> bool {
-        let folded = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            std::borrow::Cow::Owned(name.to_ascii_lowercase())
-        } else {
-            std::borrow::Cow::Borrowed(name)
-        };
+        let folded = self.ir.type_info(ty).name_key(name);
         {
             let reads = self
                 .reads

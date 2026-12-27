@@ -306,10 +306,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "0..*",
-          "doc": "Base AI weight and conditional modifiers.",
-          "scope": {
-            "push": "country"
-          }
+          "doc": "Base AI weight and conditional modifiers."
         },
         "cooldown_months": {
           "card": "1",
@@ -318,10 +315,7 @@
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "push": "country"
-          }
+          "doc": "Block of effects executed by the containing entry."
         },
         "key": {
           "card": "1",
@@ -334,10 +328,7 @@
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
-          "scope": {
-            "push": "country"
-          }
+          "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
         }
       }
     },

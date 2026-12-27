@@ -1558,7 +1558,8 @@ impl AnalysisHost {
             DocumentSource::Overlay,
             path,
         );
-        let declares_dynamic_definitions = self.document_declares_dynamic_definitions(&document);
+        let declares_dynamic_definitions = self.document_declares_dynamic_definitions(&document)
+            || self.hides_indexed_templates(&document);
         let contributes_symbol_facts = self.document_contributes_symbol_facts(&document);
         let overlay_file = document
             .path
@@ -1600,6 +1601,7 @@ impl AnalysisHost {
             return Err(DocumentError::AlreadyOpen(id));
         }
         let document = staged_overlay_document(id.clone(), version, text, path);
+        let hides_templates = self.hides_indexed_templates(&document);
         let descriptor = self.is_descriptor(document.path());
         Arc::make_mut(&mut self.documents).insert(id, document);
         // The unparsed overlay already hides any disk-backed definition at this path. Rebuild
@@ -1610,6 +1612,9 @@ impl AnalysisHost {
         // here would wipe the index domain on every document open and starve
         // workspace-wide passes still reading the previous revision.
         self.advance_document_revision(descriptor);
+        if hides_templates {
+            self.query_cache.advance_definitions(self.revision);
+        }
         Ok(())
     }
 
@@ -1792,7 +1797,8 @@ impl AnalysisHost {
         // Closing a declaring overlay changes the dynamic-definition set just
         // like editing one; the restored index candidate counts too (an edit
         // that removed every definition must still invalidate).
-        let mut declares_dynamic_definitions = self.document_declares_dynamic_definitions(current);
+        let mut declares_dynamic_definitions = self.document_declares_dynamic_definitions(current)
+            || self.hides_indexed_templates(current);
         let contributes_symbol_facts = self.document_contributes_symbol_facts(current);
         let overlay_file = current
             .path
@@ -1863,6 +1869,17 @@ impl AnalysisHost {
             self.query_cache.advance_definitions(self.revision);
         }
         true
+    }
+
+    /// An empty or not-yet-parsed overlay can remove the first registration
+    /// of a name. Its disk shard still exists when the frontend was evicted.
+    fn hides_indexed_templates(&self, document: &DocumentSnapshot) -> bool {
+        document
+            .path
+            .as_ref()
+            .and_then(|path| self.source_file_paths.get(path))
+            .and_then(|file| self.index.shard(*file))
+            .is_some_and(|shard| !shard.dynamic_definitions.is_empty())
     }
 
     /// True when the document's HIR declares a definition of a

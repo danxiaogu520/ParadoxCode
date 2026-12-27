@@ -39,6 +39,11 @@ pub struct IndexSymbolFacts<'a> {
     overlay_symbols: OnceLock<crate::OverlaySymbols>,
 }
 
+enum Registration<'a> {
+    Indexed(&'a FileIndexShard),
+    Overlay(&'a HirFile),
+}
+
 impl<'a> IndexSymbolFacts<'a> {
     #[must_use]
     pub fn new(
@@ -152,9 +157,13 @@ impl<'a> IndexSymbolFacts<'a> {
             })
     }
 
-    /// Test only the earliest visible declaration, before consulting its
-    /// subtype. Filtering by subtype first would revive an ignored duplicate.
-    fn first_has_subtype(&self, ty: &rules::ir::TypeInfo, name: &str, subtype: &str) -> bool {
+    /// Select before inspecting the body or subtype. Even an unavailable
+    /// first body must prevent a later duplicate from taking its place.
+    fn first_registration(
+        &self,
+        ty: &rules::ir::TypeInfo,
+        name: &str,
+    ) -> Option<(TextRange, Registration<'_>)> {
         let kind = self.ir.strings.resolve(ty.name);
         let listing = self.index.directory_overrides();
         let indexed = self
@@ -163,29 +172,43 @@ impl<'a> IndexSymbolFacts<'a> {
             .filter(|(d, _)| ty.same_name(&d.name, name) && self.visible(d.file_id))
             .filter_map(|(d, _)| {
                 let path = listing.logical_path(d.file_id);
-                let attrs = &self.index.shard(d.file_id)?.definition_attributes;
-                Some((vfs::ListingPath::new(path), d.range, attrs.as_slice()))
+                let shard = self.index.shard(d.file_id)?;
+                Some((
+                    vfs::ListingPath::new(path),
+                    d.range,
+                    Registration::Indexed(shard),
+                ))
             });
         let overlay = self.overlays().registration(kind, name).map(|(i, range)| {
             let hir = &self.overlays[i];
             (
                 vfs::ListingPath::new(hir.logical_path()),
                 range,
-                hir.definition_attributes(),
+                Registration::Overlay(hir),
             )
         });
         overlay
             .into_iter()
             .chain(indexed)
             .min_by_key(|(path, range, _)| (*path, *range))
-            .is_some_and(|(_, range, attributes)| {
-                attributes.iter().any(|a| {
-                    a.definition_range == range
-                        && a.kind.eq_ignore_ascii_case(kind)
-                        && ty.same_name(&a.name, name)
-                        && a.subtypes.iter().any(|s| s.eq_ignore_ascii_case(subtype))
-                })
-            })
+            .map(|(_, range, registration)| (range, registration))
+    }
+
+    fn first_has_subtype(&self, ty: &rules::ir::TypeInfo, name: &str, subtype: &str) -> bool {
+        let Some((range, registration)) = self.first_registration(ty, name) else {
+            return false;
+        };
+        let kind = self.ir.strings.resolve(ty.name);
+        let attributes = match registration {
+            Registration::Indexed(shard) => shard.definition_attributes.as_slice(),
+            Registration::Overlay(hir) => hir.definition_attributes(),
+        };
+        attributes.iter().any(|a| {
+            a.definition_range == range
+                && a.kind.eq_ignore_ascii_case(kind)
+                && ty.same_name(&a.name, name)
+                && a.subtypes.iter().any(|s| s.eq_ignore_ascii_case(subtype))
+        })
     }
 
     fn has_subtype(&self, kind: &str, instance: &str, subtype: &str) -> bool {
@@ -244,7 +267,24 @@ impl rules::ir::SymbolFacts for IndexSymbolFacts<'_> {
         type_id: rules::ir::TypeId,
         name: &str,
     ) -> Option<Arc<rules::template::Template>> {
-        let kind = self.ir.strings.resolve(self.ir.type_info(type_id).name);
+        let ty = self.ir.type_info(type_id);
+        let kind = self.ir.strings.resolve(ty.name);
+        if ty.resolution == rules::ir::TypeResolution::First {
+            let (range, registration) = self.first_registration(ty, name)?;
+            return match registration {
+                Registration::Overlay(_) => self.overlays().template(kind, name)?,
+                Registration::Indexed(shard) => shard
+                    .dynamic_definitions
+                    .iter()
+                    .find(|summary| {
+                        summary.definition_range == range
+                            && summary.kind.eq_ignore_ascii_case(kind)
+                            && ty.same_name(&summary.name, name)
+                    })?
+                    .template
+                    .clone(),
+            };
+        }
         if let Some(template) = self.overlays().template(kind, name) {
             return template;
         }
@@ -307,7 +347,7 @@ pub(crate) fn template_accepts_no_arguments(
         &mut || if checkpoint() { Err(()) } else { Ok(()) },
     )
     .ok()?;
-    if !required.missing.is_empty() {
+    if required.has_binding_error() {
         Some(false)
     } else if required.coverage.is_known() {
         Some(true)

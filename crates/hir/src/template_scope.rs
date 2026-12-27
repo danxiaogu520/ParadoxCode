@@ -75,7 +75,7 @@ pub fn check_scope<E>(
         facts,
         StateKey {
             kind: kind.to_ascii_lowercase(),
-            name: name.to_ascii_lowercase(),
+            name: name.to_owned(),
             values: inputs.values.clone(),
             present: Some(inputs.present.clone()),
             state,
@@ -98,11 +98,7 @@ pub fn entry_scopes<E>(
     let Some(memo) = facts.shared_template_memo() else {
         return entry_scopes_uncached(ir, facts, kind, name, checkpoint);
     };
-    let key = format!(
-        "scope-entry:{}:{}",
-        kind.to_ascii_lowercase(),
-        name.to_ascii_lowercase()
-    );
+    let key = format!("scope-entry:{}:{}", kind.to_ascii_lowercase(), name);
     if let Some(cached) = memo.get::<CachedEntryScopes>(&key)
         && cached.reads.validate_and_replay(facts, checkpoint)?
     {
@@ -166,7 +162,7 @@ fn entry_scopes_uncached<E>(
             facts,
             StateKey {
                 kind: kind.to_ascii_lowercase(),
-                name: name.to_ascii_lowercase(),
+                name: name.to_owned(),
                 values: BTreeMap::new(),
                 present: None,
                 state,
@@ -289,6 +285,17 @@ fn solve<E>(
                     append(&mut nodes, target, Constraint::Value(Validation::Unknown));
                     continue;
                 };
+                // An argument rejected by the compiler cannot impose the
+                // callee's runtime scope on the wrapper.
+                if key.present.as_ref().is_some_and(|names| {
+                    names
+                        .iter()
+                        .any(|name| !template.program.parameters.contains(name.as_str()))
+                }) {
+                    coverage.residuals.insert(ResidualReason::Binding);
+                    append(&mut nodes, target, Constraint::Value(Validation::Unknown));
+                    continue;
+                }
                 let body = append(&mut nodes, target, Constraint::All(Vec::new()));
                 memo.insert(key.clone(), body);
                 visiting.insert(key.clone());
@@ -468,7 +475,7 @@ fn solve<E>(
                                     work.push(Task::Call {
                                         key: StateKey {
                                             kind,
-                                            name: spelling.to_ascii_lowercase(),
+                                            name: spelling.clone(),
                                             values,
                                             present: Some(present),
                                             state: key.state.clone(),

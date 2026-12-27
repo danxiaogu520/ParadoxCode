@@ -907,6 +907,21 @@ pub fn check_fragment<E>(
         }
     }
     let display = display_ranges(ir, hir);
+    // Invalid argument maps fail during compilation, including in tooltips.
+    for issue in &source.binding_issues {
+        checkpoint()?;
+        if !source.has_hole(issue.range)
+            && !source.has_uncertain_text(issue.range)
+            && !source.has_unresolved_structure(issue.range)
+            && !hir.overload_facts().iter().any(|overload| {
+                overload.validation != Validation::Valid
+                    && overload.container.start() <= issue.range.start()
+                    && issue.range.end() <= overload.container.end()
+            })
+        {
+            result.push(issue.clone());
+        }
+    }
     let query_unknown = source
         .trial_holes
         .iter()
@@ -1334,6 +1349,11 @@ pub fn check_fragment<E>(
             .record(selected, property);
     }
     for context in hir.schema_facts() {
+        if source.shared_bodies.contains_key(&context.range) {
+            // The earlier full block supplied the form and child counts. Its
+            // enclosing assignment still participates in the parent's checks.
+            continue;
+        }
         if source.unresolved_bindings.iter().any(|range| {
             range.start() <= context.range.start() && context.range.end() <= range.end()
         }) {
@@ -1400,10 +1420,10 @@ pub fn check_fragment<E>(
     })
 }
 
-/// Prefix maxima answer containment without revisiting earlier display-only blocks.
-struct DisplayRanges(Vec<(text::TextSize, text::TextSize)>);
+/// Prefix maxima answer containment without revisiting earlier containers.
+struct ContainerRanges(Vec<(text::TextSize, text::TextSize)>);
 
-impl DisplayRanges {
+impl ContainerRanges {
     fn new(mut ranges: Vec<text::TextRange>) -> Self {
         ranges.sort_by_key(|range| range.start());
         let mut maximum = 0;
@@ -1431,8 +1451,8 @@ impl DisplayRanges {
     }
 }
 
-fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> DisplayRanges {
-    DisplayRanges::new(
+fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> ContainerRanges {
+    ContainerRanges::new(
         hir.properties()
             .iter()
             .filter(|property| {
@@ -1449,6 +1469,67 @@ fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> DisplayRanges {
             .collect(),
     )
 }
+
+/// Recheck identities after the complete expansion has selected the actual
+/// enclosing schemas. An overload, display boundary or a changed scope can
+/// invalidate a match made by the preliminary per-frame dispatch.
+pub(crate) fn shared_bodies_match<E>(
+    ir: &RulesIr,
+    hir: &crate::HirFile,
+    shared: &std::collections::BTreeMap<text::TextRange, text::TextRange>,
+    checkpoint: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    let display = display_ranges(ir, hir);
+    let overloads =
+        ContainerRanges::new(hir.overload_facts().iter().map(|o| o.container).collect());
+    let needed: std::collections::HashSet<_> =
+        shared.keys().chain(shared.values()).copied().collect();
+    let mut contexts = std::collections::HashMap::new();
+    for context in hir.schema_facts() {
+        checkpoint()?;
+        if needed.contains(&context.range) && contexts.insert(context.range, context).is_some() {
+            return Ok(false);
+        }
+    }
+    let mut fields = std::collections::HashMap::new();
+    for property in hir.properties() {
+        checkpoint()?;
+        if let Some(range) = property.value_range
+            && needed.contains(&range)
+            && let Some(field) = hir.field_fact_at(property.key_range)
+        {
+            fields.insert(range, field);
+        }
+    }
+    for (range, original) in shared {
+        checkpoint()?;
+        let (Some(left), Some(right), Some(a), Some(b)) = (
+            contexts.get(range),
+            contexts.get(original),
+            fields.get(range),
+            fields.get(original),
+        ) else {
+            return Ok(false);
+        };
+        if original.end() > range.start()
+            || range.len() != 2
+            || left.schema != right.schema
+            || left.state != right.state
+            || left.subtypes != right.subtypes
+            || a.schema != b.schema
+            || a.fields.len() != 1
+            || a.fields != b.fields
+            || a.subtypes != b.subtypes
+            || display.contains(*range) != display.contains(*original)
+            || overloads.contains(*range)
+            || overloads.contains(*original)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn matcher_key_label(ir: &RulesIr, id: MatcherId) -> String {
     match ir.matcher(id) {
         Matcher::Literal(name) => ir.strings().resolve(*name).to_owned(),
@@ -1947,7 +2028,7 @@ mod pattern_budget_tests {
 
     #[test]
     fn display_containment_keeps_own_boundaries_and_nested_prefix_maxima() {
-        let ranges = DisplayRanges::new(vec![
+        let ranges = ContainerRanges::new(vec![
             text::TextRange::new(10, 100).unwrap(),
             text::TextRange::new(20, 30).unwrap(),
             text::TextRange::new(120, 140).unwrap(),
@@ -1965,7 +2046,7 @@ mod pattern_budget_tests {
             assert_eq!(ranges.contains_descendant(range), descendant);
         }
         assert!(ranges.contains(text::TextRange::new(10, 100).unwrap()));
-        assert!(!DisplayRanges::new(Vec::new()).contains(text::TextRange::empty(0)));
+        assert!(!ContainerRanges::new(Vec::new()).contains(text::TextRange::empty(0)));
     }
 
     #[test]

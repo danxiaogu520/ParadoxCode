@@ -58,7 +58,7 @@ pub(crate) struct TemplateContractReport {
 impl TemplateContractReport {
     pub(crate) fn contract(&self, kind: &str, name: &str) -> Option<&ScopeContract> {
         self.contracts
-            .get(&(kind.to_ascii_lowercase(), name.to_ascii_lowercase()))
+            .get(&(kind.to_ascii_lowercase(), name.to_owned()))
     }
 }
 
@@ -89,7 +89,9 @@ pub(crate) fn template_contract_diagnostics(
             continue;
         }
         let entry = contract_entry(snapshot, &definition.kind, &definition.name, cancellation)?;
-        if !matches!(entry.contract, ScopeContract::Empty) {
+        if !matches!(entry.contract, ScopeContract::Empty)
+            || !crate::semantic::owns_template_diagnostic(snapshot, input, definition)
+        {
             continue;
         }
         diagnostics.push(Diagnostic::new(
@@ -315,7 +317,7 @@ fn contract_entry(
     let key = format!(
         "template:scope-contract:{}:{}",
         kind.to_ascii_lowercase(),
-        name.to_ascii_lowercase()
+        name
     );
     if let Some(entry) = snapshot.query_cache().get(snapshot.revision(), &key) {
         return Ok(entry);
@@ -439,9 +441,10 @@ fn build_contract_report(
         if !dynamic_definition_type(snapshot, &definition.kind) {
             continue;
         }
-        if seen.insert((
-            definition.kind.to_ascii_lowercase(),
-            definition.name.to_ascii_lowercase(),
+        if seen.insert(crate::resolution::symbol_key(
+            snapshot,
+            &definition.kind,
+            &definition.name,
         )) {
             candidates.push((definition.kind.clone(), definition.name.to_string()));
         }
@@ -458,9 +461,10 @@ fn build_contract_report(
             if !dynamic_definition_type(snapshot, &definition.kind) {
                 continue;
             }
-            if seen.insert((
-                definition.kind.to_ascii_lowercase(),
-                definition.name.to_ascii_lowercase(),
+            if seen.insert(crate::resolution::symbol_key(
+                snapshot,
+                &definition.kind,
+                &definition.name,
             )) {
                 candidates.push((definition.kind.clone(), definition.name.to_string()));
             }
@@ -469,7 +473,7 @@ fn build_contract_report(
     let mut report = TemplateContractReport::default();
     for (kind, name) in candidates {
         let entry = contract_entry(snapshot, &kind, &name, cancellation)?;
-        let key = (kind.to_ascii_lowercase(), name.to_ascii_lowercase());
+        let key = crate::resolution::symbol_key(snapshot, &kind, &name);
         if entry.dynamic {
             report.dynamic.insert(key.clone());
         }
