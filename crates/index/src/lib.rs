@@ -15,7 +15,7 @@ pub use fact_stabilization::{
 mod index;
 mod overlay_facts;
 mod overlay_symbols;
-pub use overlay_symbols::OverlaySymbols;
+pub use overlay_symbols::{OverlaySymbolMemo, OverlaySymbols};
 mod pipeline;
 pub use overlay_facts::{
     OverlayFactBudget, OverlayFactReport, OverlayFactTransaction, OverlayReplay,

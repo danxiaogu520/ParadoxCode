@@ -66,6 +66,11 @@ function host(root, settings = {}) {
         commands: {
             registerCommand(name, callback) { state.commands.set(name, callback); return { dispose() {} }; },
             async executeCommand(name, key, value) {
+                if (name === 'vscode.open') {
+                    state.nativePreview = { uri: key, options: value };
+                    vscode.workspace.textDocuments.push({ uri: key });
+                    return;
+                }
                 assert.equal(name, 'setContext'); state.contexts.set(key, value);
             },
         },
@@ -95,6 +100,7 @@ function host(root, settings = {}) {
                 state.providers.push({ scheme, provider }); return { dispose() {} };
             },
             async openTextDocument(uri) {
+                state.lastApiOpen = uri;
                 return this.textDocuments.find(doc => doc.uri.toString() === uri.toString()) ?? { uri };
             },
             onDidChangeWorkspaceFolders: event('folders'),
@@ -125,7 +131,7 @@ function host(root, settings = {}) {
             return require(id);
         },
     }, { filename: compiled });
-    state.navigate = uri => exports.openTextDocumentForNavigation(uri);
+    state.navigate = exports.openTextDocumentForNavigation;
     state.activate = () => exports.activateTransparentLocalisation({ subscriptions: [] }, { appendLine() {} });
     state.document = (relative, text = 'name = "x"\n') => {
         const doc = { uri: Uri.file(join(root, relative)), text, isDirty: false, version: 1, encoding: 'utf8',
@@ -255,6 +261,12 @@ try {
         await state.activate();
         assert.equal((await state.navigate(state.document('localisation/navigation.yml').uri)).uri.scheme, 'pdcloc');
         assert.equal((await state.navigate(state.document('events/example.txt').uri)).uri.scheme, 'file');
+        const preview = Uri.file(join(root, 'events/preview.txt'));
+        const options = { preview: true, preserveFocus: true };
+        const previousApiOpen = state.lastApiOpen;
+        assert.equal((await state.navigate(preview, options)).uri, preview);
+        assert.equal(state.nativePreview.options, options);
+        assert.equal(state.lastApiOpen, previousApiOpen, 'preview must not pin an extension-host document');
         state.settings.encodingMode = 'manual';
         state.emit('configuration', { affectsConfiguration: () => true });
         assert.equal((await state.navigate(state.document('localisation/navigation.yml').uri)).uri.scheme, 'file');

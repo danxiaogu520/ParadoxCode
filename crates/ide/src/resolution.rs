@@ -633,6 +633,32 @@ pub(crate) fn symbol_candidates_for_hover(
     }
 }
 
+// Template expansion can emit declarations in addition to direct HIR
+// definitions. Share that work between diagnostics and repeated lookups.
+fn generated_definitions(
+    snapshot: &AnalysisSnapshot,
+    input: &ParsedInput,
+    cancellation: &CancellationToken,
+) -> Result<Arc<Vec<DefinitionInfo>>, Cancelled> {
+    let key = format!(
+        "generated-definitions:{}",
+        input.document.as_ref().expect("overlay input").as_str()
+    );
+    if let Some(definitions) = snapshot.query_cache().get(snapshot.revision(), &key) {
+        return Ok(definitions);
+    }
+    let mut generated = SemanticFile::default();
+    collect_template_semantics(snapshot, input, &mut generated, cancellation)?;
+    let definitions = Arc::new(generated.definitions);
+    snapshot.query_cache().insert(
+        snapshot.revision(),
+        engine::CacheDomain::Documents,
+        key,
+        definitions.clone(),
+    );
+    Ok(definitions)
+}
+
 pub(crate) fn sorted_symbol_candidates(
     snapshot: &AnalysisSnapshot,
     kind: &str,
@@ -656,8 +682,31 @@ pub(crate) fn sorted_symbol_candidates(
         let Some(input) = input_for_document(snapshot, document.id()) else {
             continue;
         };
-        let data = shared_semantic_data(snapshot, &input, cancellation)?;
-        for definition in &data.definitions {
+        // Only the matching declarations can affect this lookup. Expanding
+        // every reference in every other open file is unnecessary, but
+        // template invocations can contribute additional declarations.
+        if let Some(hir) = input.hir.as_deref() {
+            for def in hir.definitions() {
+                cancellation.checkpoint()?;
+                if def.kind.as_ref() == kind && same_symbol_name(snapshot, kind, &def.name, name) {
+                    candidates.push(ResolutionDefinition {
+                        location: Location {
+                            document: input.document.clone(),
+                            file: input.file,
+                            path: input.path.clone(),
+                            range: def.range,
+                        },
+                        selection_range: def.selection_range,
+                        priority: declaration_priority(
+                            snapshot,
+                            input.file,
+                            input.document.as_ref(),
+                        ),
+                    });
+                }
+            }
+        }
+        for definition in generated_definitions(snapshot, &input, cancellation)?.iter() {
             cancellation.checkpoint()?;
             if definition.kind != kind || !same_symbol_name(snapshot, kind, &definition.name, name)
             {
@@ -879,14 +928,37 @@ impl<'snapshot> DirectResolutionContext<'snapshot> {
             let Some(input) = input_for_document(snapshot, document.id()) else {
                 continue;
             };
-            for definition in semantic_data(snapshot, &input).definitions {
-                let priority = definition_priority(snapshot, &definition);
+            let priority = declaration_priority(snapshot, input.file, input.document.as_ref());
+            if let Some(hir) = input.hir.as_deref() {
+                for def in hir.definitions() {
+                    context
+                        .overlay_definitions
+                        .entry(symbol_key(snapshot, &def.kind, &def.name))
+                        .or_default()
+                        .push(ResolutionDefinition {
+                            location: Location {
+                                document: input.document.clone(),
+                                file: input.file,
+                                path: input.path.clone(),
+                                range: def.range,
+                            },
+                            selection_range: def.selection_range,
+                            priority,
+                        });
+                }
+            }
+            let generated = uncancelled(generated_definitions(
+                snapshot,
+                &input,
+                &CancellationToken::new(),
+            ));
+            for definition in generated.iter() {
                 context
                     .overlay_definitions
                     .entry(symbol_key(snapshot, &definition.kind, &definition.name))
                     .or_default()
                     .push(ResolutionDefinition {
-                        location: definition.symbol.location,
+                        location: definition.symbol.location.clone(),
                         selection_range: definition.symbol.selection_range,
                         priority,
                     });

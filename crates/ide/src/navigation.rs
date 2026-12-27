@@ -37,13 +37,21 @@ pub fn definition_with_cancellation(
     // Definition navigation only needs the semantic facts at the cursor and the indexed
     // candidates for that one symbol. Building `all_semantics` here would clone every cached
     // Vanilla definition/reference into a temporary workspace before resolving a single target.
-    let all = document_semantic_workspace(snapshot, document, &input, cancellation)?;
-    let Some((kind, name)) = symbol_at(&all, document, position) else {
+    let local = semantic_data_with_cancellation(snapshot, &input, cancellation)?;
+    let cursor = SemanticWorkspace {
+        definitions: local.definitions,
+        references: local.references,
+        ..Default::default()
+    };
+    let Some((kind, name)) = symbol_at(&cursor, document, position) else {
+        let all = document_semantic_workspace(snapshot, document, &input, cancellation)?;
         return Ok(rule_localisation_locations(
             snapshot, &input, &all, position,
         ));
     };
-    let resolution = resolve_symbol(snapshot, &all, &kind, &name);
+    let candidates = symbol_candidates_for_hover(snapshot, &kind, &name, cancellation)?;
+    let resolution = winning_definition(snapshot, &kind, candidates)
+        .map_or(Resolution::Missing, Resolution::Unique);
     if input.format == parser::FileFormat::Localisation
         && kind == "defined_text"
         && matches!(resolution, Resolution::Missing)

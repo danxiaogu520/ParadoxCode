@@ -260,7 +260,9 @@ export class SearchPanel implements vscode.Disposable {
                 return;
             }
             const uri = vscode.Uri.parse(entry.location.uri);
-            const document = await openTextDocumentForNavigation(uri);
+            const viewColumn = vscode.window.visibleTextEditors?.find(editor => editor.viewColumn !== this.panel?.viewColumn)?.viewColumn
+                ?? (this.panel?.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Beside : vscode.ViewColumn.One);
+            const document = await openTextDocumentForNavigation(uri, { viewColumn, preview: true, preserveFocus: true });
             if (generation !== this.generation || client !== this.getClient() || (entry.version != null && document.version !== entry.version)) {
                 this.post({ type: 'invalidate' });
                 return;
@@ -288,8 +290,6 @@ export class SearchPanel implements vscode.Disposable {
                     }
                 }
             }
-            const viewColumn = vscode.window.visibleTextEditors?.find(editor => editor.viewColumn !== this.panel?.viewColumn)?.viewColumn
-                ?? (this.panel?.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Beside : vscode.ViewColumn.One);
             await vscode.window.showTextDocument(document, { viewColumn, preview: true, preserveFocus: true, selection: range });
         } catch (error) { this.post({ type: 'error', message: String(error) }); }
     }

@@ -379,13 +379,14 @@ export class EventPreviewPanel {
             if (message?.generation !== this.generation || !Number.isSafeInteger(message.index)) return;
             const loc = this.locations[message.index];
             if (!loc) return;
-            const doc = await openTextDocumentForNavigation(vscode.Uri.parse(loc.uri));
+            const viewColumn = vscode.window.visibleTextEditors.find(e => e.viewColumn !== panel.viewColumn)?.viewColumn
+                ?? vscode.ViewColumn.One;
+            const doc = await openTextDocumentForNavigation(vscode.Uri.parse(loc.uri), { viewColumn });
             if (message.generation !== this.generation) return;
             const { line, character } = loc.range.start;
             const position = new vscode.Position(line, character);
             await vscode.window.showTextDocument(doc, {
-                viewColumn: vscode.window.visibleTextEditors.find(e => e.viewColumn !== panel.viewColumn)?.viewColumn
-                    ?? vscode.ViewColumn.One,
+                viewColumn,
                 selection: new vscode.Range(position, position),
             });
         });

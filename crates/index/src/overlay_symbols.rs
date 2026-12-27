@@ -3,6 +3,56 @@ use hir::HirFile;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 
+/// One validated namespace per analysis host. Overlay order matters because
+/// registrations store positions in the caller's HIR slice.
+pub struct OverlaySymbolMemo {
+    ir: Arc<rules::ir::RulesIr>,
+    last: std::sync::Mutex<Option<Namespace>>,
+}
+
+struct Namespace {
+    inputs: Vec<Arc<HirFile>>,
+    symbols: Arc<OverlaySymbols>,
+}
+
+impl OverlaySymbolMemo {
+    pub fn new(ir: Arc<rules::ir::RulesIr>) -> Self {
+        Self {
+            ir,
+            last: Default::default(),
+        }
+    }
+
+    /// Release the last namespace when the editor drops an overlay, even
+    /// if no later query needs to build a replacement.
+    pub fn clear(&self) {
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
+    pub fn symbols(&self, ir: &rules::ir::RulesIr, inputs: &[Arc<HirFile>]) -> Arc<OverlaySymbols> {
+        if !std::ptr::eq(ir, self.ir.as_ref()) {
+            return Arc::new(OverlaySymbols::new(ir, inputs));
+        }
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(previous) = last.as_ref()
+            && previous.inputs.len() == inputs.len()
+            && previous.inputs.iter().zip(inputs).all(|(a, b)| {
+                Arc::ptr_eq(a, b)
+                    || (a.logical_path() == b.logical_path()
+                        && crate::overlay_facts::same_facts(a, b))
+            })
+        {
+            return previous.symbols.clone();
+        }
+        let symbols = Arc::new(OverlaySymbols::new(ir, inputs));
+        *last = Some(Namespace {
+            inputs: inputs.to_vec(),
+            symbols: symbols.clone(),
+        });
+        symbols
+    }
+}
+
 #[derive(Default)]
 pub struct OverlaySymbols {
     exact: FxHashSet<String>,

@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 
 const ENVIRONMENT_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Default)]
-struct MemoEnvironments(Mutex<Vec<(String, Arc<rules::template::TemplateMemo>)>>);
+struct MemoEnvironments {
+    entries: Mutex<Vec<(String, Arc<rules::template::TemplateMemo>)>>,
+    fragments: Mutex<Vec<(std::sync::Weak<hir::HirFile>, Arc<str>)>>,
+}
 struct EnvironmentIdentity(String);
 impl Write for EnvironmentIdentity {
     fn write_str(&mut self, text: &str) -> std::fmt::Result {
@@ -21,7 +24,11 @@ impl Write for EnvironmentIdentity {
         Ok(())
     }
 }
-fn environment_identity(snapshot: &AnalysisSnapshot) -> Option<String> {
+fn environment_identity(snapshot: &AnalysisSnapshot, pool: &MemoEnvironments) -> Option<String> {
+    // Formatting thousands of unchanged definitions dominates small edits.
+    // Keep only the last view's bounded fragments, without pinning any HIR.
+    let previous = pool.fragments.lock().ok()?.clone();
+    let mut fragments = Vec::new();
     let mut identity = EnvironmentIdentity(String::new());
     write!(
         identity,
@@ -42,46 +49,59 @@ fn environment_identity(snapshot: &AnalysisSnapshot) -> Option<String> {
             doc.fact_coverage
         )
         .ok()?;
-        let hir = doc.hir()?;
-        for definition in hir.definitions() {
-            // Membership reads have no dependence on caller source positions.
-            write!(
-                identity,
-                "member:{:?}:{:?};",
-                definition.kind, definition.name
-            )
-            .ok()?;
-        }
-        for attributes in hir.definition_attributes() {
-            write!(
-                identity,
-                "attributes:{:?}:{:?}:{:?}:{:?}:{:?};",
-                attributes.kind,
-                attributes.name,
-                attributes.attribute_keys,
-                attributes.subtypes,
-                attributes.capture
-            )
-            .ok()?;
-        }
-        for dispatch in hir.scope_dispatches() {
-            write!(identity, "dispatch:{dispatch:?};").ok()?;
-        }
-        for template in hir.dynamic_templates() {
-            // Source and ranges determine both program semantics and definition-side maps.
-            write!(
-                identity,
-                "body:{:?}:{:?}:{:?}:{:?}:{:?};",
-                template.kind,
-                template.name,
-                template.source,
-                template.definition_range,
-                template.body_range
-            )
-            .ok()?;
-        }
+        let hir = doc.hir_handle()?;
+        let key = Arc::downgrade(&hir);
+        let fragment = match previous.get(fragments.len()) {
+            Some((old, text)) if old.ptr_eq(&key) => text.clone(),
+            _ => environment_fragment(&hir)?,
+        };
+        identity.write_str(&fragment).ok()?;
+        fragments.push((key, fragment));
     }
+    *pool.fragments.lock().ok()? = fragments;
     Some(identity.0)
+}
+
+fn environment_fragment(hir: &hir::HirFile) -> Option<Arc<str>> {
+    let mut identity = EnvironmentIdentity(String::new());
+    for definition in hir.definitions() {
+        // Membership reads have no dependence on caller source positions.
+        write!(
+            identity,
+            "member:{:?}:{:?};",
+            definition.kind, definition.name
+        )
+        .ok()?;
+    }
+    for attributes in hir.definition_attributes() {
+        write!(
+            identity,
+            "attributes:{:?}:{:?}:{:?}:{:?}:{:?};",
+            attributes.kind,
+            attributes.name,
+            attributes.attribute_keys,
+            attributes.subtypes,
+            attributes.capture
+        )
+        .ok()?;
+    }
+    for dispatch in hir.scope_dispatches() {
+        write!(identity, "dispatch:{dispatch:?};").ok()?;
+    }
+    for template in hir.dynamic_templates() {
+        // Source and ranges determine both program semantics and definition-side maps.
+        write!(
+            identity,
+            "body:{:?}:{:?}:{:?}:{:?}:{:?};",
+            template.kind,
+            template.name,
+            template.source,
+            template.definition_range,
+            template.body_range
+        )
+        .ok()?;
+    }
+    Some(identity.0.into())
 }
 
 #[derive(Clone, Copy)]
@@ -92,7 +112,7 @@ pub(crate) struct SnapshotSymbolFacts<'a> {
 struct OverlayView {
     hirs: Vec<Arc<hir::HirFile>>,
     registrations: rustc_hash::FxHashMap<(String, String), Vec<ResolutionDefinition>>,
-    symbols: engine::OverlaySymbols,
+    symbols: Arc<engine::OverlaySymbols>,
     hidden: std::collections::BTreeSet<engine::SourceFileId>,
     patterns: std::collections::BTreeMap<String, engine::FlagWriteIndex>,
 }
@@ -198,7 +218,7 @@ impl SnapshotSymbolFacts<'_> {
         }
         let view = Arc::new(OverlayView {
             registrations,
-            symbols: engine::OverlaySymbols::new(snapshot.ir(), &hirs),
+            symbols: snapshot.overlay_symbol_memo().symbols(snapshot.ir(), &hirs),
             hirs,
             hidden,
             patterns,
@@ -347,8 +367,8 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
                 // Concurrent misses use the one published pool; old snapshots can use a private one.
                 cache.get(revision, POOL).unwrap_or(pool)
             });
-        let value = if let Some(identity) = environment_identity(self.snapshot) {
-            let mut entries = pool.0.lock().ok()?;
+        let value = if let Some(identity) = environment_identity(self.snapshot, &pool) {
+            let mut entries = pool.entries.lock().ok()?;
             if let Some((_, memo)) = entries.iter().find(|(key, _)| key == &identity) {
                 memo.clone()
             } else {

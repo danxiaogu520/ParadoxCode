@@ -301,6 +301,7 @@ impl LspServer {
         let id = DocumentId::new(uri.clone());
         self.host.close_document(&id).map_err(document_error)?;
         self.refresh_localisation_dependents(&id);
+        self.localisation_name_sources.remove(&id);
         self.invalidate_semantic_tokens(&uri);
         self.pending_parses.remove(&id);
         self.pending_diagnostics.remove(&id);
@@ -333,7 +334,9 @@ impl LspServer {
                     "didChangeWatchedFiles contains an unsupported change type",
                 ));
             };
-            self.queue_watched_disk_change(path, kind);
+            if self.host.watches_disk_change(&path) {
+                self.queue_watched_disk_change(path, kind);
+            }
         }
         Ok(())
     }

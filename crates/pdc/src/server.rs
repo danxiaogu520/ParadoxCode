@@ -643,6 +643,7 @@ pub(crate) struct FormatCommandResult {
 
 #[derive(Debug)]
 pub(crate) struct DiskChangesResult {
+    base_texture_generation: u64,
     base_revision: u64,
     changes: Vec<DiskFileChange>,
     result: Result<(AnalysisHost, Option<WorkspaceValidationResult>), WorkspaceError>,

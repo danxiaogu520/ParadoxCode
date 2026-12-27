@@ -261,6 +261,7 @@ pub fn text_diagnostics_with_cancellation(
             source: DocumentSource::Overlay,
             parsed: Some(engine::ParsedSource::Text(parsed.clone())),
             hir: Some(hir.clone()),
+            facts_tracked: false,
             fact_dependencies: Default::default(),
             fact_coverage: Default::default(),
         });

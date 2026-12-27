@@ -94,6 +94,78 @@ fn staged_incremental_facts_match_full_replay_after_edits_and_seed_removal() {
 }
 
 #[test]
+fn symbol_memo_validates_names_and_releases_closed_overlays() {
+    let mut host = eu4_host();
+    let id = DocumentId::new("file:///memo/events/main.txt");
+    host.open_document(
+        id.clone(),
+        1,
+        "country_event = { id = memo.1 }".into(),
+        None,
+    )
+    .unwrap();
+    let memo = host.snapshot().overlay_symbol_memo();
+    let lookup = |host: &AnalysisHost| {
+        let snapshot = host.snapshot();
+        let hir = snapshot.document(&id).unwrap().hir_handle().unwrap();
+        let weak = Arc::downgrade(&hir);
+        (memo.symbols(snapshot.ir(), &[hir]), weak)
+    };
+    let (before, _) = lookup(&host);
+    assert!(before.member("event", "memo.1"));
+    host.stage_document_text(&id, 2, "country_event = { id = memo.2 }".into())
+        .unwrap();
+    let prepared = host.snapshot().prepare_document(&id).unwrap();
+    assert!(host.commit_prepared_document(prepared));
+    let (after, hir) = lookup(&host);
+    assert!(!after.member("event", "memo.1"));
+    assert!(after.member("event", "memo.2"));
+    assert!(Arc::ptr_eq(&after, &lookup(&host).0));
+    host.close_document(&id).unwrap();
+    assert!(hir.upgrade().is_none());
+}
+
+#[test]
+fn watcher_filters_noise_and_closed_files_remain_bounded_and_reopenable() {
+    let root = temp_root("bounded-disk-documents");
+    fs::create_dir_all(root.join("events")).unwrap();
+    let mut host = eu4_host();
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(1),
+        SourceRootKind::Project,
+        AbsPath::normalize(&root),
+    )]));
+    let path = |n| AbsPath::normalize(&root.join(format!("events/{n}.txt")));
+    let id = |n| DocumentId::new(format!("file:///bounded/events/{n}.txt"));
+    assert!(!host.watches_disk_change(&AbsPath::normalize(&root.join("noise.log"))));
+    assert!(host.watches_disk_change(&path(0)));
+    assert!(host.watches_disk_change(&AbsPath::normalize(&root.join("gfx/icon.dds"))));
+    for n in 0..12 {
+        fs::write(path(n), "country_event = {}").unwrap();
+    }
+    host.refresh_source_roots().unwrap();
+    for n in 0..12 {
+        host.open_document(id(n), 1, "unsaved".into(), Some(path(n)))
+            .unwrap();
+        if n != 0 {
+            host.close_document(&id(n)).unwrap();
+        }
+    }
+    let snapshot = host.snapshot();
+    assert_eq!(snapshot.document(&id(0)).unwrap().text(), "unsaved");
+    assert!(snapshot.documents().len() <= 9);
+    let evicted = (1..12)
+        .find(|&n| snapshot.document(&id(n)).is_none())
+        .unwrap();
+    assert!(host.open_disk_document(id(evicted), path(evicted)));
+    assert_eq!(
+        host.snapshot().document(&id(evicted)).unwrap().text(),
+        "country_event = {}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn staging_an_overlay_does_not_relower_cached_disk_documents() {
     let root = temp_root("closed-document-staging");
     fs::create_dir_all(root.join("common/scripted_effects")).unwrap();

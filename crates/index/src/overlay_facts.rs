@@ -40,6 +40,7 @@ pub struct OverlayFactTransaction {
 
 /// A changed overlay and the transitive readers of its outgoing declarations.
 pub struct OverlayReplay {
+    pub symbols: Arc<crate::OverlaySymbolMemo>,
     pub affected: BTreeSet<DocumentId>,
     pub prepared_base: Option<DocumentId>,
 }
@@ -60,6 +61,7 @@ pub fn affected_overlay_fact_readers(
         .iter()
         .filter(|(_, doc)| {
             doc.source == DocumentSource::Overlay
+                && !doc.facts_tracked
                 && doc.fact_dependencies.is_empty()
                 && doc
                     .hir
@@ -90,7 +92,7 @@ pub fn affected_overlay_fact_readers(
     }
 }
 
-fn same_facts(a: &HirFile, b: &HirFile) -> bool {
+pub(crate) fn same_facts(a: &HirFile, b: &HirFile) -> bool {
     a.definitions() == b.definitions()
         && a.dynamic_templates() == b.dynamic_templates()
         && a.definition_attributes() == b.definition_attributes()
@@ -320,6 +322,9 @@ pub fn stabilize_overlay_facts_with_memo(
             .filter_map(|doc| doc.hir.clone())
             .collect::<Vec<_>>();
         let mut facts = IndexSymbolFacts::with_overlay_files(ir, index, &overlays, excluded);
+        if let Some(plan) = &replay {
+            facts = facts.with_symbol_memo(&plan.symbols);
+        }
         if let Some(memo) = &shared_memo {
             facts = facts.with_shared_template_memo(memo.clone());
         }
@@ -346,6 +351,7 @@ pub fn stabilize_overlay_facts_with_memo(
                 Some(&tracked),
             );
             next.fact_dependencies = tracked.into_reads();
+            next.facts_tracked = true;
             batch.push((id.clone(), next));
         }
         if failed {
