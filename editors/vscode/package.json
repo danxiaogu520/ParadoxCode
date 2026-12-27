@@ -478,8 +478,9 @@
           "strings": true
         },
         "editor.insertSpaces": false,
-        "editor.acceptSuggestionOnEnter": "off",
-        "editor.suggest.insertMode": "replace"
+        "editor.detectIndentation": false,
+        "editor.tabSize": 4,
+        "editor.indentSize": 4
       },
       "[localisation]": {
         "editor.semanticHighlighting.enabled": true,
@@ -490,9 +491,9 @@
           "strings": true
         },
         "editor.insertSpaces": true,
-        "editor.tabSize": 2,
-        "editor.acceptSuggestionOnEnter": "off",
-        "editor.suggest.insertMode": "replace"
+        "editor.detectIndentation": false,
+        "editor.tabSize": 1,
+        "editor.indentSize": 1
       }
     },
     "semanticTokenScopes": [
