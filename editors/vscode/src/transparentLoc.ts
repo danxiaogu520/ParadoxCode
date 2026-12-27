@@ -324,7 +324,7 @@ function restoreSelection(editor: vscode.TextEditor, selection: vscode.Selection
     );
 }
 
-async function openDecodedView(uri: vscode.Uri | undefined): Promise<void> {
+async function openDecodedView(uri: vscode.Uri | undefined, automatic = false): Promise<void> {
     const real = commandResource(uri);
     if (!automaticMode() || !real || real.scheme !== 'file' || !isLocalisationFile(real.fsPath)) {
         void vscode.window.showErrorMessage(
@@ -335,21 +335,20 @@ async function openDecodedView(uri: vscode.Uri | undefined): Promise<void> {
     // Eligibility is the only gate for this explicit command: readFile
     // dispatches on the actual form — plain files pass through byte-identical,
     // escaped and mixed files decode, damaged markers remain visible in the decoded text.
-    // Carry the cursor over: a search jump lands on the raw file first (with
-    // its match selection), and the flip to the twin must not strand the user
-    // at the top of the file instead of their target.
     const active = vscode.window.activeTextEditor;
-    const selection =
-        active?.document.uri.toString() === real.toString() ? active.selection : undefined;
     const target = await vscode.workspace.openTextDocument(decodedUriOf(real));
     const current = vscode.window.activeTextEditor;
     if (!automaticMode() || (active && current !== active)
         || vscode.workspace.textDocuments.some(doc => doc.uri.toString() === real.toString() && doc.isDirty)) return;
+    // Search can set its match during decoding. Read it just before switching.
+    const selection = current?.document.uri.toString() === real.toString() ? current.selection : undefined;
     const slot = textTabsFor(real)[0];
     const editor = await vscode.window.showTextDocument(target, { viewColumn: slot?.group.viewColumn, preview: slot?.tab.isPreview ?? false });
     if (!vscode.workspace.textDocuments.some(doc => doc.uri.toString() === real.toString() && doc.isDirty)) await closeTextTabs(real);
     supersedePeek(real);
-    if (selection) {
+    // A fresh raw editor starts at (0, 0). Let VS Code restore the decoded
+    // tab's own cursor and scroll position on ordinary automatic opens.
+    if (selection && (!automatic || !selection.isEmpty || selection.active.line !== 0 || selection.active.character !== 0)) {
         restoreSelection(editor, selection);
     }
 }
@@ -599,7 +598,7 @@ async function maybeAutoOpenDecodedView(
     }
     opening.add(key);
     try {
-        await openDecodedView(document.uri);
+        await openDecodedView(document.uri, true);
     } finally {
         opening.delete(key);
     }
