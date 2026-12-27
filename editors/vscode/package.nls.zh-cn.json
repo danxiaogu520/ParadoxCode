@@ -93,9 +93,7 @@
   "commands.localisation.encodeFile.title": "将 YML 缓冲区转为游戏编码",
   "commands.localisation.decodeFile.title": "将 YML 缓冲区转为可读文本",
   "command.openSearch.title": "搜索",
-  "commands.localisation.encodeSelection.title": "转换为游戏编码文本",
-  "commands.localisation.decodeSelection.title": "转换为中文可读文本",
-  "configuration.localisation.encodingMode.description": "本地化 YML 的编码管理模式。TXT 只支持通过右键菜单转换选区。",
+  "configuration.localisation.encodingMode.description": "本地化 YML 的编码管理模式。",
   "configuration.localisation.encodingMode.manual": "在编辑器缓冲区中转换整份 YML，支持撤销，保存时写入磁盘。",
   "configuration.localisation.encodingMode.automatic": "以可读中文编辑，保存时写入 EU4dll 编码。",
   "configuration.localisation.transparentEncoding.deprecated": "请使用 paradoxcode.localisation.encodingMode。"

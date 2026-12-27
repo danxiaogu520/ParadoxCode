@@ -156,14 +156,11 @@ pub enum DiagnosticCode {
     /// sequences (pasting transcoded text into a readable view would encode
     /// twice). Published by the extension's save gate, not the server.
     LocalisationEscapeRefused,
-    /// Readable text contains a code point the EU4 transcoder cannot
-    /// round-trip (`U+0100..=U+0FFF` and supplementary-plane characters).
+    /// Historical script conversion warning, retained for settings compatibility.
     LocalisationUnencodableCodePoint,
-    /// An escaped file contains orphan escape markers that were passed through
-    /// undecoded — the surrounding triple is damaged.
-    LocalisationBrokenEscapeSequence,
-    /// An escaped script file decodes correctly but was written with a
-    /// historical escape-set variant; re-saving normalizes the triples.
+    /// The script contains text whose encoding ParadoxCode cannot handle.
+    UnsupportedScriptEncoding,
+    /// Historical hint for a valid, older script escape-set variant.
     ScriptLegacyEscapeVariant,
     /// Broken brackets or empty links in an inline localisation expression.
     MalformedLocalisationExpression,
@@ -199,7 +196,7 @@ impl DiagnosticCode {
         Self::LocalisationMixedEncoding,
         Self::LocalisationEscapeRefused,
         Self::LocalisationUnencodableCodePoint,
-        Self::LocalisationBrokenEscapeSequence,
+        Self::UnsupportedScriptEncoding,
         Self::ScriptLegacyEscapeVariant,
         Self::MalformedLocalisationExpression,
         Self::UnknownLocalisationCommand,
@@ -209,6 +206,10 @@ impl DiagnosticCode {
     /// Parses a wire-facing diagnostic category.
     #[must_use]
     pub fn parse_name(value: &str) -> Option<Self> {
+        // Keep existing ignore lists and severity overrides working.
+        if value.eq_ignore_ascii_case("LocalisationBrokenEscapeSequence") {
+            return Some(Self::UnsupportedScriptEncoding);
+        }
         Self::ALL
             .iter()
             .copied()
@@ -242,7 +243,7 @@ impl DiagnosticCode {
             Self::LocalisationMixedEncoding => "LocalisationMixedEncoding",
             Self::LocalisationEscapeRefused => "LocalisationEscapeRefused",
             Self::LocalisationUnencodableCodePoint => "LocalisationUnencodableCodePoint",
-            Self::LocalisationBrokenEscapeSequence => "LocalisationBrokenEscapeSequence",
+            Self::UnsupportedScriptEncoding => "UnsupportedScriptEncoding",
             Self::ScriptLegacyEscapeVariant => "ScriptLegacyEscapeVariant",
             Self::MalformedLocalisationExpression => "MalformedLocalisationExpression",
             Self::UnknownLocalisationCommand => "UnknownLocalisationCommand",
@@ -300,12 +301,9 @@ impl DiagnosticCode {
             // The save gate refusal is enforced client-side; the severity here
             // is the registry default for filtering/override purposes.
             Self::LocalisationEscapeRefused => Severity::Error,
-            // The text is valid today but will fail the next encode.
+            // Keep the old conversion codes valid in diagnostic overrides.
             Self::LocalisationUnencodableCodePoint => Severity::Warning,
-            // Damaged triples decode leniently; the surrounding value still
-            // renders, so this is a warning at the orphan marker.
-            Self::LocalisationBrokenEscapeSequence => Severity::Warning,
-            // Decoding is correct and re-saving only normalizes; pure FYI.
+            Self::UnsupportedScriptEncoding => Severity::Warning,
             Self::ScriptLegacyEscapeVariant => Severity::Hint,
         }
     }

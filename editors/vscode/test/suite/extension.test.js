@@ -4,6 +4,23 @@ const os = require('node:os');
 const path = require('node:path');
 const vscode = require('vscode');
 
+// A background host can route Undo to a stale editor or a DOM input.
+// Let the workbench process its focus change before sending a single command.
+async function historyStep(document, command) {
+  const version = document.version;
+  assert.equal(vscode.window.activeTextEditor?.document, document);
+  await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+  await vscode.commands.executeCommand('workbench.action.focusStatusBar');
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(vscode.window.activeTextEditor?.document, document);
+  await vscode.commands.executeCommand(command);
+  const deadline = Date.now() + 3000;
+  while (document.version === version && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.ok(document.version > version, command + ' did not update the active document');
+}
+
 suite('ParadoxCode VS Code extension host', () => {
   test('activates and contributes the EU4 and Localisation languages', async () => {
     const extension = vscode.extensions.getExtension('paradoxcode.paradoxcode-vscode');
@@ -371,9 +388,9 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.ok(raw.document.isDirty);
       assert.deepEqual(fs.readFileSync(file), game);
       assert.equal(fs.existsSync(file + '.pre-transcode.bak'), false);
-      await vscode.commands.executeCommand('undo');
+      await historyStep(raw.document, 'undo');
       assert.equal(raw.document.getText(), game.toString().slice(1));
-      await vscode.commands.executeCommand('redo');
+      await historyStep(raw.document, 'redo');
       assert.equal(raw.document.getText(), readable);
       assert.ok(await raw.document.save());
       const savedReadable = Buffer.from('\uFEFF' + readable);
@@ -396,53 +413,66 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.ok(await encodedDoc.save());
       assert.deepEqual(fs.readFileSync(noBom), game);
       assert.equal(fs.existsSync(noBom + '.pre-transcode.bak'), false);
+      // Restore automatic mode on a plain script. An active YML would open
+      // pdcloc asynchronously and could replace the next test's editor.
+      await vscode.window.showTextDocument(vscode.Uri.file(script));
     } finally {
       await config.update('encodingMode', undefined, vscode.ConfigurationTarget.Workspace);
     }
   });
 
-  test('TXT context commands save exact game bytes and recover readable UTF-8', async function () {
-    if (!process.env.PDC_COMPLETION_SERVER) this.skip();
-    const file = path.join(process.env.PDCLOC_HOST_WORKSPACE, 'selected.txt');
-    const uri = vscode.Uri.file(file);
-    const prefix = '# café 😀\r\nname = "';
-    const suffix = '" # untouched 中文\r\n';
-    const readable = Buffer.from(prefix + '中国' + suffix);
-    const game = Buffer.concat([Buffer.from(prefix), Buffer.from([0x10, 0x2d, 0x4e, 0x10, 0xfd, 0x56]), Buffer.from(suffix)]);
-    fs.writeFileSync(file, readable);
-    const edit = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri, { encoding: 'utf8' }));
-    const start = edit.document.positionAt(prefix.length);
-    edit.selection = new vscode.Selection(start, edit.document.positionAt(prefix.length + 2));
-    await vscode.commands.executeCommand('paradoxcode.localisation.encodeSelection');
-    const encoded = vscode.window.activeTextEditor.document;
-    assert.ok(encoded.isDirty, 'a clean source converts as an undoable unsaved edit');
-    assert.deepEqual(fs.readFileSync(file), readable);
-    await vscode.commands.executeCommand('undo');
-    assert.deepEqual(fs.readFileSync(file), readable);
-    await vscode.commands.executeCommand('redo');
-    assert.ok(await vscode.window.activeTextEditor.document.save());
-    assert.deepEqual(fs.readFileSync(file), game);
-
-    const byteEditor = vscode.window.activeTextEditor;
-    const rawStart = byteEditor.document.positionAt(Buffer.byteLength(prefix));
-    byteEditor.selection = new vscode.Selection(rawStart, rawStart.translate(0, 6));
-    await vscode.commands.executeCommand('paradoxcode.localisation.decodeSelection');
-    const decoded = vscode.window.activeTextEditor.document;
-    assert.equal(decoded.getText(), readable.toString());
-    assert.ok(await decoded.save());
-    assert.deepEqual(fs.readFileSync(file), readable);
-
-    // Reopen the game bytes in an ordinary UTF-8 editor. U+FFFD on screen must not
-    // replace 0xFD in the conversion input. All malformed bytes are inside the selection.
-    const rawCopy = path.join(process.env.PDCLOC_HOST_WORKSPACE, 'selected-raw.txt');
-    fs.writeFileSync(rawCopy, game);
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(rawCopy), { encoding: 'utf8' });
+  test('TXT warnings leave native editors, pending edits and original bytes alone', async function () {
+    const commands = await vscode.commands.getCommands(true);
+    for (const old of ['paradoxcode.localisation.encodeSelection', 'paradoxcode.localisation.decodeSelection']) {
+      assert.ok(!commands.includes(old), old);
+    }
+    const root = process.env.PDCLOC_HOST_WORKSPACE;
+    const file = path.join(root, 'native.TXT');
+    const original = Buffer.concat([
+      Buffer.from('# 中文\r\nname = "'), Buffer.from([0x10, 0x2d, 0x4e, 0x10, 0xfd, 0x56]), Buffer.from('"\r\n'),
+    ]);
+    fs.writeFileSync(file, original);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file), { encoding: 'utf8' });
     const editor = await vscode.window.showTextDocument(doc);
-    editor.selection = new vscode.Selection(start, doc.positionAt(prefix.length + 6));
-    await vscode.commands.executeCommand('paradoxcode.localisation.decodeSelection');
-    assert.equal(doc.getText(), readable.toString());
-    assert.ok(await doc.save());
-    assert.deepEqual(fs.readFileSync(rawCopy), readable);
+    assert.ok(doc.getText().includes('\uFFFD'));
+    assert.equal(doc.isDirty, false);
+    assert.equal(doc.uri.scheme, 'file');
+    assert.equal(vscode.window.activeTextEditor.document, doc);
+    const before = doc.getText();
+    assert.ok(await editor.edit(edit => edit.insert(new vscode.Position(0, 0), '# pending\r\n')));
+    assert.equal(doc.isDirty, true);
+    await historyStep(doc, 'undo');
+    assert.equal(doc.getText(), before);
+    assert.equal(doc.isDirty, false);
+    assert.deepEqual(fs.readFileSync(file), original);
+    assert.equal(fs.existsSync(file + '.pre-transcode.bak'), false);
+  });
+
+  test('an unsupported TXT encoding has a neutral diagnostic and no automatic repair', async function () {
+    if (!process.env.PDC_COMPLETION_SERVER) this.skip();
+    const folder = path.join(process.env.PDCLOC_HOST_WORKSPACE, 'events');
+    fs.mkdirSync(folder, { recursive: true });
+    const file = path.join(folder, 'broken_escape.txt');
+    const original = '# broken \x10\r\n';
+    fs.writeFileSync(file, original);
+    const client = await require('../../out/serverClient.js').acquireServerClient(30_000);
+    const result = await client.sendRequest('pdc/transcodeDecode', { path: file });
+    assert.deepEqual(result, { eligible: false }, 'this client must opt out of TXT conversion');
+    const editor = await vscode.window.showTextDocument(vscode.Uri.file(file));
+    const doc = editor.document;
+    const marker = () => vscode.languages.getDiagnostics(doc.uri).find(d =>
+      (d.code?.value ?? d.code) === 'UnsupportedScriptEncoding');
+    const deadline = Date.now() + 12_000;
+    while (Date.now() < deadline && !marker()) await new Promise(resolve => setTimeout(resolve, 100));
+    const diagnostic = marker();
+    assert.ok(diagnostic, 'missing unsupported encoding diagnostic');
+    assert.equal(diagnostic.message, 'ParadoxCode does not support this encoding.');
+    assert.equal(diagnostic.source, 'ide');
+    assert.equal(doc.getText(diagnostic.range), '\x10');
+    assert.equal(vscode.window.activeTextEditor.document, doc);
+    assert.equal(doc.uri.scheme, 'file');
+    assert.equal(doc.isDirty, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
   });
 
   test('shares one preview across event hovers, mission prerequisites and GUI controls', async function () {

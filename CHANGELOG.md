@@ -11,6 +11,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - VS Code now uses four-column tabs for EU4 scripts and one space per indentation
   level for localisation files, with automatic indentation detection disabled by default.
+- Removed TXT selection conversion from VS Code. TXT files stay in their native editors.
+  A single unsupported-encoding warning advises against editing or saving the affected
+  file in VS Code. The warning does not block Auto Save.
+- Document and workspace formatting skip TXT files with game escape markers or
+  replacement characters. Localisation YML encoding modes are unchanged.
 
 ### Fixed
 

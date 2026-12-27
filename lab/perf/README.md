@@ -240,8 +240,8 @@ Windows VS Code 1.147.0 中，使用临时工作区和本地 EDG 本地化文件
 这两次均未计入。新版两轮均通过缓冲区全文、单次撤销、磁盘原件与语言服务器状态校验。
 
 设置 `PDC_VSCODE_EXECUTABLE` 和 `PDC_COMPLETION_SERVER` 指向测试编辑器与匹配的服务端。
-运行 `node lab/perf/vscode/transcode.cjs path/to/sample.yml 1 4 19`。可选
-`PDC_SCRIPT_SAMPLE` 指定 TXT 输入，`PDC_TRANSCODE_MANUAL_SAMPLES` 指定手动整份转码的采样次数。
+运行 `node lab/perf/vscode/transcode.cjs path/to/sample.yml 1 4 19`。可用
+`PDC_TRANSCODE_MANUAL_SAMPLES` 指定手动整份转码的采样次数。
 设置 `PDC_TRANSCODE_SPARSE_SAMPLES` 可单独测量只追加一行中文后执行手动编码，记录缓冲区
 实际被替换的 UTF-16 单元数，并检查撤销和磁盘原件。`PDC_TRANSCODE_EXTENSION` 可选择对照版本的扩展目录。
 独立窗口配置、副本、逐次耗时与摘要写入

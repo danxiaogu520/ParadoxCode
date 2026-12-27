@@ -52,6 +52,14 @@ fn format_workspace_rewrites_scripts_and_reports_a_summary() {
     fs::write(&utf16_le, utf16(messy_unicode, true)).expect("UTF-16LE source");
     fs::write(&utf16_be, utf16(messy_unicode, false)).expect("UTF-16BE source");
     fs::write(&invalid_encoding, invalid_bytes).expect("invalid UTF-8 BOM source");
+    let special_txt: [(&str, &[u8]); 3] = [
+        ("escaped.txt", b"root={child=\"\x10-N\x10\xfdV\"}\n"),
+        ("truncated.txt", b"root={child=yes} # \x10\n"),
+        ("replacement.txt", "root={child=\"\u{fffd}\"}\n".as_bytes()),
+    ];
+    for (name, bytes) in special_txt {
+        fs::write(events.join(name), bytes).expect("special TXT source");
+    }
     fs::write(&localised, "l_english:\nkey:0 \"value\"\n").expect("localisation source");
 
     let input = frames([
@@ -99,11 +107,11 @@ fn format_workspace_rewrites_scripts_and_reports_a_summary() {
         .find(|value| value["id"] == 2)
         .expect("format response");
     assert_eq!(format["error"], Value::Null);
-    assert_eq!(format["result"]["totalFiles"], 9);
+    assert_eq!(format["result"]["totalFiles"], 12);
     assert_eq!(format["result"]["formattedFiles"], 6);
     assert_eq!(format["result"]["unchangedFiles"], 1);
     assert_eq!(format["result"]["skippedUnsafeFiles"], 1);
-    assert_eq!(format["result"]["skippedLegacyEncodingFiles"], 1);
+    assert_eq!(format["result"]["skippedLegacyEncodingFiles"], 4);
     assert_eq!(format["result"]["failedFiles"], 0);
 
     assert_eq!(
@@ -136,6 +144,9 @@ fn format_workspace_rewrites_scripts_and_reports_a_summary() {
         utf16(formatted_unicode, false)
     );
     assert_eq!(fs::read(&invalid_encoding).unwrap(), invalid_bytes);
+    for (name, bytes) in special_txt {
+        assert_eq!(fs::read(events.join(name)).unwrap(), bytes, "{name}");
+    }
     assert_eq!(
         fs::read_to_string(&localised).expect("localisation survives"),
         "l_english:\nkey:0 \"value\"\n"
@@ -173,6 +184,9 @@ fn format_workspace_rewrites_files_backing_open_documents() {
     let original = "series = {\r\n  task = { required_missions={a b} }\r\n}\r\n";
     fs::write(&source, original).expect("messy source");
     let uri = canonical_uri(&source);
+    let lossy = missions.join("lossy.txt");
+    let legacy = b"root={name=\"caf\xe9\"}\n";
+    fs::write(&lossy, legacy).expect("legacy source");
     let input = frames([
         json!({
             "jsonrpc": "2.0",
@@ -190,6 +204,14 @@ fn format_workspace_rewrites_files_backing_open_documents() {
             "params": {
                 "textDocument": {"uri": uri, "languageId": "eu4", "version": 1,
                                  "text": original}
+            }
+        }),
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {"uri": canonical_uri(&lossy), "languageId": "eu4", "version": 1,
+                                 "text": String::from_utf8_lossy(legacy)}
             }
         }),
         json!({
@@ -213,6 +235,8 @@ fn format_workspace_rewrites_files_backing_open_documents() {
         .expect("format response");
     assert_eq!(format["error"], Value::Null);
     assert_eq!(format["result"]["formattedFiles"], 1);
+    assert_eq!(format["result"]["skippedLegacyEncodingFiles"], 1);
+    assert_eq!(fs::read(&lossy).unwrap(), legacy);
     assert_eq!(
         fs::read_to_string(&source).expect("overlay-backed file survives"),
         "series = {\n\ttask = {\n\t\trequired_missions = {\n\t\t\ta\n\t\t\tb\n\t\t}\n\t}\n}\n"

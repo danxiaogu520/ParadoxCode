@@ -606,6 +606,9 @@ fn format_workspace_file(
     let Some((text, encoding)) = DiskSourceEncoding::decode(&bytes, source_encoding) else {
         return WorkspaceFileFormatOutcome::SkippedLegacyEncoding;
     };
+    if crate::requests::skip_txt_formatting(logical_path.as_str(), &text) {
+        return WorkspaceFileFormatOutcome::SkippedLegacyEncoding;
+    }
     let parsed = parser::parse(parser::FileFormat::Script, &text);
     let result = game::eu4::format_document(&parsed, Some(logical_path), ir);
     if result.skipped.is_some() {
@@ -661,6 +664,18 @@ fn format_workspace_files(
         total_files: files.len(),
         ..WorkspaceFormatSummary::default()
     };
+    // A native editor may show a replacement character even if the disk
+    // fallback can read the same bytes as Windows-1252. Respect either signal.
+    let unsafe_overlays = snapshot
+        .documents()
+        .values()
+        .filter(|document| document.source() == DocumentSource::Overlay)
+        .filter_map(|document| {
+            let path = document.path.as_ref()?;
+            crate::requests::skip_txt_formatting(&path.as_path().to_string_lossy(), document.text())
+                .then_some(path)
+        })
+        .collect::<HashSet<_>>();
     // Per-file formatting is independent disk-bound work; the bounded
     // worker-stealing pool mirrors `workspace_validation_result` so a full-mod
     // pass stays polite instead of saturating every core.
@@ -688,12 +703,16 @@ fn format_workspace_files(
                     let Some(file) = files.get(index) else {
                         return;
                     };
-                    let outcome = format_workspace_file(
-                        &file.physical_path,
-                        &file.logical_path,
-                        snapshot.ir(),
-                        snapshot.game_profile().source_encoding,
-                    );
+                    let outcome = if unsafe_overlays.contains(&file.physical_path) {
+                        WorkspaceFileFormatOutcome::SkippedLegacyEncoding
+                    } else {
+                        format_workspace_file(
+                            &file.physical_path,
+                            &file.logical_path,
+                            snapshot.ir(),
+                            snapshot.game_profile().source_encoding,
+                        )
+                    };
                     outcomes.lock().expect("format outcome lock poisoned")[index] = Some(outcome);
                     let done = completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                     let last = reported.load(std::sync::atomic::Ordering::Relaxed);

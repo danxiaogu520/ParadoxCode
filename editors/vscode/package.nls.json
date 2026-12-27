@@ -93,9 +93,7 @@
   "commands.localisation.encodeFile.title": "Encode YML Buffer for EU4dll",
   "commands.localisation.decodeFile.title": "Decode YML Buffer to Readable Text",
   "command.openSearch.title": "Search",
-  "commands.localisation.encodeSelection.title": "Convert Selection to Game-Encoded Text",
-  "commands.localisation.decodeSelection.title": "Convert Selection to Readable Chinese Text",
-  "configuration.localisation.encodingMode.description": "Encoding management for localisation YML. TXT files support selection conversion from the editor context menu.",
+  "configuration.localisation.encodingMode.description": "Encoding management for localisation YML.",
   "configuration.localisation.encodingMode.manual": "Convert the YML editor buffer with an undoable edit. Save the document to write the result.",
   "configuration.localisation.encodingMode.automatic": "Edit readable text and write EU4dll bytes on save.",
   "configuration.localisation.transparentEncoding.deprecated": "Use paradoxcode.localisation.encodingMode."

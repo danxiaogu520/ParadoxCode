@@ -99,7 +99,6 @@ function host(root, settings = {}) {
         exports, Buffer, setTimeout, clearTimeout,
         require(id) {
             if (id === 'vscode') return vscode;
-            if (id === './scriptSelection') return { convertSelection() {} };
             if (id === './byteCodec') return { ConversionRefused: Error, async convertBytes(profile, direction, bytes) {
                 const method = direction === 'encode' ? 'pdc/transcodeEncode' : 'pdc/transcodeDecode';
                 const params = {bytes: Buffer.from(bytes).toString('hex'), profile};

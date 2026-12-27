@@ -534,7 +534,7 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
                     "server-path.mjs",
                     "search.mjs",
                     "transparent-loc.mjs",
-                    "script-selection.mjs",
+                    "script-encoding-warning.mjs",
                 ] {
                     process::run(
                         process::command("node").arg(root.join("editors/vscode/test").join(name)),
