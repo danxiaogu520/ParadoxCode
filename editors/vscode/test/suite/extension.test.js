@@ -4,12 +4,15 @@ const os = require('node:os');
 const path = require('node:path');
 const vscode = require('vscode');
 
-// A background test window can route Undo to the DOM text input instead of
-// the active document. Move focus off the input, then wait for the model edit.
+// A background host can route Undo to a stale editor or a DOM input.
+// Let the workbench process its focus change before sending a single command.
 async function historyStep(document, command) {
   const version = document.version;
   assert.equal(vscode.window.activeTextEditor?.document, document);
+  await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
   await vscode.commands.executeCommand('workbench.action.focusStatusBar');
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(vscode.window.activeTextEditor?.document, document);
   await vscode.commands.executeCommand(command);
   const deadline = Date.now() + 3000;
   while (document.version === version && Date.now() < deadline) {
@@ -410,6 +413,9 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.ok(await encodedDoc.save());
       assert.deepEqual(fs.readFileSync(noBom), game);
       assert.equal(fs.existsSync(noBom + '.pre-transcode.bak'), false);
+      // Restore automatic mode on a plain script. An active YML would open
+      // pdcloc asynchronously and could replace the next test's editor.
+      await vscode.window.showTextDocument(vscode.Uri.file(script));
     } finally {
       await config.update('encodingMode', undefined, vscode.ConfigurationTarget.Workspace);
     }
