@@ -16,6 +16,7 @@ import { FileTeeDebugChannel } from './debugChannel';
 import { setServerClient } from './serverClient';
 import { LoadedFilesProvider } from './fileExplorer';
 import { localisationSync } from './localisationSync';
+import { activateScriptEncodingWarning } from './scriptEncodingWarning';
 import { localisationColours } from './localisationColours';
 import { SearchPanel } from './searchPanel';
 import { MissionPreviewPanel } from './previewPanel';
@@ -228,7 +229,8 @@ function updateVanillaContext(message: string): void {
 /** Maps VS Code's `paradoxcode.*` settings onto server initialization options. */
 function readInitializationOptions(): Record<string, unknown> {
     const config = vscode.workspace.getConfiguration('paradoxcode');
-    const options: Record<string, unknown> = {};
+    // Other LSP clients can request script conversion. This client only manages YML.
+    const options: Record<string, unknown> = { transparentScriptGlobs: [] };
     for (const key of [
         'modDirectory',
         'modDescriptor',
@@ -1540,6 +1542,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // language server lifecycle: register it up front so a pdcloc editor can
     // be restored from a previous session even while pdc is still starting.
     void activateTransparentLocalisation(context, log);
+    activateScriptEncodingWarning(context);
     context.subscriptions.push(localisationColours(vscode));
 
     const previews = new PreviewManager(context.extensionUri, () => client);

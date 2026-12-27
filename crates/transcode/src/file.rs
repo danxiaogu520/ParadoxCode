@@ -125,6 +125,24 @@ fn convert(
     profile: Profile,
     direction: Direction,
 ) -> Result<Vec<u8>, FileConversionError> {
+    convert_inner(input, profile, direction, false)
+}
+
+/// Read a transparent localisation view. Keep damaged markers visible and
+/// resume at the next scalar so a bad payload cannot consume the next escape.
+///
+/// # Errors
+/// Invalid UTF-8 cannot be displayed losslessly.
+pub fn read_localisation_view(input: &[u8]) -> Result<Vec<u8>, FileConversionError> {
+    convert_inner(input, Profile::Localisation, Direction::Decode, true)
+}
+
+fn convert_inner(
+    input: &[u8],
+    profile: Profile,
+    direction: Direction,
+    recover: bool,
+) -> Result<Vec<u8>, FileConversionError> {
     if profile == Profile::Localisation && std::str::from_utf8(input).is_err() {
         return Err(FileConversionError::InvalidUtf8);
     }
@@ -132,7 +150,14 @@ fn convert(
     let mut index = 0;
     while index < input.len() {
         if (0x10..=0x13).contains(&input[index]) {
-            let (next, character) = escape_at(input, index, input.len(), profile)?;
+            let (next, character) = match escape_at(input, index, input.len(), profile) {
+                Err(_) if recover => {
+                    output.push(input[index]);
+                    index += 1;
+                    continue;
+                }
+                result => result?,
+            };
             match direction {
                 Direction::Encode(_) => output.extend_from_slice(&input[index..next]),
                 Direction::Decode => {
@@ -163,6 +188,125 @@ fn convert(
     Ok(output)
 }
 
+/// An existing exception belongs to one localisation entry. Match a damaged
+/// marker together with its potential payload, never just the control byte.
+fn exceptions(text: &str) -> impl Iterator<Item = (usize, &str, &str)> {
+    let mut base = 0;
+    text.split_inclusive('\n').flat_map(move |line| {
+        let start = base;
+        base += line.len();
+        let line = line.trim_end_matches(['\r', '\n']);
+        let entry = line.trim_start_matches('\u{feff}').trim_start();
+        let key = if entry.starts_with('#') {
+            "#"
+        } else {
+            entry.split_once(':').map_or("", |(name, _)| name)
+        };
+        line.char_indices().filter_map(move |(i, ch)| {
+            let width = if matches!(ch, '\x10'..='\x13') {
+                line[i..]
+                    .char_indices()
+                    .nth(3)
+                    .map_or(line.len() - i, |(n, _)| n)
+            } else if crate::unencodable_kind(u32::from(ch)).is_some() {
+                ch.len_utf8()
+            } else {
+                return None;
+            };
+            Some((start + i, key, &line[i..i + width]))
+        })
+    })
+}
+
+/// Save an edited transparent view, retaining only exceptions already present
+/// in the backing file. The ordinary whole-file encoder remains strict.
+///
+/// # Errors
+/// Rejects invalid UTF-8, new exceptions and edits that change how a damaged
+/// marker would be interpreted when the saved file is opened again.
+pub fn save_localisation_view(
+    original: &[u8],
+    edited: &[u8],
+) -> Result<Vec<u8>, FileConversionError> {
+    let old = read_localisation_view(original)?;
+    if old == edited {
+        return Ok(original.to_vec());
+    }
+    let old = std::str::from_utf8(&old).map_err(|_| FileConversionError::InvalidUtf8)?;
+    let text = std::str::from_utf8(edited).map_err(|_| FileConversionError::InvalidUtf8)?;
+    let mut remaining = std::collections::HashMap::new();
+    for (_, key, token) in exceptions(old) {
+        *remaining.entry((key, token)).or_insert(0usize) += 1;
+    }
+    let mut output = Vec::with_capacity(edited.len());
+    let mut cursor = 0;
+    let mut marker = None;
+    let encode = |start, end, out: &mut Vec<u8>| {
+        encode_run(
+            &edited[start..end],
+            Profile::Localisation,
+            EscapeSet::Paratranz,
+            start,
+            out,
+        )
+    };
+    for (index, key, token) in exceptions(text) {
+        let count = remaining.entry((key, token)).or_default();
+        let damaged = matches!(token.as_bytes()[0], 0x10..=0x13);
+        if *count == 0 {
+            if damaged {
+                return Err(FileConversionError::BrokenEscape { byte_index: index });
+            }
+            let code_point = u32::from(token.chars().next().expect("nonempty exception"));
+            return Err(FileConversionError::Unencodable {
+                error: EncodeError {
+                    unencodable: vec![crate::UnencodableCodePoint {
+                        byte_index: index,
+                        code_point,
+                        kind: crate::unencodable_kind(code_point).expect("unencodable scalar"),
+                    }],
+                },
+            });
+        }
+        *count -= 1;
+        if damaged {
+            marker.get_or_insert(index);
+        }
+        if index >= cursor {
+            encode(cursor, index, &mut output)?;
+            output.extend_from_slice(token.as_bytes());
+            cursor = index + token.len();
+        }
+    }
+    encode(cursor, edited.len(), &mut output)?;
+    // Avoid normalising unrelated EDG escape variants or raw comment text
+    // when editing a file with exceptions. Escapes never span an LF.
+    let mut unchanged = std::collections::HashMap::new();
+    for (line, raw) in old
+        .split_inclusive('\n')
+        .zip(original.split_inclusive(|&b| b == b'\n'))
+    {
+        unchanged
+            .entry(line)
+            .or_insert_with(std::collections::VecDeque::new)
+            .push_back(raw);
+    }
+    let mut preserved = Vec::with_capacity(output.len());
+    for (line, encoded) in text
+        .split_inclusive('\n')
+        .zip(output.split_inclusive(|&b| b == b'\n'))
+    {
+        let raw = unchanged.get_mut(line).and_then(|lines| lines.pop_front());
+        preserved.extend_from_slice(raw.unwrap_or(encoded));
+    }
+    if read_localisation_view(&preserved)? != edited {
+        return Err(FileConversionError::BrokenEscape {
+            byte_index: marker.unwrap_or(0),
+        });
+    }
+    Ok(preserved)
+}
+
 fn decode_run(mut input: &[u8], output: &mut Vec<u8>) {
     while !input.is_empty() {
         match std::str::from_utf8(input) {
@@ -184,6 +328,35 @@ fn decode_run(mut input: &[u8], output: &mut Vec<u8>) {
             }
         }
     }
+}
+
+/// Return the byte offset of the first visibly damaged script escape.
+///
+/// The editor may have read the two payload bytes as a single UTF-8 character
+/// or as two Windows-1252 characters. Only report damage when neither reading
+/// is valid. This never decodes a document or constructs replacement text.
+#[must_use]
+pub fn broken_script_escape(text: &str) -> Option<usize> {
+    fn first_error(bytes: &[u8], profile: Profile) -> Option<usize> {
+        let mut index = 0;
+        while let Some(offset) = bytes[index..]
+            .iter()
+            .position(|byte| (0x10..=0x13).contains(byte))
+        {
+            let start = index + offset;
+            let Ok((next, _)) = escape_at(bytes, start, bytes.len(), profile) else {
+                return Some(start);
+            };
+            index = next;
+        }
+        None
+    }
+
+    let bytes = text.as_bytes();
+    let projected = first_error(bytes, Profile::Localisation)?;
+    let raw = first_error(bytes, Profile::Script)?;
+    // Do not point at an earlier marker known to be valid in one reading.
+    Some(projected.max(raw))
 }
 
 fn escape_at(
@@ -208,12 +381,14 @@ fn escape_at(
     };
     // The input escape set is not a blacklist of output bytes: compensating
     // low 0x2F produces '=' (e.g. 是), and the historical 0x21 variant produces
-    // '/'. Accept those payloads only when the marker carries low compensation.
-    // Other structural bytes still cannot swallow quotes or line boundaries.
-    let compensated_delimiter = matches!(input[start], 0x11 | 0x13) && matches!(low, b'=' | b'/');
-    if (EscapeSet::Paratranz.contains(low) && !compensated_delimiter)
-        || EscapeSet::Paratranz.contains(high)
-    {
+    // '/'. EDG localisation also stores literal '#' and '/' without low
+    // compensation (责 and 是). Keep high-byte and script validation unchanged.
+    let allowed_low = match input[start] {
+        0x11 | 0x13 => matches!(low, b'=' | b'/'),
+        0x10 | 0x12 => profile == Profile::Localisation && matches!(low, b'#' | b'/'),
+        _ => false,
+    };
+    if (EscapeSet::Paratranz.contains(low) && !allowed_low) || EscapeSet::Paratranz.contains(high) {
         return Err(broken());
     }
     let code_point = crate::escape::reconstruct(u32::from(input[start]), low, high);
@@ -291,6 +466,29 @@ fn encode_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damage_check_accepts_both_editor_readings_and_skips_payload_markers() {
+        for valid in [
+            "中文 🌎",
+            "\u{10}©",
+            "\u{10}ýV",
+            "\u{10}\u{10}U",
+            "\u{11}=f",
+            "\u{11}/f",
+        ] {
+            assert_eq!(broken_script_escape(valid), None, "{valid:?}");
+            let damaged = format!("{valid} # \u{10}\n");
+            assert_eq!(
+                broken_script_escape(&damaged),
+                Some(valid.len() + 3),
+                "{damaged:?}"
+            );
+        }
+        for broken in ["\u{10}", "\u{11}a", "\u{12}\r\n", "\u{13}\""] {
+            assert_eq!(broken_script_escape(broken), Some(0));
+        }
+    }
 
     #[test]
     fn worker_chunks_match_serial_bytes_in_source_order() {
@@ -448,6 +646,92 @@ mod tests {
                     assert_eq!(encode_buffer(&input, profile, set).unwrap(), input);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn view_recovers_around_damage_and_retains_only_existing_exceptions() {
+        let original = "\u{feff}a: \"\x10/f\x12 T\x12TR˜\"\r\n# ˜\r\n";
+        let view = "\u{feff}a: \"是\x12 T孔˜\"\r\n# ˜\r\n";
+        assert!(decode_buffer(original.as_bytes(), Profile::Localisation).is_err());
+        assert_eq!(
+            read_localisation_view(original.as_bytes()).unwrap(),
+            view.as_bytes()
+        );
+        let edited = view.replace('是', "新增");
+        let saved = save_localisation_view(original.as_bytes(), edited.as_bytes()).unwrap();
+        assert!(saved.windows(3).any(|bytes| bytes == b"\x12 T"));
+        assert_eq!(read_localisation_view(&saved).unwrap(), edited.as_bytes());
+        for bad in [
+            view.replace("孔", "孔˜"),
+            view.replace("a:", "b:"),
+            view.replace(" T", " X"),
+            view.replace("# ", "# 😀"),
+        ] {
+            assert!(save_localisation_view(original.as_bytes(), bad.as_bytes()).is_err());
+        }
+        let clean = "a: \"修复\"\n";
+        let fixed = save_localisation_view(original.as_bytes(), clean.as_bytes()).unwrap();
+        assert_eq!(
+            decode_buffer(&fixed, Profile::Localisation).unwrap(),
+            clean.as_bytes()
+        );
+    }
+
+    #[test]
+    fn exceptional_saves_preserve_unchanged_lines_even_with_duplicate_display_text() {
+        let raw = "# ˜\r\na: \x10/f\r\na: \x11=f\r\n";
+        let view = read_localisation_view(raw.as_bytes()).unwrap();
+        assert_eq!(
+            save_localisation_view(raw.as_bytes(), &view).unwrap(),
+            raw.as_bytes()
+        );
+        let edited = [view.as_slice(), b"# edit\r\n"].concat();
+        let saved = save_localisation_view(raw.as_bytes(), &edited).unwrap();
+        assert_eq!(saved, format!("{raw}# edit\r\n").as_bytes());
+    }
+
+    #[test]
+    fn recovery_never_consumes_a_line_break_or_accepts_invalid_utf8() {
+        let original = b"# \x10\r\n\x10/f\n\x11";
+        let view = read_localisation_view(original).unwrap();
+        assert_eq!(view, "# \x10\r\n是\n\x11".as_bytes());
+        let saved = save_localisation_view(original, &view).unwrap();
+        assert_eq!(read_localisation_view(&saved).unwrap(), view);
+        assert_eq!(
+            read_localisation_view(b"\x10\xff"),
+            Err(FileConversionError::InvalidUtf8)
+        );
+        assert!(save_localisation_view(b"", b"\x10/f").is_err());
+        let err = save_localisation_view("a: ˜".as_bytes(), "a: ˜😀".as_bytes()).unwrap_err();
+        let FileConversionError::Unencodable { error } = err else {
+            panic!("expected refusal")
+        };
+        assert_eq!(error.unencodable[0].byte_index, "a: ˜".len());
+    }
+
+    #[test]
+    fn edg_localisation_allows_literal_hash_and_slash_in_the_low_byte() {
+        let input = "\x10#\u{8D}\x10/f\x12#R\x12/R".as_bytes();
+        let profile = Profile::Localisation;
+        let readable = "责是\u{5B23}\u{5B2F}".as_bytes();
+        assert_eq!(decode_buffer(input, profile).unwrap(), readable);
+        for set in [EscapeSet::Paratranz, EscapeSet::DllFull] {
+            assert_eq!(encode_buffer(input, profile, set).unwrap(), input);
+            let saved = encode_buffer(readable, profile, set).unwrap();
+            assert_eq!(decode_buffer(&saved, profile).unwrap(), readable);
+        }
+        for triple in [b"\x10#N", b"\x10/f", b"\x12#R", b"\x12/R"] {
+            assert_eq!(
+                decode_buffer(triple, Profile::Script),
+                Err(FileConversionError::BrokenEscape { byte_index: 0 })
+            );
+        }
+        for triple in [b"\x10N#", b"\x10N/", b"\x10#\"", b"\x10/\n", b"\x11#N"] {
+            assert_eq!(
+                decode_buffer(triple, profile),
+                Err(FileConversionError::BrokenEscape { byte_index: 0 })
+            );
         }
     }
 

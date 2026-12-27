@@ -478,8 +478,9 @@
           "strings": true
         },
         "editor.insertSpaces": false,
-        "editor.acceptSuggestionOnEnter": "off",
-        "editor.suggest.insertMode": "replace"
+        "editor.detectIndentation": false,
+        "editor.tabSize": 4,
+        "editor.indentSize": 4
       },
       "[localisation]": {
         "editor.semanticHighlighting.enabled": true,
@@ -490,9 +491,9 @@
           "strings": true
         },
         "editor.insertSpaces": true,
-        "editor.tabSize": 2,
-        "editor.acceptSuggestionOnEnter": "off",
-        "editor.suggest.insertMode": "replace"
+        "editor.detectIndentation": false,
+        "editor.tabSize": 1,
+        "editor.indentSize": 1
       }
     },
     "semanticTokenScopes": [
@@ -739,16 +740,6 @@
         "title": "%command.openSearch.title%",
         "category": "ParadoxCode",
         "icon": "$(search)"
-      },
-      {
-        "command": "paradoxcode.localisation.encodeSelection",
-        "title": "%commands.localisation.encodeSelection.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.localisation.decodeSelection",
-        "title": "%commands.localisation.decodeSelection.title%",
-        "category": "ParadoxCode"
       }
     ],
     "menus": {
@@ -798,14 +789,6 @@
         {
           "command": "paradoxcode.localisation.decodeFile",
           "when": "!paradoxcode.automaticLocalisation && paradoxcode.transcodeEligible"
-        },
-        {
-          "command": "paradoxcode.localisation.encodeSelection",
-          "when": "!editorReadonly && editorHasSelection && resourceScheme == file && resourceFilename =~ /\\.txt$/i"
-        },
-        {
-          "command": "paradoxcode.localisation.decodeSelection",
-          "when": "!editorReadonly && editorHasSelection && resourceScheme == file && resourceFilename =~ /\\.txt$/i"
         }
       ],
       "keybindings": [
@@ -832,16 +815,6 @@
           "command": "paradoxcode.openMissionIconPicker",
           "when": "paradoxcodeMissionFile",
           "group": "paradoxcode@2"
-        },
-        {
-          "command": "paradoxcode.localisation.encodeSelection",
-          "when": "!editorReadonly && editorHasSelection && resourceScheme == file && resourceFilename =~ /\\.txt$/i",
-          "group": "paradoxcode@3"
-        },
-        {
-          "command": "paradoxcode.localisation.decodeSelection",
-          "when": "!editorReadonly && editorHasSelection && resourceScheme == file && resourceFilename =~ /\\.txt$/i",
-          "group": "paradoxcode@4"
         }
       ],
       "explorer/context": [

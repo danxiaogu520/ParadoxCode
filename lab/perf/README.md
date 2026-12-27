@@ -20,6 +20,28 @@
 真实 Mod 重放可用 `--dependency ID=源码目录` 指定依赖，再用同一 ID 的
 `--dependency-index ID=索引路径` 测量已有依赖索引的启动。工具会为本轮复制依赖索引。
 
+### 0.7.0 编辑与查询复测
+
+在 Windows x64 上用发布提交 `6f5da99`（0.6.2）、`80789ef`（0.7.0 工作树基线）
+和优化后的 release 服务端分别运行 `perf suite`。跨版本耗时随文件规模和机器负载波动，
+没有复现所有场景都变慢的现象。两个版本的引用条数不同，无法直接通过配对工具的
+工作量一致性检查。单独打开一个含 33 次调用的事件文件及其定义文件，逐项检查
+URI 和范围，0.6.2 的 67 条结果去重后与 0.7.0 的 34 个位置一致。
+
+优化将内置规则标识移至构建时计算，按字段复用单次搜索的匹配结果，按原始拼写
+复用单次引用或重命名请求的绑定判断。长文件中，顶层缓存键会复制之前的定义，
+仅限制缓存总字节数仍会反复复制和淘汰。局部定义位置和子类型合计超过 128 后，
+后续顶层块走完整分析。测试将混合缓存命中和完整分析的结果与全量分析逐项比较。
+
+同一 0.7.0 基线与优化版使用 `perf pair --pairs 4 --edit-rounds 10 --document-entries 160 --enforce`
+交替运行，五项关键指标均通过。合并四组原始样本取中位数，首次初始化从 113.1 ms
+降至 75.7 ms，重复规则搜索从 36.2 ms 降至 8.2 ms。另用
+`perf suite --files 300 --document-entries 1000 --sessions 1 --samples 2 --edit-rounds 4`
+单次复测，末次编辑到补全中位数从 372.6 ms 降至 80.0 ms。大文件单次结果仅供参考，
+不作为固定预算。以上为合成工作区 stdio 测量，未包含编辑器绘制或真实 Mod 负载。
+
+### 以往优化记录
+
 0.5.1 后的性能修复覆盖规则身份复用、工作区符号查询、补全候选筛选和任务树排版。
 补全基准启用生产 Rules IR 并要求实际产生候选。任务树排版基准测量 JavaScript 计算，
 真实 GPU 帧率需要在编辑器宿主中另行测量。
@@ -240,8 +262,8 @@ Windows VS Code 1.147.0 中，使用临时工作区和本地 EDG 本地化文件
 这两次均未计入。新版两轮均通过缓冲区全文、单次撤销、磁盘原件与语言服务器状态校验。
 
 设置 `PDC_VSCODE_EXECUTABLE` 和 `PDC_COMPLETION_SERVER` 指向测试编辑器与匹配的服务端。
-运行 `node lab/perf/vscode/transcode.cjs path/to/sample.yml 1 4 19`。可选
-`PDC_SCRIPT_SAMPLE` 指定 TXT 输入，`PDC_TRANSCODE_MANUAL_SAMPLES` 指定手动整份转码的采样次数。
+运行 `node lab/perf/vscode/transcode.cjs path/to/sample.yml 1 4 19`。可用
+`PDC_TRANSCODE_MANUAL_SAMPLES` 指定手动整份转码的采样次数。
 设置 `PDC_TRANSCODE_SPARSE_SAMPLES` 可单独测量只追加一行中文后执行手动编码，记录缓冲区
 实际被替换的 UTF-16 单元数，并检查撤销和磁盘原件。`PDC_TRANSCODE_EXTENSION` 可选择对照版本的扩展目录。
 独立窗口配置、副本、逐次耗时与摘要写入

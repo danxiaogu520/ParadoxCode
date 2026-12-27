@@ -104,25 +104,6 @@ async function measureManual(vscode, file, decoded, samples) {
     return results;
 }
 
-async function measureTxt(vscode, file) {
-    const initial = fs.readFileSync(file);
-    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file), { encoding: 'iso88591' });
-    const editor = await vscode.window.showTextDocument(document);
-    const anchor = document.lineAt(document.lineCount - 1).range.end;
-    assert.ok(await editor.edit(edit => edit.insert(anchor, '中国')));
-    editor.selection = new vscode.Selection(anchor, anchor.translate(0, 2));
-    const started = performance.now();
-    await vscode.commands.executeCommand('paradoxcode.localisation.encodeSelection');
-    const selectionMs = Math.round(performance.now() - started);
-    assert.ok(fs.readFileSync(file).equals(initial), 'selection edit should remain unsaved');
-    const saving = performance.now();
-    assert.ok(await document.save());
-    const saveMs = Math.round(performance.now() - saving);
-    const result = fs.readFileSync(file);
-    assert.ok(result.equals(Buffer.concat([initial, Buffer.from([16, 45, 78, 16, 253, 86])])), 'unexpected script bytes');
-    return { inputBytes: initial.length, selectionMs, saveMs, outputSha256: digest(result) };
-}
-
 // The input is already game-encoded except for one readable character on the last line.
 async function measureSparse(vscode, file, samples) {
     const disk = fs.readFileSync(file);
@@ -175,8 +156,6 @@ exports.run = async () => {
         const file = path.join(loc, name);
         results.yml.push(sparse ? await measureSparse(vscode, file, sparse) : await measureYml(vscode, file));
     }
-    const script = path.join(workspace, 'sample.txt');
-    if (fs.existsSync(script)) results.txt = await measureTxt(vscode, script);
     listener.dispose();
     assert.deepEqual(transitions, [], 'benchmark requires one uninterrupted language-server session');
     fs.writeFileSync(process.env.PDC_TRANSCODE_REPORT, JSON.stringify(results, null, 2));
@@ -184,7 +163,7 @@ exports.run = async () => {
 
 async function main() {
     const [source, ...sizes] = process.argv.slice(2);
-    const { PDC_VSCODE_EXECUTABLE, PDC_COMPLETION_SERVER, PDC_SCRIPT_SAMPLE } = process.env;
+    const { PDC_VSCODE_EXECUTABLE, PDC_COMPLETION_SERVER } = process.env;
     if (!source || !PDC_VSCODE_EXECUTABLE || !PDC_COMPLETION_SERVER) throw new Error('Supply a YML path and both executable paths.');
     const output = path.join(root, 'target/performance-results');
     fs.mkdirSync(output, { recursive: true });
@@ -206,7 +185,6 @@ async function main() {
         if (sparse) parts.push(Buffer.from('\r\n# 中'));
         fs.writeFileSync(path.join(loc, 'sample' + index + '_l_english.yml'), Buffer.concat(parts));
     }
-    if (PDC_SCRIPT_SAMPLE) fs.copyFileSync(PDC_SCRIPT_SAMPLE, path.join(workspace, 'sample.txt'));
     fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({
         'paradoxcode.serverPath': path.resolve(PDC_COMPLETION_SERVER), 'paradoxcode.vanilla.mode': 'disabled',
         'paradoxcode.localisation.encodingMode': sparse ? 'manual' : 'automatic', 'paradoxcode.localisation.transparentEncoding': true,

@@ -255,7 +255,7 @@ Glob patterns for files excluded from workspace discovery.
 
 ### `paradoxcode.localisation.encodingMode`
 
-Encoding management for localisation YML. TXT files support selection conversion from the editor context menu.
+Encoding management for localisation YML.
 
 ```json
 {
@@ -587,5 +587,3 @@ Publish diagnostics for closed files in the project during workspace validation 
 | `paradoxcode.localisation.encodeFile` | Encode YML Buffer for EU4dll |
 | `paradoxcode.localisation.decodeFile` | Decode YML Buffer to Readable Text |
 | `paradoxcode.openSearch` | Search |
-| `paradoxcode.localisation.encodeSelection` | Convert Selection to Game-Encoded Text |
-| `paradoxcode.localisation.decodeSelection` | Convert Selection to Readable Chinese Text |

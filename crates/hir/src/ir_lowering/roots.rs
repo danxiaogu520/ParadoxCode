@@ -139,6 +139,19 @@ impl Metadata {
             .set(out.symbol_facts_dependency.get() || self.flags.2);
     }
 }
+// Every key copies all earlier local names and subtypes. Bound that work
+// before cloning: the byte limit on retained entries alone still allows
+// quadratic allocation and eviction in long event files.
+const MAX_LOCAL_INPUTS: usize = 128;
+
+fn cacheable(out: &IrFacts, seen: &BTreeSet<(u32, u32)>, range: TextRange) -> bool {
+    out.local_definitions.sites.len() + out.local_definitions.subtypes.len() <= MAX_LOCAL_INPUTS
+        && seen
+            .range((range.start(), 0)..(range.end(), 0))
+            .next()
+            .is_none()
+}
+
 impl RootMemo {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lookup(
@@ -157,11 +170,7 @@ impl RootMemo {
             return None;
         }
         let text = source.text(p.range)?;
-        if text.len() > 128 * 1024
-            || seen
-                .iter()
-                .any(|(position, _)| p.range.start() <= *position && *position < p.range.end())
-        {
+        if text.len() > 128 * 1024 || !cacheable(out, seen, p.range) {
             return None;
         }
         let entries = self.memo.get::<Entries>(&bucket(path, schema, text))?;
@@ -212,11 +221,7 @@ impl RootMemo {
             return None;
         }
         let text = source.text(p.range)?;
-        if text.len() > 128 * 1024
-            || seen
-                .iter()
-                .any(|(position, _)| p.range.start() <= *position && *position < p.range.end())
-        {
+        if text.len() > 128 * 1024 || !cacheable(out, seen, p.range) {
             return None;
         }
         Some(Box::new(Capture {
@@ -277,11 +282,8 @@ impl RootMemo {
             coverage: out.analysis_coverage.clone(),
             flags: flags(out),
             seen: seen
-                .iter()
+                .range((capture.key.range.start(), 0)..(capture.key.range.end(), 0))
                 .copied()
-                .filter(|(position, _)| {
-                    capture.key.range.start() <= *position && *position < capture.key.range.end()
-                })
                 .collect(),
         };
         if !delta.within(capture.key.range) {
@@ -527,6 +529,20 @@ mod tests {
             facts.shared = true;
         }
         assert!(memo.hits.load(std::sync::atomic::Ordering::Relaxed) >= hits + 2);
+        let large = (0..MAX_LOCAL_INPUTS + 12)
+            .map(|i| {
+                format!("country_event = {{ id = large.{i} immediate = {{ add_prestige = 1 }} }}\n")
+            })
+            .collect::<String>();
+        run(&facts, &large);
+        let hits = memo.hits.load(std::sync::atomic::Ordering::Relaxed);
+        let edited = large + "country_event = { id = tail }";
+        let reused = run(&facts, &edited);
+        let reused_count = memo.hits.load(std::sync::atomic::Ordering::Relaxed) - hits;
+        assert!((1..=MAX_LOCAL_INPUTS + 1).contains(&reused_count));
+        facts.shared = false;
+        assert_eq!(reused, run(&facts, &edited));
+        facts.shared = true;
         for (member, value) in [
             (true, "1000"),
             (false, "set_country_flag = local"),

@@ -33,7 +33,7 @@ VS Code's own transparent-encoding diagnostics are described alongside the serve
 | [LocalisationMixedEncoding](#localisationmixedencoding) | Error |
 | [LocalisationEscapeRefused](#localisationescaperefused) | Error |
 | [LocalisationUnencodableCodePoint](#localisationunencodablecodepoint) | Warning |
-| [LocalisationBrokenEscapeSequence](#localisationbrokenescapesequence) | Warning |
+| [UnsupportedScriptEncoding](#unsupportedscriptencoding) | Warning |
 | [ScriptLegacyEscapeVariant](#scriptlegacyescapevariant) | Hint |
 | [MalformedLocalisationExpression](#malformedlocalisationexpression) | Warning |
 | [UnknownLocalisationCommand](#unknownlocalisationcommand) | Warning |
@@ -265,16 +265,14 @@ The managed YML editor shows the original bytes and marks the line when a damage
 prevents decoding. Repair that sequence before saving. Valid escaped and readable text
 can occur together, including in comments and unquoted identifiers.
 
-## LocalisationBrokenEscapeSequence
+## UnsupportedScriptEncoding
 
-The script contains a damaged EU4dll escape sequence. Inspect the indicated input position
-and repair the complete marker and payload before converting that span.
+ParadoxCode does not support this encoding. Do not edit or save the file in VS Code.
 
 ## LocalisationUnencodableCodePoint
 
-The character at the indicated position cannot round-trip through the script profile.
-This can occur in comments, identifiers or strings. Replace the character to include
-that span in an encoded selection.
+Historical code for characters the EU4 script encoder could not represent. Ordinary Unicode
+in scripts no longer triggers conversion warnings.
 
 ## LocalisationEscapeRefused
 
@@ -283,9 +281,8 @@ and leave the backing file intact. Valid escape triples can coexist with readabl
 
 ## ScriptLegacyEscapeVariant
 
-The script contains an accepted historical escape variant. Encoding preserves existing
-valid triples. Explicitly decoding and re-encoding the same selected text can produce
-canonical bytes with the same decoded value.
+Historical code for an older, valid EU4dll escape variant. ParadoxCode leaves these
+sequences alone and no longer offers TXT conversion.
 
 ## MalformedLocalisationExpression
 

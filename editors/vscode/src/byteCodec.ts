@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process';
 import * as vscode from 'vscode';
 import { acquireServerClient, serverExecutable } from './serverClient';
 
-export type Direction = 'encode' | 'decode';
-export type Profile = 'localisation' | 'script';
+export type Direction = 'encode' | 'decode' | 'recover' | 'save';
+export type Profile = 'localisation';
 
 export class ConversionRefused extends Error {
     constructor(message: string, readonly offset?: number) { super(message); }

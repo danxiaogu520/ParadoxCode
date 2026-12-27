@@ -17,6 +17,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - EU4 diagnostics flag precision loss, unexpected octal input and values outside
   the storage range of trigger and effect readers. They also report unsupported
   operators and overlong script tokens, with quick fixes for missing `=` signs.
+- VS Code now uses four-column tabs for EU4 scripts and one space per indentation
+  level for localisation files, with automatic indentation detection disabled by default.
+- Removed TXT selection conversion from VS Code. TXT files stay in their native editors.
+  A single unsupported-encoding warning advises against editing or saving the affected
+  file in VS Code. The warning does not block Auto Save.
+- Document and workspace formatting skip TXT files with game escape markers or
+  replacement characters. Localisation YML encoding modes are unchanged.
 
 ### Fixed
 
@@ -50,6 +57,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disaster events, estate privilege mechanics and interface colour lists.
 - Go to Definition and Find References now include typed list elements,
   including event IDs in the monthly effects of disasters.
+- Automatic localisation editing now reads EDG escape variants, highlights damaged
+  markers in context and preserves existing encoding exceptions when saving other edits.
+- EU4 and localisation files now respect your VS Code preferences for accepting
+  suggestions with Enter and inserting or replacing text during completion.
 
 ## [0.7.0] - 2026-12-26
 

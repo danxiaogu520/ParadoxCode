@@ -32,6 +32,8 @@ fn main() {
         .as_ref()
         .expect("game.json must declare install data");
     let output = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    std::fs::write(output.join("eu4.ir.hash"), baked.ir.rule_hash().as_bytes())
+        .expect("write compiled rule identity");
     std::fs::write(output.join("eu4.ir.json"), baked.bytes).expect("write compiled arena");
     std::fs::write(
         output.join("eu4.install.rs"),

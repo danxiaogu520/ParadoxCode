@@ -94,7 +94,8 @@ source text and save encoding unchanged.
 Document and workspace formatting use the same EU4 list layouts. Mission prerequisites expand
 from two entries, fixed vectors such as colours and coordinates stay together, and long province
 lists wrap in groups. Formatting also expands complex Script blocks inside single-line quoted
-arguments. Workspace formatting applies to UTF-8 scripts on disk.
+arguments. Both formatters skip TXT files containing EU4dll escape markers or the replacement
+character `�`, even when the game encoding is intact.
 
 ## Search
 
@@ -211,18 +212,23 @@ Choose **ParadoxCode › Localisation: Encoding Mode** in workspace settings. It
 - In **Automatic**, a managed YML opens as readable Chinese and saves in EU4dll format on the
   editor's normal save schedule. The status bar identifies the decoded view. Mode changes apply live. A dirty decoded editor keeps its original save behaviour until closed. The raw-view and
   peek commands remain available for inspecting disk contents.
-- In a workspace **TXT** file, select a continuous range and right-click **Convert Selection to
-  Game-Encoded Text** or **Convert Selection to Readable Chinese Text**. Script conversion uses
-  raw single-byte EU4dll escapes. Select complete escape sequences. Other files and unselected
-  bytes are outside the conversion.
-- When the editor can represent the result, the command is a normal undoable edit. A clean UTF-8
-  file may reopen with ISO-8859-1 to hold game bytes losslessly. For an edit that requires a
-  direct byte replacement, the extension asks before writing, checks for intervening changes
-  and backs up the original. Pending changes require explicit saving before a direct write.
-- Conversion uses the matching server executable's isolated binary stream. Damage or an
-  unencodable character refuses the operation. Existing valid escapes remain byte-exact on encode. Encoded YML starts with a UTF-8 BOM.
+- **Automatic** keeps damaged markers visible and decodes the surrounding text. Diagnostics
+  mark damaged escapes and characters that EU4 cannot encode. You can edit other text and
+  retain existing exceptions in their entries. Adding or duplicating an exception blocks
+  saving. Inspect the raw view before repairing a damaged sequence.
+- **Manual** conversion still rejects damaged escapes. Manual encoding rejects unencodable
+  characters and preserves existing valid escapes byte for byte. Both modes use the matching
+  server executable's isolated binary stream. Encoded YML starts with a UTF-8 BOM.
 - Editing and transcoding remain available on large YML files. Live language analysis pauses for
   a buffer exceeding the server's 16 MiB text or 32 MiB message limit and resumes when the text fits.
+
+## TXT encoding warnings
+
+If ParadoxCode reports an unsupported encoding, do not edit or save that TXT file in
+VS Code. The warning appears once per open document. **View Details** shows the file
+and line, explains the risk of saving, and describes how to decode a copy before editing
+if you know which tool encoded the file. ParadoxCode does not change the encoding or
+block saving, including Auto Save.
 
 ## Configuration
 
@@ -244,7 +250,7 @@ extension defaults; editor-neutral initialization behavior belongs to the
   Vanilla policy. A text-only corpus does not contain the game's image assets.
 - Settings changed: many server settings apply live; executable/installation changes require
   restarting the server. Reload it from the Command Palette when diagnosing configuration changes.
-- Transcoding refused: consult the diagnostic guide and repair the original content before retrying.
+- YML conversion refused. Consult the diagnostic guide and repair the original content before retrying.
 
 For a bug, use the [issue template](https://github.com/danxiaogu520/ParadoxCode/issues/new/choose)
 with a minimal repository-owned reproduction. Keep licensed game content and machine paths private.
