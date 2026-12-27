@@ -1425,6 +1425,7 @@ impl LspServer {
         let cancellation = WorkspaceScanToken::new();
         let worker_cancellation = cancellation.clone();
         let worker_changes = changes.clone();
+        let base_texture_generation = self.host.snapshot().texture_catalog_generation();
         let mut candidate = self.host.clone();
         let sender = event_sender.clone();
         let publish_workspace_diagnostics = self.workspace_wide_diagnostics;
@@ -1483,6 +1484,7 @@ impl LspServer {
                 )))
             });
             let _ = sender.send(TransportEvent::DiskChanges(DiskChangesResult {
+                base_texture_generation,
                 base_revision,
                 changes: worker_changes,
                 result,
@@ -1491,6 +1493,11 @@ impl LspServer {
     }
 
     pub(super) fn requeue_disk_changes(&mut self, changes: Vec<DiskFileChange>) {
+        // A bulk/configuration rescan drains the path map before dispatch.
+        if changes.is_empty() {
+            self.request_full_disk_rescan();
+            return;
+        }
         for change in changes {
             self.pending_disk_changes
                 .entry(change.path)
@@ -1690,10 +1697,16 @@ impl LspServer {
         Ok(())
     }
 
+    // Leave room for interactive requests during mass opens and rescans.
+    const MAX_DOCUMENT_DIAGNOSTICS: usize = 4;
+
     pub(super) fn next_diagnostic_wait(
         &self,
         in_flight: &BTreeMap<DocumentId, InFlightDiagnostics>,
     ) -> Option<Duration> {
+        if in_flight.len() >= Self::MAX_DOCUMENT_DIAGNOSTICS {
+            return None;
+        }
         let now = Instant::now();
         self.pending_diagnostics
             .iter()
@@ -1716,6 +1729,7 @@ impl LspServer {
             .pending_diagnostics
             .iter()
             .filter(|(id, pending)| !in_flight.contains_key(*id) && (force || pending.due <= now))
+            .take(Self::MAX_DOCUMENT_DIAGNOSTICS.saturating_sub(in_flight.len()))
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         for id in ready {

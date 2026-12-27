@@ -234,8 +234,21 @@ export function navigationUri(uri: vscode.Uri): vscode.Uri {
     return uri;
 }
 
-export async function openTextDocumentForNavigation(uri: vscode.Uri): Promise<vscode.TextDocument> {
-    return vscode.workspace.openTextDocument(navigationUri(uri));
+export async function openTextDocumentForNavigation(
+    uri: vscode.Uri, options?: vscode.TextDocumentShowOptions,
+): Promise<vscode.TextDocument> {
+    const target = navigationUri(uri);
+    if (options && target.scheme === 'file') {
+        // openTextDocument pins each preview in the extension host long after
+        // its tab is reused. Let the editor own the lifetime of ordinary files.
+        const find = () => vscode.workspace.textDocuments.find(doc => doc.uri.toString() === target.toString());
+        const existing = find();
+        if (existing) return existing;
+        await vscode.commands.executeCommand('vscode.open', target, options);
+        const opened = find();
+        if (opened) return opened;
+    }
+    return vscode.workspace.openTextDocument(target);
 }
 
 interface TextTabSlot {

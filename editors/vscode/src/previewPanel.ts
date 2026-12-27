@@ -5,7 +5,7 @@ import { LanguageClient } from 'vscode-languageclient/node';
 import { FRAME_SPRITE, FontAssets, GameAssetStore, findChineseFontMod, findGameDirectory } from './gameAssets';
 import { parseLocFormat } from './hoverCards';
 import { previewFontFamily, useGameFonts } from './previewFonts';
-import { realUriOf } from './transparentLoc';
+import { openTextDocumentForNavigation, realUriOf } from './transparentLoc';
 import { missionPreviewStrings, webviewI18nMessage } from './webviewI18n';
 import type { PreviewTarget } from './eventPreviewPanel';
 import type { PreviewFrame } from './previewShell';
@@ -474,7 +474,7 @@ export class MissionPreviewPanel {
         );
         if (!editor) {
             try {
-                const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(uri));
+                const document = await openTextDocumentForNavigation(vscode.Uri.parse(uri), { viewColumn: vscode.ViewColumn.One });
                 editor = await vscode.window.showTextDocument(document, vscode.ViewColumn.One, false);
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);

@@ -382,6 +382,23 @@ impl AnalysisSnapshot {
         &self.query_cache
     }
 
+    /// Only the last namespace is retained. The memo checks each overlay
+    /// declaration, path and registration order before reuse across edits.
+    pub fn overlay_symbol_memo(&self) -> Arc<index::OverlaySymbolMemo> {
+        const KEY: &str = "index:validated-overlay-symbols";
+        if let Some(memo) = self.query_cache.get(self.revision, KEY) {
+            return memo;
+        }
+        let memo = Arc::new(index::OverlaySymbolMemo::new(self.ir.clone()));
+        self.query_cache.insert(
+            self.revision,
+            crate::CacheDomain::Index,
+            KEY.into(),
+            memo.clone(),
+        );
+        self.query_cache.get(self.revision, KEY).unwrap_or(memo)
+    }
+
     /// Shared computations validate their fact receipts before crossing a
     /// document revision. Index/rule replacement drops the entire cache domain.
     pub fn shared_template_memo(&self) -> Arc<rules::template::TemplateMemo> {

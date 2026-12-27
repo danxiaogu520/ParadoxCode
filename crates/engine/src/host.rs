@@ -483,7 +483,7 @@ impl AnalysisHost {
         if let Some(hir) = &preliminary.hir {
             overlays.push(Arc::clone(hir));
         }
-        let mut overlay_files = overlay_source_file_ids(&self.documents, &self.source_files);
+        let mut overlay_files = self.overlay_source_file_ids().collect::<BTreeSet<_>>();
         if preliminary.source == DocumentSource::Overlay
             && let Some(file_id) = preliminary
                 .path
@@ -513,7 +513,7 @@ impl AnalysisHost {
 
     #[cfg(test)]
     pub(crate) fn audit_full_overlay_replay(&mut self) {
-        let excluded = overlay_source_file_ids(&self.documents, &self.source_files);
+        let excluded = self.overlay_source_file_ids().collect::<BTreeSet<_>>();
         let transaction = index::stabilize_overlay_facts(
             &self.documents,
             &self.rules,
@@ -532,7 +532,7 @@ impl AnalysisHost {
         if self.ir.files.is_empty() {
             return;
         }
-        let excluded = overlay_source_file_ids(&self.documents, &self.source_files);
+        let excluded = self.overlay_source_file_ids().collect::<BTreeSet<_>>();
         let transaction = index::stabilize_overlay_facts_with_memo(
             &self.documents,
             &self.rules,
@@ -942,7 +942,9 @@ impl AnalysisHost {
     /// files' identity once it has replaced their scanned states).
     fn rebuild_serving_localisation_previews(&mut self) {
         let mut merged = (*self.scanned_localisation_previews).clone();
-        let overlay_files = self.overlay_source_file_ids();
+        let overlay_files = self
+            .overlay_source_file_ids()
+            .collect::<rustc_hash::FxHashSet<_>>();
         merged.retain_files(|file_id| !overlay_files.contains(&file_id));
         merged.merge((*self.installed_localisation_previews).clone());
         self.localisation_previews = Arc::new(merged);
@@ -973,13 +975,12 @@ impl AnalysisHost {
 
     /// Returns the source files whose live text currently lives in an open
     /// overlay document.
-    fn overlay_source_file_ids(&self) -> rustc_hash::FxHashSet<SourceFileId> {
+    fn overlay_source_file_ids(&self) -> impl Iterator<Item = SourceFileId> + '_ {
         self.documents
             .values()
             .filter(|document| document.source == DocumentSource::Overlay)
             .filter_map(|document| document.path.as_ref())
             .filter_map(|path| self.source_file_paths.get(path).copied())
-            .collect()
     }
 
     /// Scans all configured roots in stable order and atomically refreshes source files and shards.
@@ -1233,6 +1234,32 @@ impl AnalysisHost {
         changes: &[DiskFileChange],
     ) -> Result<WorkspaceScanReport, WorkspaceError> {
         self.apply_disk_file_changes_cancellable(changes, &WorkspaceScanToken::new())
+    }
+
+    /// Reject unrelated watcher traffic before it can block snapshot requests.
+    pub fn watches_disk_change(&self, path: &AbsPath) -> bool {
+        if self.is_descriptor(Some(path))
+            || self.source_file_paths.contains_key(path)
+            || path
+                .extension()
+                .is_some_and(|ext| TextureCatalog::is_catalog_extension(&ext.to_string_lossy()))
+        {
+            return true;
+        }
+        self.roots
+            .iter()
+            .filter(|root| {
+                matches!(
+                    root.kind,
+                    SourceRootKind::Project | SourceRootKind::Dependency
+                )
+            })
+            .filter_map(|root| path.strip_prefix(&root.path).ok())
+            .any(|relative| {
+                let relative = relative.to_string_lossy().replace('\\', "/");
+                self.profile.allows_scan_file(&relative)
+                    && !self.scan_filters.ignores_file(&relative)
+            })
     }
 
     /// Applies targeted disk events while cooperatively observing `cancellation`.
@@ -1708,6 +1735,7 @@ impl AnalysisHost {
         Arc::make_mut(&mut self.documents).insert(id.clone(), document);
         if contributes_symbol_facts {
             self.relower_documents_with_overlay_replay(Some(index::OverlayReplay {
+                symbols: self.snapshot().overlay_symbol_memo(),
                 affected,
                 prepared_base: None,
             }));
@@ -1752,6 +1780,7 @@ impl AnalysisHost {
         Arc::make_mut(&mut self.documents).insert(id, prepared.document);
         if contributes_symbol_facts || !self.ir.files.is_empty() {
             self.relower_documents_with_overlay_replay(Some(index::OverlayReplay {
+                symbols: self.snapshot().overlay_symbol_memo(),
                 affected,
                 prepared_base,
             }));
@@ -1836,6 +1865,29 @@ impl AnalysisHost {
         Ok(())
     }
 
+    // Disk candidates can be reopened on demand. Bound their combined source
+    // size as well as count, always keeping the document just requested.
+    fn cache_disk_document(&mut self, document: DocumentSnapshot) {
+        const MAX_DOCUMENTS: usize = 8;
+        const MAX_BYTES: usize = 1024 * 1024;
+        let mut remaining = MAX_DOCUMENTS - 1;
+        let mut bytes = MAX_BYTES.saturating_sub(document.text.len());
+        let documents = Arc::make_mut(&mut self.documents);
+        documents.remove(&document.id);
+        documents.retain(|_, doc| {
+            if doc.source == DocumentSource::Overlay {
+                return true;
+            }
+            if remaining == 0 || doc.text.len() > bytes {
+                return false;
+            }
+            remaining -= 1;
+            bytes -= doc.text.len();
+            true
+        });
+        documents.insert(document.id.clone(), document);
+    }
+
     /// Closes an overlay and restores its current disk candidate when available.
     pub fn close_document(&mut self, id: &DocumentId) -> Result<(), DocumentError> {
         Arc::make_mut(&mut self.prepared_bases).remove(id);
@@ -1858,6 +1910,7 @@ impl AnalysisHost {
             .as_ref()
             .and_then(|path| self.source_file_paths.get(path).copied());
         Arc::make_mut(&mut self.documents).remove(id);
+        self.snapshot().overlay_symbol_memo().clear();
         if let Some(path) = path {
             let mut report = WorkspaceScanReport::default();
             if let Some(text) = read_source_file(
@@ -1875,7 +1928,7 @@ impl AnalysisHost {
                 );
                 declares_dynamic_definitions |=
                     self.document_declares_dynamic_definitions(&document);
-                Arc::make_mut(&mut self.documents).insert(id.clone(), document);
+                self.cache_disk_document(document);
             }
         }
         if contributes_symbol_facts {
@@ -1916,7 +1969,7 @@ impl AnalysisHost {
         let document =
             self.document_snapshot(id.clone(), None, text, DocumentSource::Disk, Some(path));
         let declares_dynamic_definitions = self.document_declares_dynamic_definitions(&document);
-        Arc::make_mut(&mut self.documents).insert(id, document);
+        self.cache_disk_document(document);
         self.advance_document_revision(false);
         if declares_dynamic_definitions {
             self.query_cache.advance_definitions(self.revision);

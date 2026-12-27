@@ -437,6 +437,13 @@ impl LspServer {
                                 || ordered_after_deferred
                                 || (initialize_busy && !is_initialize_control_message(&message)))
                         {
+                            // A reader needs the new index now. Flush the accumulated
+                            // batch without waiting out the background debounce.
+                            if self.has_pending_disk_changes()
+                                && is_snapshot_request_message(&message)
+                            {
+                                self.pending_disk_changes_due = Some(Instant::now());
+                            }
                             self.trace_decision(
                                 &mut output,
                                 format!(
@@ -1501,27 +1508,35 @@ impl LspServer {
                         }
                         match result.result {
                             Ok((host, workspace)) => {
+                                let snapshot = host.snapshot();
+                                let changed = snapshot.revision() != result.base_revision
+                                    || snapshot.texture_catalog_generation()
+                                        != result.base_texture_generation;
                                 self.host = host;
-                                self.invalidate_all_semantic_tokens();
+                                if changed {
+                                    self.invalidate_all_semantic_tokens();
+                                }
                                 self.trace_decision(
                                     &mut output,
                                     "disk changes committed".to_owned(),
                                 )?;
-                                let open = self
-                                    .host
-                                    .snapshot()
-                                    .documents()
-                                    .iter()
-                                    .filter_map(|(id, document)| {
-                                        document.version().map(|version| (id.clone(), version))
-                                    })
-                                    .collect::<Vec<_>>();
-                                for (id, version) in open {
-                                    self.schedule_diagnostics_for_document(
-                                        id,
-                                        version,
-                                        DIAGNOSTIC_DEBOUNCE,
-                                    );
+                                if changed {
+                                    let open = self
+                                        .host
+                                        .snapshot()
+                                        .documents()
+                                        .iter()
+                                        .filter_map(|(id, document)| {
+                                            document.version().map(|version| (id.clone(), version))
+                                        })
+                                        .collect::<Vec<_>>();
+                                    for (id, version) in open {
+                                        self.schedule_diagnostics_for_document(
+                                            id,
+                                            version,
+                                            DIAGNOSTIC_DEBOUNCE,
+                                        );
+                                    }
                                 }
                                 if self.workspace_wide_diagnostics
                                     && let Some(workspace) = workspace.as_ref()

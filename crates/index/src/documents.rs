@@ -174,6 +174,8 @@ impl FileState {
 /// A document candidate exposed by an immutable workspace snapshot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DocumentSnapshot {
+    /// An empty read set is conclusive only after tracked lowering.
+    pub facts_tracked: bool,
     /// Lookup provenance from the last overlay discovery transaction.
     pub fact_dependencies: std::collections::BTreeSet<crate::SymbolDependency>,
     /// A failed discovery is distinct from the syntax/semantic query coverage.

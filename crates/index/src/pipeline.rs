@@ -36,7 +36,8 @@ pub struct IndexSymbolFacts<'a> {
     template_memo: Arc<rules::template::TemplateMemo>,
     shared_memo: Option<Arc<rules::template::TemplateMemo>>,
     templates: OnceLock<BTreeMap<String, crate::FlagWriteIndex>>,
-    overlay_symbols: OnceLock<crate::OverlaySymbols>,
+    overlay_symbols: OnceLock<Arc<crate::OverlaySymbols>>,
+    symbol_memo: Option<&'a crate::OverlaySymbolMemo>,
 }
 
 enum Registration<'a> {
@@ -60,6 +61,7 @@ impl<'a> IndexSymbolFacts<'a> {
             shared_memo: None,
             templates: OnceLock::new(),
             overlay_symbols: OnceLock::new(),
+            symbol_memo: None,
         }
     }
 
@@ -79,6 +81,7 @@ impl<'a> IndexSymbolFacts<'a> {
             shared_memo: None,
             templates: OnceLock::new(),
             overlay_symbols: OnceLock::new(),
+            symbol_memo: None,
         }
     }
 
@@ -88,9 +91,16 @@ impl<'a> IndexSymbolFacts<'a> {
         self
     }
 
+    pub(crate) fn with_symbol_memo(mut self, memo: &'a crate::OverlaySymbolMemo) -> Self {
+        self.symbol_memo = Some(memo);
+        self
+    }
+
     fn overlays(&self) -> &crate::OverlaySymbols {
-        self.overlay_symbols
-            .get_or_init(|| crate::OverlaySymbols::new(self.ir, self.overlays))
+        self.overlay_symbols.get_or_init(|| match self.symbol_memo {
+            Some(memo) => memo.symbols(self.ir, self.overlays),
+            None => Arc::new(crate::OverlaySymbols::new(self.ir, self.overlays)),
+        })
     }
 
     fn visible(&self, file: SourceFileId) -> bool {
@@ -776,6 +786,7 @@ pub fn unparsed_document(
 ) -> DocumentSnapshot {
     let line_index = LineIndex::new(&text);
     DocumentSnapshot {
+        facts_tracked: false,
         fact_dependencies: BTreeSet::new(),
         fact_coverage: Default::default(),
         id,

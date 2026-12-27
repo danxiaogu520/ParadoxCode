@@ -1573,7 +1573,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('paradoxcode.locateMission', async (value: unknown) => {
             const target = parsePreviewTarget(value);
             if (target?.kind !== 'mission') return;
-            const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(target.location.uri));
+            const document = await openTextDocumentForNavigation(vscode.Uri.parse(target.location.uri), { preview: true, preserveFocus: false });
             await vscode.window.showTextDocument(document, { preview: true, preserveFocus: false });
             await previews.show('mission', target);
         }),
