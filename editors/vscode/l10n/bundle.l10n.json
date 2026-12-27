@@ -294,6 +294,8 @@
   "No results match this query and its filters.": "No results match this query and its filters.",
   "Context": "Context",
   "Indexing… Search will refresh when the workspace is ready.": "Indexing… Search will refresh when the workspace is ready.",
+  "Damaged escape marker. Check the original bytes before replacing it.": "Damaged escape marker. Check the original bytes before replacing it.",
+  "U+{0} cannot be encoded for EU4. Only existing occurrences can be preserved.": "U+{0} cannot be encoded for EU4. Only existing occurrences can be preserved.",
   "Damaged escape sequence at byte {0}.": "Damaged escape sequence at byte {0}.",
   "EU4dll": "EU4dll",
   "Invalid UTF-8 in the localisation file.": "Invalid UTF-8 in the localisation file.",
