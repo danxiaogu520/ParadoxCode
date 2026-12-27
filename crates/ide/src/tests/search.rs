@@ -428,6 +428,16 @@ fn editor_search_rules_keep_contexts_unrestricted_scopes_and_pattern_keys() {
             .insert(&rule.context);
     }
     assert!(contexts.values().any(|contexts| contexts.len() > 1));
+    let matches =
+        editor_rule_search(&snapshot, "ADD_Prestige", None, Some("country"), &token).unwrap();
+    assert!(!matches.is_empty());
+    assert!(
+        matches.iter().map(|rule| &rule.id).eq(country
+            .iter()
+            .filter(|rule| rule.name.to_lowercase().contains("add_prestige")
+                || rule.documentation.to_lowercase().contains("add_prestige"))
+            .map(|rule| &rule.id))
+    );
     let (schema, field) = snapshot
         .ir()
         .schemas

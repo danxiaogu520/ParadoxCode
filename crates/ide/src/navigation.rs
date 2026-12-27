@@ -236,25 +236,20 @@ pub fn symbol_references_with_cancellation(
         &all,
         kind,
         name,
+        &target.location,
         cancellation,
         |reference| -> Result<(), Cancelled> {
-            if let Resolution::Unique(candidate) =
-                resolve_symbol(snapshot, &all, kind, &reference.name)
-                && same_location(&candidate.location, &target.location)
-            {
-                result.push(reference.location());
-            }
+            result.push(reference.location());
             Ok(())
         },
     )?;
-    result.sort_by_key(|location| {
-        (
-            location
-                .path
-                .as_ref()
-                .map_or(String::new(), |path| path.as_str().to_owned()),
-            location.range.start(),
-        )
+    fn path(loc: &Location) -> &str {
+        loc.path.as_ref().map_or("", text::LogicalPath::as_str)
+    }
+    result.sort_by(|a, b| {
+        path(a)
+            .cmp(path(b))
+            .then_with(|| a.range.start().cmp(&b.range.start()))
     });
     result.dedup();
     cancellation.checkpoint()?;
@@ -269,15 +264,25 @@ fn visit_symbol_references<E: From<Cancelled>>(
     all: &SemanticWorkspace,
     kind: &str,
     name: &str,
+    target: &Location,
     cancellation: &CancellationToken,
     mut visit: impl FnMut(&ReferenceInternal) -> Result<(), E>,
 ) -> Result<(), E> {
+    // Resolution depends on the spelling and the fixed workspace, not the
+    // occurrence. Rename has its own workspace including the proposed name.
+    let mut bindings = std::collections::HashMap::<String, bool>::new();
     let mut consider = |reference: &ReferenceInternal| {
         if reference.kind == kind
             && same_symbol_name(snapshot, kind, &reference.name, name)
             && snapshot.source_is_effective(reference.document.as_ref(), reference.file)
         {
-            visit(reference)?;
+            let matches = bindings.entry(reference.name.clone()).or_insert_with(|| {
+                matches!(resolve_symbol(snapshot, all, kind, &reference.name),
+                    Resolution::Unique(candidate) if same_location(&candidate.location, target))
+            });
+            if *matches {
+                visit(reference)?;
+            }
         }
         Ok::<(), E>(())
     };
@@ -468,16 +473,10 @@ pub fn rename_with_cancellation(
         &all,
         &target.kind,
         &target.name,
+        &target.definition.location,
         cancellation,
         |reference| -> Result<(), RenameFailure> {
-            let Resolution::Unique(candidate) =
-                resolve_symbol(snapshot, &all, &target.kind, &reference.name)
-            else {
-                return Ok(());
-            };
-            if !same_location(&candidate.location, &target.definition.location)
-                || !writable_location(snapshot, &reference.location())
-            {
+            if !writable_location(snapshot, &reference.location()) {
                 return Ok(());
             }
             if target.kind == "localisation"

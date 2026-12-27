@@ -1458,6 +1458,27 @@ impl RulesIr {
     /// Compiler-owned mutable arenas continue to use `rule_hash` directly.
     #[must_use]
     pub fn shared_rule_hash(ir: &std::sync::Arc<Self>) -> crate::RuleHash {
+        Self::prepare_shared(ir, None)
+    }
+
+    /// Decode a trusted, embedded arena with the canonical identity computed
+    /// by the same build script. External payloads must use `from_baked`.
+    ///
+    /// # Errors
+    /// Returns a decoding error if the embedded arena is malformed.
+    pub fn from_embedded(
+        bytes: &'static [u8],
+        identity: crate::RuleHash,
+    ) -> Result<std::sync::Arc<Self>, serde_json::Error> {
+        let ir = std::sync::Arc::new(Self::from_baked(bytes)?);
+        Self::prepare_shared(&ir, Some(identity));
+        Ok(ir)
+    }
+
+    fn prepare_shared(
+        ir: &std::sync::Arc<Self>,
+        identity: Option<crate::RuleHash>,
+    ) -> crate::RuleHash {
         ir.lookups.prepared.get_or_init(|| {
             let groups = ir
                 .schemas
@@ -1515,7 +1536,7 @@ impl RulesIr {
         {
             return *hash;
         }
-        let hash = ir.rule_hash();
+        let hash = identity.unwrap_or_else(|| ir.rule_hash());
         if identities.len() >= 8 {
             identities.remove(0);
         }

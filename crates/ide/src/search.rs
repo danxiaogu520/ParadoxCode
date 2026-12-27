@@ -1693,6 +1693,9 @@ pub fn editor_rule_search(
 ) -> Result<Vec<EditorRule>, Cancelled> {
     let ir = snapshot.ir();
     let query = query.to_lowercase();
+    // Schemas share fields. Test each contract once, but render every matching
+    // occurrence in its own context (notably for SelfBlock and result IDs).
+    let mut matches = vec![None; ir.fields.len()];
     let mut result = Vec::new();
     for (schema_index, schema) in ir.schemas.iter().enumerate() {
         cancellation.checkpoint()?;
@@ -1700,13 +1703,47 @@ pub fn editor_rule_search(
         if context.is_some_and(|context| context != name) {
             continue;
         }
-        let mut fields = schema
+        let mut fields = Vec::new();
+        for id in schema
             .exact
             .values()
             .flatten()
             .copied()
             .chain(schema.patterns.iter().copied())
-            .collect::<Vec<_>>();
+        {
+            cancellation.checkpoint()?;
+            if *matches[id.index()].get_or_insert_with(|| {
+                let field = ir.field(id);
+                if scope.is_some_and(|scope| {
+                    field.scope.as_ref().is_some_and(|effect| {
+                        !effect.scopes_in.is_empty()
+                            && !effect
+                                .scopes_in
+                                .iter()
+                                .any(|s| ir.strings.resolve(*s) == scope)
+                    })
+                }) {
+                    return false;
+                }
+                if query.is_empty() {
+                    return true;
+                }
+                let label_matches = match ir.matcher(field.key) {
+                    rules::ir::Matcher::Literal(value) => {
+                        ir.strings.resolve(*value).to_lowercase().contains(&query)
+                    }
+                    _ => crate::ir_matcher_description(ir, field.key)
+                        .to_lowercase()
+                        .contains(&query),
+                };
+                label_matches
+                    || field
+                        .doc
+                        .is_some_and(|doc| ir.strings.resolve(doc).to_lowercase().contains(&query))
+            }) {
+                fields.push(id);
+            }
+        }
         fields.sort_by_key(|field| field.index());
         fields.dedup();
         for field_id in fields {
@@ -1728,13 +1765,6 @@ pub fn editor_rule_search(
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default();
-            if (!label.to_lowercase().contains(&query) && !doc.to_lowercase().contains(&query))
-                || scope.is_some_and(|scope| {
-                    !allowed.is_empty() && !allowed.iter().any(|allowed| allowed == scope)
-                })
-            {
-                continue;
-            }
             let requirement = match field.value {
                 rules::ir::FieldValue::Scalar(matcher) => {
                     crate::ir_matcher_description(ir, matcher)

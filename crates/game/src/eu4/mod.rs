@@ -48,15 +48,18 @@ pub fn runtime_rules() -> Result<RuleSet, rules::RulesError> {
 }
 
 fn source_ir() -> Result<Arc<RulesIr>, rules::RulesError> {
-    let ir = RulesIr::from_baked(include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.json")))
-        .map_err(|error| rules::RulesError::Source(error.to_string()))?;
+    let ir = RulesIr::from_embedded(
+        include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.json")),
+        rules::RuleHash::from_bytes(*include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.hash"))),
+    )
+    .map_err(|error| rules::RulesError::Source(error.to_string()))?;
     if ir.game_id() != GAME_ID {
         return Err(rules::RulesError::GameMismatch {
             expected: GAME_ID.to_owned(),
             actual: ir.game_id().to_owned(),
         });
     }
-    Ok(Arc::new(ir))
+    Ok(ir)
 }
 
 /// The built-in EU4 profile.
