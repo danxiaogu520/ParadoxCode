@@ -27,6 +27,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The language server stays responsive when unrelated files change or many
+  scripts are open. VS Code releases script previews after navigation, and
+  the server limits how many closed documents it keeps in memory.
 - EU4 checks scripted calls with the sender's `ROOT` in triggered events,
   the initial `FROM` and `PREV` of additional on_actions, the selected
   custom button scope and guarded event targets. It also checks
