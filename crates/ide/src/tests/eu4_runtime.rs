@@ -1,11 +1,16 @@
 use super::support::*;
 use crate::Diagnostic;
 
-fn check(path: &str, script: &str) -> Vec<Diagnostic> {
-    let mut host = eu4_host(game::eu4::bootstrap_rules());
+fn open(host: &mut AnalysisHost, path: &str, script: &str) -> DocumentId {
     let id = DocumentId::new(format!("file:///tmp/{path}"));
     host.open_document(id.clone(), 1, script.to_owned(), None)
         .expect("open EU4 fixture");
+    id
+}
+
+fn check(path: &str, script: &str) -> Vec<Diagnostic> {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let id = open(&mut host, path, script);
     diagnostics(&host.snapshot(), &id)
 }
 
@@ -781,6 +786,582 @@ fn flag_suffixes_use_their_own_scope_readers_and_unknown_suffixes_stay_literal()
 }
 
 #[test]
+fn development_actions_start_with_the_developed_province_in_each_register() {
+    for kind in ["adm", "dip", "mil"] {
+        let script = format!(
+            "on_{kind}_development = {{
+                FROM = {{ add_base_tax = 1 add_prestige = 1 }}
+                PREV = {{ add_base_tax = 1 add_prestige = 1 }}
+                owner = {{
+                    PREV = {{ add_base_tax = 1 }}
+                    FROM = {{ add_base_tax = 1 }}
+                    ROOT = {{ add_base_tax = 1 }}
+                    add_prestige = 1
+                }}
+            }}"
+        );
+        let ds = check("common/on_actions/test.txt", &script);
+        let wrong: Vec<_> = ds
+            .iter()
+            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .map(|d| d.range.start() as usize)
+            .collect();
+        let expected: Vec<_> = script
+            .match_indices("add_prestige")
+            .take(2)
+            .map(|(p, _)| p)
+            .collect();
+        assert_eq!(wrong, expected, "{kind}: {ds:?}");
+    }
+}
+
+#[test]
+fn harmonized_callbacks_preserve_only_custom_suffixes_in_case_fixes() {
+    let ds = check(
+        "common/on_actions/harmony.txt",
+        "on_harmonized_MyFaith = { add_prestige = 1 }
+         ON_HARMONIZED_OtherFaith = { add_prestige = 1 }
+         on_harmonized_CHRISTIAN = { add_prestige = 1 }
+         ON_CULTURE_PROMOTED = { add_prestige = 1 }",
+    );
+    assert_eq!(ds.len(), 3, "{ds:?}");
+    for (d, expected) in ds.iter().zip([
+        "on_harmonized_OtherFaith",
+        "on_harmonized_christian",
+        "on_culture_promoted",
+    ]) {
+        assert_eq!(d.code, DiagnosticCode::UnknownKey);
+        assert!(d.message.contains(expected), "{d:?}");
+    }
+}
+
+#[test]
+fn on_action_registers_keep_the_initial_scope_separate_from_the_sender() {
+    let mut script = String::new();
+    let mut expected = Vec::new();
+    for (actions, sender, previous) in [
+        (
+            "on_religion_change on_monarch_death on_new_monarch on_culture_demoted \
+             on_culture_promoted on_primary_culture_changed on_harmonized_christian \
+             on_harmonized_pagan on_harmonized_buddhism on_harmonized_test_group \
+             on_battle_won_country on_battle_lost_country on_dependency_gained \
+             on_dependency_lost on_annexed on_pillaged_capital on_main_war_won",
+            "country",
+            "country",
+        ),
+        (
+            "on_province_religion_changed on_province_religion_converted \
+             on_province_culture_changed on_province_culture_converted on_capital_moved",
+            "province",
+            "province",
+        ),
+        ("on_siege_won_country", "province", "country"),
+        (
+            "on_mercenary_recruited on_province_owner_change",
+            "country",
+            "province",
+        ),
+    ] {
+        for action in actions.split_whitespace() {
+            script.push_str(&format!("{action} = {{\n"));
+            for (key, scope) in [("FROM", sender), ("PREV", previous)] {
+                let body = format!(" {key} = {{ add_prestige = 1 add_base_tax = 1 }}\n");
+                let reject = if scope == "province" {
+                    "add_prestige"
+                } else {
+                    "add_base_tax"
+                };
+                expected.push(script.len() + body.find(reject).unwrap());
+                script.push_str(&body);
+            }
+            script.push_str("}\n");
+        }
+    }
+    // No global default for other on_actions with an unspecified sender.
+    script.push_str("on_yearly_pulse = { FROM = { add_base_tax = 1 add_prestige = 1 } }");
+    let ds = check("common/on_actions/registers.txt", &script);
+    assert!(
+        ds.iter().all(|d| d.code == DiagnosticCode::WrongScope),
+        "{ds:?}"
+    );
+    let actual: Vec<_> = ds.iter().map(|d| d.range.start() as usize).collect();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn scholar_invitation_tests_have_a_country_sender() {
+    let ds = check(
+        "common/religions/test.txt",
+        "muslim = { religious_schools = { school = {
+            potential_invite_scholar = { FROM = {
+                is_subject = yes is_city = yes
+                capital_scope = { ROOT = { has_discovered = PREV } }
+            } }
+            can_invite_scholar = { FROM = { is_subject = yes is_city = yes } }
+            on_invite_scholar = { FROM = { add_prestige = 1 add_base_tax = 1 } }
+        } } }",
+    );
+    let wrong = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .collect::<Vec<_>>();
+    assert_eq!(wrong.len(), 3, "{ds:?}");
+    assert!(
+        wrong
+            .iter()
+            .all(|d| d.message.contains("is_city") || d.message.contains("add_base_tax")),
+        "{wrong:?}"
+    );
+}
+
+#[test]
+fn custom_buttons_share_their_guarded_entry_with_effects() {
+    for (potential, trigger, effect, wrong) in [
+        (
+            "ai = no",
+            "always = yes",
+            "add_prestige = 1 ROOT = { add_base_tax = 1 }",
+            1,
+        ),
+        (
+            "always = yes",
+            "is_city = yes",
+            "add_base_tax = 1 ROOT = { add_prestige = 1 }",
+            1,
+        ),
+        (
+            "always = yes",
+            "always = yes",
+            "add_base_tax = 1 add_prestige = 1",
+            0,
+        ),
+        (
+            "OR = { ai = no is_city = yes }",
+            "always = yes",
+            "add_prestige = 1",
+            0,
+        ),
+        ("NOT = { ai = no }", "always = yes", "add_base_tax = 1", 0),
+        (
+            "ai = no",
+            "is_city = yes",
+            "add_base_tax = 1 add_prestige = 1",
+            0,
+        ),
+    ] {
+        let script = format!(
+            "custom_button = {{ name = choose potential = {{ {potential} }}
+            trigger = {{ {trigger} }} effect = {{ {effect} }} tooltip = choose }}"
+        );
+        let ds = check("common/custom_gui/test.txt", &script);
+        assert_eq!(
+            count(&ds, DiagnosticCode::WrongScope),
+            wrong,
+            "{script}: {ds:?}"
+        );
+    }
+}
+
+#[test]
+fn event_target_option_requires_a_positive_guard_and_consistent_prelude() {
+    let save = "if = { limit = { prestige = 1 } save_event_target_as = peer }";
+    let yes = "has_saved_event_target = peer";
+    for (before, test, wrong) in [
+        (save, yes, 1),
+        (save, "always = yes", 0),
+        (save, "has_saved_event_target = other", 0),
+        (save, "NOT = { has_saved_event_target = peer }", 0),
+        (
+            save,
+            "OR = { has_saved_event_target = peer always = yes }",
+            0,
+        ),
+        ("", yes, 0),
+        (
+            "tooltip = { ROOT = { save_event_target_as = peer } }",
+            yes,
+            0,
+        ),
+        (
+            "save_event_target_as = peer capital_scope = { save_event_target_as = peer }",
+            yes,
+            0,
+        ),
+        (
+            "save_event_target_as = peer save_global_event_target_as = peer",
+            yes,
+            0,
+        ),
+        (
+            "save_event_target_as = peer event_target:other = { save_event_target_as = peer }",
+            yes,
+            0,
+        ),
+    ] {
+        let script = format!(
+            "country_event = {{ id = 1 is_triggered_only = yes
+            immediate = {{ hidden_effect = {{ {before} }} }}
+            option = {{ name = a trigger = {{ {test} }}
+                event_target:peer = {{ add_base_tax = 1 add_prestige = 1 }} }}
+            option = {{ name = b event_target:peer = {{ add_base_tax = 1 }} }}
+        }}"
+        );
+        let ds = check("events/test.txt", &script);
+        assert_eq!(
+            count(&ds, DiagnosticCode::WrongScope),
+            wrong,
+            "{script}: {ds:?}"
+        );
+    }
+}
+
+#[test]
+fn event_target_dispatch_is_specific_and_tracks_sender_edits() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let sender = DocumentId::new("file:///tmp/events/sender.txt");
+    let receiver = DocumentId::new("file:///tmp/events/receiver.txt");
+    let source = |before: &str, to: &str| {
+        format!(
+            "country_event = {{ id = 1 hidden = yes
+        is_triggered_only = yes immediate = {{ {before} country_event = {{ id = {to} }} }} }}"
+        )
+    };
+    let province = "capital_scope = { save_event_target_as = peer }";
+    let country = "save_event_target_as = peer";
+    let event = "country_event = { id = 2 is_triggered_only = yes
+        option = { name = choose event_target:peer = {
+            add_prestige = 1 add_base_tax = 1 ROOT = { add_prestige = 1 }
+        } } }";
+    host.open_document(receiver.clone(), 1, event.into(), None)
+        .unwrap();
+    host.open_document(sender.clone(), 1, source(province, "2"), None)
+        .unwrap();
+    for (i, (before, to, expected)) in [
+        (province, "2", vec!["add_prestige"]),
+        (province, "3", vec![]),
+        (country, "2", vec!["add_base_tax"]),
+        ("save_event_target_as = peer add_prestige = 1", "2", vec![]),
+        ("if = { save_event_target_as = peer }", "2", vec![]),
+        (
+            "save_event_target_as = peer capital_scope = { save_event_target_as = peer }",
+            "2",
+            vec![],
+        ),
+        (province, "2", vec!["add_prestige"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i != 0 {
+            host.apply_document_changes(
+                &sender,
+                i as i64 + 1,
+                &[engine::TextChange::full(source(before, to))],
+            )
+            .unwrap();
+        }
+        let ds = diagnostics(&host.snapshot(), &receiver);
+        let wrong = ds
+            .iter()
+            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .map(|d| &event[d.range.start() as usize..d.range.end() as usize])
+            .collect::<Vec<_>>();
+        assert_eq!(wrong, expected, "{i}, {before}: {ds:?}");
+    }
+}
+
+#[test]
+fn explicit_dispatch_passes_the_sender_root_through_wrappers_and_overlay_edits() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let source = DocumentId::new("file:///tmp/events/send.txt");
+    let target = DocumentId::new("file:///tmp/events/reply.txt");
+    let script = "province_event = {
+        id = pc.2 hidden = yes is_triggered_only = yes
+        immediate = {
+            ROOT = { add_base_tax = 1 }
+            FROM = { add_prestige = 1 add_base_tax = 1 }
+        }
+    }";
+    host.open_document(target.clone(), 1, script.into(), None)
+        .unwrap();
+    host.open_document(
+        DocumentId::new("file:///tmp/common/scripted_effects/fire.txt"),
+        1,
+        "pc_fire = { province_event = { id = pc.002 days = 15 } }
+         pc_wrapper = { pc_fire = yes }"
+            .into(),
+        None,
+    )
+    .unwrap();
+    let country = "country_event = { id = 1 immediate = { capital_scope = { pc_wrapper = yes } } }";
+    let province = "province_event = { id = 3 immediate = { province_event = { id = pc.2 } } }";
+    let preview = "province_event = { id = 4 immediate = { tooltip = { pc_wrapper = yes } } }";
+    let wrong = |host: &engine::AnalysisHost| {
+        diagnostics(&host.snapshot(), &target)
+            .iter()
+            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .map(|d| &script[d.range.start() as usize..d.range.end() as usize])
+            .collect::<Vec<_>>()
+    };
+    host.open_document(source.clone(), 1, country.into(), None)
+        .unwrap();
+    assert_eq!(wrong(&host), ["add_base_tax"]);
+    for (i, (contents, expected)) in [
+        (format!("{country} {preview}"), vec!["add_base_tax"]),
+        (format!("{country} {province}"), vec![]),
+        (province.to_owned(), vec![]), // wrapper now has no known caller
+        (
+            format!("{province} province_event = {{ id = 5 immediate = {{ pc_wrapper = yes }} }}"),
+            vec!["add_prestige"],
+        ),
+        (country.to_owned(), vec!["add_base_tax"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        host.apply_document_changes(&source, i as i64 + 2, &[engine::TextChange::full(contents)])
+            .unwrap();
+        assert_eq!(wrong(&host), expected, "edit {i}");
+    }
+    host.open_document(
+        DocumentId::new("file:///tmp/common/on_actions/list.txt"),
+        1,
+        "on_adm_development = { events = { pc.2 } }".into(),
+        None,
+    )
+    .unwrap();
+    assert!(wrong(&host).is_empty());
+}
+
+#[test]
+fn implicit_or_mismatched_dispatches_leave_from_open() {
+    for (entry, send, expected) in [
+        ("is_triggered_only = yes", "country_event", 1),
+        ("", "country_event", 0),
+        ("is_triggered_only = no", "country_event", 0),
+        (
+            "is_triggered_only = yes is_triggered_only = no",
+            "country_event",
+            0,
+        ),
+        ("is_triggered_only = yes", "province_event", 0),
+    ] {
+        let command = if send == "province_event" {
+            "capital_scope = { province_event = { id = 2 } }"
+        } else {
+            "country_event = { id = 2 }"
+        };
+        let script = format!("country_event = {{ id = 1 hidden = yes immediate = {{ {command} }} }}
+            country_event = {{ id = 2 hidden = yes {entry} immediate = {{ FROM = {{ add_base_tax = 1 }} }} }}");
+        let ds = check("events/send.txt", &script);
+        assert_eq!(
+            count(&ds, DiagnosticCode::WrongScope),
+            expected,
+            "{script}: {ds:?}"
+        );
+    }
+}
+
+#[test]
+fn filtered_target_overwrite_warns_only_on_an_incompatible_fallback_path() {
+    let save = "save_event_target_as = choice";
+    let filter =
+        "every_owned_province = { limit = { is_city = yes } save_event_target_as = choice }";
+    let read = "event_target:choice = { add_base_tax = 1 }";
+    let text = format!("{save} {filter} {read}");
+    let ds = event("country", "", &text);
+    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+    let conditional = ds
+        .iter()
+        .find(|d| d.code == DiagnosticCode::ConditionalScope)
+        .unwrap_or_else(|| panic!("{ds:?}"));
+    assert_eq!(conditional.severity, crate::Severity::Information);
+    assert_eq!(
+        conditional.certainty,
+        crate::DiagnosticCertainty::Contextual
+    );
+    for word in [
+        "every_owned_province",
+        "event_target:choice",
+        "country",
+        "add_base_tax",
+    ] {
+        assert!(conditional.message.contains(word), "{conditional:?}");
+    }
+    for s in [
+        format!("tooltip = {{ {text} }}"),
+        format!("if = {{ limit = {{ always = no }} {text} }}"),
+        format!("if = {{ limit = {{ prestige = 1 }} {save} }} {filter} {read}"),
+        format!("{filter} {read}"),
+        format!("{save} {filter} {save} {read}"),
+        text.replacen("choice", "other", 1),
+        text.replace("is_city = yes", "always = yes"),
+        text.replace("add_base_tax = 1", "ROOT = { add_prestige = 1 }"),
+        text.replace("add_base_tax = 1", "add_prestige = 1"),
+        text.replace("save_event_target_as", "save_global_event_target_as"),
+    ] {
+        let ds = event("country", "", &s);
+        assert_eq!(
+            count(&ds, DiagnosticCode::ConditionalScope),
+            0,
+            "{s}: {ds:?}"
+        );
+    }
+}
+
+#[test]
+fn filtered_target_warning_in_a_template_stays_at_the_executed_call() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let defs = open(
+        &mut host,
+        "common/scripted_effects/filtered.txt",
+        "pc_find = {
+            save_event_target_as = $target$
+            every_country = { limit = { prestige = 1 } save_event_target_as = $target$ }
+            event_target:$target$ = { set_country_flag = chosen }
+        }
+        pc_wrapper = { capital_scope = { pc_find = { target = nested } } }",
+    );
+    let text = "province_event = { id = 1 hidden = yes immediate = {
+        tooltip = { pc_find = { target = guess } }
+        if = { limit = { always = no }
+            pc_find = { target = disabled1 }
+            pc_find = { target = disabled2 }
+        }
+        hidden_effect = { pc_find = { target = guess } }
+    } }";
+    let file = open(&mut host, "events/filtered.txt", text);
+    let ds = diagnostics(&host.snapshot(), &file);
+    assert_eq!(count(&ds, DiagnosticCode::ConditionalScope), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+    let d = ds
+        .iter()
+        .find(|d| d.code == DiagnosticCode::ConditionalScope)
+        .unwrap();
+    assert_eq!(
+        d.range.start() as usize,
+        text.rfind("guess").unwrap(),
+        "{ds:?}"
+    );
+    let nested = open(
+        &mut host,
+        "events/caller.txt",
+        "country_event = { id = 2 hidden = yes immediate = { pc_wrapper = yes } }",
+    );
+    for (file, expected) in [(&defs, 0), (&nested, 1)] {
+        let ds = diagnostics(&host.snapshot(), file);
+        assert_eq!(
+            count(&ds, DiagnosticCode::ConditionalScope),
+            expected,
+            "{ds:?}"
+        );
+    }
+}
+
+#[test]
+fn guarded_targets_follow_the_matching_invocation_only() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    open(
+        &mut host,
+        "common/scripted_effects/use_target.txt",
+        "pc_use_saved = { event_target:old = { add_base_tax = 1 add_prestige = 1 } }",
+    );
+    let text = "country_event = { id = 33 hidden = yes immediate = {
+        hidden_effect = {
+            if = { limit = { NOT = { is_subject = yes } }
+                ROOT = { save_event_target_as = old } set_country_flag = marker }
+        }
+        add_prestige = 1
+        if = { limit = { NOT = { is_subject = yes } } pc_use_saved = yes }
+        if = { limit = { has_country_flag = marker } pc_use_saved = yes }
+        if = { limit = { has_saved_event_target = old } pc_use_saved = yes }
+        if = { limit = { NOT = { has_saved_event_target = old } } pc_use_saved = yes }
+        pc_use_saved = yes
+    } }";
+    let id = open(&mut host, "events/guarded.txt", text);
+    let errors = |host: &engine::AnalysisHost| {
+        diagnostics(&host.snapshot(), &id)
+            .into_iter()
+            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .map(|d| (d.range.start() as usize, d.message))
+            .collect::<Vec<_>>()
+    };
+    let ds = errors(&host);
+    let calls = text
+        .match_indices("pc_use_saved")
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ds.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        [calls[0], calls[2]],
+        "{ds:?}"
+    );
+    assert!(ds.iter().all(|(_, m)| m.contains("add_base_tax")), "{ds:?}");
+    let other = open(
+        &mut host,
+        "events/other_writer.txt",
+        "province_event = { id = 34 immediate = { save_event_target_as = old } }",
+    );
+    assert!(errors(&host).is_empty());
+    host.close_document(&other).unwrap();
+    assert_eq!(errors(&host), ds);
+}
+
+#[test]
+fn positive_target_test_refines_a_local_branch_without_assuming_existence() {
+    for (writer, test, n) in [
+        ("save_event_target_as = x", "has_saved_event_target = x", 1),
+        (
+            "save_event_target_as = x",
+            "OR = { has_saved_event_target = x always = yes }",
+            0,
+        ),
+        (
+            "save_event_target_as = x",
+            "NOT = { has_saved_event_target = x }",
+            0,
+        ),
+        ("save_event_target_as = x", "has_saved_event_target = y", 0),
+        (
+            "save_event_target_as = x save_global_event_target_as = x",
+            "has_saved_event_target = x",
+            0,
+        ),
+        (
+            "tooltip = { save_event_target_as = x }",
+            "has_saved_event_target = x",
+            0,
+        ),
+        (
+            "capital_scope = { save_event_target_as = x } save_event_target_as = x",
+            "has_saved_event_target = x",
+            0,
+        ),
+    ] {
+        let script = format!(
+            "if = {{ limit = {{ prestige = 1 }} {writer} }}
+             if = {{ limit = {{ {test} }} event_target:x = {{ add_base_tax = 1 add_prestige = 1 }} }}"
+        );
+        let ds = event("country", "", &script);
+        assert_eq!(
+            count(&ds, DiagnosticCode::WrongScope),
+            n,
+            "{script}: {ds:?}"
+        );
+    }
+    let absent = "limit = { NOT = { has_saved_event_target = x } }";
+    let ds = event(
+        "country",
+        "",
+        &format!(
+            "if = {{ {absent} save_event_target_as = x }}
+         if = {{ {absent} event_target:x = {{ add_base_tax = 1 }} }}"
+        ),
+    );
+    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+}
+
+#[test]
 fn event_target_links_inherit_a_straight_line_save_only() {
     let effect =
         "save_event_target_as = peer add_prestige = 1 event_target:peer = { add_base_tax = 1 }";
@@ -958,12 +1539,6 @@ fn modifier_parsers_separate_boolean_fields_unit_selectors_and_plain_modifier_li
 #[test]
 fn estate_modifier_patterns_follow_loaded_definitions_including_in_exports() {
     let mut host = eu4_host(game::eu4::bootstrap_rules());
-    let open = |host: &mut AnalysisHost, path: &str, text: &str| {
-        let id = DocumentId::new(format!("file:///tmp/{path}"));
-        host.open_document(id.clone(), 1, text.to_owned(), None)
-            .unwrap();
-        id
-    };
     open(&mut host, "common/estates/test.txt", "estate_example = { }");
     let def = open(
         &mut host,

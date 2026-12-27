@@ -348,6 +348,56 @@ fn display_only_effects_compile_named_calls_but_do_not_check_execution_scope() {
 }
 
 #[test]
+fn direct_preview_checks_arguments_but_only_hidden_effect_executes() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    open(
+        &mut host,
+        "common/scripted_effects/preview.txt",
+        "pc_capital = { set_capital = ROOT }
+         pc_amount = { add_prestige = $N$ }
+         pc_move = { set_capital = $PLACE$ }
+         pc_target = { $SCOPE$ = { add_prestige = 1 } }
+         pc_forward = { pc_capital = yes add_prestige = $N$ }",
+    );
+    let call = "country_event = {
+        id = 1 hidden = yes is_triggered_only = yes
+        immediate = {
+            tooltip = {
+                pc_capital = yes
+                ROOT = {
+                    pc_capital = yes add_base_tax = 1
+                    pc_target = { SCOPE = owner }
+                    pc_move = { PLACE = ROOT }
+                }
+                pc_forward = { N = 2 }
+                pc_amount = yes
+                pc_amount = { N = banana }
+            }
+            hidden_effect = { pc_capital = yes }
+        }
+    }";
+    let file = open(&mut host, "events/preview.txt", call);
+    let ds = diagnostics(&host.snapshot(), &file);
+    let scopes = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .map(|d| d.range.start() as usize)
+        .collect::<Vec<_>>();
+    assert_eq!(scopes, [call.rfind("pc_capital").unwrap()], "{ds:?}");
+    assert_eq!(ds.len(), 3, "{ds:?}");
+    assert!(
+        ds.iter()
+            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("pc_amount")),
+        "{ds:?}"
+    );
+    assert!(
+        ds.iter().any(|d| d.code == DiagnosticCode::InvalidValue
+            && d.range.start() as usize == call.find("banana").unwrap()),
+        "{ds:?}"
+    );
+}
+
+#[test]
 fn spliced_argument_maps_use_their_final_names_and_payload_spans() {
     let mut host = eu4_host(game::eu4::bootstrap_rules());
     open(

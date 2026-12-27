@@ -2,6 +2,96 @@
 use super::*;
 
 #[test]
+fn quoted_scope_errors_follow_each_consumed_call_and_keep_direct_operands() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    open(
+        &mut host,
+        "common/scripted_effects/quoted_scope.txt",
+        r#"pc_need_province = { ROOT = { add_base_tax = 1 } }
+           pc_set_capital = { set_capital = $VALUE$ }
+           pc_splice = { $CODE$ }
+           pc_forward = { pc_splice = { CODE = "$TEXT$" } }
+           pc_choose = { [[ON] pc_need_province = yes ] }
+           pc_two = { [[A] $A$ ] [[B] $B$ ] }"#,
+    );
+    let text = r#"country_event = {
+        id = 1 hidden = yes is_triggered_only = yes
+        immediate = {
+            pc_forward = { TEXT = "
+                set_country_flag = \"flag\"
+                pc_need_province = yes
+                if = { limit = { always = yes } pc_need_province = yes }
+                pc_set_capital = { VALUE = ROOT }
+            " }
+            pc_two = { A = "add_prestige = 1" B = "pc_need_province = yes" }
+            pc_choose = { ON = yes }
+            tooltip = { pc_splice = { CODE = "pc_need_province = yes" } }
+        }
+    }"#;
+    let file = open(&mut host, "events/quoted_scope.txt", text);
+    let ds = diagnostics(&host.snapshot(), &file);
+    let actual = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .map(|d| (d.range.start() as usize, d.range.len() as usize))
+        .collect::<Vec<_>>();
+    let mut want = text
+        .match_indices("pc_need_province")
+        .take(3)
+        .map(|(pos, key)| (pos, key.len()))
+        .collect::<Vec<_>>();
+    for key in ["ROOT", "pc_choose"] {
+        want.push((text.find(key).unwrap(), key.len()));
+    }
+    want.sort();
+    assert_eq!(actual, want, "{ds:?}");
+}
+
+#[test]
+fn a_valid_scope_argument_cannot_fix_an_incompatible_literal_root() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    open(
+        &mut host,
+        "common/scripted_effects/relay.txt",
+        "pc_province_root = { ROOT = { change_province_name = \"Place\" } }
+         pc_nested = { pc_province_root = yes }
+         pc_relay = { $AT$ = { pc_nested = yes } }",
+    );
+    // Changing the current scope keeps a country ROOT. The same capital
+    // switch is legal when called through the owner of a province ROOT.
+    let text = "country_event = {
+        id = 1 hidden = yes is_triggered_only = yes
+        immediate = {
+            pc_relay = { AT = capital_scope }
+            pc_relay = { AT = THIS }
+        }
+    }
+    province_event = {
+        id = 2 hidden = yes is_triggered_only = yes
+        immediate = {
+            owner = { pc_relay = { AT = capital_scope } }
+            pc_relay = { AT = capital_scope }
+        }
+    }";
+    let file = open(&mut host, "events/relay.txt", text);
+    let ds = diagnostics(&host.snapshot(), &file);
+    let mut expected = text.match_indices("pc_relay").take(2).collect::<Vec<_>>();
+    expected.push((text.rfind("capital_scope").unwrap(), "capital_scope"));
+    assert_eq!(ds.len(), expected.len(), "{ds:?}");
+    for (d, (start, token)) in ds.iter().zip(expected) {
+        assert_eq!(d.code, DiagnosticCode::WrongScope, "{d:?}");
+        assert_eq!(d.range.start() as usize, start, "{d:?}");
+        assert_eq!(d.range.len() as usize, token.len(), "{d:?}");
+        let rejected = if token == "pc_relay" {
+            "change_province_name"
+        } else {
+            "capital_scope"
+        };
+        assert!(d.message.contains(rejected), "{d:?}");
+    }
+}
+
+#[test]
 fn text_diagnostics_attribute_empty_contracts_to_the_effective_definition() {
     use text::{AbsPath, LogicalPath};
 
@@ -76,6 +166,7 @@ fn completion_keeps_compatible_scope_pairs_and_unknown_roots() {
         immediate = {
             pcfx_
             capital_scope = { pcfx_ }
+            tooltip = { ROOT = { pcfx_ } }
         }
     }
     province_event = { immediate = { owner = { pcfx_ } } }";
@@ -114,6 +205,16 @@ fn completion_keeps_compatible_scope_pairs_and_unknown_roots() {
         "pcfx_if_present",
         "pcfx_impossible",
     ];
+    assert_eq!(
+        labels(&file, offsets.next().unwrap()),
+        [
+            "pcfx_capital",
+            "pcfx_claim",
+            "pcfx_if_present",
+            "pcfx_impossible",
+            "pcfx_nation"
+        ]
+    );
     assert_eq!(labels(&file, offsets.next().unwrap()), province_root);
     // The same pair is inferred in a definition without any known callers.
     assert_eq!(
@@ -129,6 +230,139 @@ fn completion_keeps_compatible_scope_pairs_and_unknown_roots() {
             "pcfx_impossible",
             "pcfx_nation"
         ]
+    );
+}
+
+#[test]
+fn expanded_calls_check_the_input_of_a_link_even_when_the_body_accepts_its_output() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    open(
+        &mut host,
+        "common/scripted_effects/owner.txt",
+        "pc_move = {
+            owner = { add_prestige = $N$ }
+            controller = { add_prestige = 1 }
+            owner = { add_prestige = 2 }
+            ROOT = { add_base_tax = 1 }
+         }
+         pc_link = { $LINK$ = { add_prestige = 1 } }",
+    );
+    let call = "province_event = {
+        id = 1 hidden = yes is_triggered_only = yes
+        immediate = {
+            pc_move = { N = 1 }
+            pc_link = { LINK = owner }
+            owner = {
+                pc_move = { N = 2 }
+                pc_link = { LINK = owner }
+            }
+        }
+    }";
+    let file = open(&mut host, "events/owner.txt", call);
+    let ds = diagnostics(&host.snapshot(), &file);
+    let scopes = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .map(|d| d.range.start() as usize)
+        .collect::<Vec<_>>();
+    let key = call.rfind("pc_move").unwrap();
+    assert_eq!(scopes, [key, key, call.rfind("owner").unwrap()], "{ds:?}");
+    assert_eq!(ds.len(), 3, "{ds:?}");
+    assert_ne!(ds[0].message, ds[1].message);
+}
+
+#[test]
+fn scope_projection_does_not_cache_sibling_registers_on_a_callee() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    open(
+        &mut host,
+        "common/scripted_effects/siblings.txt",
+        "pc_leaf = { add_prestige = 1 }
+         pc_outer = { pc_leaf = yes FROM = { add_prestige = 2 } }",
+    );
+    let snapshot = host.snapshot();
+    let facts = crate::ir_semantic::WorkspaceFacts {
+        snapshot: &snapshot,
+    };
+    let check = |name| {
+        hir::template_scope::check_scope(
+            snapshot.ir(),
+            &facts,
+            "scripted_effect",
+            name,
+            &Default::default(),
+            hir::ScopeState::initial(hir::ScopeValue::known_single("country")),
+            &mut || Ok::<_, ()>(()),
+        )
+        .unwrap()
+    };
+    assert!(!check("pc_outer").coverage.is_known());
+    let leaf = check("pc_leaf");
+    assert!(leaf.coverage.is_known(), "{leaf:?}");
+    assert_eq!(leaf.value, hir::analysis::Validation::Valid);
+}
+
+#[test]
+fn scope_projection_checks_inserted_script_in_executed_branches_only() {
+    use hir::analysis::Validation::{Invalid, Unknown, Valid};
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    open(
+        &mut host,
+        "common/scripted_effects/standalone.txt",
+        "pc_capital = { set_capital = ROOT }
+         pc_apply = { tooltip = { $action$ } hidden_effect = { $action$ } }
+         pc_then = { $action$ add_prestige = 1 }
+         pc_then_bad = { $action$ add_base_tax = 1 }
+         pc_forward = { pc_apply = { action = \"$action$\" } }
+         pc_info = { tooltip = { $action$ } }
+         pc_optional = { [[show] $action$ ] }",
+    );
+    let snapshot = host.snapshot();
+    let facts = crate::ir_semantic::WorkspaceFacts {
+        snapshot: &snapshot,
+    };
+    let check = |name, root, value: Option<&str>| {
+        let mut state = hir::ScopeState::initial(hir::ScopeValue::known_single("country"));
+        state.root = hir::ScopeValue::known_single(root);
+        let mut args = hir::template::BindingInputs::default();
+        args.present.insert("action".into());
+        if let Some(text) = value {
+            args.values.insert("action".into(), text.into());
+        }
+        hir::template_scope::check_scope(
+            snapshot.ir(),
+            &facts,
+            "scripted_effect",
+            name,
+            &args,
+            state,
+            &mut || Ok::<_, ()>(()),
+        )
+        .unwrap()
+        .value
+    };
+    let action = Some("pc_capital = yes");
+    for name in ["pc_apply", "pc_forward", "pc_apply"] {
+        assert_eq!(check(name, "country", action), Invalid, "{name}");
+        assert_eq!(check(name, "province", action), Valid);
+        assert_eq!(check(name, "country", Some("add_prestige = 1")), Valid);
+        assert_eq!(check(name, "country", None), Unknown);
+    }
+    assert_eq!(check("pc_info", "country", action), Valid);
+    assert_eq!(check("pc_optional", "country", action), Valid);
+    assert_eq!(check("pc_then", "province", action), Valid);
+    assert_eq!(check("pc_then_bad", "province", action), Invalid);
+    assert_eq!(
+        check("pc_then", "country", Some("FROM = { add_prestige = 1 }")),
+        Unknown
+    );
+    assert_eq!(
+        check(
+            "pc_apply",
+            "country",
+            Some("event_target:open = { add_base_tax = 1 }")
+        ),
+        Unknown
     );
 }
 

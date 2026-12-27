@@ -1168,8 +1168,17 @@ fn schema_diagnostics_at_depth(
             && property.key.bytes().any(|b| b.is_ascii_uppercase())
         {
             let mut spelling = property.key.to_ascii_lowercase();
-            // The suffix of a data-driven callback is a mod's own identifier.
-            if matches!(ir.matcher(field.key), Matcher::Pattern(_))
+            // An enum and a data-driven name can share one scope rule.
+            // Preserve a mod's identifier, but still fix known callbacks.
+            let dynamic = match ir.matcher(field.key) {
+                Matcher::Pattern(_) => true,
+                Matcher::Union(ids) => !ids.iter().any(|&id| {
+                    matches!(ir.matcher(id), Matcher::Enum { id } if ir.enum_contains(*id, &spelling))
+                }),
+                _ => false,
+            };
+            if dynamic
+                && spelling.starts_with("on_harmonized_")
                 && let Some(suffix) = property.key.get("on_harmonized_".len()..)
             {
                 spelling = format!("on_harmonized_{suffix}");
@@ -2043,7 +2052,7 @@ fn template_argument_diagnostics(
                 }
                 let code = constraint_code(evidence.kind);
                 let range =
-                    crate::ir_template::project_evidence_range(&body, evidence, hir, property);
+                    crate::ir_template::project_evidence_range(ir, &body, evidence, hir, property);
                 let diagnostic = Diagnostic::new(
                     code,
                     severity(evidence.severity),
@@ -2146,7 +2155,15 @@ fn template_argument_diagnostics(
                                 && site.rendered_value(&argument.key, &scalar.value).as_ref()
                                     == Some(value)
                         };
-                        if site.severity == RuleSeverity::Warning {
+                        // A known command or register can fail solely because
+                        // of its caller. Keep that reason instead of reporting
+                        // a second, misleading unknown-key/value error.
+                        if projected_rejections
+                            .iter()
+                            .any(|item| item.2.code == DiagnosticCode::WrongScope && same(item))
+                        {
+                            false
+                        } else if site.severity == RuleSeverity::Warning {
                             !projected_rejections.iter().any(same)
                         } else {
                             projected_rejections.retain(|item| !same(item));
@@ -2508,6 +2525,7 @@ fn constraint_code(kind: hir::checking::IssueKind) -> DiagnosticCode {
         IssueKind::Key => DiagnosticCode::UnknownKey,
         IssueKind::Value | IssueKind::Assignment => DiagnosticCode::InvalidValue,
         IssueKind::Scope => DiagnosticCode::WrongScope,
+        IssueKind::ConditionalScope => DiagnosticCode::ConditionalScope,
         IssueKind::Cardinality => DiagnosticCode::Cardinality,
         IssueKind::OrphanElse => DiagnosticCode::OrphanElse,
         IssueKind::LogicalContainer => DiagnosticCode::LogicalContainer,
@@ -2542,12 +2560,7 @@ mod tests {
             range: TextRange::new(start, end).unwrap(),
             schema,
             subtypes: Default::default(),
-            state: ScopeState {
-                root: ScopeValue::Unknown,
-                current: vec![ScopeValue::Unknown],
-                from: Vec::new(),
-                previous: Vec::new(),
-            },
+            state: ScopeState::initial(ScopeValue::Unknown),
         });
         let index = SchemaFactIndex::new(&facts);
         for position in 0..=33 {

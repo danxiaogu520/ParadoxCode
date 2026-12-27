@@ -654,6 +654,9 @@ fn try_ir_completion_inner(
         // A schema's own keys__ bundle ranks like local declarations. Other
         // schemas borrowing the same bundle still prefer their local fields.
         let schema_name = ir.strings().resolve(ir.schema(schema_fact.schema).name);
+        let preview = std::cell::LazyCell::new(|| {
+            hir::checking::display_ranges(ir, hir).contains_descendant(TextRange::empty(position))
+        });
         let local_fields = format!("/schemas/{schema_name}/fields/");
         let own_bundle = format!("/mixins/keys__{schema_name}/fields/");
         for field_id in ir.fields(schema_fact.schema) {
@@ -664,7 +667,8 @@ fn try_ir_completion_inner(
                     && state.current.first().is_some_and(|current| {
                         !ir_semantic::scope_allows(ir, current, &scope.scopes_in)
                     })
-            }) {
+            }) && !*preview
+            {
                 continue;
             }
             let matcher = field.key;
@@ -713,6 +717,7 @@ fn try_ir_completion_inner(
                     continue;
                 };
                 if let Some(kind) = &template_kind
+                    && !*preview
                     && !crate::template_contracts::allows_call(
                         snapshot,
                         kind,

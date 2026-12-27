@@ -908,7 +908,8 @@
         "mercenary_company": {},
         "province": {},
         "unit": {}
-      }
+      },
+      "track_callers": true
     },
     "event_modifier": {
       "impl": {
@@ -1905,7 +1906,8 @@
           "body": "effect"
         }
       },
-      "resolution": "first"
+      "resolution": "first",
+      "track_callers": true
     },
     "scripted_function": {},
     "scripted_trigger": {

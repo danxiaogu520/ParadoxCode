@@ -755,6 +755,7 @@ The scope effect of a field: only the object form exists.
 
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
+| `entry` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Possible initial ROOT/current pairs (the two start equal). Direct requirements in an `entry_guard` block can narrow these alternatives. |
 | `in` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Scopes the field is valid in (empty = any). |
 | `push` | no | `null` | `{"type":["string","null"]}` | Scope entered by the nested block. |
 | `set` | no | `null` | `{"additionalProperties":{"type":"string"},"type":["object","null"]}` | Registers replaced on entry: register name → scope type. |
@@ -944,3 +945,4 @@ One symbol namespace.
 | `open` | no | `null` | `{"type":["boolean","null"]}` | Open world: any name may exist; `ref` never reports undefined names. |
 | `resolution` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/TypeResolution"},{"type":"null"}]}` | Conflict behavior; defaults to `independent`. |
 | `subtypes` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/SubtypeSpec"},"type":"object"}` | Named subtypes of this type. |
+| `track_callers` | no | `false` | `{"type":"boolean"}` | Track the ROOT of literal calls for definitions gated by `from_caller`. |

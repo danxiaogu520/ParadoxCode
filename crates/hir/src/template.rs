@@ -233,12 +233,7 @@ pub fn definition_parameter_sites<E>(
         name,
         &Environment::new(),
         &BTreeSet::new(),
-        ScopeState {
-            root: crate::ScopeValue::Unknown,
-            current: vec![crate::ScopeValue::Unknown],
-            from: Vec::new(),
-            previous: Vec::new(),
-        },
+        ScopeState::initial(crate::ScopeValue::Unknown),
     )?;
     Ok(Analysis {
         value: interpreter.sites,

@@ -2011,9 +2011,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(scope) = &field.scope {
             let scope_at = at.child("scope");
-            if let Some(scopes) = &scope.scope_in {
-                for (index, name) in scopes.iter().enumerate() {
-                    self.forbid_params(&scope_at.child("in").index(index), name, "a scope effect");
+            for (key, scopes) in [("in", &scope.scope_in), ("entry", &scope.entry)] {
+                for (index, name) in scopes.iter().flatten().enumerate() {
+                    self.forbid_params(&scope_at.child(key).index(index), name, "a scope effect");
                 }
             }
             if let Some(push) = &scope.push {
@@ -2479,18 +2479,20 @@ impl<'a> Checker<'a> {
             return;
         };
         let scope_at = at.child("scope");
-        for (index, name) in scope.scope_in.iter().flatten().enumerate() {
-            if first_param(name).is_some() {
-                continue;
-            }
-            if !scope_names(name) {
-                report(
-                    &mut self.diagnostics,
-                    &scope_at.child("in").index(index),
-                    DiagnosticCode::ScopeReferenceError,
-                    Severity::Error,
-                    format!("`scope.in` names undeclared scope `{name}`"),
-                );
+        for (key, scopes) in [("in", &scope.scope_in), ("entry", &scope.entry)] {
+            for (index, name) in scopes.iter().flatten().enumerate() {
+                if first_param(name).is_some() {
+                    continue;
+                }
+                if !scope_names(name) {
+                    report(
+                        &mut self.diagnostics,
+                        &scope_at.child(key).index(index),
+                        DiagnosticCode::ScopeReferenceError,
+                        Severity::Error,
+                        format!("`scope.{key}` names undeclared scope `{name}`"),
+                    );
+                }
             }
         }
         if let Some(push) = &scope.push

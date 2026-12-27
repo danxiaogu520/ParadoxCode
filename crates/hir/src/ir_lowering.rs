@@ -3,11 +3,13 @@ use crate::reader::NameRole;
 use parser::ParsedFile;
 mod prefix;
 mod roots;
+mod scope_inference;
 pub(crate) use prefix::PrefixMemo;
 use rules::ir::{
     DefName, FieldId, Matcher, MatcherId, RefTarget, RootRule, RulesIr, SchemaId, Shape,
     SubtypeSet, SymbolFacts, TypeId,
 };
+pub(crate) use scope_inference::capture_reference;
 use text::{LogicalPath, TextRange};
 
 use crate::{
@@ -247,6 +249,7 @@ pub(super) fn lower(
             &mut seen_defs,
             syntax.root().range(),
             None,
+            None,
         );
     }
     merge_attribute_summaries(&mut out.definition_attributes);
@@ -281,6 +284,9 @@ fn merge_attribute_summaries(attributes: &mut Vec<crate::DefinitionAttributes>) 
         );
         if let Some(index) = sites.get(&site).copied() {
             let retained: &mut crate::DefinitionAttributes = &mut merged[index];
+            if retained.capture != summary.capture {
+                retained.capture = None;
+            }
             for key in summary.attribute_keys {
                 if !retained
                     .attribute_keys
@@ -410,6 +416,7 @@ pub(super) fn lower_schema_fragment(
         &mut std::collections::BTreeSet::new(),
         root_range,
         None,
+        None,
     );
     merge_attribute_summaries(&mut out.definition_attributes);
     out.schema_facts
@@ -447,6 +454,7 @@ fn descend(
     seen: &mut std::collections::BTreeSet<(u32, u32)>,
     container_range: TextRange,
     branch_self_schema: Option<SchemaId>,
+    receiver: Option<scope_inference::Receiver>,
 ) {
     let needs_query=ir.prepared_schema_queries(schema).unwrap_or_else(|| {
         ir.schema(schema).items.is_some_and(|matcher|matcher_contains_query(ir,matcher))
@@ -494,6 +502,7 @@ fn descend(
     let mut ordinals = crate::cardinality::KeyOccurrences::default();
     let mut slots = crate::reader::OperandSlots::default();
     let mut next_sibling = 0;
+    let start_attrs = out.definition_attributes.len();
     for (position, index) in indices.iter().copied().enumerate() {
         out.query_context = query_context.clone();
         let p = &props[index];
@@ -753,6 +762,7 @@ fn descend(
                     seen,
                     p.value_range.unwrap_or(p.range),
                     None,
+                    None,
                 );
                 out.schema_facts.truncate(schema_start);
                 out.field_facts.truncate(field_start);
@@ -764,12 +774,54 @@ fn descend(
                 }
             }
         }
-        let saved_scope =
-            if shape == Shape::Block && !p.top_level && !out.in_template(container_range) {
-                captured_link(ir, schema, props, &indices[..position], &p.key, &state)
-            } else {
-                None
-            };
+        let entry = if let [id] = candidates.as_slice()
+            && let Some(effect) = &ir.field(*id).scope
+            && !effect.entry.is_empty()
+            && let Some(body) = ir.child(*id, schema)
+        {
+            scope_inference::guarded_entry(ir, body, &effect.entry, props, children, index)
+        } else {
+            None
+        };
+        let branch = if let [id] = candidates.as_slice()
+            && out.definition_attributes.len() > start_attrs
+        {
+            scope_inference::guarded_links(
+                ir,
+                schema,
+                props,
+                children,
+                &indices[..position],
+                index,
+                *id,
+                source,
+                &out.definition_attributes[start_attrs..],
+                &state,
+                facts,
+                out,
+            )
+        } else {
+            None
+        };
+        let state = branch.as_ref().unwrap_or(&state);
+        let captured = if shape == Shape::Block && !p.top_level && !out.in_template(container_range)
+        {
+            scope_inference::captured_link(
+                ir,
+                schema,
+                props,
+                children,
+                &indices[..position],
+                &p.key,
+                state,
+                receiver,
+                facts,
+                out,
+            )
+        } else {
+            None
+        };
+        let saved_scope = captured.as_ref();
         if out.retain_validation_facts {
             out.field_facts.push(FieldFact {
                 range: p.key_range,
@@ -791,6 +843,7 @@ fn descend(
                         ir.field(*id).scope.as_ref(),
                         &p.key,
                         saved_scope,
+                        entry.as_ref(),
                     )
                 }),
             });
@@ -822,8 +875,9 @@ fn descend(
                     index,
                     schema,
                     &subtypes,
-                    &state,
+                    state,
                     saved_scope,
+                    entry.as_ref(),
                     facts,
                     source,
                     branch,
@@ -846,8 +900,9 @@ fn descend(
                     index,
                     schema,
                     &subtypes,
-                    &state,
+                    state,
                     saved_scope,
+                    entry.as_ref(),
                     facts,
                     source,
                     out,
@@ -871,6 +926,17 @@ fn descend(
         if let Some(metadata) = root_metadata {
             metadata.restore(out);
         }
+    }
+    // A literal tag in a template can establish the type of a possible save.
+    // An uninstantiated template cannot by itself send that object anywhere.
+    if indices.len() > 1
+        && out.definition_attributes[start_attrs..]
+            .iter()
+            .any(|a| a.capture.is_some())
+        && !out.in_template(container_range)
+    {
+        let attrs = &mut out.definition_attributes[start_attrs..];
+        scope_inference::record_handoffs(ir, schema, props, children, &indices, attrs);
     }
 }
 
@@ -993,6 +1059,7 @@ fn lower_field_candidate(
     subtypes: &SubtypeSet,
     state: &ScopeState,
     saved_scope: Option<&ScopeValue>,
+    entry: Option<&ScopeValue>,
     facts: Option<&dyn SymbolFacts>,
     source: &ParsedFile,
     out: &mut IrFacts,
@@ -1038,6 +1105,7 @@ fn lower_field_candidate(
         if let Matcher::Def { type_id, subtype } = ir.matcher(target) {
             if role == NameRole::Source {
                 out.references.push(HirReference {
+                    dispatch: None,
                     kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
                     name: ir.type_info(*type_id).identifier(name).into_owned(),
                     range,
@@ -1056,7 +1124,13 @@ fn lower_field_candidate(
         ) if def.type_id == *type_id && def.subtype == *subtype
     );
     if !key_def_is_field_def {
+        let start = out.references.len();
         collect_matcher_refs(ir, field.key, &p.key, p.key_range, facts, out);
+        if out.references[start..].iter().any(|r| r.dispatch.is_some())
+            && crate::template::template_kind(ir, field.key).is_some()
+        {
+            scope_inference::record_caller(out, start, state, p.key_range);
+        }
     }
     let mut candidate_subtypes = SubtypeSet::default();
     if !key_def_is_field_def && let Matcher::Def { type_id, subtype } = ir.matcher(field.key) {
@@ -1100,6 +1174,20 @@ fn lower_field_candidate(
                 .collect(),
             subtype_names_from_set(ir, *type_id, &value_subtypes),
         );
+        if ir.type_info(*type_id).capture_scope
+            && !scalar.value.contains('$')
+            && let Some(ScopeValue::Known(names)) = state.current.first()
+            && let [scope] = names.as_ref()
+            && !scope.eq_ignore_ascii_case("any")
+            && let Some(attrs) = out.definition_attributes.last_mut()
+            && attrs.definition_range == p.range
+            && attrs.kind.as_ref() == ir.strings().resolve(ir.type_info(*type_id).name)
+        {
+            attrs.capture = Some(std::sync::Arc::new(rules::ir::ScopeCapture {
+                scope: scope.to_string(),
+                receiver: None,
+            }));
+        }
         add_bindings(ir, *type_id, &scalar.value, scalar.range, out);
     }
     if let Some(def) = &field.def {
@@ -1138,7 +1226,13 @@ fn lower_field_candidate(
                 .as_ref()
                 .is_none_or(|fields| fields.contains(&id))
         {
+            let start = out.references.len();
             collect_matcher_refs(ir, matcher, &s.value, s.range, facts, out);
+            if !field.capabilities.is_empty()
+                && scope_inference::has_capability(ir, id, rules::source::CAPTURE_DISPATCH)
+            {
+                scope_inference::record_caller(out, start, state, s.range);
+            }
         }
     }
     if p.scalar.is_none()
@@ -1196,8 +1290,30 @@ fn lower_field_candidate(
         if let Some((type_id, Some(subtype))) = instance_def {
             child_subtypes.insert(type_id, subtype);
         }
-        let child_state =
-            transition_with_capture(ir, state.clone(), field.scope.as_ref(), &p.key, saved_scope);
+        let mut child_state = transition_with_capture(
+            ir,
+            state.clone(),
+            field.scope.as_ref(),
+            &p.key,
+            saved_scope,
+            entry,
+        );
+        if p.top_level
+            && let Some(def) = &field.def
+            && ir.type_info(def.type_id).track_callers
+            && let Some(from) = scope_inference::caller_scope(
+                ir,
+                def,
+                child_schema,
+                props,
+                &children[index],
+                p.range,
+                out,
+                facts,
+            )
+        {
+            child_state.from = vec![from];
+        }
         if let Some(range) = p.value_range
             && out.retain_validation_facts
         {
@@ -1211,6 +1327,8 @@ fn lower_field_candidate(
         // A list of scalars has no child properties. Visit its item matcher
         // for navigation and rename, including entries ignored at load time.
         if !children[index].is_empty() || ir.schema(child_schema).items.is_some() {
+            let first_attribute = out.definition_attributes.len();
+            let first_reference = out.references.len();
             descend(
                 ir,
                 path,
@@ -1238,7 +1356,22 @@ fn lower_field_candidate(
                         )
                     })
                     .map(|_| schema),
+                scope_inference::Receiver::for_field(ir, id, schema, index),
             );
+            if field
+                .control
+                .as_ref()
+                .is_some_and(|c| c.kind == rules::source::ControlKind::DisplayOnly)
+            {
+                // Preview symbols remain navigable but cannot save or hand off
+                // an object to a later event, even under an explicit ROOT.
+                for attrs in &mut out.definition_attributes[first_attribute..] {
+                    attrs.capture = None;
+                }
+                for reference in &mut out.references[first_reference..] {
+                    reference.dispatch = None;
+                }
+            }
         }
     }
 }
@@ -1369,13 +1502,19 @@ fn lower_template_arguments(
                 .insert(crate::analysis::AnalysisLimit::Output);
             continue;
         };
-        let reference = HirReference {
+        let mut reference = HirReference {
+            dispatch: ir
+                .type_by_name(&call.kind)
+                .and_then(|ty| scope_inference::dispatch(ir, ty, &call.name, None)),
             kind: call.kind.clone().into(),
             name: call.name.clone(),
             range,
             origin: crate::HirReferenceOrigin::DynamicDefinition,
             subtype: None,
         };
+        if let Some(dispatch) = &mut reference.dispatch {
+            dispatch.root = scope_inference::caller(out, state, range);
+        }
         if call.source.is_some() {
             out.references.push(reference);
         } else {
@@ -1508,75 +1647,13 @@ fn dedup_template_references(references: &mut Vec<HirReference>, previous: usize
     });
 }
 
-// Infer a local binding only along an uninterrupted sequence of exact scalar
-// fields. A branch or a scripted call could save a different object. Never
-// infer from the workspace symbol index, which lacks execution order.
-fn captured_link<'a>(
-    ir: &RulesIr,
-    schema: SchemaId,
-    props: &[HirProperty],
-    preceding: &[usize],
-    key: &str,
-    state: &'a ScopeState,
-) -> Option<&'a ScopeValue> {
-    use rules::ir::{FieldValue, PatternPart, ScopeRef};
-    if preceding.is_empty() || key.contains(['.', '$']) {
-        return None;
-    }
-    let (type_id, name) = ir.scopes.links.iter().find_map(|link| {
-        let [PatternPart::Text(prefix), PatternPart::Hole(hole)] = &link.pattern[..] else {
-            return None;
-        };
-        let prefix = ir.strings().resolve(*prefix);
-        if link.to != ScopeRef::Any
-            || key.len() <= prefix.len()
-            || !key.get(..prefix.len())?.eq_ignore_ascii_case(prefix)
-        {
-            return None;
-        }
-        let alternatives = match ir.matcher(*hole) {
-            Matcher::Union(ids) => ids.as_ref(),
-            _ => std::slice::from_ref(hole),
-        };
-        alternatives.iter().find_map(|id| {
-            let Matcher::Ref(RefTarget::Type { type_id, .. }) = ir.matcher(*id) else {
-                return None;
-            };
-            ir.type_info(*type_id)
-                .capture_scope
-                .then_some((*type_id, &key[prefix.len()..]))
-        })
-    })?;
-    for index in preceding.iter().rev() {
-        let sibling = &props[*index];
-        let scalar = sibling.scalar.as_ref()?;
-        let mut fields = ir.lookup_exact(schema, &sibling.key, Shape::Scalar);
-        let field = ir.field(fields.next()?);
-        if fields.next().is_some() {
-            return None;
-        }
-        if let FieldValue::Scalar(matcher) = field.value
-            && let Matcher::Def { type_id: saved, .. } = ir.matcher(matcher)
-            && *saved == type_id
-        {
-            if scalar.value.contains('$') {
-                return None;
-            }
-            if scalar.value == name {
-                return state.current.first();
-            }
-        }
-    }
-    None
-}
-
 pub(super) fn transition_state(
     ir: &RulesIr,
     state: ScopeState,
     effect: Option<&rules::ir::ScopeEffect>,
     key: &str,
 ) -> ScopeState {
-    transition_with_capture(ir, state, effect, key, None)
+    transition_with_capture(ir, state, effect, key, None, None)
 }
 
 fn transition_with_capture(
@@ -1585,6 +1662,7 @@ fn transition_with_capture(
     effect: Option<&rules::ir::ScopeEffect>,
     key: &str,
     saved_scope: Option<&ScopeValue>,
+    entry: Option<&ScopeValue>,
 ) -> ScopeState {
     if key.contains('.') && link_or_register_matches(ir, key) {
         for segment in key.split('.') {
@@ -1622,7 +1700,10 @@ fn transition_with_capture(
         state.current.insert(
             0,
             match link.to {
-                rules::ir::ScopeRef::Any => saved_scope.cloned().unwrap_or(ScopeValue::Unknown),
+                rules::ir::ScopeRef::Any => saved_scope
+                    .or_else(|| state.guarded_links.as_ref()?.get(key))
+                    .cloned()
+                    .unwrap_or(ScopeValue::Unknown),
                 rules::ir::ScopeRef::Type(scope) => {
                     ScopeValue::known_single(ir.strings().resolve(scope))
                 }
@@ -1630,6 +1711,16 @@ fn transition_with_capture(
         );
     }
     if let Some(e) = effect {
+        if !e.entry.is_empty() {
+            let value = entry.cloned().unwrap_or_else(|| {
+                ScopeValue::known(
+                    e.entry
+                        .iter()
+                        .map(|scope| ir.strings().resolve(*scope).to_owned()),
+                )
+            });
+            state = ScopeState::initial(value);
+        }
         if let Some(push) = e.push {
             state.previous.insert(
                 0,
@@ -2066,6 +2157,7 @@ fn push_definition(
         definition_range: range,
         attribute_keys: attribute_keys.into_iter().map(Into::into).collect(),
         subtypes,
+        capture: None,
     };
     out.local_definitions.insert_attributes(&attributes);
     out.definition_attributes.push(attributes);
@@ -2194,6 +2286,7 @@ fn collect_matcher_refs_with_definitions(
                 return;
             };
             out.references.push(HirReference {
+                dispatch: scope_inference::dispatch(ir, *type_id, &name, *subtype),
                 kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
                 name,
                 range,
@@ -2207,6 +2300,7 @@ fn collect_matcher_refs_with_definitions(
         Matcher::Enum { .. } => {}
         Matcher::Loc if value.trim().is_empty() => {}
         Matcher::Loc => out.references.push(HirReference {
+            dispatch: None,
             kind: "localisation".into(),
             name: value.into(),
             range,
@@ -2243,6 +2337,7 @@ fn collect_matcher_refs_with_definitions(
                     })
                 {
                     out.references.push(HirReference {
+                        dispatch: None,
                         kind: "localisation".into(),
                         name: value.to_owned(),
                         range,
@@ -2689,6 +2784,7 @@ fn add_bindings(ir: &RulesIr, ty: TypeId, name: &str, range: TextRange, out: &mu
                 ] {
                     let Some(template) = template else { continue };
                     let reference = HirReference {
+                        dispatch: None,
                         kind: kind.into(),
                         name: binding.expand(ir.strings(), template, name),
                         range,

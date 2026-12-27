@@ -711,6 +711,9 @@ pub struct FileIndexShard {
     /// Retained attribute-key summaries for definitions whose profile rule
     /// asked for them.
     pub definition_attributes: Vec<DefinitionAttributes>,
+    /// Explicit call sites, kept independently from lazy navigation rows.
+    /// None denotes a cache predating this information.
+    pub scope_dispatches: Option<Box<[rules::ir::ScopeDispatch]>>,
     /// `dynamic_set` write sites (`set_country_flag = name`) in source order.
     pub flag_writes: Vec<FlagWrite>,
     /// Syntax error count retained as a cheap health signal.
@@ -727,6 +730,7 @@ impl FileIndexShard {
         self.definitions == other.definitions
             && self.dynamic_definitions == other.dynamic_definitions
             && self.definition_attributes == other.definition_attributes
+            && self.scope_dispatches == other.scope_dispatches
             && self.flag_writes == other.flag_writes
     }
 
@@ -761,6 +765,7 @@ impl FileIndexShard {
         for attributes in &self.definition_attributes {
             format!("{attributes:?}").hash(&mut hasher);
         }
+        self.scope_dispatches.hash(&mut hasher);
         for write in &self.flag_writes {
             write.kind.hash(&mut hasher);
             write.name.hash(&mut hasher);
@@ -791,13 +796,87 @@ pub struct WorkspaceIndex {
     definitions: BTreeMap<Box<str>, BTreeMap<Box<str>, Vec<DefinitionPointer>>>,
     /// Only buckets containing generated names; membership probes avoid a full index walk.
     pattern_keys: BTreeSet<(Box<str>, Box<str>)>,
+    dispatches: DispatchIndex,
     /// Lowercased dynamic kind -> write-site view for flag-style membership.
     flag_writes: BTreeMap<Box<str>, FlagWriteIndex>,
     /// Cached UTF-16 positions for files whose source text is not retained, such as Vanilla.
     pub position_ranges: PositionMap,
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct DispatchIndex {
+    sites: BTreeMap<(String, String), Vec<(SourceFileId, usize)>>,
+    unavailable: BTreeSet<SourceFileId>,
+}
+
+impl DispatchIndex {
+    fn insert(&mut self, shard: &FileIndexShard) {
+        let Some(sites) = &shard.scope_dispatches else {
+            self.unavailable.insert(shard.file_id);
+            return;
+        };
+        for (ordinal, site) in sites.iter().enumerate() {
+            self.sites
+                .entry(site.target.clone())
+                .or_default()
+                .push((shard.file_id, ordinal));
+        }
+    }
+
+    fn remove(&mut self, shard: &FileIndexShard) {
+        self.unavailable.remove(&shard.file_id);
+        for site in shard.scope_dispatches.iter().flatten() {
+            if let Some(sites) = self.sites.get_mut(&site.target) {
+                sites.retain(|(id, _)| *id != shard.file_id);
+                if sites.is_empty() {
+                    self.sites.remove(&site.target);
+                }
+            }
+        }
+    }
+}
+
 impl WorkspaceIndex {
+    /// Reads the visible callers, including unsaved documents. A missing
+    /// dispatch table in an older base cache cannot prove a unique source.
+    pub fn scope_dispatches(
+        &self,
+        ir: &rules::ir::RulesIr,
+        ty: rules::ir::TypeId,
+        name: &str,
+        overlays: &[Arc<hir::HirFile>],
+        visible: impl Fn(SourceFileId) -> bool,
+    ) -> Option<Vec<rules::ir::ScopeDispatch>> {
+        if self.dispatches.unavailable.iter().any(|id| visible(*id)) {
+            return None;
+        }
+        let ty = ir.type_info(ty);
+        let target = (
+            ir.strings().resolve(ty.name).to_owned(),
+            ty.name_key(name).into_owned(),
+        );
+        let mut result = Vec::new();
+        for &(id, ordinal) in self.dispatches.sites.get(&target).into_iter().flatten() {
+            if visible(id) {
+                result.push(
+                    self.shard(id)?
+                        .scope_dispatches
+                        .as_ref()?
+                        .get(ordinal)?
+                        .clone(),
+                );
+            }
+        }
+        for file in overlays {
+            result.extend(
+                file.scope_dispatches()
+                    .filter(|s| s.target == target)
+                    .cloned(),
+            );
+        }
+        Some(result)
+    }
+
     /// Creates an empty index.
     #[must_use]
     pub fn empty() -> Self {
@@ -1256,6 +1335,7 @@ impl WorkspaceIndex {
             self.shards.insert(file_id, shard);
             return affected;
         }
+        self.dispatches.insert(&shard);
         for (ordinal, definition) in shard.definitions.iter().enumerate() {
             let key = self.definition_key(definition);
             if definition.name.contains('$') {
@@ -1285,6 +1365,7 @@ impl WorkspaceIndex {
         let Some(previous) = self.shards.remove(&file_id) else {
             return Vec::new();
         };
+        self.dispatches.remove(&previous);
         let mut affected = previous
             .definitions
             .iter()
@@ -1382,12 +1463,14 @@ impl WorkspaceIndex {
     ) -> Result<(), WorkspaceError> {
         self.definitions.clear();
         self.pattern_keys.clear();
+        self.dispatches = DispatchIndex::default();
         self.flag_writes.clear();
         for (file_id, shard) in &self.shards {
             cancellation.checkpoint()?;
             if self.overrides.hides_file(*file_id) {
                 continue;
             }
+            self.dispatches.insert(shard);
             for (ordinal, definition) in shard.definitions.iter().enumerate() {
                 cancellation.checkpoint()?;
                 let (kind_key, name_key) = self.definition_key(definition);
@@ -1483,6 +1566,7 @@ mod pattern_tests {
             references: vec![],
             dynamic_definitions: vec![],
             definition_attributes: vec![],
+            scope_dispatches: Some(Box::default()),
             flag_writes: vec![],
             syntax_error_count: 0,
             reference_coverage_known: true,

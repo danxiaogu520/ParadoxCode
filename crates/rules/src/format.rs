@@ -117,6 +117,7 @@ pub fn render(source: &RuleFile, expanded: bool) -> Result<String, serde_json::E
                 ("resolution", json!("independent")),
                 ("case_sensitive", json!(false)),
                 ("capture_scope", json!(false)),
+                ("track_callers", json!(false)),
                 ("numeric_id_max", Value::Null),
                 ("subtypes", json!({})),
                 ("open", json!(false)),
@@ -195,7 +196,12 @@ fn field(value: &mut Value, expanded: bool) {
         defaults(
             &mut value["scope"],
             expanded,
-            &[("in", json!([])), ("push", Value::Null), ("set", json!({}))],
+            &[
+                ("entry", json!([])),
+                ("in", json!([])),
+                ("push", Value::Null),
+                ("set", json!({})),
+            ],
         );
     }
     if value["def"].is_object() {

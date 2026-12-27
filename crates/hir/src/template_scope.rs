@@ -45,6 +45,15 @@ struct ScopeReads {
     conditions: BTreeSet<String>,
     dynamic: bool,
     root: bool,
+    needs_fragment: bool,
+}
+impl ScopeReads {
+    fn merge(&mut self, other: &Self) {
+        self.conditions.extend(other.conditions.iter().cloned());
+        self.dynamic |= other.dynamic;
+        self.root |= other.root;
+        self.needs_fragment |= other.needs_fragment;
+    }
 }
 fn memo_key(key: &StateKey) -> String {
     format!("template:scope:{key:?}")
@@ -59,7 +68,7 @@ enum Task {
         key: StateKey,
         target: usize,
     },
-    Exit(StateKey),
+    Exit(StateKey, usize),
     Block {
         program: Arc<TemplateProgram>,
         block: usize,
@@ -112,7 +121,7 @@ pub fn check_scope<E>(
     checkpoint: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Analysis<Validation>, E> {
     let mut remaining = SCOPE_WORK;
-    let (_, result) = solve(
+    let (reads, mut result) = solve(
         ir,
         facts,
         StateKey {
@@ -126,12 +135,136 @@ pub fn check_scope<E>(
                     .map(|name| (name.clone(), Presence::Supplied))
                     .collect(),
             ),
-            state,
+            state: state.clone(),
         },
         &mut remaining,
         checkpoint,
     )?;
+    // Spliced statements and local target saves depend on the ordered
+    // siblings of the final expansion. Share diagnostics' validation with
+    // the caller's actual registers. Display-only operands are skipped.
+    if reads.needs_fragment
+        && result.value != Validation::Invalid
+        && result.coverage.is_complete()
+        && let Some(ty) = ir.type_by_name(kind)
+        && let Some(template) = facts.template(ty, name)
+        && let Some(schema) = crate::template::template_body(ir, ty)
+    {
+        use crate::template_instance::{InstanceGoal, instantiate};
+        // BindingInputs carries logical text. An argument passed through a
+        // second call must remain one scalar until its final insertion site.
+        let raw = inputs
+            .values
+            .iter()
+            .filter(|(_, text)| {
+                text.is_empty()
+                    || text.contains(char::is_whitespace)
+                    || text.contains(['=', '{', '}', '#', '"'])
+            })
+            .map(|(name, text)| {
+                (
+                    name.clone(),
+                    format!("\"{}\"", parser::encode_quoted_script_text(text)),
+                )
+            })
+            .collect();
+        let instance = instantiate(
+            ir,
+            facts,
+            template,
+            &inputs.values,
+            &raw,
+            &inputs.present,
+            schema,
+            state,
+            &[],
+            InstanceGoal::Validation,
+            &mut || checkpoint(),
+        )?;
+        result.coverage.merge(&instance.coverage);
+        if instance
+            .evidence
+            .iter()
+            .any(|issue| issue.kind == crate::checking::IssueKind::Scope)
+        {
+            result.value = Validation::Invalid;
+        } else if !instance.coverage.is_known() {
+            result.value = Validation::Unknown;
+        } else if result
+            .coverage
+            .residuals
+            .iter()
+            .all(|r| matches!(r, ResidualReason::Scope | ResidualReason::Interpretation))
+        {
+            // The parser has now seen the siblings after the splice. Absence
+            // of a diagnostic alone is insufficient when FROM or a saved
+            // target is still open, so verify each scope-dependent input.
+            let confirmed = fragment_inputs_known(ir, facts, &instance.hir, checkpoint)?;
+            result
+                .coverage
+                .residuals
+                .remove(&ResidualReason::Interpretation);
+            if confirmed {
+                result.coverage.residuals.remove(&ResidualReason::Scope);
+                result.value = Validation::Valid;
+            } else {
+                result.coverage.residuals.insert(ResidualReason::Scope);
+                result.value = Validation::Unknown;
+            }
+        }
+    }
     Ok(result)
+}
+
+fn fragment_inputs_known<E>(
+    ir: &RulesIr,
+    facts: &dyn SymbolFacts,
+    hir: &crate::HirFile,
+    checkpoint: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    use crate::checking;
+    let display = checking::display_ranges(ir, hir);
+    for fact in hir.field_facts() {
+        checkpoint()?;
+        if display.contains_descendant(fact.range) || fact.fields.is_empty() {
+            continue;
+        }
+        let Some(p) = hir.property_at_key_range(fact.range) else {
+            continue;
+        };
+        let Some(at) = hir.scope_fact_at(fact.range) else {
+            return Ok(false);
+        };
+        let mut known = false;
+        for &id in &fact.fields {
+            if checking::field_scope_validation(ir, id, &at.state) != Validation::Valid {
+                continue;
+            }
+            let field = ir.field(id);
+            if matches!(
+                ir.matcher(field.key),
+                Matcher::Link | Matcher::Scope(_) | Matcher::ScopedEnum { .. }
+            ) && checking::scalar_validation(ir, field.key, &p.key, &at.state, facts)
+                != Validation::Valid
+            {
+                continue;
+            }
+            if let (FieldValue::Scalar(matcher), Some(v)) = (field.value, &p.scalar)
+                && checking::matcher_has_scope(ir, matcher)
+                && crate::is_ir_scope_link(ir, &v.value)
+                && operand_scope(ir, facts, matcher, &v.value, &at.state, checkpoint)?.value
+                    != Validation::Valid
+            {
+                continue;
+            }
+            known = true;
+            break;
+        }
+        if !known {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Projects guaranteed entry requirements without treating unknown guards as unconditional.
@@ -204,12 +337,8 @@ fn entry_scopes_uncached<E>(
     for scope in &ir.scopes.types {
         checkpoint()?;
         let scope = ir.strings().resolve(*scope);
-        let state = ScopeState {
-            root: ScopeValue::Unknown,
-            current: vec![ScopeValue::known_single(scope)],
-            previous: Vec::new(),
-            from: Vec::new(),
-        };
+        let mut state = ScopeState::initial(ScopeValue::known_single(scope));
+        state.root = ScopeValue::Unknown;
         let mut key = StateKey {
             kind: kind.to_ascii_lowercase(),
             name: name.to_owned(),
@@ -409,8 +538,9 @@ fn solve<E>(
     let mut summary = ScopeReads::default();
     let shared_memo = facts.template_memo();
     let mut nodes = vec![Constraint::All(Vec::new())];
-    let mut memo = HashMap::new();
+    let mut memo = HashMap::<StateKey, Arc<ScopeMemo>>::new();
     let mut visiting = HashSet::new();
+    let mut parents = Vec::new();
     let mut work = vec![Task::Call {
         key: root,
         target: 0,
@@ -423,29 +553,31 @@ fn solve<E>(
         }
         *remaining -= 1;
         match task {
-            Task::Exit(key) => {
-                if let Some(id) = memo.get(&key).copied() {
-                    let verdict = fold(&nodes, id, checkpoint)?;
-                    nodes[id] = Constraint::Value(verdict);
-                    if coverage.is_complete()
-                        && let Some(shared) = &shared_memo
-                    {
-                        let cached = ScopeMemo {
-                            value: verdict,
-                            coverage: coverage.clone(),
-                            reads: summary.clone(),
-                        };
-                        let bytes = 256
-                            + cached
-                                .reads
-                                .conditions
-                                .iter()
-                                .map(|value| value.len() + 24)
-                                .sum::<usize>();
-                        shared.insert(memo_key(&key), Arc::new(cached), bytes);
-                    }
+            Task::Exit(key, id) => {
+                let verdict = fold(&nodes, id, checkpoint)?;
+                nodes[id] = Constraint::Value(verdict);
+                let cached = Arc::new(ScopeMemo {
+                    value: verdict,
+                    coverage,
+                    reads: summary,
+                });
+                if cached.coverage.is_complete()
+                    && let Some(shared) = &shared_memo
+                {
+                    let bytes = 256
+                        + cached
+                            .reads
+                            .conditions
+                            .iter()
+                            .map(|value| value.len() + 24)
+                            .sum::<usize>();
+                    shared.insert(memo_key(&key), cached.clone(), bytes);
                 }
+                (summary, coverage) = parents.pop().expect("one frame per scope call");
+                summary.merge(&cached.reads);
+                coverage.merge(&cached.coverage);
                 visiting.remove(&key);
+                memo.insert(key, cached);
             }
             Task::Call { key, target } => {
                 if visiting.contains(&key) {
@@ -453,22 +585,14 @@ fn solve<E>(
                     append(&mut nodes, target, Constraint::Value(Validation::Unknown));
                     continue;
                 }
-                if let Some(existing) = memo.get(&key).copied() {
-                    if let Constraint::All(children) = &mut nodes[target] {
-                        children.push(existing);
-                    }
-                    continue;
-                }
-                if let Some(shared) = &shared_memo
-                    && let Some(cached) = shared.get::<ScopeMemo>(&memo_key(&key))
+                if let Some(cached) = memo
+                    .get(&key)
+                    .cloned()
+                    .or_else(|| shared_memo.as_ref()?.get::<ScopeMemo>(&memo_key(&key)))
                 {
                     append(&mut nodes, target, Constraint::Value(cached.value));
                     coverage.merge(&cached.coverage);
-                    summary
-                        .conditions
-                        .extend(cached.reads.conditions.iter().cloned());
-                    summary.dynamic |= cached.reads.dynamic;
-                    summary.root |= cached.reads.root;
+                    summary.merge(&cached.reads);
                     continue;
                 }
                 let template = ir
@@ -494,9 +618,11 @@ fn solve<E>(
                     continue;
                 }
                 let body = append(&mut nodes, target, Constraint::All(Vec::new()));
-                memo.insert(key.clone(), body);
+                // Cache only this callee's reads. A sibling may have read an
+                // unavailable register or requested expansion of a text splice.
+                parents.push((std::mem::take(&mut summary), std::mem::take(&mut coverage)));
                 visiting.insert(key.clone());
-                work.push(Task::Exit(key.clone()));
+                work.push(Task::Exit(key.clone(), body));
                 work.push(Task::Block {
                     program: template.program.clone(),
                     block: 0,
@@ -529,6 +655,10 @@ fn solve<E>(
                         TemplateInstruction::Consume(token) => {
                             if ir.schema(schema).items.is_none() {
                                 uncertain_structure = true;
+                                summary.needs_fragment |= token.fragments.iter().any(|part| {
+                                    matches!(part, TemplateFragment::Parameter { name, .. }
+                                        if key.values.contains_key(name.as_ref()))
+                                });
                             }
                             if value(token, &key.values).is_none() {
                                 summary.dynamic = true;
@@ -606,6 +736,9 @@ fn solve<E>(
                                     ir.matcher(field.key),
                                     Matcher::Link | Matcher::Scope(_) | Matcher::ScopedEnum { .. }
                                 ) {
+                                    summary.needs_fragment |=
+                                        crate::ir_lowering::capture_reference(ir, &spelling)
+                                            .is_some();
                                     let scope = crate::checking::scalar_validation(
                                         ir, field.key, &spelling, &key.state, facts,
                                     );
@@ -694,6 +827,11 @@ fn solve<E>(
                 }
             }
         }
+    }
+    // A node limit can interrupt the walk before the corresponding exits.
+    for (reads, outer) in parents {
+        summary.merge(&reads);
+        coverage.merge(&outer);
     }
     if !coverage.is_complete() {
         append(&mut nodes, 0, Constraint::Value(Validation::Unknown));

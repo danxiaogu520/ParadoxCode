@@ -396,6 +396,138 @@ fn ir_cache_refresh_relower_unchanged_references_after_definition_appears() {
 }
 
 #[test]
+fn late_cache_installation_replays_literal_scope_keys_and_retains_handoffs() {
+    let root = temp_root("late-capture");
+    let vanilla = root.join("vanilla");
+    let project = root.join("project");
+    fs::create_dir_all(vanilla.join("common/country_tags")).unwrap();
+    fs::create_dir_all(vanilla.join("events")).unwrap();
+    fs::create_dir_all(project.join("events")).unwrap();
+    fs::write(
+        vanilla.join("common/country_tags/tags.txt"),
+        "ABC = \"countries/Test.txt\"",
+    )
+    .unwrap();
+    fs::write(vanilla.join("events/send.txt"),
+        "country_event = { id = 1 immediate = { capital_scope = { save_event_target_as = proposed } country_event = { id = 2 } } }").unwrap();
+    fs::write(project.join("events/choose.txt"),
+        "country_event = { id = 2 is_triggered_only = yes immediate = {
+            ABC = { save_event_target_as = candidate } FROM = { save_event_target_as = sender } }
+         option = { trigger = { has_saved_event_target = candidate } event_target:candidate = { add_prestige = 1 } } }").unwrap();
+    let scan = |path: &std::path::Path, id, kind| {
+        let mut host = eu4_host();
+        host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+            SourceRootId::new(id),
+            kind,
+            AbsPath::normalize(&fs::canonicalize(path).unwrap()),
+        )]));
+        host.refresh_source_roots().unwrap();
+        host
+    };
+    let base = scan(&vanilla, 0, SourceRootKind::Vanilla);
+    let path = root.join("game.pdcindex");
+    IndexCache::from_snapshot(&base.snapshot())
+        .unwrap()
+        .save(&path)
+        .unwrap();
+    let mut host = scan(&project, 1, SourceRootKind::Project);
+    let before = host.snapshot();
+    assert!(
+        before
+            .index()
+            .active_definition("event_target", "candidate")
+            .is_none()
+    );
+    fs::rename(&vanilla, root.join("offline-game")).unwrap();
+    fs::rename(&project, root.join("offline-project")).unwrap();
+    host.install_index_cache(IndexCache::load(&path).unwrap())
+        .unwrap();
+    let after = host.snapshot();
+    let capture = |name| {
+        after
+            .index()
+            .active_definition_attributes("event_target", name)
+            .and_then(|a| a.capture.as_deref())
+            .unwrap()
+    };
+    assert_eq!(capture("proposed").scope, "province");
+    assert_eq!(
+        capture("proposed").receiver,
+        Some(("event".into(), "2".into()))
+    );
+    assert_eq!(capture("candidate").scope, "country");
+    assert_eq!(capture("sender").scope, "country");
+    assert!(
+        before
+            .index()
+            .active_definition_attributes("event_target", "sender")
+            .unwrap()
+            .capture
+            .is_none()
+    );
+    assert!(
+        before
+            .index()
+            .active_definition("event_target", "candidate")
+            .is_none()
+    );
+    let saved = after
+        .index()
+        .active_definition("event_target", "candidate")
+        .unwrap();
+    assert!(
+        after
+            .index()
+            .position_ranges()
+            .get((saved.file_id, saved.range))
+            .is_some()
+    );
+    // A pre-inference cache still provides navigation. Neither missing column
+    // should be treated as proof that all callers or saves were collected.
+    let legacy = root.join("legacy.pdcindex");
+    fs::copy(&path, &legacy).unwrap();
+    let db = rusqlite::Connection::open(&legacy).unwrap();
+    db.execute_batch(
+        "ALTER TABLE source_files DROP COLUMN scope_dispatches;
+         ALTER TABLE definition_attributes DROP COLUMN scope_capture;",
+    )
+    .unwrap();
+    drop(db);
+    let old = IndexCache::load(&legacy).unwrap();
+    let proposed = old
+        .index()
+        .active_definition("event_target", "proposed")
+        .unwrap();
+    assert!(
+        old.index()
+            .shard(proposed.file_id)
+            .unwrap()
+            .scope_dispatches
+            .is_none()
+    );
+    assert!(
+        old.index()
+            .active_definition_attributes("event_target", "proposed")
+            .unwrap()
+            .capture
+            .is_none()
+    );
+
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute(
+        "UPDATE source_files SET scope_dispatches = ?1",
+        [r#"[{"target":["event","2"],"root":{"Known":""}}]"#],
+    )
+    .unwrap();
+    drop(db);
+    assert!(matches!(
+        IndexCache::load(&path),
+        Err(IndexCacheError::InvalidData(_))
+    ));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn definition_attribute_summaries_survive_live_and_cached_indexing() {
     let root = temp_root("attr-cache");
     let vanilla = root.join("vanilla");

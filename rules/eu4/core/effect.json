@@ -8569,6 +8569,9 @@
           "value": "int"
         },
         "id": {
+          "capabilities": [
+            "capture_dispatch"
+          ],
           "card": "1",
           "value": "ref<event.country>"
         },
@@ -14402,6 +14405,9 @@
           "value": "int"
         },
         "id": {
+          "capabilities": [
+            "capture_dispatch"
+          ],
           "card": "1",
           "value": "ref<event.province>"
         },

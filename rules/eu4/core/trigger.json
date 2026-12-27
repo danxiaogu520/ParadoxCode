@@ -4619,6 +4619,9 @@
           "value": "ref<event_modifier>"
         },
         "has_saved_event_target": {
+          "capabilities": [
+            "capture_test"
+          ],
           "card": "0..*",
           "doc": "Returns true if the specified event target has been saved.",
           "severity": "warning",

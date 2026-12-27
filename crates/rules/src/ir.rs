@@ -797,6 +797,9 @@ pub struct Card {
 pub struct ScopeEffect {
     /// Scopes the field is valid in; empty means any.
     pub scopes_in: Box<[Symbol]>,
+    /// Initial ROOT/current alternatives before any explicit register writes.
+    #[serde(default)]
+    pub entry: Box<[Symbol]>,
     /// Scope entered by the nested block.
     pub push: Option<Symbol>,
     /// Registers replaced on entry, sorted by register name.
@@ -956,6 +959,9 @@ pub struct TypeInfo {
     /// A direct scalar definition saves the current scope for later sibling links.
     #[serde(default)]
     pub capture_scope: bool,
+    /// Collect direct callers for register inference.
+    #[serde(default)]
+    pub track_callers: bool,
     /// Named subtypes, in declaration order.
     pub subtypes: Vec<SubtypeInfo>,
     /// Open world: any name may exist.
@@ -1337,11 +1343,69 @@ impl GameConfig {
     }
 }
 
+/// A typed local save and an optional, directly witnessed handoff to a named
+/// definition. The receiver is (type name, canonical identifier).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ScopeCapture {
+    /// Concrete current scope at the save.
+    pub scope: String,
+    /// Optional direct handoff (type name, canonical identifier).
+    pub receiver: Option<(String, String)>,
+}
+
+/// Source of the ROOT copied into an explicitly dispatched definition's FROM.
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub enum CallerRoot {
+    /// A list, an implicit call or an unresolved sender cannot prove a type.
+    Unknown,
+    /// Concrete sender ROOT, independent of the current scope at dispatch.
+    Known(String),
+    /// A scripted body runs with the ROOT of its own callers.
+    Template(String, String),
+}
+
+/// One call or potentially conflicting reference to a tracked type.
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub struct ScopeDispatch {
+    /// The target type and its canonical name.
+    pub target: (String, String),
+    /// Required target subtype, if any.
+    pub subtype: Option<String>,
+    /// Known or deferred sender ROOT.
+    pub root: CallerRoot,
+}
+
+impl ScopeDispatch {
+    /// Estimated size of one retained call and its strings.
+    pub fn retained_bytes(&self) -> usize {
+        std::mem::size_of_val(self)
+            + self.target.0.len()
+            + self.target.1.len()
+            + self.subtype.as_ref().map_or(0, String::len)
+            + match &self.root {
+                CallerRoot::Unknown => 0,
+                CallerRoot::Known(root) => root.len(),
+                CallerRoot::Template(kind, name) => kind.len() + name.len(),
+            }
+    }
+}
+
 /// Workspace facts the IR cannot decide alone.
 ///
 /// A `ref<…>` matcher may name a symbol that only the
 /// workspace index knows, so the IR asks for it instead of guessing.
 pub trait SymbolFacts {
+    /// Visible dispatches. Missing information must never imply a unique caller.
+    fn scope_dispatches(&self, _ty: TypeId, _name: &str) -> Option<Vec<ScopeDispatch>> {
+        None
+    }
+
+    /// All visible saves of a literal symbol. An empty list proves absence,
+    /// while missing evidence or even one untyped write returns `None`.
+    fn scope_captures(&self, _ty: TypeId, _name: &str) -> Option<Vec<ScopeCapture>> {
+        None
+    }
+
     /// A dependency-validated memo that may outlive this fact view. Consumers
     /// must validate and replay every recorded read before reusing its values.
     fn shared_template_memo(&self) -> Option<std::sync::Arc<crate::template::TemplateMemo>> {

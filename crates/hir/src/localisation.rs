@@ -204,6 +204,7 @@ fn collect_fragment(words: Vocabulary<'_>, fragment: Fragment<'_>, out: &mut Vec
     let mut push = |kind: &str, part: Part<'_>| {
         if !part.text.is_empty() {
             out.push(HirReference {
+                dispatch: None,
                 kind: kind.into(),
                 name: part.text.to_owned(),
                 range: part.range,

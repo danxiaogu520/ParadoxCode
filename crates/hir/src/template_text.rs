@@ -57,6 +57,9 @@ pub struct ConsumedCall {
     /// Exact parameter and decoded root range; None requires an inverse edit
     /// that this representation cannot prove.
     pub source: Option<(String, text::TextRange)>,
+    /// Completed body in the final expansion. Repeated invocations of one
+    /// template can have identical text but distinct authored call sites.
+    pub expansion: Option<text::TextRange>,
     /// Shared pre-expansion frame for cursor queries on the removed key.
     pub site: CallSite,
 }
@@ -208,6 +211,22 @@ struct RenderFrame {
 }
 
 impl RenderedTemplate {
+    /// The closest authored call key that emitted this diagnostic. Enclosing
+    /// calls are recorded before their children. A suffix can locate a
+    /// diagnostic even when replacing the entire generated name is unsafe.
+    pub fn enclosing_call_source(
+        &self,
+        range: text::TextRange,
+    ) -> Option<(String, text::TextRange)> {
+        self.calls.iter().rev().find_map(|call| {
+            let body = call.expansion?;
+            if body.start() > range.start() || range.end() > body.end() {
+                return None;
+            }
+            call.source.clone().or_else(|| call.affixed_source())
+        })
+    }
+
     /// A single uninterrupted span of definition text. An empty dependency
     /// set alone is not enough: a forwarded constant can share an argument
     /// list with substitutions which prevent checking that call in isolation.
@@ -857,10 +876,15 @@ fn append_slice(
 }
 
 enum RenderTask {
-    Exit(String),
+    Exit {
+        identity: String,
+        call: Option<usize>,
+        start: u32,
+    },
     Block(shared::Boundary),
     Enter {
         template: std::sync::Arc<Template>,
+        call: Option<usize>,
         bindings: BTreeMap<String, String>,
         raw: BTreeMap<String, String>,
         present: BTreeSet<String>,
@@ -934,6 +958,7 @@ pub(super) fn render_expanded_impl<E>(
     }
     let mut work = vec![RenderTask::Enter {
         template,
+        call: None,
         bindings: bindings.clone(),
         raw: raw.clone(),
         present: present.clone(),
@@ -982,8 +1007,16 @@ pub(super) fn render_expanded_impl<E>(
                     .expect("literal block pass")
                     .emit(boundary, &mut output);
             }
-            RenderTask::Exit(identity) => {
+            RenderTask::Exit {
+                identity,
+                call,
+                start,
+            } => {
                 visiting.remove(&identity);
+                if let Some(index) = call {
+                    output.calls[index].expansion =
+                        text::TextRange::new(start, output.text.len() as u32);
+                }
             }
             RenderTask::Emit {
                 source,
@@ -996,6 +1029,7 @@ pub(super) fn render_expanded_impl<E>(
             }
             RenderTask::Enter {
                 template,
+                call,
                 bindings,
                 raw,
                 present,
@@ -1022,7 +1056,11 @@ pub(super) fn render_expanded_impl<E>(
                     output.frontiers.push(output.text.len() as u32);
                     break;
                 }
-                work.push(RenderTask::Exit(identity));
+                work.push(RenderTask::Exit {
+                    identity,
+                    call,
+                    start: output.text.len() as u32,
+                });
                 let render_key = RenderKey {
                     template: std::sync::Arc::as_ptr(&template) as usize,
                     schema,
@@ -1320,23 +1358,30 @@ pub(super) fn render_expanded_impl<E>(
                     let Some(type_id) = ir.type_by_name(&kind) else {
                         continue;
                     };
-                    if rendered.pieces.iter().any(|piece| {
-                        piece.binding_source.is_some()
-                            && piece.range.start() < property.key_range.end()
-                            && property.key_range.start() < piece.range.end()
-                    }) {
-                        output.calls.push(ConsumedCall {
-                            kind: kind.clone(),
-                            name: property.key.clone(),
-                            source: binding_range(&rendered, property.key_range),
-                            site: CallSite {
-                                view: call_view.clone(),
-                                schema,
-                                state: state.clone(),
-                                key_range: property.key_range,
-                            },
+                    let call = rendered
+                        .pieces
+                        .iter()
+                        .any(|piece| {
+                            piece.binding_source.is_some()
+                                && piece.range.start() < property.key_range.end()
+                                && property.key_range.start() < piece.range.end()
+                        })
+                        .then(|| {
+                            let index = output.calls.len();
+                            output.calls.push(ConsumedCall {
+                                kind: kind.clone(),
+                                name: property.key.clone(),
+                                source: binding_range(&rendered, property.key_range),
+                                expansion: None,
+                                site: CallSite {
+                                    view: call_view.clone(),
+                                    schema,
+                                    state: state.clone(),
+                                    key_range: property.key_range,
+                                },
+                            });
+                            index
                         });
-                    }
                     let Some(callee) = facts.template(type_id, &property.key) else {
                         rendered
                             .coverage
@@ -1540,6 +1585,7 @@ pub(super) fn render_expanded_impl<E>(
                         property.range,
                         RenderTask::Enter {
                             template: callee,
+                            call,
                             bindings: child_bindings,
                             raw: child_raw,
                             present: child_present,

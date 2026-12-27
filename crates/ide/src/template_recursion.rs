@@ -69,12 +69,7 @@ fn cycle_message(
         kind,
         name,
         &BTreeMap::new(),
-        hir::ScopeState {
-            root: hir::ScopeValue::Unknown,
-            current: vec![hir::ScopeValue::Unknown],
-            previous: Vec::new(),
-            from: Vec::new(),
-        },
+        hir::ScopeState::initial(hir::ScopeValue::Unknown),
         cancellation,
     )?;
     let message = analysed.coverage.limits.contains(&AnalysisLimit::RecursiveState).then(||

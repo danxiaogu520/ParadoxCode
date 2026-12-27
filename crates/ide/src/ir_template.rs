@@ -424,8 +424,11 @@ pub(crate) fn argument_projection<'a>(
     body: &'a BodyAnalysis,
     evidence: &hir::checking::ConstraintEvidence,
 ) -> Option<ArgumentProjection<'a>> {
-    if evidence.kind == hir::checking::IssueKind::Key {
-        let property = body.hir.property_at_key_range(evidence.range)?;
+    if matches!(
+        evidence.kind,
+        hir::checking::IssueKind::Key | hir::checking::IssueKind::Scope
+    ) && let Some(property) = body.hir.property_at_key_range(evidence.range)
+    {
         let fact = body.hir.field_fact_at(property.key_range)?;
         let shape = if property.scalar.is_some() {
             rules::ir::Shape::Scalar
@@ -526,6 +529,7 @@ pub(crate) fn project_source_range(
 }
 
 pub(crate) fn project_evidence_range(
+    ir: &rules::ir::RulesIr,
     body: &BodyAnalysis,
     evidence: &hir::checking::ConstraintEvidence,
     source: &hir::HirFile,
@@ -575,6 +579,29 @@ pub(crate) fn project_evidence_range(
                 scalar.range.start() + mapped.end(),
             )
             .unwrap_or(scalar.range);
+        }
+    }
+    // A supplied operand has priority above. Otherwise a spliced call can
+    // disappear from the expansion entirely. Recover its own key before
+    // falling back to the first argument influencing the surrounding block.
+    if matches!(
+        evidence.kind,
+        hir::checking::IssueKind::Scope | hir::checking::IssueKind::ConditionalScope
+    ) {
+        if let Some((parameter, relative)) = body.rendered.enclosing_call_source(evidence.range)
+            && let Some(range) = hir::template_instance::project_binding_range(
+                &parameter,
+                relative,
+                source.syntax(),
+                call_arguments(source, invocation),
+            )
+        {
+            return range;
+        }
+        // A presence guard may enable a literal ROOT block. Its value does
+        // not supply the register or the command and cannot fix the caller.
+        if literal_root_command(ir, body, evidence.range) {
+            return invocation.key_range;
         }
     }
     let dependencies = evidence_dependencies(body, evidence);
@@ -627,6 +654,41 @@ pub(crate) fn project_evidence_range(
     }
 }
 
+fn literal_root_command(
+    ir: &rules::ir::RulesIr,
+    body: &BodyAnalysis,
+    range: text::TextRange,
+) -> bool {
+    let Some(command) = body.hir.property_at_key_range(range) else {
+        return false;
+    };
+    let Some(parent) = command.path.iter().rev().nth(1) else {
+        return false;
+    };
+    if !ir
+        .scopes
+        .register(ir.strings(), parent)
+        .is_some_and(|(reg, _)| reg.role == rules::source::RegisterRole::Root)
+    {
+        return false;
+    }
+    let props = body.hir.properties();
+    let end = props.partition_point(|p| p.key_range.start() < range.start());
+    let Some(block) = props[..end]
+        .iter()
+        .rev()
+        .find(|p| p.range.end() >= range.end())
+    else {
+        return false;
+    };
+    body.rendered.pieces.iter().any(|piece| {
+        piece.binding_name.is_none()
+            && !piece.script
+            && piece.range.start() <= block.key_range.start()
+            && range.end() <= piece.range.end()
+    })
+}
+
 pub(crate) fn validate_candidate(
     snapshot: &AnalysisSnapshot,
     source: &hir::HirFile,
@@ -658,6 +720,7 @@ pub(crate) fn validate_candidate(
             !matches!(
                 evidence.kind,
                 hir::checking::IssueKind::LogicalContainer
+                    | hir::checking::IssueKind::ConditionalScope
                     | hir::checking::IssueKind::ConstantCondition
                     | hir::checking::IssueKind::MissingLimit
                     | hir::checking::IssueKind::EmptyBlock
@@ -1411,12 +1474,7 @@ pub(crate) fn parameter_sites_at(
 pub(crate) fn invocation_state(hir: &hir::HirFile, invocation: &hir::HirProperty) -> ScopeState {
     hir.scope_fact_at(invocation.key_range)
         .map(|fact| fact.state.clone())
-        .unwrap_or(ScopeState {
-            root: hir::ScopeValue::Unknown,
-            current: vec![hir::ScopeValue::Unknown],
-            from: Vec::new(),
-            previous: Vec::new(),
-        })
+        .unwrap_or_else(|| ScopeState::initial(hir::ScopeValue::Unknown))
 }
 
 /// One exact position of a root argument in its complete instantiated parent.
@@ -1998,6 +2056,7 @@ fn validate_consumption_edit(
             !matches!(
                 evidence.kind,
                 hir::checking::IssueKind::LogicalContainer
+                    | hir::checking::IssueKind::ConditionalScope
                     | hir::checking::IssueKind::ConstantCondition
                     | hir::checking::IssueKind::MissingLimit
                     | hir::checking::IssueKind::EmptyBlock

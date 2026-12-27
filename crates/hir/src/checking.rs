@@ -6,6 +6,7 @@ use rules::ir::{
 };
 use rules::query::{QueryContext, QueryState};
 use rules::source::ControlKind;
+mod conditional_scope;
 
 /// Inspect physical tokens, including keys, before schema dispatch. A long
 /// identifier can otherwise resolve against its equally long declaration.
@@ -478,7 +479,11 @@ pub fn scope_expression_allowed(
         .find(|link| pattern_matches(ir, &link.pattern, name, facts))
     {
         let target = expected.is_none_or(|expected| match link.to {
-            rules::ir::ScopeRef::Any => true,
+            rules::ir::ScopeRef::Any => state
+                .and_then(|s| s.guarded_links.as_ref()?.get(name))
+                .is_none_or(|actual| {
+                    crate::ir_lowering::scope_value_allows(ir, actual, &[expected])
+                }),
             rules::ir::ScopeRef::Type(actual) => ir.scopes_compatible(actual, expected),
         });
         return target
@@ -723,6 +728,8 @@ pub enum IssueKind {
     Assignment,
     /// Input scope is rejected.
     Scope,
+    /// A filtered save can leave a different, incompatible initial target.
+    ConditionalScope,
     /// Counts or a complete-container form is rejected.
     Cardinality,
     /// An unattached branch continuation.
@@ -756,6 +763,7 @@ impl IssueKind {
     /// Default severity for ordinary control facts.
     pub fn severity(self) -> rules::source::Severity {
         match self {
+            Self::ConditionalScope => rules::source::Severity::Info,
             Self::LogicalContainer
             | Self::ConstantCondition
             | Self::MissingLimit
@@ -1214,7 +1222,15 @@ pub fn check_fragment<E>(
             continue;
         }
         let scope_ok = |id| {
-            ir.field(id).scope.as_ref().is_none_or(|effect| {
+            let field = ir.field(id);
+            // A link's input is declared on the link, not the schema field.
+            // A valid output (e.g. country for owner) cannot prove its input.
+            if matches!(ir.matcher(field.key), Matcher::Link)
+                && !scope_expression_allowed(ir, &property.key, None, Some(&parent.state), facts)
+            {
+                return false;
+            }
+            field.scope.as_ref().is_none_or(|effect| {
                 effect.scopes_in.is_empty()
                     || parent.state.current.first().is_none_or(|current| {
                         crate::ir_lowering::scope_value_allows(ir, current, &effect.scopes_in)
@@ -1462,7 +1478,7 @@ pub fn check_fragment<E>(
 }
 
 /// Prefix maxima answer containment without revisiting earlier containers.
-struct ContainerRanges(Vec<(text::TextSize, text::TextSize)>);
+pub struct ContainerRanges(Vec<(text::TextSize, text::TextSize)>);
 
 impl ContainerRanges {
     fn new(mut ranges: Vec<text::TextRange>) -> Self {
@@ -1479,7 +1495,8 @@ impl ContainerRanges {
         )
     }
 
-    fn contains_descendant(&self, range: text::TextRange) -> bool {
+    /// Excludes the container's own key, which still has to be valid.
+    pub fn contains_descendant(&self, range: text::TextRange) -> bool {
         let end = self.0.partition_point(|(start, _)| *start < range.start());
         end.checked_sub(1)
             .is_some_and(|index| range.end() <= self.0[index].1)
@@ -1492,7 +1509,8 @@ impl ContainerRanges {
     }
 }
 
-fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> ContainerRanges {
+/// Non-executing containers selected by the rules for this file or expansion.
+pub fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> ContainerRanges {
     ContainerRanges::new(
         hir.properties()
             .iter()
@@ -1644,6 +1662,38 @@ fn constant_control_value(
     evaluate(ir, hir, property, 0)
 }
 
+/// Suppress path-specific advice inside a disabled branch, including an
+/// optional template path whose controlling constant received no value.
+/// Ordinary rule errors are still checked when the game reads the script.
+pub fn inactive_branch(ir: &RulesIr, hir: &crate::HirFile, range: text::TextRange) -> bool {
+    hir.runtime_parameter_guards.iter().any(|(branch, guard)| {
+        let Some(guard) = guard else { return false };
+        if range.start() <= branch.start() || range.end() > branch.end() {
+            return false;
+        }
+        let mut tests = hir.properties_in_range(*guard);
+        let Some(limit) = tests.next() else {
+            return false;
+        };
+        constant_control_value(ir, hir, limit) == Some(false)
+            || tests.any(|test| {
+                test.path.len() == limit.path.len() + 1
+                    && test
+                        .scalar
+                        .as_ref()
+                        .is_some_and(|value| value.value.is_empty())
+                    && hir.field_fact_at(test.key_range).is_some_and(|f| {
+                        f.fields.iter().any(|id| {
+                            ir.field(*id)
+                                .control
+                                .as_ref()
+                                .is_some_and(|c| c.kind == ControlKind::Constant)
+                        })
+                    })
+            })
+    })
+}
+
 pub fn control_lints<E>(
     ir: &RulesIr,
     hir: &crate::HirFile,
@@ -1658,7 +1708,7 @@ pub fn control_lints<E>(
             range.start() <= reference.range.start() && reference.range.end() <= range.end()
         })
     };
-    for property in hir.properties() {
+    for (position, property) in hir.properties().iter().enumerate() {
         if display.contains_descendant(property.range) {
             continue;
         }
@@ -1672,6 +1722,11 @@ pub fn control_lints<E>(
         let Some(field) = fact.fields.first().map(|field| ir.field(*field)) else {
             continue;
         };
+        if matches!(ir.matcher(field.key), Matcher::Link)
+            && let Some(issue) = conditional_scope::check(ir, hir, position, source)
+        {
+            diagnostics.push(issue);
+        }
         let Some(control) = &field.control else {
             continue;
         };

@@ -245,7 +245,72 @@ impl<'a> IndexSymbolFacts<'a> {
     }
 }
 
+impl crate::WorkspaceIndex {
+    /// Collect visible saves of this exact name, including names projected
+    /// from template calls. A matching definition without a known scope
+    /// prevents a conclusion. Unexpanded parameter spellings are not wildcards.
+    pub fn scope_captures(
+        &self,
+        ir: &RulesIr,
+        type_id: rules::ir::TypeId,
+        name: &str,
+        overlays: &[Arc<HirFile>],
+        visible: impl Fn(SourceFileId) -> bool,
+    ) -> Option<Vec<rules::ir::ScopeCapture>> {
+        let ty = ir.type_info(type_id);
+        let kind = ir.strings.resolve(ty.name);
+        let mut sites = Vec::new();
+        let mut record = |range, attributes: &[hir::DefinitionAttributes]| {
+            let capture = attributes
+                .iter()
+                .find(|attrs| {
+                    attrs.definition_range == range
+                        && attrs.kind.eq_ignore_ascii_case(kind)
+                        && ty.same_name(&attrs.name, name)
+                })?
+                .capture
+                .as_deref()?;
+            sites.push(capture.clone());
+            Some(())
+        };
+        for (definition, _) in self.definitions_with_state_iter(kind, name) {
+            if visible(definition.file_id) && ty.same_name(&definition.name, name) {
+                record(
+                    definition.range,
+                    &self.shard(definition.file_id)?.definition_attributes,
+                )?;
+            }
+        }
+        for file in overlays {
+            for def in file.definitions() {
+                if def.kind.eq_ignore_ascii_case(kind) && ty.same_name(&def.name, name) {
+                    record(def.range, file.definition_attributes())?;
+                }
+            }
+        }
+        Some(sites)
+    }
+}
+
 impl rules::ir::SymbolFacts for IndexSymbolFacts<'_> {
+    fn scope_dispatches(
+        &self,
+        ty: rules::ir::TypeId,
+        name: &str,
+    ) -> Option<Vec<rules::ir::ScopeDispatch>> {
+        self.index
+            .scope_dispatches(self.ir, ty, name, self.overlays, |file| self.visible(file))
+    }
+    fn scope_captures(
+        &self,
+        type_id: rules::ir::TypeId,
+        name: &str,
+    ) -> Option<Vec<rules::ir::ScopeCapture>> {
+        self.index
+            .scope_captures(self.ir, type_id, name, self.overlays, |file| {
+                self.visible(file)
+            })
+    }
     fn shared_template_memo(&self) -> Option<Arc<rules::template::TemplateMemo>> {
         self.shared_memo.clone()
     }
@@ -1164,6 +1229,7 @@ fn build_file_state_impl(
                 references: Vec::new(),
                 dynamic_definitions: Vec::new(),
                 definition_attributes: Vec::new(),
+                scope_dispatches: Some(Box::default()),
                 flag_writes: Vec::new(),
                 reference_coverage_known: true,
                 syntax_error_count: 0,
@@ -1190,6 +1256,7 @@ fn build_file_state_impl(
             references: Vec::new(),
             dynamic_definitions: Vec::new(),
             definition_attributes: Vec::new(),
+            scope_dispatches: Some(Box::default()),
             flag_writes: Vec::new(),
             reference_coverage_known: true,
             syntax_error_count: parsed.errors().len(),
@@ -1200,6 +1267,7 @@ fn build_file_state_impl(
             references: Vec::new(),
             dynamic_definitions: Vec::new(),
             definition_attributes: Vec::new(),
+            scope_dispatches: Some(Box::default()),
             flag_writes: Vec::new(),
             reference_coverage_known: true,
             syntax_error_count: 0,
@@ -1237,6 +1305,7 @@ pub fn empty_file_state(file: &SourceFile, revision: u64) -> FileState {
             references: Vec::new(),
             dynamic_definitions: Vec::new(),
             definition_attributes: Vec::new(),
+            scope_dispatches: Some(Box::default()),
             flag_writes: Vec::new(),
             reference_coverage_known: true,
             syntax_error_count: 0,
@@ -1311,6 +1380,7 @@ fn shard_from_parsed(
         references,
         dynamic_definitions,
         definition_attributes: hir.definition_attributes().to_vec(),
+        scope_dispatches: Some(hir.scope_dispatches().cloned().collect()),
         flag_writes,
         reference_coverage_known: hir.analysis_coverage().is_known(),
         syntax_error_count: parsed.errors().len(),

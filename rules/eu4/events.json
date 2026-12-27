@@ -13,8 +13,6 @@
       "on_change_hre_religion",
       "on_circumnavigation",
       "on_country_creation",
-      "on_culture_demoted",
-      "on_culture_promoted",
       "on_death_has_harem",
       "on_defender_of_faith_claim",
       "on_embrace_revolution",
@@ -31,14 +29,6 @@
       "on_four_year_pulse_2",
       "on_four_year_pulse_3",
       "on_four_year_pulse_4",
-      "on_harmonized_christian",
-      "on_harmonized_dharmic",
-      "on_harmonized_jewish_group",
-      "on_harmonized_mahayana",
-      "on_harmonized_muslim",
-      "on_harmonized_shinto",
-      "on_harmonized_vajrayana",
-      "on_harmonized_zoroastrian_group",
       "on_heir_disinherited",
       "on_hre_dismantled",
       "on_hre_reform_passed",
@@ -50,7 +40,6 @@
       "on_new_age",
       "on_new_consort",
       "on_overextension_pulse",
-      "on_primary_culture_changed",
       "on_reform_changed",
       "on_reform_enacted",
       "on_remove_free_city",
@@ -65,6 +54,19 @@
       "on_yearly_pulse_3",
       "on_yearly_pulse_4",
       "on_yearly_pulse_5"
+    ],
+    "on_actions_country_self": [
+      "on_culture_demoted",
+      "on_culture_promoted",
+      "on_harmonized_christian",
+      "on_harmonized_dharmic",
+      "on_harmonized_jewish_group",
+      "on_harmonized_mahayana",
+      "on_harmonized_muslim",
+      "on_harmonized_shinto",
+      "on_harmonized_vajrayana",
+      "on_harmonized_zoroastrian_group",
+      "on_primary_culture_changed"
     ],
     "on_actions_province": [
       "on_banner_raised",
@@ -88,7 +90,6 @@
       "on_marine_raised",
       "on_mil_exploited",
       "on_musketeer_raised",
-      "on_province_religion_changed",
       "on_qizilbash_raised",
       "on_rajput_raised",
       "on_raze",
@@ -178,6 +179,9 @@
         },
         "immediate": {
           "body": "effect",
+          "capabilities": [
+            "capture_prelude"
+          ],
           "card": "0..*",
           "doc": "Effects executed immediately on the event firing, before any option is chosen.",
           "override": true
@@ -191,6 +195,9 @@
           "value": "float[-2147483.648..2147483.647]"
         },
         "is_triggered_only": {
+          "capabilities": [
+            "from_caller"
+          ],
           "card": "0..*",
           "default": "no",
           "doc": "If yes, the event has no MTTH and only occurs when triggered from another source (an event or an on_action pulse).",
@@ -218,6 +225,9 @@
         },
         "option": {
           "body": "event_body__option",
+          "capabilities": [
+            "capture_receiver"
+          ],
           "card": "0..*",
           "doc": "A selectable choice with its text, effects, trigger and AI weight. A visible event requires at least one option.",
           "override": true
@@ -345,6 +355,9 @@
         },
         "trigger": {
           "body": "trigger",
+          "capabilities": [
+            "capture_guard"
+          ],
           "card": "0..*",
           "doc": "Conditions that must all be true for the event (or, inside an option, for that option) to be available.",
           "override": true
@@ -778,9 +791,11 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the province where administrative development changed.",
+          "doc": "ROOT, FROM and the initial PREV are the province where administrative development changed.",
           "scope": {
             "set": {
+              "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -882,6 +897,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -926,6 +942,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -970,6 +987,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -1014,6 +1032,7 @@
           "scope": {
             "set": {
               "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -1408,6 +1427,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -1423,6 +1443,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -1448,9 +1469,11 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the province where diplomatic development changed.",
+          "doc": "ROOT, FROM and the initial PREV are the province where diplomatic development changed.",
           "scope": {
             "set": {
+              "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -1726,6 +1749,8 @@
           "doc": "This action is used for Theravada harmonization.",
           "scope": {
             "set": {
+              "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -1740,6 +1765,8 @@
           "doc": "This action is used for pagan harmonization.",
           "scope": {
             "set": {
+              "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -2013,6 +2040,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -2058,6 +2086,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "province",
               "root": "mercenary_company",
               "this": "province"
             }
@@ -2083,9 +2112,11 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the province where military development changed.",
+          "doc": "ROOT, FROM and the initial PREV are the province where military development changed.",
           "scope": {
             "set": {
+              "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -2129,6 +2160,8 @@
           "doc": "ROOT is the country whose monarch died.",
           "scope": {
             "set": {
+              "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -2200,6 +2233,8 @@
           "doc": "ROOT is the country with the new monarch; personal-union junior countries may also trigger this action.",
           "scope": {
             "set": {
+              "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -2342,6 +2377,7 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -2440,6 +2476,8 @@
           "doc": "ROOT is the province affected by a general culture conversion through effects.",
           "scope": {
             "set": {
+              "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -2454,6 +2492,8 @@
           "doc": "ROOT is the province affected by manual culture conversion.",
           "scope": {
             "set": {
+              "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -2469,6 +2509,23 @@
           "scope": {
             "set": {
               "from": "country",
+              "prev": "province",
+              "root": "province",
+              "this": "province"
+            }
+          }
+        },
+        "on_province_religion_changed": {
+          "body": "on_action_body<province>",
+          "card": "0..*",
+          "def": {
+            "type": "on_action"
+          },
+          "doc": "ROOT is the province whose religion changed.",
+          "scope": {
+            "set": {
+              "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -2483,6 +2540,8 @@
           "doc": "ROOT is the province whose religion was converted.",
           "scope": {
             "set": {
+              "from": "province",
+              "prev": "province",
               "root": "province",
               "this": "province"
             }
@@ -2598,6 +2657,8 @@
           "doc": "ROOT is the country whose religion changed.",
           "scope": {
             "set": {
+              "from": "country",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -2789,6 +2850,7 @@
           "scope": {
             "set": {
               "from": "province",
+              "prev": "country",
               "root": "country",
               "this": "country"
             }
@@ -2986,6 +3048,23 @@
           }
         },
         {
+          "body": "on_action_body<country>",
+          "card": "0..*",
+          "def": {
+            "type": "on_action"
+          },
+          "doc": "FROM and the initial PREV refer to the country whose culture or religious harmony changed.",
+          "key": "enum<on_actions_country_self> | 'on_harmonized_{scalar}'",
+          "scope": {
+            "set": {
+              "from": "country",
+              "prev": "country",
+              "root": "country",
+              "this": "country"
+            }
+          }
+        },
+        {
           "body": "on_action_body<province>",
           "card": "0..*",
           "def": {
@@ -2996,20 +3075,6 @@
             "set": {
               "root": "province",
               "this": "province"
-            }
-          }
-        },
-        {
-          "body": "on_action_body<country>",
-          "card": "0..*",
-          "def": {
-            "type": "on_action"
-          },
-          "key": "'on_harmonized_{scalar}'",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
             }
           }
         }

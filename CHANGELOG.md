@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- EU4 reports `ConditionalScope` as information when a filtered save can
+  leave an event target with a type that the next command cannot use.
 - EU4 hovers show how time and AI weight blocks select their base value. Event
   options and other weights with a separate multiplier show when it applies.
   Diagnostics point to values that overflow or trigger a fallback.
@@ -18,6 +20,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- EU4 checks scripted calls with the sender's `ROOT` in triggered events,
+  the initial `FROM` and `PREV` of additional on_actions, the selected
+  custom button scope and guarded event targets. It also checks
+  the input of scope links in expanded scripts. Display-only tooltips keep
+  argument checks without reporting execution errors.
 - EU4 scripted triggers and effects now check `ROOT` operands even in
   single-command scripts. Hovers and completions account for which roots
   work with each entry scope. Batch diagnostics locate conflicting scope

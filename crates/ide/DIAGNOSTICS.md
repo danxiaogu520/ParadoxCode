@@ -18,6 +18,7 @@ VS Code's own transparent-encoding diagnostics are described alongside the serve
 | [UnknownTexturePath](#unknowntexturepath) | Error |
 | [Cardinality](#cardinality) | Error |
 | [WrongScope](#wrongscope) | Error |
+| [ConditionalScope](#conditionalscope) | Information |
 | [DynamicDefinitionCycle](#dynamicdefinitioncycle) | Information |
 | [InvalidDependency](#invaliddependency) | Error |
 | [LogicalContainer](#logicalcontainer) | Warning |
@@ -166,6 +167,28 @@ For example, `set_capital = ROOT` needs a country as the current scope and
 a province as `ROOT`. A province event can use `owner` to enter country scope
 while keeping the province root. In a country event, supply the target
 province directly or use a register that refers to a province.
+
+An explicitly triggered event can inherit the sender's `ROOT` as `FROM`
+even when a scope switch selected the recipient. The checker follows
+scripted effects when all visible senders agree. Missing callers, implicit
+dispatches and conflicting sender types leave `FROM` open. Refresh an older
+vanilla index to include sender and saved target information.
+
+For a saved target, a direct save, a guarded handoff or matching guarded
+writes can establish the type **if the target exists**. Conflicting saves
+keep it open. An effect inside `tooltip` is still parsed and checked for
+arguments. Execution checks apply inside `hidden_effect`.
+
+## ConditionalScope
+
+A filtered scope can leave an earlier event target in place. For example,
+after saving a province, `every_country` might save a country under the
+same name only when its `limit` matches. If no country matches, a subsequent
+`set_country_flag` would still run in province scope. Use a fallback with
+the required type or guard the command on a successful selection.
+
+This informational diagnostic checks adjacent saves and reads. It leaves the
+script's scope contract and completions unchanged.
 
 ## DynamicDefinitionCycle
 

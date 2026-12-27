@@ -55,10 +55,17 @@ fn environment_identity(snapshot: &AnalysisSnapshot) -> Option<String> {
         for attributes in hir.definition_attributes() {
             write!(
                 identity,
-                "attributes:{:?}:{:?}:{:?}:{:?};",
-                attributes.kind, attributes.name, attributes.attribute_keys, attributes.subtypes
+                "attributes:{:?}:{:?}:{:?}:{:?}:{:?};",
+                attributes.kind,
+                attributes.name,
+                attributes.attribute_keys,
+                attributes.subtypes,
+                attributes.capture
             )
             .ok()?;
+        }
+        for dispatch in hir.scope_dispatches() {
+            write!(identity, "dispatch:{dispatch:?};").ok()?;
         }
         for template in hir.dynamic_templates() {
             // Source and ranges determine both program semantics and definition-side maps.
@@ -83,6 +90,7 @@ pub(crate) struct SnapshotSymbolFacts<'a> {
 }
 
 struct OverlayView {
+    hirs: Vec<Arc<hir::HirFile>>,
     registrations: rustc_hash::FxHashMap<(String, String), Vec<ResolutionDefinition>>,
     symbols: engine::OverlaySymbols,
     hidden: std::collections::BTreeSet<engine::SourceFileId>,
@@ -191,6 +199,7 @@ impl SnapshotSymbolFacts<'_> {
         let view = Arc::new(OverlayView {
             registrations,
             symbols: engine::OverlaySymbols::new(snapshot.ir(), &hirs),
+            hirs,
             hidden,
             patterns,
         });
@@ -278,6 +287,28 @@ impl SnapshotSymbolFacts<'_> {
     }
 }
 impl SymbolFacts for SnapshotSymbolFacts<'_> {
+    fn scope_dispatches(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeDispatch>> {
+        let overlays = self.overlays();
+        self.snapshot.index().scope_dispatches(
+            self.snapshot.ir(),
+            ty,
+            name,
+            &overlays.hirs,
+            |file| {
+                !overlays.hidden.contains(&file)
+                    && self.snapshot.source_is_effective(None, Some(file))
+            },
+        )
+    }
+    fn scope_captures(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeCapture>> {
+        let overlays = self.overlays();
+        self.snapshot
+            .index()
+            .scope_captures(self.snapshot.ir(), ty, name, &overlays.hirs, |file| {
+                !overlays.hidden.contains(&file)
+                    && self.snapshot.source_is_effective(None, Some(file))
+            })
+    }
     fn shared_template_memo(&self) -> Option<Arc<rules::template::TemplateMemo>> {
         Some(self.snapshot.shared_template_memo())
     }
