@@ -7,6 +7,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- VS Code now uses four-column tabs for EU4 scripts and one space per indentation
+  level for localisation files, with automatic indentation detection disabled by default.
+
+### Fixed
+
+- EU4 and localisation files now respect your VS Code preferences for accepting
+  suggestions with Enter and inserting or replacing text during completion.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added
