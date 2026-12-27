@@ -2,9 +2,35 @@
   "mixins": {
     "keys__modifier_rule": {
       "fields": {
+        "days": {
+          "card": "0..*",
+          "doc": "Writes a whole number of days. Only the last time unit in this block counts.",
+          "repeat": "last",
+          "value": "int[-2147483648..2147483647]"
+        },
+        "factor": {
+          "card": "0..*",
+          "decimal_places": 3,
+          "default": "1",
+          "doc": "Sets the base value before conditional modifiers. A later factor, days, months or years assignment replaces it.",
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
+        },
         "modifier": {
           "body": "modifier_rule__modifier",
           "card": "0..*"
+        },
+        "months": {
+          "card": "0..*",
+          "doc": "Writes 30 days per month. Only the last time unit in this block counts.",
+          "repeat": "last",
+          "value": "int[-2147483648..2147483647]"
+        },
+        "years": {
+          "card": "0..*",
+          "doc": "Writes 365 days per year. Only the last time unit in this block counts.",
+          "repeat": "last",
+          "value": "int[-2147483648..2147483647]"
         }
       }
     }
@@ -113,6 +139,35 @@
           "value": "scalar"
         }
       ]
+    },
+    "base_time": {
+      "include": [
+        "keys__modifier_rule"
+      ],
+      "reader": {
+        "fixed_point": {
+          "fallback": 300000,
+          "max": 1000000,
+          "min": -300
+        },
+        "kind": "base_value",
+        "multiples": [
+          {
+            "field": "days",
+            "multiplier": 1
+          },
+          {
+            "field": "months",
+            "multiplier": 30
+          },
+          {
+            "field": "years",
+            "multiplier": 365
+          }
+        ],
+        "unit": "days",
+        "value": "factor"
+      }
     },
     "flagship_modifier": {
       "fields": {
@@ -590,10 +645,77 @@
         }
       ]
     },
+    "independent_weight": {
+      "fields": {
+        "days": {
+          "card": "0..*",
+          "default": "1",
+          "doc": "Writes a whole number of days. Only the last time unit in this block counts.",
+          "override": true,
+          "repeat": "last",
+          "value": "int[-2147483648..2147483647]"
+        },
+        "factor": {
+          "card": "0..*",
+          "decimal_places": 3,
+          "default": "1",
+          "doc": "Multiplies the weight after conditional modifiers. Defaults to one. Time assignments leave this factor unchanged.",
+          "override": true,
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
+        }
+      },
+      "include": [
+        "keys__modifier_rule"
+      ],
+      "reader": {
+        "fixed_point": {
+          "fallback": 300000,
+          "max": 1000000,
+          "min": -300
+        },
+        "kind": "base_value",
+        "multiples": [
+          {
+            "field": "months",
+            "multiplier": 30
+          },
+          {
+            "field": "years",
+            "multiplier": 365
+          }
+        ],
+        "post_multiplier": "factor",
+        "value": "days"
+      }
+    },
     "modifier_rule": {
       "include": [
         "keys__modifier_rule"
-      ]
+      ],
+      "reader": {
+        "fixed_point": {
+          "fallback": 300000,
+          "max": 1000000,
+          "min": -300
+        },
+        "kind": "base_value",
+        "multiples": [
+          {
+            "field": "days",
+            "multiplier": 1
+          },
+          {
+            "field": "months",
+            "multiplier": 30
+          },
+          {
+            "field": "years",
+            "multiplier": 365
+          }
+        ],
+        "value": "factor"
+      }
     },
     "modifier_rule__modifier": {
       "fields": {
@@ -643,15 +765,36 @@
           "override": true
         },
         "factor": {
-          "card": "1",
-          "override": true,
-          "value": "float"
+          "card": "1..*",
+          "decimal_places": 3,
+          "doc": "Multiplies the enclosing base value when the conditions hold.",
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
+        },
+        "force_potential": {
+          "card": "0..*",
+          "default": "no",
+          "doc": "Controls whether the caller enforces the potential conditions.",
+          "repeat": "last",
+          "value": "bool"
         },
         "hidden_trigger": {
           "body": "trigger",
           "card": "0..*",
           "doc": "Hides the enclosed conditions so that they are still required but cannot be seen by human players.",
           "override": true
+        },
+        "potential": {
+          "body": "trigger",
+          "card": "0..*",
+          "doc": "Additional eligibility conditions for this modifier. Evaluated separately from its ordinary triggers."
+        },
+        "scale": {
+          "card": "0..*",
+          "default": "no",
+          "doc": "Requests scaling in contexts that support it, such as institution spread.",
+          "repeat": "last",
+          "value": "bool"
         },
         "this": {
           "body": "trigger",
@@ -1057,6 +1200,45 @@
           "value": "scalar"
         }
       ]
+    },
+    "zero_base_weight": {
+      "fields": {
+        "factor": {
+          "card": "0..*",
+          "decimal_places": 3,
+          "default": "0",
+          "doc": "Sets the base value before modifiers. Defaults to zero. A later factor, days, months or years assignment replaces it.",
+          "override": true,
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
+        }
+      },
+      "include": [
+        "keys__modifier_rule"
+      ],
+      "reader": {
+        "fixed_point": {
+          "fallback": 300000,
+          "max": 1000000,
+          "min": -300
+        },
+        "kind": "base_value",
+        "multiples": [
+          {
+            "field": "days",
+            "multiplier": 1
+          },
+          {
+            "field": "months",
+            "multiplier": 30
+          },
+          {
+            "field": "years",
+            "multiplier": 365
+          }
+        ],
+        "value": "factor"
+      }
     }
   }
 }

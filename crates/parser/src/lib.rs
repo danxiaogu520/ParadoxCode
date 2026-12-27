@@ -19,6 +19,7 @@ pub mod localisation_text;
 pub mod lua;
 mod quoted_script;
 mod script;
+pub use script::starts_script_comment;
 
 pub(crate) use cst::SyntaxTreeBuilder;
 pub use cst::{
@@ -465,6 +466,37 @@ mod tests {
         assert_eq!(parsed.source(), "# comment\nkey = value");
         assert!(parsed.errors().is_empty());
         assert_eq!(parsed.root().kind(), CstKind::Document);
+    }
+
+    #[test]
+    fn script_comments_stop_before_the_next_line_and_respect_token_context() {
+        let source = "a = one; a = two\r\n! ignore }\nb = \"a;!#b\" ! tail\n[[!P] c != yes ]";
+        let parsed = parse(FileFormat::Script, source);
+        assert!(parsed.errors().is_empty(), "{:?}", parsed.errors());
+        let children = parsed
+            .root()
+            .children()
+            .map(|child| (child.kind(), parsed.text(child.range()).unwrap().trim_end()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            children,
+            [
+                (CstKind::Property, "a = one"),
+                (CstKind::Comment, "; a = two"),
+                (CstKind::Comment, "! ignore }"),
+                (CstKind::Property, "b = \"a;!#b\""),
+                (CstKind::Comment, "! tail"),
+                (CstKind::ParameterBlock, "[[!P] c != yes ]"),
+            ]
+        );
+        for comment in [";", "!", "#"] {
+            let parsed = parse(
+                FileFormat::Script,
+                &format!("a = {comment} b = 3\nvalid = yes"),
+            );
+            assert_eq!(parsed.errors().len(), 1);
+            assert_eq!(parsed.errors()[0].kind, SyntaxErrorKind::MissingValue);
+        }
     }
 
     #[test]

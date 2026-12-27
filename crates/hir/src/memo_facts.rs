@@ -8,6 +8,8 @@ use std::sync::Arc;
 enum Read {
     Complete,
     Member(TypeId, String),
+    Captures(TypeId, String),
+    Dispatches(TypeId, String),
     Subtype(TypeId, Symbol, String),
     Template(TypeId, String),
     NoArguments(TypeId, String),
@@ -17,6 +19,8 @@ enum Read {
 enum Answer {
     Bool(bool),
     Optional(Option<bool>),
+    Captures(Option<Vec<rules::ir::ScopeCapture>>),
+    Dispatches(Option<Vec<rules::ir::ScopeDispatch>>),
     Template(Option<Arc<rules::template::Template>>),
 }
 
@@ -35,6 +39,12 @@ impl Receipts {
                 (Read::Complete, Answer::Bool(expected)) => facts.facts_complete() == *expected,
                 (Read::Member(ty, name), Answer::Bool(expected)) => {
                     facts.type_member(*ty, name) == *expected
+                }
+                (Read::Captures(ty, name), Answer::Captures(expected)) => {
+                    facts.scope_captures(*ty, name) == *expected
+                }
+                (Read::Dispatches(ty, name), Answer::Dispatches(expected)) => {
+                    facts.scope_dispatches(*ty, name) == *expected
                 }
                 (Read::Subtype(ty, subtype, name), Answer::Bool(expected)) => {
                     facts.type_subtype_member(*ty, *subtype, name) == *expected
@@ -93,12 +103,29 @@ impl Receipts {
                 let names = match read {
                     Read::Complete => 0,
                     Read::Member(_, name)
+                    | Read::Captures(_, name)
+                    | Read::Dispatches(_, name)
                     | Read::Subtype(_, _, name)
                     | Read::Template(_, name)
                     | Read::NoArguments(_, name) => name.len(),
                     Read::Asset(category, name) => category.len() + name.len(),
                 };
                 let retained = match answer {
+                    Answer::Dispatches(Some(sites)) => sites
+                        .iter()
+                        .map(rules::ir::ScopeDispatch::retained_bytes)
+                        .sum(),
+                    Answer::Captures(Some(sites)) => sites
+                        .iter()
+                        .map(|site| {
+                            std::mem::size_of_val(site)
+                                + site.scope.len()
+                                + site
+                                    .receiver
+                                    .as_ref()
+                                    .map_or(0, |(kind, id)| kind.len() + id.len())
+                        })
+                        .sum(),
                     Answer::Template(Some(template)) => {
                         template.source.len().saturating_mul(8).saturating_add(
                             template
@@ -139,6 +166,22 @@ impl<'a> RecordingFacts<'a> {
     }
 }
 impl SymbolFacts for RecordingFacts<'_> {
+    fn scope_dispatches(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeDispatch>> {
+        let sites = self.facts.scope_dispatches(ty, name);
+        self.record(
+            Read::Dispatches(ty, name.into()),
+            Answer::Dispatches(sites.clone()),
+        );
+        sites
+    }
+    fn scope_captures(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeCapture>> {
+        let sites = self.facts.scope_captures(ty, name);
+        self.record(
+            Read::Captures(ty, name.into()),
+            Answer::Captures(sites.clone()),
+        );
+        sites
+    }
     fn untracked_view(&self) -> Option<&dyn SymbolFacts> {
         Some(self.facts.untracked_view().unwrap_or(self.facts))
     }

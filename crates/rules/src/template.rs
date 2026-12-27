@@ -300,6 +300,16 @@ impl TemplateProgram {
         &self,
         checkpoint: &mut dyn FnMut() -> bool,
     ) -> Option<std::collections::BTreeSet<String>> {
+        self.reads_with_checkpoint(None, checkpoint)
+    }
+
+    /// Required operands in the selected branches. With no binding set, only
+    /// unconditional reads contribute to the public signature.
+    pub fn reads_with_checkpoint(
+        &self,
+        active: Option<&std::collections::BTreeSet<String>>,
+        checkpoint: &mut dyn FnMut() -> bool,
+    ) -> Option<std::collections::BTreeSet<String>> {
         let mut result = std::collections::BTreeSet::new();
         let mut pending = vec![0];
         while let Some(block) = pending.pop() {
@@ -324,7 +334,15 @@ impl TemplateProgram {
                     Some(())
                 };
                 match instruction {
-                    TemplateInstruction::When { .. } => {}
+                    TemplateInstruction::When {
+                        name,
+                        negated,
+                        block,
+                    } => {
+                        if active.is_some_and(|keys| keys.contains(name.as_ref()) != *negated) {
+                            pending.push(*block);
+                        }
+                    }
                     TemplateInstruction::Recover(_) | TemplateInstruction::Consume(_) => {}
                     TemplateInstruction::Dispatch(property) => {
                         read(&property.key)?;

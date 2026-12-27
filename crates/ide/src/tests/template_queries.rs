@@ -387,12 +387,7 @@ fn site_rows_stamp_conditional_guards() {
     };
     assert!(conditional.name.eq_ignore_ascii_case("SCALE"));
     assert!(!conditional.negated);
-    let state = hir::ScopeState {
-        root: hir::ScopeValue::known_single("country"),
-        current: vec![hir::ScopeValue::known_single("country")],
-        from: vec![],
-        previous: vec![],
-    };
+    let state = hir::ScopeState::initial(hir::ScopeValue::known_single("country"));
     let absent = crate::ir_template::parameter_sites(
         &snapshot,
         "scripted_effect",

@@ -36,9 +36,9 @@
           }
         },
         "down_progress": {
-          "body": "disaster_body__down_progress",
-          "card": "0..1",
-          "doc": "Sets conditions for the disaster's prgress ticker to tick downwards.",
+          "body": "zero_base_weight",
+          "card": "0..*",
+          "doc": "Base decrease in disaster progress and its conditional modifiers. The base starts at zero.",
           "scope": {
             "set": {
               "root": "country",
@@ -98,9 +98,9 @@
           }
         },
         "progress": {
-          "body": "modifier_rule",
-          "card": "1",
-          "doc": "Sets conditions for the disaster's prgress ticker to tick upwards.",
+          "body": "zero_base_weight",
+          "card": "1..*",
+          "doc": "Base increase in disaster progress and its conditional modifiers. The base starts at zero.",
           "scope": {
             "set": {
               "root": "country",
@@ -114,24 +114,10 @@
         }
       }
     },
-    "disaster_body__down_progress": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "disaster_body__empty": {},
     "disaster_body__on_monthly": {
       "fields": {
         "events": {
-          "body": "disaster_body__empty",
+          "body": "disaster_body__on_monthly__events",
           "card": "0..1"
         },
         "random_events": {

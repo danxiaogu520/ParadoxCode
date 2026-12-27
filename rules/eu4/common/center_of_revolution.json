@@ -11,9 +11,9 @@
           }
         },
         "target_province_weights": {
-          "body": "center_of_revolution_conversion_body__target_province_weights",
-          "card": "1",
-          "doc": "FROM = center of revolution",
+          "body": "independent_weight",
+          "card": "1..*",
+          "doc": "Target province weight. FROM is the center of revolution. The factor is stored separately from time fields.",
           "scope": {
             "set": {
               "from": "province",
@@ -31,19 +31,6 @@
           }
         }
       }
-    },
-    "center_of_revolution_conversion_body__target_province_weights": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     }
   }
 }

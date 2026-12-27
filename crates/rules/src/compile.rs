@@ -1393,6 +1393,76 @@ impl<'a> Checker<'a> {
             !s.trim().is_empty() && !s.contains('$') && seen.insert(s.to_ascii_lowercase())
         };
         match reader {
+            BlockReader::BaseValue {
+                value,
+                multiples,
+                unit,
+                fixed_point,
+                post_multiplier,
+            } => {
+                let last = Some(crate::source::RepeatPolicy::Last);
+                let integer = |f: &FieldSpec| {
+                    matches!(
+                        scalar(f).as_slice(),
+                        [Primary::Scalar {
+                            kind: ScalarKind::Int,
+                            ..
+                        }]
+                    )
+                };
+                if !number(value) || value.repeat != last {
+                    return Err((
+                        "value",
+                        "base value requires a numeric field with repeat last",
+                    ));
+                }
+                if unit.is_some_and(|s| s.trim().is_empty()) {
+                    return Err(("unit", "a display unit cannot be empty"));
+                }
+                if let Some(multiplier) = post_multiplier {
+                    if !integer(value) {
+                        return Err(("value", "a separate multiplier requires an integer base"));
+                    }
+                    if !number(multiplier) || multiplier.repeat != last {
+                        return Err((
+                            "post_multiplier",
+                            "expected a numeric multiplier with repeat last",
+                        ));
+                    }
+                }
+                if let Some(bounds) = fixed_point {
+                    let scale = post_multiplier
+                        .unwrap_or(value)
+                        .decimal_places
+                        .and_then(|places| 10i32.checked_pow(places.into()));
+                    if !(bounds.min..=bounds.max).contains(&bounds.fallback)
+                        || !scale.is_some_and(|scale| {
+                            bounds.min.checked_mul(scale).is_some()
+                                && bounds.max.checked_mul(scale).is_some()
+                        })
+                    {
+                        return Err((
+                            "fixed_point",
+                            "expected decimal_places, signed 32-bit scaled bounds and an in-range fallback",
+                        ));
+                    }
+                }
+                if multiples.is_empty() {
+                    return Err(("multiples", "expected at least one alternative base input"));
+                }
+                for input in multiples {
+                    if input.multiplier == 0
+                        || input.field.repeat != last
+                        || input.field.default.is_some()
+                        || !integer(input.field)
+                    {
+                        return Err((
+                            "multiples",
+                            "expected integer fields with repeat last, no default and a positive multiplier",
+                        ));
+                    }
+                }
+            }
             BlockReader::Threshold {
                 value,
                 use_alternative,
@@ -1427,6 +1497,7 @@ impl<'a> Checker<'a> {
                 if parsed(shorthand.key.as_deref()) != scalar(name)
                     || scalar(value) != scalar(shorthand)
                     || value.decimal_places != shorthand.decimal_places
+                    || value.auto_radix != shorthand.auto_radix
                     || shorthand.def.is_some()
                 {
                     return Err((
@@ -1698,6 +1769,11 @@ impl<'a> Checker<'a> {
             } else {
                 match self.literal_matches(field, value, true) {
                     Some(true)
+                        if field.auto_radix && crate::ir::integer_prefix_issue(value).is_some() =>
+                    {
+                        Some("default must preserve its integer part under base autodetection")
+                    }
+                    Some(true)
                         if field.decimal_places.is_some_and(|places| {
                             !matches!(
                                 crate::ir::read_decimal(value, places),
@@ -1866,27 +1942,34 @@ impl<'a> Checker<'a> {
                 "min_literal_id requires a reference alternative".to_owned(),
             );
         }
-        if field.decimal_places.is_some()
+        if (field.decimal_places.is_some() || field.auto_radix)
             && !field.value.as_ref().is_some_and(|raw| {
                 self.aliases.parse(raw).is_ok_and(|expr| {
                     expr.alternatives.iter().any(|item| {
-                        matches!(
-                            item,
+                        use expr::ScalarKind::{Decimal, Float, Int};
+                        match item {
                             Primary::Scalar {
-                                kind: expr::ScalarKind::Float | expr::ScalarKind::Decimal,
+                                kind: Float | Decimal,
                                 ..
-                            }
-                        )
+                            } => true,
+                            Primary::Scalar { kind: Int, .. } => field.decimal_places.is_none(),
+                            _ => false,
+                        }
                     })
                 })
             })
         {
+            let (key, expected) = if field.decimal_places.is_some() {
+                ("decimal_places", "a float or decimal alternative")
+            } else {
+                ("auto_radix", "a numeric alternative")
+            };
             report(
                 &mut self.diagnostics,
-                &at.child("decimal_places"),
+                &at.child(key),
                 DiagnosticCode::Parse,
                 Severity::Error,
-                "decimal_places requires a float or decimal alternative".to_owned(),
+                format!("{key} requires {expected}"),
             );
         }
         if let Some(key) = &field.key
@@ -1928,9 +2011,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(scope) = &field.scope {
             let scope_at = at.child("scope");
-            if let Some(scopes) = &scope.scope_in {
-                for (index, name) in scopes.iter().enumerate() {
-                    self.forbid_params(&scope_at.child("in").index(index), name, "a scope effect");
+            for (key, scopes) in [("in", &scope.scope_in), ("entry", &scope.entry)] {
+                for (index, name) in scopes.iter().flatten().enumerate() {
+                    self.forbid_params(&scope_at.child(key).index(index), name, "a scope effect");
                 }
             }
             if let Some(push) = &scope.push {
@@ -2396,18 +2479,20 @@ impl<'a> Checker<'a> {
             return;
         };
         let scope_at = at.child("scope");
-        for (index, name) in scope.scope_in.iter().flatten().enumerate() {
-            if first_param(name).is_some() {
-                continue;
-            }
-            if !scope_names(name) {
-                report(
-                    &mut self.diagnostics,
-                    &scope_at.child("in").index(index),
-                    DiagnosticCode::ScopeReferenceError,
-                    Severity::Error,
-                    format!("`scope.in` names undeclared scope `{name}`"),
-                );
+        for (key, scopes) in [("in", &scope.scope_in), ("entry", &scope.entry)] {
+            for (index, name) in scopes.iter().flatten().enumerate() {
+                if first_param(name).is_some() {
+                    continue;
+                }
+                if !scope_names(name) {
+                    report(
+                        &mut self.diagnostics,
+                        &scope_at.child(key).index(index),
+                        DiagnosticCode::ScopeReferenceError,
+                        Severity::Error,
+                        format!("`scope.{key}` names undeclared scope `{name}`"),
+                    );
+                }
             }
         }
         if let Some(push) = &scope.push
@@ -2893,6 +2978,7 @@ fn field_structure_eq(aliases: &Aliases, left: &FieldSpec, right: &FieldSpec) ->
         && expr_eq(left.value.as_deref(), right.value.as_deref())
         && expr_eq(left.at_suffix.as_deref(), right.at_suffix.as_deref())
         && left.decimal_places == right.decimal_places
+        && left.auto_radix == right.auto_radix
         && left.min_literal_id == right.min_literal_id
         && left.default == right.default
         && left.repeat == right.repeat
@@ -3521,6 +3607,9 @@ mod tests {
                     "less":{"card":"0..1","value":"bool"},
                     "mode":{"card":"0..1","value":"enum<modes>"},
                     "amount":{"card":"0..1","value":"int","repeat":"last"},
+                    "base":{"card":"0..*","value":"float","repeat":"last"},
+                    "fixed":{"card":"0..*","value":"float","repeat":"last","decimal_places":3},
+                    "initial":{"card":"0..1","value":"int","repeat":"last","default":"1"},
                     "many":[{"card":"1","value":"bool"},{"card":"1","body":"s"}],
                     "name":{"card":"0..2","value":"def<var>","repeat_as_reference":true},
                     "untyped":{"card":"1","value":"enum<stats> | decimal | 'extra:{scalar}'"},
@@ -3530,6 +3619,66 @@ mod tests {
             }}
         });
         for (reader, role) in [
+            (
+                serde_json::json!({"kind":"base_value","value":"flag","multiples":[{"field":"amount","multiplier":1}]}),
+                "value",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"base","multiples":[]}),
+                "multiples",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"base","multiples":[{"field":"BASE","multiplier":1}]}),
+                "multiples",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"base","multiples":[{"field":"amount","multiplier":0}]}),
+                "multiples",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"amount","multiples":[{"field":"base","multiplier":1}]}),
+                "multiples",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"base","multiples":[{"field":"initial","multiplier":1}]}),
+                "multiples",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"base","multiples":[{"field":"amount","multiplier":1}],"unit":" "}),
+                "unit",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"base","multiples":[{"field":"amount","multiplier":1}],"fixed_point":{"min":0,"max":10,"fallback":1}}),
+                "fixed_point",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"fixed","multiples":[{"field":"amount","multiplier":1}],"fixed_point":{"min":0,"max":10,"fallback":-1}}),
+                "fixed_point",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"fixed","multiples":[{"field":"amount","multiplier":1}],"fixed_point":{"min":0,"max":2147484,"fallback":0}}),
+                "fixed_point",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"initial","multiples":[{"field":"amount","multiplier":1}],"post_multiplier":"missing"}),
+                "post_multiplier",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"initial","multiples":[{"field":"amount","multiplier":1}],"post_multiplier":"AMOUNT"}),
+                "post_multiplier",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"initial","multiples":[{"field":"amount","multiplier":1}],"post_multiplier":"flag"}),
+                "post_multiplier",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"base","multiples":[{"field":"amount","multiplier":1}],"post_multiplier":"fixed"}),
+                "value",
+            ),
+            (
+                serde_json::json!({"kind":"base_value","value":"initial","multiples":[{"field":"amount","multiplier":1}],"post_multiplier":"base","fixed_point":{"min":0,"max":10,"fallback":1}}),
+                "fixed_point",
+            ),
             (
                 serde_json::json!({"kind":"threshold","value":"missing","use_alternative":"flag","alternative":"limit","less_than":"less"}),
                 "value",
@@ -3587,6 +3736,27 @@ mod tests {
                     && d.pointer == format!("/schemas/s/reader/{role}")),
                 "{ds:?}"
             );
+        }
+    }
+
+    #[test]
+    fn auto_radix_requires_numbers_and_rejects_lossy_defaults() {
+        let ds = run(&[(
+            "radix.json",
+            r#"{
+            "files":{"test":{"path":"test","root":"s"}},
+            "schemas":{"s":{"fields":{
+                "int_ok":{"value":"int","card":"1","auto_radix":true,"default":"007"},
+                "float_ok":{"value":"float","card":"1","auto_radix":true,"default":"0.08"},
+                "wrong_type":{"value":"bool","auto_radix":true},
+                "octal":{"value":"int","card":"1","auto_radix":true,"default":"010"},
+                "missing":{"value":"float","card":"1","auto_radix":true,"default":".5"}
+            }}}
+        }"#,
+        )]);
+        assert_eq!(errors(&ds).len(), 3, "{ds:?}");
+        for pointer in ["wrong_type/auto_radix", "octal/default", "missing/default"] {
+            assert!(ds.iter().any(|d| d.pointer.ends_with(pointer)), "{ds:?}");
         }
     }
 

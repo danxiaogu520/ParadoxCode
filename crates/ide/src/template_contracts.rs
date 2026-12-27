@@ -1,8 +1,7 @@
 //! IDE projections of entry-scope queries over the shared Template program.
 //! Guard-dependent requirements stay conditional; actual calls use supplied presence and text.
 #[cfg(test)]
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use engine::AnalysisSnapshot;
@@ -58,7 +57,7 @@ pub(crate) struct TemplateContractReport {
 impl TemplateContractReport {
     pub(crate) fn contract(&self, kind: &str, name: &str) -> Option<&ScopeContract> {
         self.contracts
-            .get(&(kind.to_ascii_lowercase(), name.to_ascii_lowercase()))
+            .get(&(kind.to_ascii_lowercase(), name.to_owned()))
     }
 }
 
@@ -89,15 +88,22 @@ pub(crate) fn template_contract_diagnostics(
             continue;
         }
         let entry = contract_entry(snapshot, &definition.kind, &definition.name, cancellation)?;
-        if !matches!(entry.contract, ScopeContract::Empty) {
+        if !matches!(entry.contract, ScopeContract::Empty)
+            || !crate::semantic::owns_template_diagnostic(snapshot, input, definition)
+        {
             continue;
         }
+        let reason = if entry.scopes.root_conflict {
+            "no combination of entry scope and ROOT satisfies every statement in its body"
+        } else {
+            "no scope satisfies every statement in its body"
+        };
         diagnostics.push(Diagnostic::new(
             DiagnosticCode::EmptyScopeContract,
             DiagnosticCode::EmptyScopeContract.severity(),
             definition.selection_range,
             format!(
-                "dynamic definition `{}` has an empty inferred entry scope: no scope satisfies every statement in its body",
+                "dynamic definition `{}` has an empty inferred entry scope: {reason}",
                 definition.name
             ),
         ));
@@ -234,16 +240,64 @@ pub(crate) fn template_call_site_diagnostics(
     Ok(diagnostics)
 }
 
-/// One definition's shared scope projection, with the caller's cancellation token.
-pub(crate) fn template_contract_with_cancellation(
+/// A concrete entry may admit only a subset of the script's possible roots.
+/// Check the pair, keeping any unbound register open.
+pub(crate) fn allows_call(
     snapshot: &AnalysisSnapshot,
     kind: &str,
     name: &str,
+    state: &hir::ScopeState,
     cancellation: &CancellationToken,
-) -> Result<ScopeContract, Cancelled> {
-    Ok(contract_entry(snapshot, kind, name, cancellation)?
-        .contract
-        .clone())
+) -> Result<bool, Cancelled> {
+    let entry = contract_entry(snapshot, kind, name, cancellation)?;
+    // Keep broken definitions discoverable. Their contradiction is reported
+    // at the declaration and cannot be repaired by choosing another caller.
+    if entry.scopes.possible.is_empty() {
+        return Ok(true);
+    }
+    let ir = snapshot.ir();
+    let allows = |actual: Option<&ScopeValue>, expected: &str| {
+        let Some(actual) = actual else { return true };
+        if matches!(actual, ScopeValue::Known(types) if types.iter().any(|ty| ty.eq_ignore_ascii_case("any")))
+        {
+            return true;
+        }
+        ir.strings()
+            .lookup_folded(expected)
+            .is_none_or(|id| crate::ir_semantic::scope_allows(ir, actual, &[id]))
+    };
+    Ok(entry.scopes.possible.iter().any(|scope| {
+        allows(state.current.first(), scope)
+            && entry
+                .scopes
+                .roots_by_entry
+                .get(scope)
+                .is_none_or(|roots| roots.iter().any(|root| allows(Some(&state.root), root)))
+    }))
+}
+
+/// Only the original register frame can be seeded from the entry. Inside
+/// ROOT, PREV or a dynamic link, an unknown THIS is not the entry scope.
+pub(crate) fn seed_definition_scope(
+    snapshot: &AnalysisSnapshot,
+    kind: &str,
+    name: &str,
+    state: &mut hir::ScopeState,
+    cancellation: &CancellationToken,
+) -> Result<(), Cancelled> {
+    if !state.previous.is_empty() || state.current.len() > 1 {
+        return Ok(());
+    }
+    let entry = contract_entry(snapshot, kind, name, cancellation)?;
+    if let [scope] = entry.scopes.possible.as_slice() {
+        state.current = vec![ScopeValue::known_single(scope)];
+        if matches!(state.root, ScopeValue::Unknown)
+            && let Some(roots) = entry.scopes.roots_by_entry.get(scope)
+        {
+            state.root = ScopeValue::Known(roots.iter().map(|s| s.as_str().into()).collect());
+        }
+    }
+    Ok(())
 }
 
 /// Owned audit convenience for one definition's scope projection.
@@ -275,17 +329,18 @@ pub(crate) fn contract_hover_line(snapshot: &AnalysisSnapshot, kind: &str, name:
     let cancellation = CancellationToken::new();
     let entry = uncancelled(contract_entry(snapshot, kind, name, &cancellation));
     let scope = entry.contract.display();
-    let dispatch = if entry.dynamic {
+    let dispatch = if entry.scopes.dynamic {
         " (dynamic `$param$` dispatch: not narrowed)"
     } else {
         ""
     };
-    let guards = if entry.conditions.is_empty() {
+    let guards = if entry.scopes.conditions.is_empty() {
         String::new()
     } else {
         format!(
             "; conditional requirements depend on {}",
             entry
+                .scopes
                 .conditions
                 .iter()
                 .map(|name| format!("`{name}`"))
@@ -296,11 +351,54 @@ pub(crate) fn contract_hover_line(snapshot: &AnalysisSnapshot, kind: &str, name:
     format!("- Inferred entry scope: {scope}{dispatch}{guards}")
 }
 
+/// Show necessary ROOT constraints separately from the actual registers at
+/// the cursor. Group entries sharing the same set of possible roots.
+pub(crate) fn root_hover(
+    snapshot: &AnalysisSnapshot,
+    kind: &str,
+    name: &str,
+    cancellation: &CancellationToken,
+) -> Result<Option<String>, Cancelled> {
+    let entry = contract_entry(snapshot, kind, name, cancellation)?;
+    let scopes = &entry.scopes;
+    if scopes.root_conflict && scopes.possible.is_empty() {
+        return Ok(Some(
+            "- No combination of entry scope and `ROOT` satisfies this script.".into(),
+        ));
+    }
+    if scopes.roots_by_entry.is_empty() {
+        return Ok(None);
+    }
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for (scope, roots) in &scopes.roots_by_entry {
+        groups.entry(roots).or_default().push(scope.as_str());
+    }
+    let mut lines = Vec::new();
+    for (roots, entries) in groups {
+        let allowed = roots
+            .iter()
+            .map(|r| format!("`{r}`"))
+            .collect::<Vec<_>>()
+            .join(" or ");
+        if entries.len() == snapshot.ir().scopes.types.len() {
+            lines.push(format!("- `ROOT` must be {allowed}."));
+        } else if entries.len() == scopes.possible.len() {
+            let from = entries.join("` or `");
+            lines.push(format!(
+                "- Entry scope must be `{from}`. `ROOT` must be {allowed}."
+            ));
+        } else {
+            let from = entries.join("` or `");
+            lines.push(format!("- In `{from}` scope, `ROOT` must be {allowed}."));
+        }
+    }
+    Ok(Some(lines.join("\n")))
+}
+
 #[derive(Clone, Debug)]
 struct ContractEntry {
     contract: ScopeContract,
-    dynamic: bool,
-    conditions: BTreeSet<String>,
+    scopes: hir::template_scope::EntryScopeSummary,
 }
 
 /// Interactive consumers infer only the definition they consume. The exact
@@ -315,7 +413,7 @@ fn contract_entry(
     let key = format!(
         "template:scope-contract:{}:{}",
         kind.to_ascii_lowercase(),
-        name.to_ascii_lowercase()
+        name
     );
     if let Some(entry) = snapshot.query_cache().get(snapshot.revision(), &key) {
         return Ok(entry);
@@ -352,15 +450,26 @@ fn contract_entry(
     };
     let entry = Arc::new(ContractEntry {
         contract,
-        dynamic: checked.value.dynamic,
-        conditions: checked.value.conditions,
+        scopes: checked.value,
     });
     // The environment memo includes all overlay definitions, template bodies,
     // membership and fact coverage. Caller-only edits do not change this result.
     if checked.coverage.is_complete()
         && let Some(memo) = memo
     {
-        let bytes = entry.conditions.iter().map(|s| s.len() + 64).sum::<usize>()
+        let bytes = entry
+            .scopes
+            .conditions
+            .iter()
+            .map(|s| s.len() + 64)
+            .sum::<usize>()
+            + entry.scopes.root_bytes()
+            + entry
+                .scopes
+                .possible
+                .iter()
+                .map(|s| s.len() + 32)
+                .sum::<usize>()
             + match &entry.contract {
                 ScopeContract::Scopes(scopes) => scopes.iter().map(|s| s.len() + 32).sum(),
                 _ => 0,
@@ -439,9 +548,10 @@ fn build_contract_report(
         if !dynamic_definition_type(snapshot, &definition.kind) {
             continue;
         }
-        if seen.insert((
-            definition.kind.to_ascii_lowercase(),
-            definition.name.to_ascii_lowercase(),
+        if seen.insert(crate::resolution::symbol_key(
+            snapshot,
+            &definition.kind,
+            &definition.name,
         )) {
             candidates.push((definition.kind.clone(), definition.name.to_string()));
         }
@@ -458,9 +568,10 @@ fn build_contract_report(
             if !dynamic_definition_type(snapshot, &definition.kind) {
                 continue;
             }
-            if seen.insert((
-                definition.kind.to_ascii_lowercase(),
-                definition.name.to_ascii_lowercase(),
+            if seen.insert(crate::resolution::symbol_key(
+                snapshot,
+                &definition.kind,
+                &definition.name,
             )) {
                 candidates.push((definition.kind.clone(), definition.name.to_string()));
             }
@@ -469,13 +580,13 @@ fn build_contract_report(
     let mut report = TemplateContractReport::default();
     for (kind, name) in candidates {
         let entry = contract_entry(snapshot, &kind, &name, cancellation)?;
-        let key = (kind.to_ascii_lowercase(), name.to_ascii_lowercase());
-        if entry.dynamic {
+        let key = crate::resolution::symbol_key(snapshot, &kind, &name);
+        if entry.scopes.dynamic {
             report.dynamic.insert(key.clone());
         }
         report
             .conditions
-            .insert(key.clone(), entry.conditions.clone());
+            .insert(key.clone(), entry.scopes.conditions.clone());
         report.contracts.insert(key, entry.contract.clone());
     }
     Ok(report)

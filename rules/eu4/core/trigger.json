@@ -40,7 +40,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "accepted_culture": {
           "card": "0..*",
@@ -68,7 +68,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "adm_power": {
           "capabilities": [
@@ -81,7 +81,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "adm_power_cost": {
           "capabilities": [
@@ -94,7 +94,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "adm_tech": {
           "card": "0..*",
@@ -127,7 +127,7 @@
               "country"
             ]
           },
-          "value": "ref<advisor_id> | int[0..]"
+          "value": "ref<advisor_id> | int[0..2147483647]"
         },
         "ai": {
           "capabilities": [
@@ -455,17 +455,19 @@
           }
         },
         "all_regiments_morale_percent": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks regiments morale percentage",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "all_rival_country": {
           "body": "trigger",
@@ -1075,13 +1077,15 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "army_size_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the total army size of the country is at least X% of its land force limit.",
           "scope": {
             "in": [
@@ -1101,10 +1105,12 @@
           }
         },
         "army_tradition": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has an army tradition of at least X, or at least as high as the specified country.",
           "scope": {
             "in": [
@@ -1114,10 +1120,12 @@
           "value": "float[0.0..100.0] | alias<trigger_country>"
         },
         "artillery_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the artillery fraction to the army size of the country is at least X.",
           "scope": {
             "in": [
@@ -1137,7 +1145,7 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "at_war_with_religious_enemy": {
           "capabilities": [
@@ -1153,10 +1161,12 @@
           "value": "bool"
         },
         "authority": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X authority, or if the country has at least as much authority as the specified country.",
           "scope": {
             "in": [
@@ -1166,10 +1176,12 @@
           "value": "float[0..100] | alias<trigger_country>"
         },
         "average_autonomy": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has an average autonomy in its provinces of at least X.",
           "scope": {
             "in": [
@@ -1179,10 +1191,12 @@
           "value": "float[0..100]"
         },
         "average_autonomy_above_min": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "TODO: Needs description",
           "scope": {
             "in": [
@@ -1205,10 +1219,12 @@
           "value": "int[0..100]"
         },
         "average_home_autonomy": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has an average autonomy in its provinces excluding overseas provinces is at least X.",
           "scope": {
             "in": [
@@ -1228,13 +1244,15 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "banner_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the banner unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -1244,10 +1262,12 @@
           "value": "float[0.0..1.0]"
         },
         "base_manpower": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the base manpower of the province is at least X.",
           "scope": {
             "in": [
@@ -1257,10 +1277,12 @@
           "value": "float[0..100] | ref<variable> | alias<trigger_province_scope>"
         },
         "base_production": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the base production of the province is at least X.",
           "scope": {
             "in": [
@@ -1270,10 +1292,12 @@
           "value": "float[0..100] | ref<variable> | alias<trigger_province_scope>"
         },
         "base_tax": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the base tax of the province is at least X.",
           "scope": {
             "in": [
@@ -1296,17 +1320,19 @@
           }
         },
         "blockade": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the blockade penalty of the country is at least X%.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "border_distance": {
           "body": "trigger__border_distance",
@@ -1520,10 +1546,12 @@
           }
         },
         "caravel_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the caravel unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -1533,10 +1561,12 @@
           "value": "float[0.0..1.0]"
         },
         "carolean_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the carolean unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -1546,10 +1576,12 @@
           "value": "float[0.0..1.0]"
         },
         "cavalry_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the cavalry fraction to the army size of the country is at least X.",
           "scope": {
             "in": [
@@ -1569,7 +1601,7 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "cb_on_government_enemies": {
           "capabilities": [
@@ -1631,10 +1663,12 @@
           }
         },
         "church_power": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X church power, or at least as much as the specified country.",
           "scope": {
             "in": [
@@ -1716,7 +1750,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "consort_adm": {
           "capabilities": [
@@ -1729,7 +1763,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "consort_age": {
           "capabilities": [
@@ -1742,7 +1776,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "consort_culture": {
           "card": "0..*",
@@ -1765,7 +1799,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "consort_dynasty": {
           "card": "0..*",
@@ -1818,7 +1852,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "consort_religion": {
           "card": "0..*",
@@ -1831,10 +1865,12 @@
           "value": "alias<religion> | 'variable:{scalar}'"
         },
         "construction_progress": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the construction progress is at least X%.",
           "scope": {
             "in": [
@@ -1887,10 +1923,12 @@
           "value": "alias<trigger_country>"
         },
         "core_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has cored at least X% of its provinces.",
           "scope": {
             "in": [
@@ -1900,23 +1938,27 @@
           "value": "float[0.0..1.0]"
         },
         "corruption": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a corruption of at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "cossacks_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the cossacks unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -1946,7 +1988,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "country_or_non_sovereign_subject_holds": {
           "card": "0..*",
@@ -1989,17 +2031,19 @@
           "value": "alias<religion> | 'secondary' | 'variable:{scalar}'"
         },
         "crown_land_share": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the percentage of the country's development that is held by the Crown Land is at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | ref<estate> | 'all'"
+          "value": "float[-2147483.648..2147483.647] | ref<estate> | 'all'"
         },
         "culture": {
           "card": "0..*",
@@ -2034,33 +2078,39 @@
           "value": "alias<trigger_country>"
         },
         "curia_treasury_contribution": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks how much the currently scoped country contributes to the Curia Treasury each month.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "curia_treasury_income": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks what the Curia Treasury's current monthly income is.",
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "curia_treasury_size": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks what the current amount of ducats in the Curia Treasury is.",
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "current_age": {
           "card": "0..*",
@@ -2108,17 +2158,19 @@
           "value": "ref<orthodox_icon>"
         },
         "current_income_balance": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the current income balance is X",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "current_institution": {
           "capabilities": [
@@ -2138,13 +2190,14 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the growth of the next unembraced institution in the current province.",
           "scope": {
             "in": [
               "province"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "current_size_of_parliament": {
           "capabilities": [
@@ -2157,7 +2210,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "current_war_losses": {
           "body": "trigger__current_war_losses",
@@ -2195,19 +2248,22 @@
           "value": "alias<trigger_country>"
         },
         "devastation": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the devastation of the province is at least X. decimal values can be used but the tooltip will round to the nearest whole number.",
           "scope": {
             "in": [
               "province"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "development": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
@@ -2218,20 +2274,22 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_province>"
+          "value": "int[-2147483..2147483] | alias<trigger_province>"
         },
         "development_discounting_tribal": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if development discounting tribal is at least X",
           "scope": {
             "in": [
               "province"
             ]
           },
-          "value": "float | alias<trigger_province_scope>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_province_scope>"
         },
         "development_in_provinces": {
           "body": "trigger__development_in_provinces",
@@ -2245,10 +2303,12 @@
           }
         },
         "development_of_overlord_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has X percent of its overlord's development",
           "scope": {
             "in": [
@@ -2258,17 +2318,19 @@
           "value": "float[0.0..1.0]"
         },
         "devotion": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X devotion, or at least as much devotion as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "dip": {
           "capabilities": [
@@ -2281,7 +2343,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "dip_power": {
           "capabilities": [
@@ -2294,7 +2356,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "dip_power_cost": {
           "capabilities": [
@@ -2307,7 +2369,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "dip_tech": {
           "card": "0..*",
@@ -2320,17 +2382,19 @@
           "value": "int | alias<trigger_country>"
         },
         "diplomatic_reputation": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a diplomatic reputation of at least X, or at least as much diplomatic reputation as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "dominant_culture": {
           "card": "0..*",
@@ -2363,17 +2427,19 @@
           "value": "ref<religion> | enum<religion_new_variables> | scope<country> | scope<province> | ref<country_tag> | ref<province_id> | 'secondary' | 'variable:{scalar}'"
         },
         "doom": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X doom, or at least as much doom as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "dynasty": {
           "card": "0..*",
@@ -2413,7 +2479,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if the Emperor of China has passed at least X reforms.",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "empire_of_china_reform_passed": {
           "card": "0..*",
@@ -2464,7 +2530,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "estate_led_regency_loyalty": {
           "capabilities": [
@@ -2477,7 +2543,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "estate_loyalty": {
           "body": "trigger__estate_loyalty",
@@ -2532,7 +2598,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "expelling_minorities": {
           "capabilities": [
@@ -2600,20 +2666,22 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "fervor": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has stored at least X fervor points.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "force_converted_by": {
           "card": "0..*",
@@ -2636,7 +2704,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "full_idea_group": {
           "card": "0..*",
@@ -2649,10 +2717,12 @@
           "value": "ref<idea_group>"
         },
         "galleass_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the galleass unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -2662,10 +2732,12 @@
           "value": "float[0.0..1.0]"
         },
         "galleon_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the galleon unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -2675,10 +2747,12 @@
           "value": "float[0.0..1.0]"
         },
         "galley_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the galley fraction to the navy size of the country is at least X.",
           "scope": {
             "in": [
@@ -2698,20 +2772,22 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "garrison": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the garrison is at X men. Note: Misleading tooltip.",
           "scope": {
             "in": [
               "province"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "general_with_name": {
           "card": "0..*",
@@ -2737,10 +2813,12 @@
           "value": "bool"
         },
         "geobukseon_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the geobukseon unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -2770,23 +2848,27 @@
           "value": "alias<trigger_country>"
         },
         "gold_income": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has an income from gold of at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "gold_income_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if in the country the proportion of income from gold is at least X.",
           "scope": {
             "in": [
@@ -2796,17 +2878,19 @@
           "value": "float[0.0..1.0]"
         },
         "governing_capacity_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if governing capacity percentage is at least X",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "government": {
           "card": "0..*",
@@ -2839,20 +2923,22 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "government_reform_progress": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has x or more reform progress saved up.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "great_power_rank": {
           "capabilities": [
@@ -2865,13 +2951,15 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "grown_by_development": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's or province's total development has grown by the specified amount",
           "scope": {
             "in": [
@@ -2879,7 +2967,7 @@
               "province"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "grown_by_states": {
           "capabilities": [
@@ -2892,7 +2980,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "guaranteed_by": {
           "card": "0..*",
@@ -2970,7 +3058,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "had_ruler_flag": {
           "body": "trigger__had_ruler_flag",
@@ -2993,7 +3081,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "harmony": {
           "capabilities": [
@@ -3006,7 +3094,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "has_active_debate": {
           "capabilities": [
@@ -3285,10 +3373,12 @@
           "value": "bool"
         },
         "has_company_manpower": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks whether the mercenary company has X% of its manpower.",
           "scope": {
             "in": [
@@ -4124,7 +4214,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "has_opinion": {
           "body": "trigger__has_opinion",
@@ -4409,7 +4499,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "has_regency": {
           "capabilities": [
@@ -4529,6 +4619,9 @@
           "value": "ref<event_modifier>"
         },
         "has_saved_event_target": {
+          "capabilities": [
+            "capture_test"
+          ],
           "card": "0..*",
           "doc": "Returns true if the specified event target has been saved.",
           "severity": "warning",
@@ -4899,10 +4992,12 @@
           "value": "ref<government_reform>"
         },
         "heavy_ship_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the heavy ship fraction to the navy size of the country is at least X.",
           "scope": {
             "in": [
@@ -4922,13 +5017,15 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "hegemon_strength": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if Hegemony power is at least X",
           "scope": {
             "in": [
@@ -4948,7 +5045,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "heir_age": {
           "capabilities": [
@@ -4961,7 +5058,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "heir_claim": {
           "capabilities": [
@@ -4997,7 +5094,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "heir_dynasty": {
           "card": "0..*",
@@ -5066,7 +5163,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "heir_nationality": {
           "card": "0..*",
@@ -5129,7 +5226,7 @@
               "mercenary_company"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "historical_friend_with": {
           "card": "0..*",
@@ -5176,17 +5273,19 @@
           }
         },
         "horde_unity": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a horde unity of at least X, or at least as much horde unity as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "hre_heretic_religion": {
           "card": "0..*",
@@ -5241,7 +5340,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if the HRE contains at least X members.",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "humiliated_by": {
           "card": "0..*",
@@ -5254,10 +5353,12 @@
           "value": "alias<trigger_country>"
         },
         "hussars_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the hussars unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -5285,7 +5386,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if the emperor of the HRE has an imperial authority of at least X.",
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "imperial_mandate": {
           "capabilities": [
@@ -5293,7 +5394,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if the emperor of China has at least X mandate.",
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "in_golden_age": {
           "capabilities": [
@@ -5329,10 +5430,12 @@
           }
         },
         "infantry_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the infantry fraction to the army size of the country is at least X.",
           "scope": {
             "in": [
@@ -5352,26 +5455,30 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "inflation": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has an inflation of at least X, or t least as much inflation as the country X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "innovativeness": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the countries has at least X innovativeness.",
           "scope": {
             "in": [
@@ -5403,17 +5510,19 @@
           "value": "bool"
         },
         "invested_papal_influence": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has invested at least X papal influence in the election of the next papal controller.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "ironman": {
           "capabilities": [
@@ -5455,7 +5564,7 @@
               "country"
             ]
           },
-          "value": "ref<advisor_id> | int[0..]"
+          "value": "ref<advisor_id> | int[0..2147483647]"
         },
         "is_all_concessions_in_council_taken": {
           "capabilities": [
@@ -5760,7 +5869,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "is_dynamic_tag": {
           "capabilities": [
@@ -6579,13 +6688,13 @@
         },
         "is_possible_vassal": {
           "card": "0..*",
-          "doc": "Returns true if country X is releasable as vassal of the country.",
+          "doc": "Checks the stored country tag against the list of releasable vassals. This check does not resolve scope operands.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "alias<country>"
+          "value": "ref<country_tag>"
         },
         "is_previous_papal_controller": {
           "capabilities": [
@@ -6784,7 +6893,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "In country scope, returns true if the country has a state core on the province with the ID X. In province scope, returns true if the specified country has a claim on the province.",
+            "doc": "Checks whether the current country has a state core on the specified province. ROOT must refer to a province when used as the operand.",
             "scope": {
               "in": [
                 "country"
@@ -6797,7 +6906,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "In country scope, returns true if the country has a state core on the province with the ID X. In province scope, returns true if the specified country has a claim on the province.",
+            "doc": "Checks whether the specified country has a state core on the current province. A province ROOT supplies its owner as the country.",
             "scope": {
               "in": [
                 "province"
@@ -7003,7 +7112,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if the current year is at least X.",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "island": {
           "capabilities": [
@@ -7019,6 +7128,7 @@
           "value": "bool"
         },
         "isolationism": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
@@ -7029,13 +7139,15 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "janissary_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the janissary unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -7055,17 +7167,19 @@
           "value": "alias<trigger_country>"
         },
         "karma": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a karma of at least X, or at least as much karma as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "knows_country": {
           "card": "0..*",
@@ -7088,13 +7202,15 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "land_maintenance": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has set its land maintenance to X.",
           "scope": {
             "in": [
@@ -7104,17 +7220,19 @@
           "value": "float[0.0..1.0]"
         },
         "land_morale": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a morale of armies of at least X, or if the country has an at least as high morale of armies as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "leads_coalition": {
           "capabilities": [
@@ -7130,10 +7248,12 @@
           "value": "bool"
         },
         "legitimacy": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X legitimacy, or if the country has at least as much legitimacy as the specified country.",
           "scope": {
             "in": [
@@ -7143,10 +7263,12 @@
           "value": "float[0..100] | alias<trigger_country>"
         },
         "legitimacy_equivalent": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's legitimacy equivalent (legitmacy, republican tradition, devotion, horde unity, meritocracy etc.) is at least X, or at least as much as the specified country.",
           "scope": {
             "in": [
@@ -7156,10 +7278,12 @@
           "value": "float[0..100] | alias<trigger_country>"
         },
         "legitimacy_or_horde_unity": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X legitimacy or horde unity, or at least as much as the specified country.",
           "scope": {
             "in": [
@@ -7169,10 +7293,12 @@
           "value": "float[0..100] | alias<trigger_country>"
         },
         "liberty_desire": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Return true if the subject has a liberty desire of at least X.",
           "scope": {
             "in": [
@@ -7182,10 +7308,12 @@
           "value": "float[0..100] | alias<trigger_country>"
         },
         "light_ship_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the light ship fraction to the navy size of the country is at least X.",
           "scope": {
             "in": [
@@ -7205,7 +7333,7 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "likely_rebels": {
           "card": "0..*",
@@ -7218,10 +7346,12 @@
           "value": "ref<rebel_type>"
         },
         "local_autonomy": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the province has a local autonomy of at least X.",
           "scope": {
             "in": [
@@ -7231,10 +7361,12 @@
           "value": "float[0.1..100.0]"
         },
         "local_autonomy_above_min": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the province's local autonomy is at least X above the local development's minimum value.",
           "scope": {
             "in": [
@@ -7262,10 +7394,12 @@
           "value": "bool"
         },
         "mamluks_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the mamluks unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -7275,10 +7409,12 @@
           "value": "float[0.0..1.0]"
         },
         "man_of_war_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the man of war unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -7288,23 +7424,27 @@
           "value": "float[0.0..1.0]"
         },
         "manpower": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X * 1000 available manpower.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country_scope>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country_scope>"
         },
         "manpower_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a manpower level of at least X%.",
           "scope": {
             "in": [
@@ -7338,56 +7478,64 @@
           "value": "alias<trigger_country>"
         },
         "max_manpower": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X * 1000 maximum manpower.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "max_revolutionary_zeal": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the country's current maximum revolutionary zeal",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "max_sailors": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has at least X maximum sailors.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "mercantilism": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's mercantilism is at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "mercenary_company": {
           "card": "0..*",
@@ -7400,10 +7548,12 @@
           "value": "ref<mercenary_company>"
         },
         "mercenary_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the mercenary fraction to the army size of the country is at least X.",
           "scope": {
             "in": [
@@ -7413,10 +7563,12 @@
           "value": "float[0.0..1.0]"
         },
         "mercenary_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the mercenary unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -7426,17 +7578,19 @@
           "value": "float[0.0..1.0]"
         },
         "meritocracy": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a meritocracy value of at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "mil": {
           "capabilities": [
@@ -7449,7 +7603,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "mil_power": {
           "capabilities": [
@@ -7462,7 +7616,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "mil_power_cost": {
           "capabilities": [
@@ -7475,7 +7629,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "mil_tech": {
           "card": "0..*",
@@ -7508,10 +7662,12 @@
           "value": "ref<mission>"
         },
         "missionary_strength": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns the missionary strength the country would have if it tried to convert the province.",
           "scope": {
             "in": [
@@ -7531,7 +7687,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "monthly_dip": {
           "capabilities": [
@@ -7544,20 +7700,22 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "monthly_income": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a monthly income of at least X, or at least as high as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "monthly_mil": {
           "capabilities": [
@@ -7570,20 +7728,22 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "monthly_trade_income": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a monthly trade income of at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "months_of_ruling": {
           "capabilities": [
@@ -7596,7 +7756,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "months_since_defection": {
           "capabilities": [
@@ -7609,13 +7769,15 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "musketeer_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the musketeer unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -7625,17 +7787,19 @@
           "value": "float[0.0..1.0]"
         },
         "nation_designer_points": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if at least X points were used when creating the custom nation.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "national_focus": {
           "card": "0..*",
@@ -7658,7 +7822,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "nationalism_debug": {
           "capabilities": [
@@ -7671,7 +7835,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "native_ferocity": {
           "capabilities": [
@@ -7684,7 +7848,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "native_hostileness": {
           "capabilities": [
@@ -7697,7 +7861,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "native_policy": {
           "card": "0..*",
@@ -7720,7 +7884,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "naval_forcelimit": {
           "capabilities": [
@@ -7733,13 +7897,15 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "naval_maintenance": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's naval maintenance slider is at least X fraction of maximum.",
           "scope": {
             "in": [
@@ -7749,17 +7915,19 @@
           "value": "float[0.0..1.0]"
         },
         "naval_morale": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a morale of navies of at least X, or an at least as high morale of navies as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "naval_strength": {
           "body": "trigger__naval_strength",
@@ -7792,26 +7960,30 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "navy_size_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the total navy size of the country to its naval force limit is at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "navy_tradition": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a navy tradition of at least X, or an at least as high navy tradition as specified country.",
           "scope": {
             "in": [
@@ -7844,16 +8016,18 @@
           "value": "bool"
         },
         "neighbors_tech_discount": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "normal_or_historical_nations": {
           "capabilities": [
@@ -7872,10 +8046,12 @@
           "value": "bool"
         },
         "normal_regiment_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the normal regiment unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -7895,7 +8071,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_custom_nation_provinces": {
           "capabilities": [
@@ -7907,7 +8083,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_federation_advancements": {
           "capabilities": [
@@ -7920,7 +8096,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_free_building_slots": {
           "capabilities": [
@@ -7933,7 +8109,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_investments_in_trade_company_region": {
           "body": "trigger__num_investments_in_trade_company_region",
@@ -7956,7 +8132,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_active_blessings": {
           "capabilities": [
@@ -7969,7 +8145,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_admirals": {
           "capabilities": [
@@ -7982,7 +8158,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_admirals_with_traits": {
           "capabilities": [
@@ -7995,7 +8171,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_allies": {
           "capabilities": [
@@ -8008,7 +8184,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_artillery": {
           "capabilities": [
@@ -8021,7 +8197,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "num_of_aspects": {
           "capabilities": [
@@ -8034,7 +8210,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_banners": {
           "capabilities": [
@@ -8047,7 +8223,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_buildings_in_province": {
           "capabilities": [
@@ -8060,7 +8236,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_captured_ships_with_boarding_doctrine": {
           "capabilities": [
@@ -8073,7 +8249,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_caravel": {
           "capabilities": [
@@ -8086,7 +8262,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_cardinals": {
           "capabilities": [
@@ -8099,7 +8275,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_carolean": {
           "capabilities": [
@@ -8112,7 +8288,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_cavalry": {
           "capabilities": [
@@ -8125,7 +8301,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "num_of_cawa": {
           "capabilities": [
@@ -8138,7 +8314,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_centers_of_reformation": {
           "body": "trigger__num_of_centers_of_reformation",
@@ -8155,7 +8331,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_cities": {
           "capabilities": [
@@ -8168,7 +8344,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_coalition_members": {
           "capabilities": [
@@ -8181,7 +8357,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_colonies": {
           "capabilities": [
@@ -8194,7 +8370,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_colonists": {
           "capabilities": [
@@ -8207,7 +8383,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "num_of_conquistadors": {
           "capabilities": [
@@ -8220,7 +8396,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_consorts": {
           "capabilities": [
@@ -8233,7 +8409,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_continents": {
           "capabilities": [
@@ -8246,7 +8422,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_cossacks": {
           "capabilities": [
@@ -8259,7 +8435,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_custom_nations": {
           "capabilities": [
@@ -8272,7 +8448,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_different_cultures_in_court": {
           "capabilities": [
@@ -8311,7 +8487,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_diplomats": {
           "capabilities": [
@@ -8324,7 +8500,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "num_of_electors": {
           "capabilities": [
@@ -8332,7 +8508,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if there are at least X electors of the HRE.",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_estate_agendas_completed": {
           "body": "trigger__num_of_estate_agendas_completed",
@@ -8365,7 +8541,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_foreign_hre_provinces": {
           "capabilities": [
@@ -8373,7 +8549,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if there are at least X provinces owned by non-member states or subjects of non-member states.",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_free_diplomatic_relations": {
           "capabilities": [
@@ -8386,7 +8562,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_free_explorers": {
           "capabilities": [
@@ -8399,7 +8575,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_galleass": {
           "capabilities": [
@@ -8412,7 +8588,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_galleon": {
           "capabilities": [
@@ -8425,7 +8601,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_galley": {
           "capabilities": [
@@ -8438,7 +8614,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "num_of_generals": {
           "capabilities": [
@@ -8451,7 +8627,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_generals_with_traits": {
           "capabilities": [
@@ -8464,7 +8640,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_geobukseon": {
           "capabilities": [
@@ -8477,7 +8653,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_harmonized": {
           "capabilities": [
@@ -8490,7 +8666,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_heavy_ship": {
           "capabilities": [
@@ -8503,7 +8679,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "num_of_hired_mercenary_companies": {
           "capabilities": [
@@ -8516,7 +8692,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_hussars": {
           "capabilities": [
@@ -8529,7 +8705,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_infantry": {
           "capabilities": [
@@ -8542,7 +8718,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "num_of_janissaries": {
           "capabilities": [
@@ -8555,7 +8731,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_light_ship": {
           "capabilities": [
@@ -8568,7 +8744,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "num_of_loans": {
           "capabilities": [
@@ -8581,7 +8757,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_mamluks": {
           "capabilities": [
@@ -8594,7 +8770,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_man_of_war": {
           "capabilities": [
@@ -8607,7 +8783,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_marines": {
           "capabilities": [
@@ -8620,7 +8796,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_mercenaries": {
           "capabilities": [
@@ -8633,7 +8809,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_merchants": {
           "capabilities": [
@@ -8646,7 +8822,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "num_of_missionaries": {
           "capabilities": [
@@ -8659,7 +8835,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "num_of_musketeers": {
           "capabilities": [
@@ -8672,7 +8848,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_non_tributary_subjects": {
           "capabilities": [
@@ -8684,7 +8860,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_owned_and_controlled_institutions": {
           "capabilities": [
@@ -8697,7 +8873,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_owned_areas": {
           "capabilities": [
@@ -8710,7 +8886,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_owned_provinces_with": {
           "body": "trigger__num_of_owned_provinces_with",
@@ -8744,7 +8920,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_ports": {
           "capabilities": [
@@ -8757,7 +8933,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_ports_blockading": {
           "capabilities": [
@@ -8770,7 +8946,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_powerful_estates": {
           "capabilities": [
@@ -8783,7 +8959,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_provinces_in_states": {
           "capabilities": [
@@ -8796,7 +8972,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_provinces_in_territories": {
           "capabilities": [
@@ -8809,7 +8985,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_provinces_owned_or_owned_by_non_sovereign_subjects_with": {
           "body": "trigger__num_of_provinces_owned_or_owned_by_non_sovereign_subjects_with",
@@ -8844,7 +9020,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_rajput": {
           "capabilities": [
@@ -8857,7 +9033,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_rebel_armies": {
           "capabilities": [
@@ -8870,7 +9046,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_rebel_controlled_provinces": {
           "capabilities": [
@@ -8883,7 +9059,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_regiments_at_full_drill": {
           "capabilities": [
@@ -8896,7 +9072,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_religion": {
           "body": "trigger__num_of_religion",
@@ -8919,7 +9095,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_revolutionary_guard": {
           "capabilities": [
@@ -8932,7 +9108,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_royal_marriages": {
           "capabilities": [
@@ -8945,7 +9121,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_samurai": {
           "capabilities": [
@@ -8958,7 +9134,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_special_units": {
           "body": "trigger__num_of_special_units",
@@ -8984,7 +9160,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_states_owned_or_owned_by_non_sovereign_subjects_with": {
           "body": "trigger__num_of_states_owned_or_owned_by_non_sovereign_subjects_with",
@@ -9007,7 +9183,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_strong_trade_companies": {
           "capabilities": [
@@ -9020,7 +9196,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_subjects": {
           "capabilities": [
@@ -9033,7 +9209,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_tercio": {
           "capabilities": [
@@ -9046,7 +9222,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_territories": {
           "capabilities": [
@@ -9059,7 +9235,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_times_expanded_infrastructure": {
           "capabilities": [
@@ -9072,7 +9248,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_times_improved": {
           "capabilities": [
@@ -9085,7 +9261,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_times_improved_by_owner": {
           "capabilities": [
@@ -9098,7 +9274,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_times_used_pillage_capital": {
           "capabilities": [
@@ -9111,7 +9287,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_times_used_transfer_development": {
           "capabilities": [
@@ -9124,7 +9300,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_total_ports": {
           "capabilities": [
@@ -9137,7 +9313,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_trade_companies": {
           "capabilities": [
@@ -9150,7 +9326,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_trade_companies_in_region": {
           "capabilities": [
@@ -9163,7 +9339,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_trade_embargos": {
           "capabilities": [
@@ -9176,7 +9352,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_trading_bonuses": {
           "capabilities": [
@@ -9189,7 +9365,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_transport": {
           "capabilities": [
@@ -9202,7 +9378,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483..2147483] | alias<trigger_country>"
         },
         "num_of_trusted_allies": {
           "capabilities": [
@@ -9215,7 +9391,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_units_in_province": {
           "body": "trigger__num_of_units_in_province",
@@ -9238,7 +9414,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "num_of_voc_indiamen": {
           "capabilities": [
@@ -9251,7 +9427,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_of_war_reparations": {
           "capabilities": [
@@ -9264,7 +9440,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_ships_privateering": {
           "capabilities": [
@@ -9277,7 +9453,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_ships_protecting_trade": {
           "capabilities": [
@@ -9290,7 +9466,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "num_subjects_of_type_with_liberty_desire": {
           "body": "trigger__num_subjects_of_type_with_liberty_desire",
@@ -9313,17 +9489,19 @@
           "value": "alias<trigger_country>"
         },
         "overextension_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if country has at least X% overextension.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "overlord_of": {
           "card": "0..*",
@@ -9336,17 +9514,19 @@
           "value": "alias<trigger_country>"
         },
         "overseas_provinces_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has X percentage of overseas provinces.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "owes_favors": {
           "body": "trigger__owes_favors",
@@ -9360,7 +9540,7 @@
         },
         "owned_by": {
           "card": "0..*",
-          "doc": "Returns true if the province is owned by the country X.",
+          "doc": "Checks whether the specified country owns the current province. ROOT can supply a country directly or the owner of a province.",
           "scope": {
             "in": [
               "province"
@@ -9479,10 +9659,12 @@
           "value": "bool"
         },
         "papal_influence": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's papal influence is at least X, or if the country has at least as much papal influence as the specified country.  Defines sets the maximum to be 200.\nReturns true if the country's papal influence is at least X, or if the country has at least as much papal influence as the specified country.",
           "scope": {
             "in": [
@@ -9492,23 +9674,27 @@
           "value": "float[0..200] | alias<trigger_country>"
         },
         "patriarch_authority": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's patriarch authority is at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "percentage_backing_issue": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if at least the Xth part of the seats in the parliament is backing for the current issue.",
           "scope": {
             "in": [
@@ -9528,17 +9714,19 @@
           "value": "enum<ai_personalities>"
         },
         "piety": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's piety is at least X, if the country has at least as much piety as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "possible_buildings": {
           "capabilities": [
@@ -9551,7 +9739,7 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "power_projection": {
           "capabilities": [
@@ -9564,7 +9752,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "preferred_emperor": {
           "card": "0..*",
@@ -9577,10 +9765,12 @@
           "value": "alias<trigger_country>"
         },
         "prestige": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Return true if the country has a prestige of at least X, or at least as much prestige as the specified country.",
           "scope": {
             "in": [
@@ -9633,23 +9823,27 @@
           }
         },
         "production_efficiency": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a production efficiency of at least X, or an at least as high production efficiency as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "production_income_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of production income to total income is at least X.",
           "scope": {
             "in": [
@@ -9669,10 +9863,12 @@
           }
         },
         "prosperity": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the current province scope has a prosperity level of at least X.",
           "scope": {
             "in": [
@@ -9812,20 +10008,22 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "province_trade_power": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if trade power generated by the province is at least X.",
           "scope": {
             "in": [
               "province"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "provinces_on_capital_continent_of": {
           "card": "0..*",
@@ -9870,13 +10068,15 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "qizilbash_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the qizilbash unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -9886,10 +10086,12 @@
           "value": "float[0.0..1.0]"
         },
         "rajput_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the rajput unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -9914,7 +10116,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if today is X. Refers to the actual real day (probably takes system time).",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "real_month_of_year": {
           "capabilities": [
@@ -9922,7 +10124,7 @@
           ],
           "card": "0..*",
           "doc": "Returns true if the month of the year in reality is at least X (January = 0)",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "rebel_progress_at_least": {
           "body": "trigger__rebel_progress_at_least",
@@ -9986,17 +10188,19 @@
           "value": "'yes'"
         },
         "reform_desire": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the reform desire is at least X%.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "reform_level": {
           "card": "0..*",
@@ -10006,7 +10210,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "region": {
           "card": "0..*",
@@ -10082,10 +10286,12 @@
           }
         },
         "religious_unity": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's religious unity is at least X.",
           "scope": {
             "in": [
@@ -10095,10 +10301,12 @@
           "value": "float[0.0..1.0] | alias<trigger_country>"
         },
         "republican_tradition": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if country's republican tradition is at least X.",
           "scope": {
             "in": [
@@ -10118,7 +10326,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "reverse_has_opinion": {
           "body": "trigger__reverse_has_opinion",
@@ -10151,10 +10359,12 @@
           }
         },
         "revolt_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if at least the Xth part of the provinces of the country have revolts.",
           "scope": {
             "in": [
@@ -10164,10 +10374,12 @@
           "value": "float[0.0..1.0]"
         },
         "revolution_spread": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks how much of the country has the Revolution in it.",
           "scope": {
             "in": [
@@ -10185,17 +10397,19 @@
           "value": "bool"
         },
         "revolutionary_zeal": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the country's current revolutionary zeal",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "rival": {
           "body": "trigger__ai_attitude_value",
@@ -10221,7 +10435,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "ruler_consort_marriage_length": {
           "capabilities": [
@@ -10234,7 +10448,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "ruler_culture": {
           "card": "0..*",
@@ -10290,23 +10504,27 @@
           "value": "alias<religion> | 'variable:{scalar}'"
         },
         "sailors": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the sailor pool against a threshold in thousands of sailors or against another country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country_scope>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country_scope>"
         },
         "sailors_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a sailor level of at least X%.",
           "scope": {
             "in": [
@@ -10350,10 +10568,12 @@
           "value": "alias<trigger_province>"
         },
         "samurai_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the samurai unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -10403,16 +10623,18 @@
           "value": "alias<trigger_country>"
         },
         "share_of_starting_income": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "sieged_by": {
           "card": "0..*",
@@ -10435,7 +10657,7 @@
               "country"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "stability": {
           "capabilities": [
@@ -10461,30 +10683,34 @@
           "value": "date"
         },
         "statists_vs_monarchists": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if Statists vs Orangists is at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "statists_vs_orangists": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if Statists vs Orangists is at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "steers_trade_to": {
           "card": "0..*",
@@ -10496,10 +10722,12 @@
           "value": "alias<trigger_country>"
         },
         "streltys_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the streltys unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -10552,17 +10780,19 @@
           "value": "ref<superregion> | scope<province>"
         },
         "supply_limit": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the supply limit of a province.",
           "scope": {
             "in": [
               "province"
             ]
           },
-          "value": "float | alias<trigger_province>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_province>"
         },
         "tag": {
           "card": "0..*",
@@ -10575,23 +10805,27 @@
           "value": "alias<trigger_country>"
         },
         "tariff_value": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the colonial nation pays at least X% tariffs.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "tax_income_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of tax income to total income is at least X.",
           "scope": {
             "in": [
@@ -10611,7 +10845,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "technology_group": {
           "card": "0..*",
@@ -10634,10 +10868,12 @@
           "value": "ref<mercenary_company>"
         },
         "tercio_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the tercio unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -10676,33 +10912,37 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483..2147483]"
         },
         "total_base_tax": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the base tax of the country's provinces totals at least X, or at least as much total base tax as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "total_development": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a total development of at least X, or at least as much as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "total_losses_in_won_wars": {
           "body": "trigger__total_losses_in_won_wars",
@@ -10720,20 +10960,22 @@
           ],
           "card": "0..*",
           "doc": "Returns true if the total number of cardinals is at least X.",
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "total_own_and_non_tributary_subject_development": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Compares the value of the country's development and any non-tributary subjects they have with a value.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "trade_company_region": {
           "card": "0..*",
@@ -10756,20 +10998,22 @@
               "province"
             ]
           },
-          "value": "int"
+          "value": "int[-2147483648..2147483647]"
         },
         "trade_efficiency": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a trade efficiency over X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "trade_embargo_by": {
           "card": "0..*",
@@ -10812,10 +11056,12 @@
           }
         },
         "trade_income_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of trade income to total income is at least X.",
           "scope": {
             "in": [
@@ -10846,17 +11092,19 @@
           }
         },
         "trade_node_value": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the trade node has a value of at least X",
           "scope": {
             "in": [
               "province"
             ]
           },
-          "value": "float"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "trade_range": {
           "card": "0..*",
@@ -10929,10 +11177,12 @@
           "value": "alias<trigger_country>"
         },
         "transport_fraction": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the ratio of the transport fraction to the navy size of the country is at least X.",
           "scope": {
             "in": [
@@ -10952,33 +11202,37 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "treasury": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if country's treasury contains at least X ducats, or at least as many ducats in its treasury as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "tribal_development": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks whether the current country has at least this much tribal development.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "tribal_land_of": {
           "card": "0..*",
@@ -11070,7 +11324,7 @@
               "province"
             ]
           },
-          "value": "int | alias<trigger_country>"
+          "value": "int[-2147483648..2147483647] | alias<trigger_country>"
         },
         "unrest": {
           "capabilities": [
@@ -11387,10 +11641,12 @@
           }
         },
         "voc_indiamen_percentage": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Checks the voc indiamen unit ratio against a fraction. Use 0.25 for 25%.",
           "scope": {
             "in": [
@@ -11400,19 +11656,22 @@
           "value": "float[0.0..1.0]"
         },
         "war_exhaustion": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a war exhaustion of at least X, or at least as much war exhaustion as the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "war_score": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
@@ -11479,17 +11738,19 @@
           "value": "ref<imperial_reform>"
         },
         "yearly_corruption_increase": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country has a yearly corruption increase of at least X.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "years_in_union_under": {
           "body": "trigger__years_in_union_under",
@@ -11512,43 +11773,49 @@
           }
         },
         "years_of_income": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if the country's treasury contains ducats of at least X times their yearly income, or if the country's treasury contains ducats of at least the yearly income of the specified country.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "years_of_manpower": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if scoped country has X years of manpower left",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "years_of_sailors": {
+          "auto_radix": true,
           "capabilities": [
             "trigger_value_export"
           ],
           "card": "0..*",
+          "decimal_places": 3,
           "doc": "Returns true if scoped country has X years of sailors left",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "float | alias<trigger_country>"
+          "value": "float[-2147483.648..2147483.647] | alias<trigger_country>"
         },
         "years_since_dismantle_revolution": {
           "capabilities": [
@@ -11561,7 +11828,7 @@
               "country"
             ]
           },
-          "value": "int"
+          "value": "int[-245146..245146]"
         }
       }
     }

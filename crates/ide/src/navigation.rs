@@ -169,18 +169,34 @@ pub fn references_with_cancellation(
     // alone, then collect workspace semantics filtered to files whose shard
     // mentions that name. This bounds the query after syntax-tree eviction:
     // only candidate files are reparsed on demand.
-    let Some(document_input) = input_for_document(snapshot, document) else {
-        return Ok(Vec::new());
-    };
-    let document_all =
-        document_semantic_workspace(snapshot, document, &document_input, cancellation)?;
+    let document_all = document_semantic_workspace(snapshot, document, &input, cancellation)?;
     let Some((kind, name)) = symbol_at(&document_all, document, position) else {
         return Ok(Vec::new());
     };
+    // A declaration can also link to generated names such as mission_title
+    // and mission_desc. Keep those links for Go to Definition, but collect
+    // uses of the declared ID when Find References starts on that same span.
+    let declaration = input.hir.as_ref().and_then(|hir| {
+        let binding = hir.references().iter().find(|r| {
+            matches!(
+                r.origin,
+                hir::HirReferenceOrigin::DerivedLocalisation
+                    | hir::HirReferenceOrigin::DerivedSprite
+            ) && r.kind.as_ref() == kind
+                && r.name == name
+                && contains(r.range, position)
+        })?;
+        hir.definitions()
+            .iter()
+            .find(|d| d.selection_range == binding.range)
+    });
+    let (kind, name) = declaration.map_or((kind.as_str(), name.as_str()), |d| {
+        (d.kind.as_ref(), d.name.as_str())
+    });
     let found = symbol_references_with_cancellation(
         snapshot,
-        &kind,
-        &name,
+        kind,
+        name,
         include_declaration,
         cancellation,
     )?;
@@ -666,7 +682,11 @@ pub(crate) fn rename_target(
         .iter()
         .flat_map(|hir| hir.references())
         .any(|reference| {
-            reference.origin == hir::HirReferenceOrigin::DerivedLocalisation
+            matches!(
+                reference.origin,
+                hir::HirReferenceOrigin::DerivedLocalisation
+                    | hir::HirReferenceOrigin::DynamicDefinition
+            ) && reference.kind.as_ref() == kind
                 && reference.name == name
                 && contains(reference.range, position)
                 && !range_spells_name(&input.source, reference.range, &name)

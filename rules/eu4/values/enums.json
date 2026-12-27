@@ -170,11 +170,6 @@
       "new_variable:ruler_culture",
       "noculture"
     ],
-    "days_months_years": [
-      "days",
-      "months",
-      "years"
-    ],
     "diplomatic_actions_new": [
       "access",
       "alliance",

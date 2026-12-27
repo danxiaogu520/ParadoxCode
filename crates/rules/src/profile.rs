@@ -407,6 +407,16 @@ pub struct AssetPathRewrite {
     pub to: String,
 }
 
+/// Largest script tokens the game can read without changing their contents.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptTokenLimits {
+    /// Bytes in one unquoted token, excluding its NUL terminator.
+    pub bare: u32,
+    /// Bytes after removing delimiters and decoding quoted escapes.
+    pub quoted: u32,
+}
+
 /// Data-only game-specific interpretation selected by the composition root.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -551,6 +561,13 @@ pub struct GameProfile {
     pub member_name_suffixes: Vec<ProfileMemberNameSuffixRule>,
     /// Profile fallback keys used when no imported semantic rule selects a property.
     pub fallback_keys: Vec<String>,
+    /// Accepted property operators. An empty list keeps the shared script
+    /// grammar, including operator-free headers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub script_operators: Vec<String>,
+    /// Per-token limits for scripts. Localisation uses a different reader.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script_token_limits: Option<ScriptTokenLimits>,
     /// Control-flow keys highlighted as keywords (for example `if`, `limit`, `not`).
     pub control_flow_keys: Vec<String>,
     /// Additional static enum members supplied by the profile.
@@ -706,6 +723,17 @@ impl ProfileKeyIndex {
 }
 
 impl GameProfile {
+    /// Whether a property can be read with the supplied operator.
+    #[must_use]
+    pub fn accepts_script_operator(&self, op: Option<&str>) -> bool {
+        self.script_operators.is_empty()
+            || op.is_some_and(|op| {
+                self.script_operators
+                    .iter()
+                    .any(|candidate| candidate == op)
+            })
+    }
+
     /// Whether a typed path uses the workspace's asset catalog.
     #[must_use]
     pub fn is_asset_category(&self, category: &str) -> bool {
@@ -794,6 +822,8 @@ impl GameProfile {
             member_kind_aliases: BTreeMap::new(),
             member_name_suffixes: Vec::new(),
             fallback_keys: Vec::new(),
+            script_operators: Vec::new(),
+            script_token_limits: None,
             control_flow_keys: Vec::new(),
             enum_extra_members: BTreeMap::new(),
             root_entry_specs: BTreeMap::new(),

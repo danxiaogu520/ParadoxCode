@@ -55,8 +55,17 @@ rules/eu4/
   decisions.json  missions.json  history/…  common/…  interface/…  map/…
 ```
 
-`game.json` is configuration, not language: it does not participate in the
-semantics specified here.
+`game.json` configures the selected game's script reader. Two optional
+settings affect diagnostics on script files and expanded template text.
+
+- `script_operators` lists operators the reader accepts. An empty list leaves
+  the shared grammar unrestricted. EU4 accepts `=`, `<` and `>`. A missing
+  assignment before a block is suspicious in a closed schema without
+  `items`. Open containers and lists can retain operator-free headers.
+- `script_token_limits` sets the largest intact `bare` and `quoted` token
+  sizes in bytes. Quoted content excludes the delimiters and counts each
+  escaped quote or escaped backslash once. The check uses a lower bound
+  when a buffer could have originated in a single-byte encoding.
 
 ## 2. Type expressions
 
@@ -132,7 +141,7 @@ lexical rules are normative:
 | `'yes'` | Constant |
 | `'monthly_{ref<government_mechanic_power>}'` | Text pattern |
 | `'{ref<estate strip_prefix estate_>}_loyalty_modifier'` | Text pattern whose hole strips an affix from the member name (`estate_burghers` → `burghers`); the affix is declared on the reference |
-| `int[1..10]` `float[0..]` `bool` `date` | Scalar types; bounds are always numbers |
+| `int[1..10]` `float[0..]` `bool` `date` | Scalar types. Dates have a one- to four-digit year, optionally negative, followed by up to two dot-separated components of one or two digits. |
 | `decimal` | Finite decimal with an integral part, an optional minus sign and an optional fraction. Exponents and leading plus signs are rejected. |
 | `loc` | Localisation key |
 | `path` `path<gfx>` | File path; `<…>` is a path category |
@@ -303,6 +312,14 @@ written value can still produce a precision warning. Extra trailing zeros
 are harmless. Exponent notation has no inferred converted value and warns
 when allowed by the input type. Defaults must be exactly representable.
 Non-numeric alternatives keep their usual meaning.
+
+Set `auto_radix` on a numeric field when the reader scans a mandatory
+integer part with base autodetection. In `010.125` the integer digits
+represent 8, and in `08.125` the integer scan stops at 8 and returns 0.
+The fractional digits are still decimal. The checker warns on `.125` and
+on leading zeros that change the integer value. `007.125` is harmless.
+Defaults must keep their integer value. The setting is independent of
+`decimal_places` and does not change the accepted syntax of other fields.
 
 A `float[min..max]` range constrains the representable values.
 
@@ -478,8 +495,9 @@ Constraints, all checked at compile time:
 Use an optional `reader` on a block schema when two or more inputs compete
 for the same execution role. Use `repeat`, `default` and `decimal_places`
 for a single field. A reader selects inputs for block hover and for notes
-on existing form diagnostics. It does not evaluate game state, change the
-set of legal forms or suppress a diagnostic on an individual occurrence.
+on form diagnostics. A fixed-point reader can also warn about an overflow
+or a fallback at the end of the block. Readers leave the legal forms and
+individual occurrence checks intact. They do not evaluate game state.
 
 ```json
 {
@@ -503,14 +521,58 @@ only the selected explicit spelling.
 A role names a distinct exact scalar field after mixin expansion. Overloads
 are ambiguous. `shorthand` and `target` use zero-based pattern indices,
 as in `forms.patterns`. The compiler checks role types and binds the roles
-to the fields of each schema instance. The four supported kinds are closed.
+to the fields of each schema instance. The supported kinds are listed below.
 
 | Kind | Input selection |
 |---|---|
+| `base_value` | The last direct assignment to `value` or a field in `multiples` determines one number. Each integer alternative has a positive `multiplier`. All inputs require `repeat: last`. The direct number and an optional `post_multiplier` may each have a default. |
 | `threshold` | `value` must be numeric. The two switches must be boolean. `alternative` labels the other threshold. |
 | `operand` | `name` uses `repeat_as_reference`. Its ordinary values and `shorthand` keys share a destination followed by a replaceable source. The sole scalar pattern defines the same symbol type and reads the same number as `value`. The direct field uses `repeat: last`. The last numeric write across both spellings supplies the number. |
 | `sample` | Only the literal `entry` activates the reader. An omitted `mode` uses `fallback` (`all` or `one`), even with an explicit `amount`. A recognized `distinct` or `repeating` mode enables integer draws. |
 | `export` | `target` is an enum-keyed definition pattern. Its aliases share one destination, with the last assignment winning. `value` includes a numeric branch with `decimal_places`, ordinary enum members and a literal pattern beginning with `retained_prefix`. |
+
+For example, the following reader converts months to days. The optional
+`unit` labels the result in hover. The direct value is a number with
+`decimal_places: 3` and a default of `1` in this example.
+
+```json
+{
+  "reader": {
+    "kind": "base_value",
+    "value": "factor",
+    "multiples": [
+      { "field": "days", "multiplier": 1 },
+      { "field": "months", "multiplier": 30 }
+    ],
+    "unit": "days",
+    "fixed_point": { "min": -300, "max": 1000000, "fallback": 300000 }
+  }
+}
+```
+
+Writing `days = 5 months = 2` gives 60 days. Reversing those assignments
+gives 5 days. Only direct members compete. A nested modifier has its own
+factor. Repeated blocks of the same field in one parent share a base value
+in hover. Each block still has its own occurrence checks and closing range
+check. An unresolved write can prevent a projection.
+
+Some readers apply a separate numeric field after conditional modifiers.
+Name this field in `post_multiplier`, use an integer `value` and reserve
+`multiples` for the other integer spellings. For example, an event option
+uses `days` as its direct value and `factor` as its post-multiplier.
+Either order of `factor = 0.5 months = 2` gives a base of 60 and a
+multiplier of 0.5. Hover shows both inputs without guessing which conditions
+will hold.
+
+Optional `fixed_point` uses signed 32-bit storage for the base. The precision
+comes from `post_multiplier` when present and from `value` otherwise.
+Write the inclusive bounds and fallback in whole base units.
+Both bounds must fit after scaling, and the fallback must lie between
+them. Integer inputs are multiplied into the slot before the bounds test.
+For example, `months = 500000` gives 2115098112 stored thousandths after
+overflow. This exceeds 1000000 days, so the reader uses 300000 days.
+When a wrapped value falls inside the bounds, the warning reports that
+value. Omit `fixed_point` for ordinary integer conversion without this step.
 
 For `operand`, a token listed in `scopes` selects a scope without defining
 or referencing a variable. A subsequent ordinary name clears this scope

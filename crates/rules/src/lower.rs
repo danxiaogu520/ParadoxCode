@@ -326,6 +326,7 @@ struct FieldDraft<'d> {
 struct FieldKey {
     key_loc: Option<Symbol>,
     decimal_places: Option<u8>,
+    auto_radix: bool,
     min_literal_id: Option<u32>,
     at_suffix: Option<MatcherId>,
     default: Option<Symbol>,
@@ -669,6 +670,7 @@ impl<'a> Lowering<'a> {
                     numeric_id_max: spec.numeric_id_max,
                     case_sensitive: spec.case_sensitive,
                     capture_scope: spec.capture_scope,
+                    track_callers: spec.track_callers,
                     open: spec.open.unwrap_or(false),
                     builtin: builtin.into_boxed_slice(),
                     trait_impls: Vec::new(),
@@ -1202,6 +1204,7 @@ impl<'a> Lowering<'a> {
             .map(|doc| self.strings.intern_verbatim(doc));
         let field = Field {
             decimal_places: spec.decimal_places,
+            auto_radix: spec.auto_radix,
             min_literal_id: spec.min_literal_id,
             at_suffix: spec
                 .at_suffix
@@ -1242,6 +1245,7 @@ impl<'a> Lowering<'a> {
         let fingerprint = FieldKey {
             key_loc: field.key_loc,
             decimal_places: field.decimal_places,
+            auto_radix: field.auto_radix,
             min_literal_id: field.min_literal_id,
             at_suffix: field.at_suffix,
             default: field.default,
@@ -1294,6 +1298,12 @@ impl<'a> Lowering<'a> {
         }
         Some(ScopeEffect {
             scopes_in: scopes_in.into_boxed_slice(),
+            entry: source
+                .entry
+                .iter()
+                .flatten()
+                .map(|name| self.strings.intern_folded(name))
+                .collect(),
             push,
             set: set.into_boxed_slice(),
         })
@@ -2480,13 +2490,25 @@ mod tests {
         let mut template_patterns = 0;
         for id in ir.schema(file).patterns.iter() {
             let field = ir.field(*id);
-            let Matcher::Enum { id } = ir.matcher(field.key) else {
-                assert!(matches!(ir.matcher(field.key), Matcher::Pattern(_)));
-                template_patterns += 1;
-                continue;
+            // Static names and a dynamic fallback with the same scope use a
+            // single field so an invalid child is diagnosed only once.
+            let (id, shared) = match ir.matcher(field.key) {
+                Matcher::Enum { id } => (*id, false),
+                Matcher::Union(keys) => {
+                    let [names, template] = keys.as_ref() else {
+                        panic!("expected an enum and a callback template");
+                    };
+                    assert!(matches!(ir.matcher(*template), Matcher::Pattern(_)));
+                    template_patterns += 1;
+                    let Matcher::Enum { id } = ir.matcher(*names) else {
+                        panic!("expected a static callback group");
+                    };
+                    (*id, true)
+                }
+                other => panic!("unexpected on-action pattern {other:?}"),
             };
             let members = ir
-                .enum_info(*id)
+                .enum_info(id)
                 .rows
                 .iter()
                 .map(|row| row.name)
@@ -2503,16 +2525,28 @@ mod tests {
             let schema = ir.schema(body);
             assert_eq!(ir.strings().resolve(schema.name), "on_action_body");
             let scope = field.scope.as_ref().expect("on-action entry scope");
-            for register in ["root", "this"] {
+            let registers: &[_] = if shared {
+                &["root", "this", "from", "prev"]
+            } else {
+                &["root", "this"]
+            };
+            for &register in registers {
                 assert!(scope.set.iter().any(|(name, value)| {
                     ir.strings().resolve(*name) == register && *value == schema.arguments[0]
                 }));
             }
             assert!(field.def.is_some(), "on-actions are indexed definitions");
-            group_rows.insert(
-                ir.strings().resolve(schema.arguments[0]).to_owned(),
-                members.len(),
+            let group = ir.strings().resolve(ir.enum_info(id).name);
+            assert_eq!(
+                ir.strings().resolve(schema.arguments[0]),
+                if group == "on_actions_province" {
+                    "province"
+                } else {
+                    "country"
+                }
             );
+            assert_eq!(shared, group == "on_actions_country_self");
+            assert!(group_rows.insert(group, members.len()).is_none());
         }
         // Specific callbacks can set ROOT, THIS and FROM independently.
         for (&name, ids) in &ir.schema(file).exact {
@@ -2547,8 +2581,9 @@ mod tests {
         assert_eq!(
             group_rows,
             std::collections::BTreeMap::from([
-                ("country".to_owned(), 64),
-                ("province".to_owned(), 34),
+                ("on_actions_country", 53),
+                ("on_actions_country_self", 11),
+                ("on_actions_province", 33),
             ]),
             "every on_actions row lands in exactly one group"
         );

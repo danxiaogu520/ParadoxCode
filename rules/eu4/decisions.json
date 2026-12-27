@@ -4,13 +4,15 @@
       "fields": {
         "ai_importance": {
           "card": "0..1",
-          "doc": "How highly the AI prioritises enacting this decision; a factor around 400 appears to be high priority.",
+          "default": "30",
+          "doc": "AI priority for this decision.",
+          "repeat": "last",
           "value": "int"
         },
         "ai_will_do": {
-          "body": "decision_body__ai_will_do",
-          "card": "0..1",
-          "doc": "AI instructions for when to use the decision; optional.",
+          "body": "modifier_rule",
+          "card": "0..*",
+          "doc": "Base AI weight and conditional modifiers for enacting this decision.",
           "scope": {
             "set": {
               "root": "country",
@@ -20,7 +22,7 @@
         },
         "allow": {
           "body": "trigger",
-          "card": "1",
+          "card": "1..*",
           "doc": "Conditions for the decision to be enactable once visible; the green tick in the UI.",
           "scope": {
             "set": {
@@ -46,7 +48,7 @@
         },
         "effect": {
           "body": "effect",
-          "card": "1",
+          "card": "1..*",
           "doc": "Effects executed immediately after the decision is enacted.",
           "scope": {
             "set": {
@@ -56,12 +58,15 @@
           }
         },
         "major": {
-          "card": "0..1",
-          "value": "'yes'"
+          "card": "0..*",
+          "default": "no",
+          "doc": "Lists the decision with major decisions when enabled.",
+          "repeat": "last",
+          "value": "bool"
         },
         "potential": {
           "body": "trigger",
-          "card": "1",
+          "card": "1..*",
           "doc": "Conditions for the decision to be visible in the decisions panel; even the AI cannot use it when they are unmet.",
           "scope": {
             "set": {
@@ -72,7 +77,7 @@
         },
         "provinces_to_highlight": {
           "body": "trigger",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Customizes highlighted provinces to supplement the Allow section and fill missing tooltips.",
           "scope": {
             "set": {
@@ -82,22 +87,6 @@
           }
         }
       }
-    },
-    "decision_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "int[0..400]"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "decision_body__color": {
-      "items": "int[0..]"
     },
     "decision_file": {
       "fields": {

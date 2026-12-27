@@ -3,8 +3,8 @@
     "decree_body": {
       "fields": {
         "ai_will_do": {
-          "body": "decree_body__ai_will_do",
-          "card": "1",
+          "body": "modifier_rule",
+          "card": "1..*",
           "doc": "ai_will_do has to be 10 for AI to do it (with >=99 Meritocracy).",
           "scope": {
             "set": {
@@ -15,9 +15,11 @@
           }
         },
         "cost": {
-          "card": "1",
+          "card": "1..*",
+          "decimal_places": 3,
           "doc": "Cost in meritocracy of enacting the decree",
-          "value": "int"
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "duration": {
           "card": "1",
@@ -50,19 +52,6 @@
           "doc": "If false you will not be able to take the decree"
         }
       }
-    },
-    "decree_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     }
   }
 }

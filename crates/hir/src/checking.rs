@@ -6,6 +6,129 @@ use rules::ir::{
 };
 use rules::query::{QueryContext, QueryState};
 use rules::source::ControlKind;
+mod conditional_scope;
+
+/// Inspect physical tokens, including keys, before schema dispatch. A long
+/// identifier can otherwise resolve against its equally long declaration.
+pub fn script_token_issues<E>(
+    ir: &RulesIr,
+    syntax: &parser::ParsedFile,
+    checkpoint: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Vec<ConstraintEvidence>, E> {
+    use parser::TokenKind;
+    use rules::source::Severity;
+    let mut issues = Vec::new();
+    let Some(limits) = ir.game.profile.script_token_limits else {
+        return Ok(issues);
+    };
+    let utf8 = ir.game.profile.source_encoding == rules::SourceEncoding::Utf8
+        || syntax.source().starts_with('\u{feff}');
+    let min = limits.bare.min(limits.quoted.saturating_add(2));
+    for chunk in syntax.tokens().chunks(1024) {
+        checkpoint()?;
+        for token in chunk {
+            let range = token.range();
+            if range.len() <= min {
+                continue;
+            }
+            let Some(raw) = syntax.text(range) else {
+                continue;
+            };
+            let (payload, limit, quoted) = match token.kind() {
+                TokenKind::Bare => (raw, limits.bare, false),
+                TokenKind::Quoted => {
+                    let Some(s) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) else {
+                        continue;
+                    };
+                    (s, limits.quoted, true)
+                }
+                _ => continue,
+            };
+            // Editor buffers may have come from a single-byte file. Without
+            // a BOM, only report excess bytes we can prove after decoding.
+            let mut chars = payload.chars().peekable();
+            let mut size = 0;
+            while let Some(c) = chars.next() {
+                if quoted && c == '\\' && matches!(chars.peek(), Some('"' | '\\')) {
+                    chars.next();
+                }
+                size += if utf8 { c.len_utf8() } else { 1 };
+                if size > limit as usize {
+                    let (severity, message) = if quoted {
+                        (
+                            Severity::Error,
+                            format!(
+                                "the script reader discards quoted strings longer than {limit} bytes after decoding escapes"
+                            ),
+                        )
+                    } else {
+                        (
+                            Severity::Warning,
+                            format!(
+                                "the script reader keeps only the first {limit} bytes of this unquoted token"
+                            ),
+                        )
+                    };
+                    issues.push(ConstraintEvidence::new(
+                        IssueKind::Value,
+                        severity,
+                        range,
+                        message,
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+    Ok(issues)
+}
+
+/// Check the operator the script reader will consume. The shared CST also
+/// represents operators from other games and recovers missing assignments.
+pub fn operator_issue(
+    ir: &RulesIr,
+    hir: &crate::HirFile,
+    property: &crate::HirProperty,
+) -> Option<ConstraintEvidence> {
+    let allowed = &ir.game.profile.script_operators;
+    if ir
+        .game
+        .profile
+        .accepts_script_operator(property.operator.as_deref())
+    {
+        return None;
+    }
+    let gap = text::TextRange::new(property.key_range.end(), property.value_range?.start())?;
+    let raw = hir.syntax().text(gap)?;
+    let Some(op) = property.operator.as_deref() else {
+        // Some readers enter the next block without looking at the RHS.
+        // Preserve headers in open containers and lists (e.g. GUI widgets).
+        let parent = hir.schema_at(property.key_range.start())?;
+        if !ir.schema(parent.schema).assignments_only() {
+            return None;
+        }
+        // Invalid punctuation already has a parser diagnostic.
+        return (raw.trim().is_empty() && allowed.iter().any(|s| s == "=")).then(|| {
+            ConstraintEvidence::new(
+                IssueKind::Assignment,
+                rules::source::Severity::Warning,
+                property.key_range,
+                format!("missing `=` after `{}`", property.key),
+            )
+        });
+    };
+    let offset = raw.find(op)?;
+    let start = gap.start() + offset as u32;
+    Some(ConstraintEvidence::new(
+        IssueKind::Assignment,
+        rules::source::Severity::Error,
+        text::TextRange::new(start, start + op.len() as u32)?,
+        format!(
+            "unsupported script operator `{op}`, expected one of `{}`",
+            allowed.join("`, `")
+        ),
+    ))
+}
 
 struct Facts<'a>(&'a dyn SymbolFacts);
 impl SymbolFacts for Facts<'_> {
@@ -307,6 +430,16 @@ pub fn pattern_matches(
         == Some(true)
 }
 
+/// Whether a scalar can consume a scope expression. A union may also accept
+/// the spelling through a non-scope arm, so validate the whole matcher.
+pub fn matcher_has_scope(ir: &RulesIr, matcher: MatcherId) -> bool {
+    match ir.matcher(matcher) {
+        Matcher::Scope(_) | Matcher::ScopedEnum { .. } | Matcher::Link => true,
+        Matcher::Union(items) => items.iter().any(|id| matcher_has_scope(ir, *id)),
+        _ => false,
+    }
+}
+
 /// Checks scope links and registers against actual input/output scope context.
 pub fn scope_expression_allowed(
     ir: &RulesIr,
@@ -346,7 +479,11 @@ pub fn scope_expression_allowed(
         .find(|link| pattern_matches(ir, &link.pattern, name, facts))
     {
         let target = expected.is_none_or(|expected| match link.to {
-            rules::ir::ScopeRef::Any => true,
+            rules::ir::ScopeRef::Any => state
+                .and_then(|s| s.guarded_links.as_ref()?.get(name))
+                .is_none_or(|actual| {
+                    crate::ir_lowering::scope_value_allows(ir, actual, &[expected])
+                }),
             rules::ir::ScopeRef::Type(actual) => ir.scopes_compatible(actual, expected),
         });
         return target
@@ -513,6 +650,12 @@ pub fn scalar_validation_cancellable_with_context<E>(
         }
     };
     let mut budget = rules::pattern::SearchBudget::new(Default::default(), &mut cancelled);
+    let mut unresolved_scope = false;
+    let mut check_scope = |text: &str, expected| {
+        let answer = scope_validation(ir, text, expected, state, facts);
+        unresolved_scope |= answer == Validation::Unknown;
+        validation_bool(answer)
+    };
     let known = rules::pattern::evaluate_with_context(
         ir,
         matcher,
@@ -532,9 +675,9 @@ pub fn scalar_validation_cancellable_with_context<E>(
             Matcher::Scope(expected)
             | Matcher::ScopedEnum {
                 scope: expected, ..
-            } => validation_bool(scope_validation(ir, text, *expected, state, facts)),
+            } => check_scope(text, *expected),
             Matcher::Link if !crate::is_ir_scope_key(ir, text) => Some(false),
-            Matcher::Link => validation_bool(scope_validation(ir, text, None, state, facts)),
+            Matcher::Link => check_scope(text, None),
             _ => scalar_primitive(ir, id, text, facts),
         },
     );
@@ -548,9 +691,11 @@ pub fn scalar_validation_cancellable_with_context<E>(
             .limits
             .insert(crate::analysis::AnalysisLimit::PatternSearch);
     } else if known.is_none() {
-        coverage
-            .residuals
-            .insert(crate::analysis::ResidualReason::Binding);
+        coverage.residuals.insert(if unresolved_scope {
+            crate::analysis::ResidualReason::Scope
+        } else {
+            crate::analysis::ResidualReason::Binding
+        });
     }
     Ok(crate::analysis::Analysis {
         value: match known {
@@ -579,8 +724,12 @@ pub enum IssueKind {
     Key,
     /// A value or shape is rejected.
     Value,
+    /// A required assignment is missing or uses an unsupported operator.
+    Assignment,
     /// Input scope is rejected.
     Scope,
+    /// A filtered save can leave a different, incompatible initial target.
+    ConditionalScope,
     /// Counts or a complete-container form is rejected.
     Cardinality,
     /// An unattached branch continuation.
@@ -614,6 +763,7 @@ impl IssueKind {
     /// Default severity for ordinary control facts.
     pub fn severity(self) -> rules::source::Severity {
         match self {
+            Self::ConditionalScope => rules::source::Severity::Info,
             Self::LogicalContainer
             | Self::ConstantCondition
             | Self::MissingLimit
@@ -705,6 +855,19 @@ fn reader_message(
     use rules::ir::DecimalRead;
     let reason = match decimal? {
         DecimalRead::Exact(_) => return None,
+        DecimalRead::MissingInteger => {
+            return Some(format!(
+                "this reader requires an integer part before the decimal point in `{value}`"
+            ));
+        }
+        DecimalRead::OctalInteger {
+            digits,
+            value: parsed,
+        } => {
+            return Some(format!(
+                "a leading zero selects octal, so this reader interprets the integer digits `{digits}` as `{parsed}`"
+            ));
+        }
         DecimalRead::UnsupportedExponent if field.decimal_places == Some(0) => {
             "this integer reader does not accept exponent notation".to_owned()
         }
@@ -717,8 +880,20 @@ fn reader_message(
         } => {
             format!("this integer reader uses `{integer}`")
         }
-        DecimalRead::Truncated { places, .. } => {
-            format!("this fixed-point reader keeps only the first {places} fractional digits")
+        DecimalRead::Truncated {
+            value: retained,
+            places,
+        } => {
+            // Truncating a tiny negative input can produce "-0.000".
+            // The game stores a signed integer and has only one zero.
+            let retained = if retained.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+                retained
+            } else {
+                "0"
+            };
+            format!(
+                "this fixed-point reader keeps only the first {places} fractional digits and reads `{retained}`"
+            )
         }
     };
     Some(format!("`{value}` loses precision because {reason}"))
@@ -734,7 +909,15 @@ pub fn check_fragment<E>(
 ) -> Result<crate::analysis::Analysis<Vec<ConstraintEvidence>>, E> {
     use crate::analysis::{Analysis, ResidualReason, Validation};
     let mut coverage = hir.analysis_coverage().clone();
-    let mut result = Vec::new();
+    // A parameter can grow a token past the reader limit after substitution.
+    // Literal tokens were already checked in their source document.
+    let mut result = script_token_issues(ir, hir.syntax(), checkpoint)?;
+    result.retain(|issue| {
+        !source.has_hole(issue.range)
+            && !source.has_uncertain_text(issue.range)
+            && !source.has_unresolved_structure(issue.range)
+            && !source.dependencies(issue.range).is_empty()
+    });
     for error in hir.syntax().errors() {
         if !source.has_hole(error.range)
             && !source.has_uncertain_text(error.range)
@@ -750,6 +933,21 @@ pub fn check_fragment<E>(
         }
     }
     let display = display_ranges(ir, hir);
+    // Invalid argument maps fail during compilation, including in tooltips.
+    for issue in &source.binding_issues {
+        checkpoint()?;
+        if !source.has_hole(issue.range)
+            && !source.has_uncertain_text(issue.range)
+            && !source.has_unresolved_structure(issue.range)
+            && !hir.overload_facts().iter().any(|overload| {
+                overload.validation != Validation::Valid
+                    && overload.container.start() <= issue.range.start()
+                    && issue.range.end() <= overload.container.end()
+            })
+        {
+            result.push(issue.clone());
+        }
+    }
     let query_unknown = source
         .trial_holes
         .iter()
@@ -774,12 +972,16 @@ pub fn check_fragment<E>(
             container: overload.container,
         });
     }
+    let form_index =
+        std::cell::LazyCell::new(|| crate::query::PropertyQueryIndex::new(hir.properties()));
     for scalar in hir.bare_values() {
-        if hir.properties().iter().any(|property| {
-            property.scalar.as_ref().is_some_and(|value| {
-                value.range.start() <= scalar.range.start()
-                    && scalar.range.end() <= value.range.end()
-            })
+        let properties = hir.properties();
+        let end = properties.partition_point(|p| p.key_range.start() < scalar.range.start());
+        if properties[..end].last().is_some_and(|property| {
+            property
+                .scalar
+                .as_ref()
+                .is_some_and(|value| value.range == scalar.range)
         }) {
             continue;
         }
@@ -815,7 +1017,8 @@ pub fn check_fragment<E>(
         }) {
             continue;
         }
-        if display.contains(scalar.range) {
+        if display.contains(scalar.range) || !form_index.is_direct_item(context.range, scalar.range)
+        {
             continue;
         }
         let checked = ir.schema(context.schema).items.map_or_else(
@@ -844,7 +1047,11 @@ pub fn check_fragment<E>(
         if checked == Validation::Invalid {
             result.push(ConstraintEvidence {
                 severity: rules::source::Severity::Error,
-                kind: IssueKind::Value,
+                kind: if ir.schema(context.schema).assignments_only() {
+                    IssueKind::Assignment
+                } else {
+                    IssueKind::Value
+                },
                 range: scalar.range,
                 explanation: format!(
                     "unkeyed value `{}` does not satisfy its container rule",
@@ -857,8 +1064,6 @@ pub fn check_fragment<E>(
         }
     }
     let mut selector_reported = std::collections::BTreeSet::new();
-    let form_index =
-        std::cell::LazyCell::new(|| crate::query::PropertyQueryIndex::new(hir.properties()));
     let mut blocks = std::collections::BTreeMap::<_, crate::cardinality::BlockOccurrences>::new();
     for property in hir.properties() {
         if source.unresolved_bindings.iter().any(|range| {
@@ -877,6 +1082,17 @@ pub fn check_fragment<E>(
         if display.contains_descendant(property.range) {
             continue;
         }
+        if (source.has_hole(property.key_range) || source.has_uncertain_text(property.key_range))
+            || source.has_unresolved_structure(property.key_range)
+        {
+            coverage.residuals.insert(ResidualReason::Binding);
+            continue;
+        }
+        if let Some(mut issue) = operator_issue(ir, hir, property) {
+            issue.container = property.range;
+            result.push(issue);
+            continue;
+        }
         let Some(field) = hir.field_fact_at(property.key_range) else {
             continue;
         };
@@ -892,12 +1108,6 @@ pub fn check_fragment<E>(
         else {
             continue;
         };
-        if (source.has_hole(property.key_range) || source.has_uncertain_text(property.key_range))
-            || source.has_unresolved_structure(property.key_range)
-        {
-            coverage.residuals.insert(ResidualReason::Binding);
-            continue;
-        }
         let query_context =
             crate::query::PropertyQueryContext::for_property(hir.properties(), property)
                 .with_unknown_ranges(&query_unknown);
@@ -1012,7 +1222,15 @@ pub fn check_fragment<E>(
             continue;
         }
         let scope_ok = |id| {
-            ir.field(id).scope.as_ref().is_none_or(|effect| {
+            let field = ir.field(id);
+            // A link's input is declared on the link, not the schema field.
+            // A valid output (e.g. country for owner) cannot prove its input.
+            if matches!(ir.matcher(field.key), Matcher::Link)
+                && !scope_expression_allowed(ir, &property.key, None, Some(&parent.state), facts)
+            {
+                return false;
+            }
+            field.scope.as_ref().is_none_or(|effect| {
                 effect.scopes_in.is_empty()
                     || parent.state.current.first().is_none_or(|current| {
                         crate::ir_lowering::scope_value_allows(ir, current, &effect.scopes_in)
@@ -1036,6 +1254,7 @@ pub fn check_fragment<E>(
         }
         let mut accepted = false;
         let mut unknown = false;
+        let mut pending = crate::analysis::AnalysisCoverage::default();
         let mut selected = scoped[0];
         for id in &scoped {
             let outcome =
@@ -1044,6 +1263,7 @@ pub fn check_fragment<E>(
                         if (source.has_hole(scalar.range)
                             || source.has_uncertain_text(scalar.range)) =>
                     {
+                        pending.residuals.insert(ResidualReason::Binding);
                         Validation::Unknown
                     }
                     // EU4's constant predicate reader (0xb98ca0) tests only for
@@ -1066,7 +1286,7 @@ pub fn check_fragment<E>(
                             &query_context,
                             checkpoint,
                         )?;
-                        coverage.merge(&checked.coverage);
+                        pending.merge(&checked.coverage);
                         checked.value
                     }
                     (FieldValue::Scalar(_), None) => Validation::Invalid,
@@ -1083,8 +1303,10 @@ pub fn check_fragment<E>(
                 Validation::Invalid => {}
             }
         }
-        if !accepted && unknown {
-            coverage.residuals.insert(ResidualReason::Binding);
+        if !accepted {
+            // One successful overload proves the value even if an earlier
+            // alternative depended on the caller's as-yet unknown ROOT.
+            coverage.merge(&pending);
         }
         let selector_failures = if !accepted && !unknown {
             scoped
@@ -1114,9 +1336,13 @@ pub fn check_fragment<E>(
                 }
             }
         } else if !accepted && !unknown {
+            let scope_operand = property.scalar.as_ref().is_some_and(|scalar| {
+                matches!(ir.field(selected).value, FieldValue::Scalar(matcher)
+                    if matcher_has_scope(ir, matcher) && crate::is_ir_scope_link(ir, &scalar.value))
+            });
             result.push(ConstraintEvidence {
-                severity: ir.field(selected).severity,
-                kind: IssueKind::Value,
+                severity: if scope_operand { IssueKind::Scope.severity() } else { ir.field(selected).severity },
+                kind: if scope_operand { IssueKind::Scope } else { IssueKind::Value },
                 range: property
                     .scalar
                     .as_ref()
@@ -1132,6 +1358,21 @@ pub fn check_fragment<E>(
                         } else {
                             ""
                         };
+                        if scope_operand {
+                            if let Some(ScopeValue::Known(types)) =
+                                crate::ir_scope_register_value(ir, &parent.state, &scalar.value)
+                                && let [actual] = types.as_ref()
+                            {
+                                return format!(
+                                    "`{value}{suffix}` resolves to `{actual}`, which `{}` cannot use as its operand in this call",
+                                    property.key
+                                );
+                            }
+                            return format!(
+                                "scope operand `{value}{suffix}` is not valid for `{}` in this call",
+                                property.key
+                            );
+                        }
                         format!(
                             "value `{value}{suffix}` of `{}` does not satisfy its rule",
                             property.key
@@ -1165,6 +1406,11 @@ pub fn check_fragment<E>(
             .record(selected, property);
     }
     for context in hir.schema_facts() {
+        if source.shared_bodies.contains_key(&context.range) {
+            // The earlier full block supplied the form and child counts. Its
+            // enclosing assignment still participates in the parent's checks.
+            continue;
+        }
         if source.unresolved_bindings.iter().any(|range| {
             range.start() <= context.range.start() && context.range.end() <= range.end()
         }) {
@@ -1231,10 +1477,10 @@ pub fn check_fragment<E>(
     })
 }
 
-/// Prefix maxima answer containment without revisiting earlier display-only blocks.
-struct DisplayRanges(Vec<(text::TextSize, text::TextSize)>);
+/// Prefix maxima answer containment without revisiting earlier containers.
+pub struct ContainerRanges(Vec<(text::TextSize, text::TextSize)>);
 
-impl DisplayRanges {
+impl ContainerRanges {
     fn new(mut ranges: Vec<text::TextRange>) -> Self {
         ranges.sort_by_key(|range| range.start());
         let mut maximum = 0;
@@ -1249,7 +1495,8 @@ impl DisplayRanges {
         )
     }
 
-    fn contains_descendant(&self, range: text::TextRange) -> bool {
+    /// Excludes the container's own key, which still has to be valid.
+    pub fn contains_descendant(&self, range: text::TextRange) -> bool {
         let end = self.0.partition_point(|(start, _)| *start < range.start());
         end.checked_sub(1)
             .is_some_and(|index| range.end() <= self.0[index].1)
@@ -1262,8 +1509,9 @@ impl DisplayRanges {
     }
 }
 
-fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> DisplayRanges {
-    DisplayRanges::new(
+/// Non-executing containers selected by the rules for this file or expansion.
+pub fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> ContainerRanges {
+    ContainerRanges::new(
         hir.properties()
             .iter()
             .filter(|property| {
@@ -1280,6 +1528,67 @@ fn display_ranges(ir: &RulesIr, hir: &crate::HirFile) -> DisplayRanges {
             .collect(),
     )
 }
+
+/// Recheck identities after the complete expansion has selected the actual
+/// enclosing schemas. An overload, display boundary or a changed scope can
+/// invalidate a match made by the preliminary per-frame dispatch.
+pub(crate) fn shared_bodies_match<E>(
+    ir: &RulesIr,
+    hir: &crate::HirFile,
+    shared: &std::collections::BTreeMap<text::TextRange, text::TextRange>,
+    checkpoint: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    let display = display_ranges(ir, hir);
+    let overloads =
+        ContainerRanges::new(hir.overload_facts().iter().map(|o| o.container).collect());
+    let needed: std::collections::HashSet<_> =
+        shared.keys().chain(shared.values()).copied().collect();
+    let mut contexts = std::collections::HashMap::new();
+    for context in hir.schema_facts() {
+        checkpoint()?;
+        if needed.contains(&context.range) && contexts.insert(context.range, context).is_some() {
+            return Ok(false);
+        }
+    }
+    let mut fields = std::collections::HashMap::new();
+    for property in hir.properties() {
+        checkpoint()?;
+        if let Some(range) = property.value_range
+            && needed.contains(&range)
+            && let Some(field) = hir.field_fact_at(property.key_range)
+        {
+            fields.insert(range, field);
+        }
+    }
+    for (range, original) in shared {
+        checkpoint()?;
+        let (Some(left), Some(right), Some(a), Some(b)) = (
+            contexts.get(range),
+            contexts.get(original),
+            fields.get(range),
+            fields.get(original),
+        ) else {
+            return Ok(false);
+        };
+        if original.end() > range.start()
+            || range.len() != 2
+            || left.schema != right.schema
+            || left.state != right.state
+            || left.subtypes != right.subtypes
+            || a.schema != b.schema
+            || a.fields.len() != 1
+            || a.fields != b.fields
+            || a.subtypes != b.subtypes
+            || display.contains(*range) != display.contains(*original)
+            || overloads.contains(*range)
+            || overloads.contains(*original)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn matcher_key_label(ir: &RulesIr, id: MatcherId) -> String {
     match ir.matcher(id) {
         Matcher::Literal(name) => ir.strings().resolve(*name).to_owned(),
@@ -1353,6 +1662,38 @@ fn constant_control_value(
     evaluate(ir, hir, property, 0)
 }
 
+/// Suppress path-specific advice inside a disabled branch, including an
+/// optional template path whose controlling constant received no value.
+/// Ordinary rule errors are still checked when the game reads the script.
+pub fn inactive_branch(ir: &RulesIr, hir: &crate::HirFile, range: text::TextRange) -> bool {
+    hir.runtime_parameter_guards.iter().any(|(branch, guard)| {
+        let Some(guard) = guard else { return false };
+        if range.start() <= branch.start() || range.end() > branch.end() {
+            return false;
+        }
+        let mut tests = hir.properties_in_range(*guard);
+        let Some(limit) = tests.next() else {
+            return false;
+        };
+        constant_control_value(ir, hir, limit) == Some(false)
+            || tests.any(|test| {
+                test.path.len() == limit.path.len() + 1
+                    && test
+                        .scalar
+                        .as_ref()
+                        .is_some_and(|value| value.value.is_empty())
+                    && hir.field_fact_at(test.key_range).is_some_and(|f| {
+                        f.fields.iter().any(|id| {
+                            ir.field(*id)
+                                .control
+                                .as_ref()
+                                .is_some_and(|c| c.kind == ControlKind::Constant)
+                        })
+                    })
+            })
+    })
+}
+
 pub fn control_lints<E>(
     ir: &RulesIr,
     hir: &crate::HirFile,
@@ -1367,7 +1708,7 @@ pub fn control_lints<E>(
             range.start() <= reference.range.start() && reference.range.end() <= range.end()
         })
     };
-    for property in hir.properties() {
+    for (position, property) in hir.properties().iter().enumerate() {
         if display.contains_descendant(property.range) {
             continue;
         }
@@ -1381,6 +1722,11 @@ pub fn control_lints<E>(
         let Some(field) = fact.fields.first().map(|field| ir.field(*field)) else {
             continue;
         };
+        if matches!(ir.matcher(field.key), Matcher::Link)
+            && let Some(issue) = conditional_scope::check(ir, hir, position, source)
+        {
+            diagnostics.push(issue);
+        }
         let Some(control) = &field.control else {
             continue;
         };
@@ -1778,7 +2124,7 @@ mod pattern_budget_tests {
 
     #[test]
     fn display_containment_keeps_own_boundaries_and_nested_prefix_maxima() {
-        let ranges = DisplayRanges::new(vec![
+        let ranges = ContainerRanges::new(vec![
             text::TextRange::new(10, 100).unwrap(),
             text::TextRange::new(20, 30).unwrap(),
             text::TextRange::new(120, 140).unwrap(),
@@ -1796,7 +2142,7 @@ mod pattern_budget_tests {
             assert_eq!(ranges.contains_descendant(range), descendant);
         }
         assert!(ranges.contains(text::TextRange::new(10, 100).unwrap()));
-        assert!(!DisplayRanges::new(Vec::new()).contains(text::TextRange::empty(0)));
+        assert!(!ContainerRanges::new(Vec::new()).contains(text::TextRange::empty(0)));
     }
 
     #[test]

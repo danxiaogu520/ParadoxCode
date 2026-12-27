@@ -432,7 +432,7 @@ fn semantic_hover_shows_government_reform_references_without_an_enum() {
 }
 
 #[test]
-fn legacy_government_rules_show_deprecation_and_only_validate_typed_references() {
+fn legacy_government_rules_distinguish_reform_flags_from_legacy_names() {
     let mut host = eu4_host(game::eu4::runtime_rules().expect("load first-party rules"));
     let cases: &[(&str, &str, &[&str])] = &[
         (
@@ -489,8 +489,9 @@ fn legacy_government_rules_show_deprecation_and_only_validate_typed_references()
             .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue)
             .collect();
         if source.contains("missing_reform") {
-            assert_eq!(invalid_values.len(), 1, "{results:?}");
-            assert!(invalid_values[0].message.contains("missing_reform"));
+            assert_eq!(invalid_values.len(), 2, "{results:?}");
+            assert!(invalid_values[0].message.contains("custom_marker"));
+            assert!(invalid_values[1].message.contains("missing_reform"));
         } else {
             assert!(invalid_values.is_empty(), "{path}: {results:?}");
         }

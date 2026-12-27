@@ -202,22 +202,21 @@ mod tests {
     #[test]
     fn eu4_named_entries_separate_per_name_limits_from_pattern_totals() {
         let ir = game::eu4::first_party_ir().unwrap();
-        for (name, min, max) in [
-            ("idea_group_body", 0, 7),
-            ("government_ranks_body", 0, 10),
+        for (name, allowed) in [
+            ("idea_group_body", (0..=7).collect::<Vec<_>>()),
+            ("government_ranks_body", (0..=10).collect()),
             (
-                "government_reform_body__conditional__states_general_mechanic",
-                2,
-                2,
+                "government_reform_body__states_general_mechanic",
+                vec![0, 2],
             ),
-            ("religious_reform_group_body", 5, 5),
-            ("effect__export_to_variable", 1, 1),
+            ("religious_reform_group_body", vec![5]),
+            ("effect__export_to_variable", vec![1]),
         ] {
             let schema = ir.schema(ir.schema_by_name(name).unwrap());
             let target = schema.patterns[0];
             let card = ir.field(target).card;
             assert_eq!((card.min, card.max), (0, Some(1)), "{name}");
-            for count in 0..=max + 1 {
+            for count in 0..=allowed.iter().max().unwrap() + 1 {
                 let outcome = ir.match_forms(
                     &schema.forms,
                     |id| {
@@ -228,7 +227,7 @@ mod tests {
                 );
                 assert_eq!(
                     outcome == rules::ir::FormMatch::Match,
-                    (min..=max).contains(&count),
+                    allowed.contains(&count),
                     "{name} {count}"
                 );
             }

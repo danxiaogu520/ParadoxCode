@@ -244,7 +244,7 @@ fn eu4_scripted_effect_params_are_owner_qualified() {
 }
 
 #[test]
-fn unresolved_dynamic_signature_keeps_parameter_blocks_open_world() {
+fn duplicate_scripted_effects_check_the_first_visible_signature() {
     use engine::{SourceRoot, SourceRootId, SourceRootKind, WorkspaceChange};
     use std::fs;
 
@@ -257,12 +257,12 @@ fn unresolved_dynamic_signature_keeps_parameter_blocks_open_world() {
     fs::create_dir_all(&definitions).expect("scripted effect directory");
     fs::write(
         definitions.join("00_first.txt"),
-        "ambiguous_effect = { value = $first$ }\n",
+        "ambiguous_effect = { add_adm_power = $first$ }\n",
     )
     .expect("first definition");
     fs::write(
         definitions.join("01_second.txt"),
-        "ambiguous_effect = { value = $second$ }\n",
+        "ambiguous_effect = { add_prestige = $second$ }\n",
     )
     .expect("second definition");
 
@@ -280,16 +280,19 @@ fn unresolved_dynamic_signature_keeps_parameter_blocks_open_world() {
     host.open_document(id.clone(), 1, invocation.to_owned(), None)
         .expect("open invocation");
     let snapshot = host.snapshot();
-    assert!(
+    assert_eq!(
         crate::semantic::dynamic_definition_summary(
             &snapshot,
             "scripted_effect",
             "ambiguous_effect"
         )
-        .is_none()
+        .unwrap()
+        .parameters[0]
+            .name,
+        "first"
     );
     let results = diagnostics(&snapshot, &id);
-    assert!(!results.iter().any(|item| {
+    assert!(results.iter().any(|item| {
         item.code == DiagnosticCode::UnknownKey && item.message.contains("`foreign_parameter`")
     }));
     assert!(!results.iter().any(|item| {
@@ -311,11 +314,53 @@ fn unresolved_dynamic_signature_keeps_parameter_blocks_open_world() {
         .map(|item| item.label)
         .collect::<Vec<_>>();
     assert!(
-        !labels
-            .iter()
-            .any(|label| label.eq_ignore_ascii_case("scaled_skill")),
-        "an unresolved owner must not fall back to the static parameter enum: {labels:?}"
+        labels.iter().any(|label| label == "first")
+            && !labels
+                .iter()
+                .any(|label| label == "second" || label == "scaled_skill"),
+        "only the first registration supplies parameters: {labels:?}"
     );
+
+    let overlay = DocumentId::new("file:///tmp/common/scripted_effects/00_first.txt");
+    host.open_document(
+        overlay.clone(),
+        1,
+        String::new(),
+        Some(AbsPath::normalize(&definitions.join("00_first.txt"))),
+    )
+    .unwrap();
+    let active = |snapshot: &engine::AnalysisSnapshot| {
+        crate::semantic::dynamic_definition_summary(snapshot, "scripted_effect", "ambiguous_effect")
+            .unwrap()
+            .parameters[0]
+            .name
+            .clone()
+    };
+    assert_eq!(active(&host.snapshot()), "second");
+    assert_eq!(active(&snapshot), "first");
+    host.close_document(&overlay).unwrap();
+    assert_eq!(active(&host.snapshot()), "first");
+    // The server stages a buffer before a worker supplies its HIR. The disk
+    // entry must already be hidden, even if the new buffer will be empty.
+    host.stage_open_document(
+        overlay.clone(),
+        2,
+        "ambiguous_effect = { add_stability = $edited$ }".into(),
+        Some(AbsPath::normalize(&definitions.join("00_first.txt"))),
+    )
+    .unwrap();
+    assert_eq!(active(&host.snapshot()), "second");
+    let prepared = host.snapshot().prepare_document(&overlay).unwrap();
+    assert!(host.commit_prepared_document(prepared));
+    assert_eq!(active(&host.snapshot()), "edited");
+    host.stage_document_text(&overlay, 3, String::new())
+        .unwrap();
+    assert_eq!(active(&host.snapshot()), "second");
+    let prepared = host.snapshot().prepare_document(&overlay).unwrap();
+    assert!(host.commit_prepared_document(prepared));
+    assert_eq!(active(&host.snapshot()), "second");
+    host.close_document(&overlay).unwrap();
+    assert_eq!(active(&host.snapshot()), "first");
 
     fs::remove_dir_all(root).expect("cleanup");
 }

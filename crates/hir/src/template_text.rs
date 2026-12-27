@@ -3,6 +3,8 @@ use crate::analysis::{AnalysisCoverage, AnalysisLimit, ResidualReason};
 use rules::template::Template;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod shared;
+
 /// One generated source piece and the root binding names that influence it.
 #[derive(Clone, Debug)]
 pub struct SourcePiece {
@@ -20,6 +22,9 @@ pub struct SourcePiece {
     pub binding_name: Option<String>,
     /// Exact byte-boundary projection into one root binding, when recoverable.
     pub binding_source: Option<BindingSource>,
+    /// This part of the expansion is also checked at a complete, literal call
+    /// in a definition, including its argument list.
+    pub from_literal_call: bool,
     /// The piece represents a missing or editing value.
     pub hole: bool,
     /// Inserted markers have no adopted engine rescan interpretation.
@@ -52,8 +57,44 @@ pub struct ConsumedCall {
     /// Exact parameter and decoded root range; None requires an inverse edit
     /// that this representation cannot prove.
     pub source: Option<(String, text::TextRange)>,
+    /// Completed body in the final expansion. Repeated invocations of one
+    /// template can have identical text but distinct authored call sites.
+    pub expansion: Option<text::TextRange>,
     /// Shared pre-expansion frame for cursor queries on the removed key.
     pub site: CallSite,
+}
+
+impl ConsumedCall {
+    /// A static affix can leave just one authored part of a generated key.
+    /// This identifies a reference, but cannot invert a rename of the whole
+    /// key. Edit consumers must continue to use the exact `source` only.
+    pub(crate) fn affixed_source(&self) -> Option<(String, text::TextRange)> {
+        let view = &self.site.view;
+        let key = self.site.key_range;
+        if view.has_hole(key) || view.has_uncertain_text(key) || view.has_unresolved_structure(key)
+        {
+            return None;
+        }
+        let mut inserted = None;
+        for piece in view
+            .pieces
+            .iter()
+            .filter(|p| p.range.start() < key.end() && key.start() < p.range.end())
+        {
+            if piece.binding_name.is_none() && !piece.script {
+                continue;
+            }
+            if inserted.is_some()
+                || piece.range.start() < key.start()
+                || key.end() < piece.range.end()
+                || piece.range.is_empty()
+            {
+                return None;
+            }
+            inserted = Some(piece.range);
+        }
+        binding_range(view, inserted?)
+    }
 }
 
 /// A call-key query view from the same rendering operation.
@@ -76,6 +117,11 @@ pub struct RenderedTemplate {
     pub calls: Vec<ConsumedCall>,
     /// Unresolved Template argument maps are bindings, not script statement containers.
     pub unresolved_bindings: Vec<text::TextRange>,
+    /// Failures of a nested invocation whose body was never emitted.
+    pub binding_issues: Vec<crate::checking::ConstraintEvidence>,
+    /// Repeated literal block values and the earlier full values that supply
+    /// their contents. Only populated by the checked large-instance retry.
+    pub shared_bodies: BTreeMap<text::TextRange, text::TextRange>,
     /// Virtual holes supplied by a typed trial edit, independent of user text.
     pub trial_holes: Vec<text::TextRange>,
     /// First unmaterialized byte at each resource/recovery frontier.
@@ -165,6 +211,40 @@ struct RenderFrame {
 }
 
 impl RenderedTemplate {
+    /// The closest authored call key that emitted this diagnostic. Enclosing
+    /// calls are recorded before their children. A suffix can locate a
+    /// diagnostic even when replacing the entire generated name is unsafe.
+    pub fn enclosing_call_source(
+        &self,
+        range: text::TextRange,
+    ) -> Option<(String, text::TextRange)> {
+        self.calls.iter().rev().find_map(|call| {
+            let body = call.expansion?;
+            if body.start() > range.start() || range.end() > body.end() {
+                return None;
+            }
+            call.source.clone().or_else(|| call.affixed_source())
+        })
+    }
+
+    /// A single uninterrupted span of definition text. An empty dependency
+    /// set alone is not enough: a forwarded constant can share an argument
+    /// list with substitutions which prevent checking that call in isolation.
+    pub fn is_literal(&self, range: text::TextRange) -> bool {
+        let first = self
+            .pieces
+            .partition_point(|p| p.range.end() <= range.start());
+        self.pieces.get(first).is_some_and(|piece| {
+            piece.range.start() <= range.start()
+                && range.end() <= piece.range.end()
+                && piece.binding_name.is_none()
+                && piece.parameters.is_empty()
+                && !piece.hole
+                && !piece.script
+                && !piece.uncertain_text
+        })
+    }
+
     /// Binding dependencies intersecting a generated range.
     pub fn dependencies(&self, range: text::TextRange) -> BTreeSet<String> {
         self.pieces
@@ -347,7 +427,7 @@ fn select_blocks<'a>(
             escaped = true;
         } else if ch == b'"' {
             quoted = !quoted;
-        } else if !quoted && ch == b'#' {
+        } else if !quoted && parser::starts_script_comment(&bytes[cursor..]) {
             comment = true;
         }
         cursor += 1;
@@ -481,7 +561,7 @@ fn render_with_views(
                 } else if ch == '"' {
                     quoted = false;
                 }
-            } else if ch == '#' {
+            } else if parser::starts_script_comment(remaining.as_bytes()) {
                 comment = true;
             } else if ch == '"' {
                 quoted = true;
@@ -531,6 +611,7 @@ fn render_with_views(
                 uncertain_text: binding_name.is_some() && value.contains('$'),
                 binding_name,
                 binding_source: None,
+                from_literal_call: false,
                 structural_hole: hole && !quoted && !scalar_uses.contains(&original),
                 hole,
             });
@@ -767,6 +848,24 @@ fn append_slice(
             );
         }
     }
+    for issue in &source.binding_issues {
+        if range.start() <= issue.container.start() && issue.container.end() <= range.end() {
+            let project = |span: text::TextRange| {
+                text::TextRange::new(
+                    (span.start() as i64 + shift) as u32,
+                    (span.end() as i64 + shift) as u32,
+                )
+                .expect("complete binding inside emitted slice")
+            };
+            target
+                .binding_issues
+                .push(crate::checking::ConstraintEvidence {
+                    range: project(issue.range),
+                    container: project(issue.container),
+                    ..issue.clone()
+                });
+        }
+    }
     for frontier in &source.frontiers {
         if range.start() <= *frontier && *frontier <= range.end() {
             target.frontiers.push((*frontier as i64 + shift) as u32);
@@ -777,14 +876,21 @@ fn append_slice(
 }
 
 enum RenderTask {
-    Exit(String),
+    Exit {
+        identity: String,
+        call: Option<usize>,
+        start: u32,
+    },
+    Block(shared::Boundary),
     Enter {
         template: std::sync::Arc<Template>,
+        call: Option<usize>,
         bindings: BTreeMap<String, String>,
         raw: BTreeMap<String, String>,
         present: BTreeSet<String>,
         root_names: BTreeMap<String, BTreeSet<String>>,
         binding_sources: BTreeMap<String, BindingSource>,
+        from_literal_call: bool,
         influence: BTreeSet<String>,
         schema: rules::ir::SchemaId,
         state: Box<crate::ScopeState>,
@@ -822,12 +928,13 @@ pub fn render_expanded<E>(
         state,
         byte_limit,
         16 * 1024 * 1024,
+        false,
         checkpoint,
     )
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_expanded_impl<E>(
+pub(super) fn render_expanded_impl<E>(
     ir: &rules::ir::RulesIr,
     facts: &dyn rules::ir::SymbolFacts,
     template: std::sync::Arc<Template>,
@@ -838,6 +945,7 @@ fn render_expanded_impl<E>(
     state: crate::ScopeState,
     byte_limit: usize,
     frame_cache_bytes: usize,
+    share_blocks: bool,
     checkpoint: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<RenderedTemplate, E> {
     let mut output = RenderedTemplate::default();
@@ -850,6 +958,7 @@ fn render_expanded_impl<E>(
     }
     let mut work = vec![RenderTask::Enter {
         template,
+        call: None,
         bindings: bindings.clone(),
         raw: raw.clone(),
         present: present.clone(),
@@ -873,6 +982,7 @@ fn render_expanded_impl<E>(
                 )
             })
             .collect(),
+        from_literal_call: false,
         influence: BTreeSet::new(),
         schema,
         state: Box::new(state),
@@ -885,12 +995,28 @@ fn render_expanded_impl<E>(
     let mut frame_bytes = 0usize;
     let mut frames = 0;
     let mut processed_bytes = 0usize;
+    let mut binding_budget = 262_144;
     let mut visiting = std::collections::HashSet::new();
+    let mut shared_blocks = share_blocks.then(shared::LiteralBlocks::default);
     while let Some(task) = work.pop() {
         checkpoint()?;
         match task {
-            RenderTask::Exit(identity) => {
+            RenderTask::Block(boundary) => {
+                shared_blocks
+                    .as_mut()
+                    .expect("literal block pass")
+                    .emit(boundary, &mut output);
+            }
+            RenderTask::Exit {
+                identity,
+                call,
+                start,
+            } => {
                 visiting.remove(&identity);
+                if let Some(index) = call {
+                    output.calls[index].expansion =
+                        text::TextRange::new(start, output.text.len() as u32);
+                }
             }
             RenderTask::Emit {
                 source,
@@ -903,11 +1029,13 @@ fn render_expanded_impl<E>(
             }
             RenderTask::Enter {
                 template,
+                call,
                 bindings,
                 raw,
                 present,
                 root_names,
                 binding_sources,
+                from_literal_call,
                 influence,
                 schema,
                 state,
@@ -928,7 +1056,11 @@ fn render_expanded_impl<E>(
                     output.frontiers.push(output.text.len() as u32);
                     break;
                 }
-                work.push(RenderTask::Exit(identity));
+                work.push(RenderTask::Exit {
+                    identity,
+                    call,
+                    start: output.text.len() as u32,
+                });
                 let render_key = RenderKey {
                     template: std::sync::Arc::as_ptr(&template) as usize,
                     schema,
@@ -1015,6 +1147,7 @@ fn render_expanded_impl<E>(
                     rendered
                 };
                 for piece in &mut rendered.pieces {
+                    piece.from_literal_call = from_literal_call;
                     if let Some(name) = &piece.binding_name
                         && let (Some(binding), Some(value)) =
                             (binding_sources.get(name), bindings.get(name))
@@ -1209,6 +1342,12 @@ fn render_expanded_impl<E>(
                     let Some(field) = hir.field_fact_at(property.key_range) else {
                         continue;
                     };
+                    if let Some(blocks) = &shared_blocks
+                        && blocks.plan(ir, &hir, &rendered, property, field, &mut calls)
+                    {
+                        covered.push(property.range);
+                        continue;
+                    }
                     let Some(kind) = field
                         .fields
                         .iter()
@@ -1219,23 +1358,30 @@ fn render_expanded_impl<E>(
                     let Some(type_id) = ir.type_by_name(&kind) else {
                         continue;
                     };
-                    if rendered.pieces.iter().any(|piece| {
-                        piece.binding_source.is_some()
-                            && piece.range.start() < property.key_range.end()
-                            && property.key_range.start() < piece.range.end()
-                    }) {
-                        output.calls.push(ConsumedCall {
-                            kind: kind.clone(),
-                            name: property.key.clone(),
-                            source: binding_range(&rendered, property.key_range),
-                            site: CallSite {
-                                view: call_view.clone(),
-                                schema,
-                                state: state.clone(),
-                                key_range: property.key_range,
-                            },
+                    let call = rendered
+                        .pieces
+                        .iter()
+                        .any(|piece| {
+                            piece.binding_source.is_some()
+                                && piece.range.start() < property.key_range.end()
+                                && property.key_range.start() < piece.range.end()
+                        })
+                        .then(|| {
+                            let index = output.calls.len();
+                            output.calls.push(ConsumedCall {
+                                kind: kind.clone(),
+                                name: property.key.clone(),
+                                source: binding_range(&rendered, property.key_range),
+                                expansion: None,
+                                site: CallSite {
+                                    view: call_view.clone(),
+                                    schema,
+                                    state: state.clone(),
+                                    key_range: property.key_range,
+                                },
+                            });
+                            index
                         });
-                    }
                     let Some(callee) = facts.template(type_id, &property.key) else {
                         rendered
                             .coverage
@@ -1269,6 +1415,7 @@ fn render_expanded_impl<E>(
                     let mut child_present = BTreeSet::new();
                     let mut child_roots = BTreeMap::new();
                     let mut child_sources = BTreeMap::new();
+                    let mut rejected = false;
                     for argument in hir.properties().iter().filter(|argument| {
                         argument.path.len() == property.path.len() + 1
                             && argument.path.starts_with(&property.path)
@@ -1277,6 +1424,24 @@ fn render_expanded_impl<E>(
                     }) {
                         let name = argument.key.clone();
                         if !child_present.insert(name.clone()) {
+                            continue;
+                        }
+                        if !callee.program.parameters.contains(name.as_str()) {
+                            rejected = true;
+                            if !from_literal_call && !rendered.is_literal(property.range) {
+                                rendered
+                                    .binding_issues
+                                    .push(crate::checking::ConstraintEvidence {
+                                        severity: rules::source::Severity::Error,
+                                        kind: crate::checking::IssueKind::Key,
+                                        range: argument.key_range,
+                                        explanation: format!(
+                                            "unexpected parameter `{name}` of scripted `{}`",
+                                            property.key
+                                        ),
+                                        container: property.range,
+                                    });
+                            }
                             continue;
                         }
                         let Some(value) = &argument.scalar else {
@@ -1364,11 +1529,53 @@ fn render_expanded_impl<E>(
                         }
                         child_roots.insert(name, roots);
                     }
-                    if child_present
-                        .iter()
-                        .any(|key| !callee.program.parameters.contains(key.as_str()))
+                    // A complete script splice can supply any subset of an
+                    // argument list. Its names become known only after parsing.
+                    if !rejected
+                        && child_present.len() < callee.program.parameters.len()
+                        && !rendered.has_hole(property.range)
+                        && rendered.pieces.iter().any(|piece| {
+                            piece.script
+                                && piece.range.start() < property.range.end()
+                                && property.range.start() < piece.range.end()
+                        })
                     {
-                        // The nested compilation fails before it can emit any code.
+                        if let Some(reads) = crate::template::direct_reads(
+                            &callee.program,
+                            Some(&child_present),
+                            &mut binding_budget,
+                            checkpoint,
+                        )? {
+                            let missing = reads
+                                .difference(&child_present)
+                                .map(|name| format!("`{name}`"))
+                                .collect::<Vec<_>>();
+                            if !missing.is_empty() {
+                                rejected = true;
+                                rendered
+                                    .binding_issues
+                                    .push(crate::checking::ConstraintEvidence {
+                                        severity: rules::source::Severity::Error,
+                                        kind: crate::checking::IssueKind::Cardinality,
+                                        range: property.key_range,
+                                        explanation: format!(
+                                            "scripted `{}` is missing required parameter(s) {}",
+                                            property.key,
+                                            missing.join(", ")
+                                        ),
+                                        container: property.range,
+                                    });
+                            }
+                        } else {
+                            rendered.coverage.limits.insert(AnalysisLimit::Nodes);
+                        }
+                    }
+                    if rejected {
+                        // Retain the rejected map for source projection. Its keys
+                        // must never be interpreted as statements in the body.
+                        if let Some(range) = property.value_range {
+                            rendered.unresolved_bindings.push(range);
+                        }
                         covered.push(property.range);
                         continue;
                     }
@@ -1378,11 +1585,14 @@ fn render_expanded_impl<E>(
                         property.range,
                         RenderTask::Enter {
                             template: callee,
+                            call,
                             bindings: child_bindings,
                             raw: child_raw,
                             present: child_present,
                             root_names: child_roots,
                             binding_sources: child_sources,
+                            from_literal_call: from_literal_call
+                                || rendered.is_literal(property.range),
                             influence: child_influence,
                             schema: body,
                             state: Box::new(scope),
@@ -1390,7 +1600,7 @@ fn render_expanded_impl<E>(
                     ));
                     covered.push(property.range);
                 }
-                calls.sort_by_key(|(range, _)| range.start());
+                calls.sort_by_key(|(range, _)| (range.start(), range.end()));
                 let rendered = std::sync::Arc::new(rendered);
                 let mut tasks = Vec::new();
                 let mut from = 0;
@@ -1845,9 +2055,117 @@ mod frame_reuse_tests {
             crate::ScopeState::initial(crate::ScopeValue::Unknown),
             bytes,
             memo,
+            false,
             &mut || Ok(()),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn only_complete_unconditional_literals_can_share_a_body() {
+        let pad = "x".repeat(180);
+        let (ir, facts) = fixture_source(&format!(
+            "leaf = {{
+                nested = {{ hit = absent #{pad}\n }}
+                nested = {{ hit = $P$ #{pad}\n }}
+                nested = {{ [[FLAG] hit = AAA ] #{pad}\n }}
+             }}
+             outer = {{ leaf = {{ P = AAA FLAG = yes }} leaf = {{ P = BBB }} }}"
+        ));
+        let full = expand(&ir, &facts, 4096, 0);
+        let compact = render_expanded_impl::<std::convert::Infallible>(
+            &ir,
+            &facts,
+            facts.templates["outer"].clone(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            ir.schema_by_name("body").unwrap(),
+            crate::ScopeState::initial(crate::ScopeValue::Unknown),
+            4096,
+            0,
+            true,
+            &mut || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(compact.shared_bodies.len(), 1, "{:?}", compact.text);
+        let (range, original) = compact.shared_bodies.first_key_value().unwrap();
+        let mut restored = compact.text.clone();
+        let body = &compact.text[original.start() as usize..original.end() as usize];
+        assert!(body.contains("absent"), "{body}");
+        restored.replace_range(range.start() as usize..range.end() as usize, body);
+        assert_eq!(restored, full.text);
+        assert_eq!(compact.text.matches("hit = AAA").count(), 2);
+        assert_eq!(compact.text.matches("hit = BBB").count(), 1);
+        assert_eq!(full.coverage, compact.coverage);
+        let mut hir = crate::lower_ir_schema_with_holes(
+            Arc::new(parser::parse(parser::FileFormat::Script, &compact.text)),
+            &ir,
+            ir.schema_by_name("body").unwrap(),
+            Default::default(),
+            crate::ScopeState::initial(crate::ScopeValue::Unknown),
+            &facts,
+            &[],
+        );
+        let matches = |hir: &crate::HirFile| {
+            crate::checking::shared_bodies_match(&ir, hir, &compact.shared_bodies, &mut || {
+                Ok::<(), ()>(())
+            })
+            .unwrap()
+        };
+        assert!(matches(&hir));
+        assert!(
+            crate::checking::shared_bodies_match(
+                &ir,
+                &hir,
+                &compact.shared_bodies,
+                &mut || Err(()),
+            )
+            .is_err()
+        );
+        // Final lowering can select a different scope from frame dispatch.
+        let context = hir
+            .schema_facts
+            .iter_mut()
+            .find(|c| c.range == *range)
+            .unwrap();
+        context.state.current = vec![crate::ScopeValue::known_single("province")];
+        assert!(!matches(&hir));
+    }
+
+    #[test]
+    fn oversized_dynamic_blocks_keep_the_prefix_diagnostic_and_frontier() {
+        let (ir, facts) = fixture_source(&format!(
+            "leaf = {{ nested = {{ hit = $P$ #{}\n }} }}
+             outer = {{ hit = absent {} }}",
+            "x".repeat(18_000),
+            "leaf = { P = AAA } ".repeat(60),
+        ));
+        let instance = crate::template_instance::instantiate::<std::convert::Infallible>(
+            &ir,
+            &facts,
+            facts.templates["outer"].clone(),
+            &Default::default(),
+            &Default::default(),
+            &Default::default(),
+            ir.schema_by_name("body").unwrap(),
+            crate::ScopeState::initial(crate::ScopeValue::Unknown),
+            &[],
+            crate::template_instance::InstanceGoal::Validation,
+            &mut || Ok(()),
+        )
+        .unwrap();
+        assert!(instance.rendered.shared_bodies.is_empty());
+        assert!(instance.coverage.limits.contains(&AnalysisLimit::TextBytes));
+        assert!(!instance.rendered.frontiers.is_empty());
+        assert!(
+            instance
+                .evidence
+                .iter()
+                .any(|e| e.explanation.contains("absent")),
+            "{:?}",
+            instance.evidence
+        );
     }
 
     #[test]
@@ -1916,6 +2234,7 @@ mod frame_reuse_tests {
                 crate::ScopeState::initial(crate::ScopeValue::Unknown),
                 4096,
                 memo,
+                false,
                 &mut || {
                     remaining -= 1;
                     if remaining == 0 {

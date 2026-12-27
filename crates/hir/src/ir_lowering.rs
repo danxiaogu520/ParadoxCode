@@ -3,11 +3,13 @@ use crate::reader::NameRole;
 use parser::ParsedFile;
 mod prefix;
 mod roots;
+mod scope_inference;
 pub(crate) use prefix::PrefixMemo;
 use rules::ir::{
     DefName, FieldId, Matcher, MatcherId, RefTarget, RootRule, RulesIr, SchemaId, Shape,
     SubtypeSet, SymbolFacts, TypeId,
 };
+pub(crate) use scope_inference::capture_reference;
 use text::{LogicalPath, TextRange};
 
 use crate::{
@@ -247,6 +249,7 @@ pub(super) fn lower(
             &mut seen_defs,
             syntax.root().range(),
             None,
+            None,
         );
     }
     merge_attribute_summaries(&mut out.definition_attributes);
@@ -281,6 +284,9 @@ fn merge_attribute_summaries(attributes: &mut Vec<crate::DefinitionAttributes>) 
         );
         if let Some(index) = sites.get(&site).copied() {
             let retained: &mut crate::DefinitionAttributes = &mut merged[index];
+            if retained.capture != summary.capture {
+                retained.capture = None;
+            }
             for key in summary.attribute_keys {
                 if !retained
                     .attribute_keys
@@ -410,6 +416,7 @@ pub(super) fn lower_schema_fragment(
         &mut std::collections::BTreeSet::new(),
         root_range,
         None,
+        None,
     );
     merge_attribute_summaries(&mut out.definition_attributes);
     out.schema_facts
@@ -447,6 +454,7 @@ fn descend(
     seen: &mut std::collections::BTreeSet<(u32, u32)>,
     container_range: TextRange,
     branch_self_schema: Option<SchemaId>,
+    receiver: Option<scope_inference::Receiver>,
 ) {
     let needs_query=ir.prepared_schema_queries(schema).unwrap_or_else(|| {
         ir.schema(schema).items.is_some_and(|matcher|matcher_contains_query(ir,matcher))
@@ -494,9 +502,20 @@ fn descend(
     let mut ordinals = crate::cardinality::KeyOccurrences::default();
     let mut slots = crate::reader::OperandSlots::default();
     let mut next_sibling = 0;
+    let start_attrs = out.definition_attributes.len();
     for (position, index) in indices.iter().copied().enumerate() {
         out.query_context = query_context.clone();
         let p = &props[index];
+        // An unreadable operator cannot introduce a definition or contribute
+        // a field to the enclosing block. Keep its property for the repair.
+        if (p.operator.is_some() || ir.schema(schema).assignments_only())
+            && !ir
+                .game
+                .profile
+                .accepts_script_operator(p.operator.as_deref())
+        {
+            continue;
+        }
         let mut role = slots.record(ir, schema, p);
         let root_memo = if p.top_level && !needs_query && !ordered_root {
             out.root_memo.clone()
@@ -724,6 +743,7 @@ fn descend(
                 let schema_start = out.schema_facts.len();
                 let field_start = out.field_facts.len();
                 let scope_start = out.scope_facts.len();
+                let reference_start = out.references.len();
                 let mut child_state = state.clone();
                 child_state.current = vec![ScopeValue::Unknown];
                 descend(
@@ -742,18 +762,66 @@ fn descend(
                     seen,
                     p.value_range.unwrap_or(p.range),
                     None,
+                    None,
                 );
                 out.schema_facts.truncate(schema_start);
                 out.field_facts.truncate(field_start);
                 out.scope_facts.truncate(scope_start);
+                for reference in &mut out.references[reference_start..] {
+                    if reference.origin == HirReferenceOrigin::SemanticTyped {
+                        reference.origin = HirReferenceOrigin::UnboundScope;
+                    }
+                }
             }
         }
-        let saved_scope =
-            if shape == Shape::Block && !p.top_level && !out.in_template(container_range) {
-                captured_link(ir, schema, props, &indices[..position], &p.key, &state)
-            } else {
-                None
-            };
+        let entry = if let [id] = candidates.as_slice()
+            && let Some(effect) = &ir.field(*id).scope
+            && !effect.entry.is_empty()
+            && let Some(body) = ir.child(*id, schema)
+        {
+            scope_inference::guarded_entry(ir, body, &effect.entry, props, children, index)
+        } else {
+            None
+        };
+        let branch = if let [id] = candidates.as_slice()
+            && out.definition_attributes.len() > start_attrs
+        {
+            scope_inference::guarded_links(
+                ir,
+                schema,
+                props,
+                children,
+                &indices[..position],
+                index,
+                *id,
+                source,
+                &out.definition_attributes[start_attrs..],
+                &state,
+                facts,
+                out,
+            )
+        } else {
+            None
+        };
+        let state = branch.as_ref().unwrap_or(&state);
+        let captured = if shape == Shape::Block && !p.top_level && !out.in_template(container_range)
+        {
+            scope_inference::captured_link(
+                ir,
+                schema,
+                props,
+                children,
+                &indices[..position],
+                &p.key,
+                state,
+                receiver,
+                facts,
+                out,
+            )
+        } else {
+            None
+        };
+        let saved_scope = captured.as_ref();
         if out.retain_validation_facts {
             out.field_facts.push(FieldFact {
                 range: p.key_range,
@@ -775,6 +843,7 @@ fn descend(
                         ir.field(*id).scope.as_ref(),
                         &p.key,
                         saved_scope,
+                        entry.as_ref(),
                     )
                 }),
             });
@@ -796,38 +865,7 @@ fn descend(
             next_sibling = position + 1;
         }
         if fork {
-            out.fork_generation += 1;
-            // Branches read definition ancestry and the current query context,
-            // but all other fact vectors are append-only within this property.
-            // Share that prefix in `out` instead of cloning it for every branch.
-            let definition_prefix = out.definitions.len();
-            let mut branches = Vec::new();
-            for id in candidates {
-                let mut branch = IrFacts {
-                    prefix_memo: None,
-                    root_memo: None,
-                    fork_generation: 0,
-                    query_context: out.query_context.clone(),
-                    query_depth: out.query_depth,
-                    analysis_coverage: out.analysis_coverage.clone(),
-                    pattern_ambiguous: out.pattern_ambiguous.clone(),
-                    pattern_search_incomplete: out.pattern_search_incomplete.clone(),
-                    overload_facts: Vec::new(),
-                    unknown_ranges: out.unknown_ranges.clone(),
-                    retain_validation_facts: out.retain_validation_facts,
-                    symbol_facts_dependency: out.symbol_facts_dependency.clone(),
-                    schema_facts: Vec::new(),
-                    field_facts: Vec::new(),
-                    scope_facts: Vec::new(),
-                    definitions: out.definitions.clone(),
-                    local_definitions: out.local_definitions.clone(),
-                    references: Vec::new(),
-                    binding_references: Vec::new(),
-                    definition_attributes: Vec::new(),
-                    template_kinds: out.template_kinds.clone(),
-                    runtime_parameter_guards: Vec::new(),
-                };
-                let mut branch_seen = seen.clone();
+            lower_overload_branches(out, seen, candidates, |branch, branch_seen, id| {
                 lower_field_candidate(
                     ir,
                     path,
@@ -837,80 +875,19 @@ fn descend(
                     index,
                     schema,
                     &subtypes,
-                    &state,
+                    state,
                     saved_scope,
+                    entry.as_ref(),
                     facts,
                     source,
-                    &mut branch,
-                    &mut branch_seen,
+                    branch,
+                    branch_seen,
                     branch_self_schema,
                     scalar_symbol_fields.as_ref(),
                     role,
                     id,
                 );
-                branches.push(branch);
-            }
-            if let Some(first) = branches.first() {
-                macro_rules! common {
-                    ($field:ident) => {
-                        common!($field, 0)
-                    };
-                    ($field:ident,$prefix:expr) => {
-                        let additions = first.$field[$prefix..]
-                            .iter()
-                            .filter(|item| {
-                                out.$field.contains(item)
-                                    || branches
-                                        .iter()
-                                        .all(|branch| branch.$field[$prefix..].contains(item))
-                            })
-                            .cloned()
-                            .collect::<Vec<_>>();
-                        out.$field.extend(additions);
-                    };
-                }
-                common!(field_facts);
-                common!(scope_facts);
-                let definitions = first.definitions[definition_prefix..]
-                    .iter()
-                    .filter(|item| {
-                        out.definitions.contains(item)
-                            || branches.iter().all(|branch| {
-                                branch.definitions[definition_prefix..].contains(item)
-                            })
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                for definition in &definitions {
-                    out.local_definitions.insert(definition);
-                }
-                out.definitions.extend(definitions);
-                common!(references);
-                common!(binding_references);
-                let attribute_start = out.definition_attributes.len();
-                common!(definition_attributes);
-                for attributes in &out.definition_attributes[attribute_start..] {
-                    out.local_definitions.insert_attributes(attributes);
-                }
-                common!(runtime_parameter_guards);
-                common!(overload_facts);
-                out.schema_facts.extend(
-                    branches
-                        .iter()
-                        .flat_map(|branch| branch.schema_facts.iter().cloned()),
-                );
-                out.schema_facts
-                    .sort_by_key(|fact| (fact.range, fact.schema.index()));
-                out.schema_facts.dedup();
-                for branch in &branches {
-                    out.analysis_coverage.merge(&branch.analysis_coverage);
-                }
-                out.symbol_facts_dependency.set(
-                    branches
-                        .iter()
-                        .any(|branch| branch.symbol_facts_dependency.get()),
-                );
-            }
+            });
         } else {
             for id in candidates {
                 out.query_context = query_context.clone();
@@ -923,8 +900,9 @@ fn descend(
                     index,
                     schema,
                     &subtypes,
-                    &state,
+                    state,
                     saved_scope,
+                    entry.as_ref(),
                     facts,
                     source,
                     out,
@@ -949,6 +927,124 @@ fn descend(
             metadata.restore(out);
         }
     }
+    // A literal tag in a template can establish the type of a possible save.
+    // An uninstantiated template cannot by itself send that object anywhere.
+    if indices.len() > 1
+        && out.definition_attributes[start_attrs..]
+            .iter()
+            .any(|a| a.capture.is_some())
+        && !out.in_template(container_range)
+    {
+        let attrs = &mut out.definition_attributes[start_attrs..];
+        scope_inference::record_handoffs(ir, schema, props, children, &indices, attrs);
+    }
+}
+
+/// Keep the temporary facts for ambiguous overloads off the recursive
+/// stack when descending through ordinary blocks, including deep templates.
+#[inline(never)]
+fn lower_overload_branches(
+    out: &mut IrFacts,
+    seen: &std::collections::BTreeSet<(u32, u32)>,
+    candidates: Vec<FieldId>,
+    mut lower: impl FnMut(&mut IrFacts, &mut std::collections::BTreeSet<(u32, u32)>, FieldId),
+) {
+    out.fork_generation += 1;
+    // Branches read definition ancestry and the current query context,
+    // but all other fact vectors are append-only within this property.
+    // Share that prefix in `out` instead of cloning it for every branch.
+    let definition_prefix = out.definitions.len();
+    let mut branches = Vec::new();
+    for id in candidates {
+        let mut branch = IrFacts {
+            prefix_memo: None,
+            root_memo: None,
+            fork_generation: 0,
+            query_context: out.query_context.clone(),
+            query_depth: out.query_depth,
+            analysis_coverage: out.analysis_coverage.clone(),
+            pattern_ambiguous: out.pattern_ambiguous.clone(),
+            pattern_search_incomplete: out.pattern_search_incomplete.clone(),
+            overload_facts: Vec::new(),
+            unknown_ranges: out.unknown_ranges.clone(),
+            retain_validation_facts: out.retain_validation_facts,
+            symbol_facts_dependency: out.symbol_facts_dependency.clone(),
+            schema_facts: Vec::new(),
+            field_facts: Vec::new(),
+            scope_facts: Vec::new(),
+            definitions: out.definitions.clone(),
+            local_definitions: out.local_definitions.clone(),
+            references: Vec::new(),
+            binding_references: Vec::new(),
+            definition_attributes: Vec::new(),
+            template_kinds: out.template_kinds.clone(),
+            runtime_parameter_guards: Vec::new(),
+        };
+        let mut branch_seen = seen.clone();
+        lower(&mut branch, &mut branch_seen, id);
+        branches.push(branch);
+    }
+    if let Some(first) = branches.first() {
+        macro_rules! common {
+            ($field:ident) => {
+                common!($field, 0)
+            };
+            ($field:ident,$prefix:expr) => {
+                let additions = first.$field[$prefix..]
+                    .iter()
+                    .filter(|item| {
+                        out.$field.contains(item)
+                            || branches
+                                .iter()
+                                .all(|branch| branch.$field[$prefix..].contains(item))
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+                out.$field.extend(additions);
+            };
+        }
+        common!(field_facts);
+        common!(scope_facts);
+        let definitions = first.definitions[definition_prefix..]
+            .iter()
+            .filter(|item| {
+                out.definitions.contains(item)
+                    || branches
+                        .iter()
+                        .all(|branch| branch.definitions[definition_prefix..].contains(item))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for definition in &definitions {
+            out.local_definitions.insert(definition);
+        }
+        out.definitions.extend(definitions);
+        common!(references);
+        common!(binding_references);
+        let attribute_start = out.definition_attributes.len();
+        common!(definition_attributes);
+        for attributes in &out.definition_attributes[attribute_start..] {
+            out.local_definitions.insert_attributes(attributes);
+        }
+        common!(runtime_parameter_guards);
+        common!(overload_facts);
+        out.schema_facts.extend(
+            branches
+                .iter()
+                .flat_map(|branch| branch.schema_facts.iter().cloned()),
+        );
+        out.schema_facts
+            .sort_by_key(|fact| (fact.range, fact.schema.index()));
+        out.schema_facts.dedup();
+        for branch in &branches {
+            out.analysis_coverage.merge(&branch.analysis_coverage);
+        }
+        out.symbol_facts_dependency.set(
+            branches
+                .iter()
+                .any(|branch| branch.symbol_facts_dependency.get()),
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -963,6 +1059,7 @@ fn lower_field_candidate(
     subtypes: &SubtypeSet,
     state: &ScopeState,
     saved_scope: Option<&ScopeValue>,
+    entry: Option<&ScopeValue>,
     facts: Option<&dyn SymbolFacts>,
     source: &ParsedFile,
     out: &mut IrFacts,
@@ -1008,6 +1105,7 @@ fn lower_field_candidate(
         if let Matcher::Def { type_id, subtype } = ir.matcher(target) {
             if role == NameRole::Source {
                 out.references.push(HirReference {
+                    dispatch: None,
                     kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
                     name: ir.type_info(*type_id).identifier(name).into_owned(),
                     range,
@@ -1026,7 +1124,13 @@ fn lower_field_candidate(
         ) if def.type_id == *type_id && def.subtype == *subtype
     );
     if !key_def_is_field_def {
+        let start = out.references.len();
         collect_matcher_refs(ir, field.key, &p.key, p.key_range, facts, out);
+        if out.references[start..].iter().any(|r| r.dispatch.is_some())
+            && crate::template::template_kind(ir, field.key).is_some()
+        {
+            scope_inference::record_caller(out, start, state, p.key_range);
+        }
     }
     let mut candidate_subtypes = SubtypeSet::default();
     if !key_def_is_field_def && let Matcher::Def { type_id, subtype } = ir.matcher(field.key) {
@@ -1070,6 +1174,20 @@ fn lower_field_candidate(
                 .collect(),
             subtype_names_from_set(ir, *type_id, &value_subtypes),
         );
+        if ir.type_info(*type_id).capture_scope
+            && !scalar.value.contains('$')
+            && let Some(ScopeValue::Known(names)) = state.current.first()
+            && let [scope] = names.as_ref()
+            && !scope.eq_ignore_ascii_case("any")
+            && let Some(attrs) = out.definition_attributes.last_mut()
+            && attrs.definition_range == p.range
+            && attrs.kind.as_ref() == ir.strings().resolve(ir.type_info(*type_id).name)
+        {
+            attrs.capture = Some(std::sync::Arc::new(rules::ir::ScopeCapture {
+                scope: scope.to_string(),
+                receiver: None,
+            }));
+        }
         add_bindings(ir, *type_id, &scalar.value, scalar.range, out);
     }
     if let Some(def) = &field.def {
@@ -1108,7 +1226,13 @@ fn lower_field_candidate(
                 .as_ref()
                 .is_none_or(|fields| fields.contains(&id))
         {
+            let start = out.references.len();
             collect_matcher_refs(ir, matcher, &s.value, s.range, facts, out);
+            if !field.capabilities.is_empty()
+                && scope_inference::has_capability(ir, id, rules::source::CAPTURE_DISPATCH)
+            {
+                scope_inference::record_caller(out, start, state, s.range);
+            }
         }
     }
     if p.scalar.is_none()
@@ -1166,8 +1290,30 @@ fn lower_field_candidate(
         if let Some((type_id, Some(subtype))) = instance_def {
             child_subtypes.insert(type_id, subtype);
         }
-        let child_state =
-            transition_with_capture(ir, state.clone(), field.scope.as_ref(), &p.key, saved_scope);
+        let mut child_state = transition_with_capture(
+            ir,
+            state.clone(),
+            field.scope.as_ref(),
+            &p.key,
+            saved_scope,
+            entry,
+        );
+        if p.top_level
+            && let Some(def) = &field.def
+            && ir.type_info(def.type_id).track_callers
+            && let Some(from) = scope_inference::caller_scope(
+                ir,
+                def,
+                child_schema,
+                props,
+                &children[index],
+                p.range,
+                out,
+                facts,
+            )
+        {
+            child_state.from = vec![from];
+        }
         if let Some(range) = p.value_range
             && out.retain_validation_facts
         {
@@ -1178,20 +1324,11 @@ fn lower_field_candidate(
                 state: child_state.clone(),
             });
         }
-        // Retain identities from merged lists before load-time filtering. Even
-        // an ignored entry remains a reference for navigation and rename.
-        if !children[index].is_empty()
-            || ir.schema(child_schema).items.is_some_and(|item| {
-                matcher_has_localisation_reference(ir, item)
-                    || (p.path.len() == 2
-                        && matches!(ir.matcher(item), Matcher::Ref(_))
-                        && ir.file_rule(path).is_some_and(|(_, file)| {
-                            file.load_warnings
-                                .iter()
-                                .any(|warning| warning.merged_items(ir, id, schema).is_some())
-                        }))
-            })
-        {
+        // A list of scalars has no child properties. Visit its item matcher
+        // for navigation and rename, including entries ignored at load time.
+        if !children[index].is_empty() || ir.schema(child_schema).items.is_some() {
+            let first_attribute = out.definition_attributes.len();
+            let first_reference = out.references.len();
             descend(
                 ir,
                 path,
@@ -1219,7 +1356,22 @@ fn lower_field_candidate(
                         )
                     })
                     .map(|_| schema),
+                scope_inference::Receiver::for_field(ir, id, schema, index),
             );
+            if field
+                .control
+                .as_ref()
+                .is_some_and(|c| c.kind == rules::source::ControlKind::DisplayOnly)
+            {
+                // Preview symbols remain navigable but cannot save or hand off
+                // an object to a later event, even under an explicit ROOT.
+                for attrs in &mut out.definition_attributes[first_attribute..] {
+                    attrs.capture = None;
+                }
+                for reference in &mut out.references[first_reference..] {
+                    reference.dispatch = None;
+                }
+            }
         }
     }
 }
@@ -1321,12 +1473,23 @@ fn lower_template_arguments(
             children.iter().map(|index| &props[*index]),
         )
     };
+    let reference_start = out.references.len();
+    let mut affixed = std::collections::BTreeMap::<_, Option<HirReference>>::new();
     for call in &body.rendered.calls {
-        let Some((parameter, relative)) = &call.source else {
+        let partial;
+        let (parameter, relative) = if let Some(exact) = &call.source {
+            exact
+        } else {
+            // A single inserted substring is useful for navigation. Keep
+            // the incomplete edit coverage even if we can identify it.
             out.analysis_coverage
                 .limits
                 .insert(crate::analysis::AnalysisLimit::Output);
-            continue;
+            let Some(source) = call.affixed_source() else {
+                continue;
+            };
+            partial = source;
+            &partial
         };
         let Some(range) = crate::template_instance::project_binding_range(
             parameter,
@@ -1339,16 +1502,33 @@ fn lower_template_arguments(
                 .insert(crate::analysis::AnalysisLimit::Output);
             continue;
         };
-        out.references.push(HirReference {
+        let mut reference = HirReference {
+            dispatch: ir
+                .type_by_name(&call.kind)
+                .and_then(|ty| scope_inference::dispatch(ir, ty, &call.name, None)),
             kind: call.kind.clone().into(),
             name: call.name.clone(),
             range,
             origin: crate::HirReferenceOrigin::DynamicDefinition,
             subtype: None,
-        });
+        };
+        if let Some(dispatch) = &mut reference.dispatch {
+            dispatch.root = scope_inference::caller(out, state, range);
+        }
+        if call.source.is_some() {
+            out.references.push(reference);
+        } else {
+            affixed
+                .entry(range)
+                .and_modify(|existing| {
+                    if existing.as_ref() != Some(&reference) {
+                        *existing = None;
+                    }
+                })
+                .or_insert(Some(reference));
+        }
     }
     let definition_start = out.definitions.len();
-    let reference_start = out.references.len();
     let binding_start = out.binding_references.len();
     let mut origins = std::collections::BTreeMap::new();
     for definition in body.hir.definitions() {
@@ -1441,6 +1621,14 @@ fn lower_template_arguments(
             definition.selection_range,
         ))
     });
+    if !affixed.is_empty() {
+        // An exact reference takes precedence. Two different generated
+        // names using the same argument have no unique cursor target.
+        for reference in &out.references[reference_start..] {
+            affixed.remove(&reference.range);
+        }
+        out.references.extend(affixed.into_values().flatten());
+    }
     dedup_template_references(&mut out.references, reference_start);
     dedup_template_references(&mut out.binding_references, binding_start);
 }
@@ -1459,75 +1647,13 @@ fn dedup_template_references(references: &mut Vec<HirReference>, previous: usize
     });
 }
 
-// Infer a local binding only along an uninterrupted sequence of exact scalar
-// fields. A branch or a scripted call could save a different object. Never
-// infer from the workspace symbol index, which lacks execution order.
-fn captured_link<'a>(
-    ir: &RulesIr,
-    schema: SchemaId,
-    props: &[HirProperty],
-    preceding: &[usize],
-    key: &str,
-    state: &'a ScopeState,
-) -> Option<&'a ScopeValue> {
-    use rules::ir::{FieldValue, PatternPart, ScopeRef};
-    if preceding.is_empty() || key.contains(['.', '$']) {
-        return None;
-    }
-    let (type_id, name) = ir.scopes.links.iter().find_map(|link| {
-        let [PatternPart::Text(prefix), PatternPart::Hole(hole)] = &link.pattern[..] else {
-            return None;
-        };
-        let prefix = ir.strings().resolve(*prefix);
-        if link.to != ScopeRef::Any
-            || key.len() <= prefix.len()
-            || !key.get(..prefix.len())?.eq_ignore_ascii_case(prefix)
-        {
-            return None;
-        }
-        let alternatives = match ir.matcher(*hole) {
-            Matcher::Union(ids) => ids.as_ref(),
-            _ => std::slice::from_ref(hole),
-        };
-        alternatives.iter().find_map(|id| {
-            let Matcher::Ref(RefTarget::Type { type_id, .. }) = ir.matcher(*id) else {
-                return None;
-            };
-            ir.type_info(*type_id)
-                .capture_scope
-                .then_some((*type_id, &key[prefix.len()..]))
-        })
-    })?;
-    for index in preceding.iter().rev() {
-        let sibling = &props[*index];
-        let scalar = sibling.scalar.as_ref()?;
-        let mut fields = ir.lookup_exact(schema, &sibling.key, Shape::Scalar);
-        let field = ir.field(fields.next()?);
-        if fields.next().is_some() {
-            return None;
-        }
-        if let FieldValue::Scalar(matcher) = field.value
-            && let Matcher::Def { type_id: saved, .. } = ir.matcher(matcher)
-            && *saved == type_id
-        {
-            if scalar.value.contains('$') {
-                return None;
-            }
-            if scalar.value == name {
-                return state.current.first();
-            }
-        }
-    }
-    None
-}
-
 pub(super) fn transition_state(
     ir: &RulesIr,
     state: ScopeState,
     effect: Option<&rules::ir::ScopeEffect>,
     key: &str,
 ) -> ScopeState {
-    transition_with_capture(ir, state, effect, key, None)
+    transition_with_capture(ir, state, effect, key, None, None)
 }
 
 fn transition_with_capture(
@@ -1536,6 +1662,7 @@ fn transition_with_capture(
     effect: Option<&rules::ir::ScopeEffect>,
     key: &str,
     saved_scope: Option<&ScopeValue>,
+    entry: Option<&ScopeValue>,
 ) -> ScopeState {
     if key.contains('.') && link_or_register_matches(ir, key) {
         for segment in key.split('.') {
@@ -1573,7 +1700,10 @@ fn transition_with_capture(
         state.current.insert(
             0,
             match link.to {
-                rules::ir::ScopeRef::Any => saved_scope.cloned().unwrap_or(ScopeValue::Unknown),
+                rules::ir::ScopeRef::Any => saved_scope
+                    .or_else(|| state.guarded_links.as_ref()?.get(key))
+                    .cloned()
+                    .unwrap_or(ScopeValue::Unknown),
                 rules::ir::ScopeRef::Type(scope) => {
                     ScopeValue::known_single(ir.strings().resolve(scope))
                 }
@@ -1581,6 +1711,16 @@ fn transition_with_capture(
         );
     }
     if let Some(e) = effect {
+        if !e.entry.is_empty() {
+            let value = entry.cloned().unwrap_or_else(|| {
+                ScopeValue::known(
+                    e.entry
+                        .iter()
+                        .map(|scope| ir.strings().resolve(*scope).to_owned()),
+                )
+            });
+            state = ScopeState::initial(value);
+        }
         if let Some(push) = e.push {
             state.previous.insert(
                 0,
@@ -2017,6 +2157,7 @@ fn push_definition(
         definition_range: range,
         attribute_keys: attribute_keys.into_iter().map(Into::into).collect(),
         subtypes,
+        capture: None,
     };
     out.local_definitions.insert_attributes(&attributes);
     out.definition_attributes.push(attributes);
@@ -2145,6 +2286,7 @@ fn collect_matcher_refs_with_definitions(
                 return;
             };
             out.references.push(HirReference {
+                dispatch: scope_inference::dispatch(ir, *type_id, &name, *subtype),
                 kind: ir.strings().resolve(ir.type_info(*type_id).name).into(),
                 name,
                 range,
@@ -2158,6 +2300,7 @@ fn collect_matcher_refs_with_definitions(
         Matcher::Enum { .. } => {}
         Matcher::Loc if value.trim().is_empty() => {}
         Matcher::Loc => out.references.push(HirReference {
+            dispatch: None,
             kind: "localisation".into(),
             name: value.into(),
             range,
@@ -2194,6 +2337,7 @@ fn collect_matcher_refs_with_definitions(
                     })
                 {
                     out.references.push(HirReference {
+                        dispatch: None,
                         kind: "localisation".into(),
                         name: value.to_owned(),
                         range,
@@ -2393,21 +2537,6 @@ fn matcher_has_reference(ir: &RulesIr, id: MatcherId) -> bool {
     }
 }
 
-fn matcher_has_localisation_reference(ir: &RulesIr, id: MatcherId) -> bool {
-    match ir.matcher(id) {
-        Matcher::Loc => true,
-        Matcher::Ref(RefTarget::Type { type_id, .. }) => {
-            ir.strings().resolve(ir.type_info(*type_id).name) == "localisation"
-        }
-        Matcher::Union(items) => items
-            .iter()
-            .any(|item| matcher_has_localisation_reference(ir, *item)),
-        Matcher::Pattern(parts) => parts.iter().any(|part| {
-            matches!(part, rules::ir::PatternPart::Hole(item) if matcher_has_localisation_reference(ir, *item))
-        }),
-        _ => false,
-    }
-}
 fn matcher_has_pattern(ir: &RulesIr, id: MatcherId) -> bool {
     match ir.matcher(id) {
         Matcher::Pattern(_) => true,
@@ -2655,6 +2784,7 @@ fn add_bindings(ir: &RulesIr, ty: TypeId, name: &str, range: TextRange, out: &mu
                 ] {
                     let Some(template) = template else { continue };
                     let reference = HirReference {
+                        dispatch: None,
                         kind: kind.into(),
                         name: binding.expand(ir.strings(), template, name),
                         range,

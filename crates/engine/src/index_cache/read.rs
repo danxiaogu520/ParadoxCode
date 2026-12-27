@@ -423,10 +423,18 @@ fn load_index(
     let mut shards = BTreeMap::new();
     let mut file_fingerprints = BTreeMap::new();
     let mut file_metadata_fingerprints = BTreeMap::new();
-    let mut statement = connection.prepare(
-        "SELECT file_id, logical_path, category_id, resolution, syntax_error_count, fingerprint, metadata_fingerprint, reference_coverage_known
-         FROM source_files ORDER BY file_id",
-    )?;
+    let has_dispatches: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('source_files') WHERE name = 'scope_dispatches')",
+        [], |row| row.get(0))?;
+    let dispatches = if has_dispatches {
+        "scope_dispatches"
+    } else {
+        "NULL"
+    };
+    let mut statement = connection.prepare(&format!(
+        "SELECT file_id, logical_path, category_id, resolution, syntax_error_count, fingerprint, metadata_fingerprint, reference_coverage_known, {dispatches}
+         FROM source_files ORDER BY file_id"
+    ))?;
     let rows = statement.query_map([], |row| {
         Ok((
             row.get::<_, Vec<u8>>(0)?,
@@ -437,6 +445,7 @@ fn load_index(
             row.get::<_, String>(5)?,
             row.get::<_, Option<String>>(6)?,
             row.get::<_, bool>(7)?,
+            row.get::<_, Option<String>>(8)?,
         ))
     })?;
     for row in rows {
@@ -449,7 +458,31 @@ fn load_index(
             fingerprint,
             metadata_fingerprint,
             reference_coverage_known,
+            dispatches,
         ) = row?;
+        let scope_dispatches = dispatches
+            .as_deref()
+            .map(serde_json::from_str::<Box<[rules::ir::ScopeDispatch]>>)
+            .transpose()
+            .map_err(|_| {
+                IndexCacheError::InvalidData("scope dispatches are not decodable".into())
+            })?;
+        if scope_dispatches.iter().flatten().any(|site| {
+            site.target.0.is_empty()
+                || site.target.1.is_empty()
+                || site.subtype.as_ref().is_some_and(String::is_empty)
+                || match &site.root {
+                    rules::ir::CallerRoot::Unknown => false,
+                    rules::ir::CallerRoot::Known(root) => root.is_empty(),
+                    rules::ir::CallerRoot::Template(kind, name) => {
+                        kind.is_empty() || name.is_empty()
+                    }
+                }
+        }) {
+            return Err(IndexCacheError::InvalidData(
+                "empty scope dispatch field".into(),
+            ));
+        }
         let id = decode_file_id(&id)?;
         if fingerprint.len() != 64 {
             return Err(IndexCacheError::InvalidData(format!(
@@ -513,6 +546,7 @@ fn load_index(
                 references: Vec::new(),
                 dynamic_definitions: Vec::new(),
                 definition_attributes: Vec::new(),
+                scope_dispatches,
                 flag_writes: Vec::new(),
                 syntax_error_count,
                 reference_coverage_known,
@@ -629,10 +663,20 @@ fn load_definition_attributes(
     shards: &mut BTreeMap<SourceFileId, Arc<FileIndexShard>>,
 ) -> Result<usize, IndexCacheError> {
     let mut rows_loaded = 0usize;
-    let mut statement = connection.prepare(
-        "SELECT file_id, ordinal, kind, name, definition_range_start, definition_range_end, attribute_keys, subtypes
-         FROM definition_attributes ORDER BY file_id, ordinal",
-    )?;
+    // Old development caches have no handoff evidence. Leave these saves
+    // untyped until the source is reindexed.
+    let has_captures: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('definition_attributes') WHERE name = 'scope_capture')",
+        [], |row| row.get(0))?;
+    let captures = if has_captures {
+        "scope_capture"
+    } else {
+        "NULL"
+    };
+    let mut statement = connection.prepare(&format!(
+        "SELECT file_id, ordinal, kind, name, definition_range_start, definition_range_end, attribute_keys, subtypes, {captures}
+         FROM definition_attributes ORDER BY file_id, ordinal"
+    ))?;
     let rows = statement.query_map([], |row| {
         Ok((
             row.get::<_, Vec<u8>>(0)?,
@@ -643,10 +687,12 @@ fn load_definition_attributes(
             row.get::<_, i64>(5)?,
             row.get::<_, String>(6)?,
             row.get::<_, String>(7)?,
+            row.get::<_, Option<String>>(8)?,
         ))
     })?;
     for row in rows {
-        let (file_id, ordinal, kind, name, start, end, keys_payload, subtypes_payload) = row?;
+        let (file_id, ordinal, kind, name, start, end, keys_payload, subtypes_payload, capture) =
+            row?;
         let file_id = decode_file_id(&file_id)?;
         let ordinal = usize::try_from(ordinal).map_err(|_| {
             IndexCacheError::InvalidData("negative attribute summary ordinal".to_owned())
@@ -702,7 +748,24 @@ fn load_definition_attributes(
                 "attribute summary {kind} `{name}` contains an empty or duplicate subtype"
             )));
         }
+        let capture = capture
+            .as_deref()
+            .map(serde_json::from_str::<rules::ir::ScopeCapture>)
+            .transpose()
+            .map_err(|_| IndexCacheError::InvalidData("scope capture is not decodable".into()))?;
+        if capture.as_ref().is_some_and(|site| {
+            site.scope.is_empty()
+                || site
+                    .receiver
+                    .as_ref()
+                    .is_some_and(|(kind, id)| kind.is_empty() || id.is_empty())
+        }) {
+            return Err(IndexCacheError::InvalidData(
+                "empty scope capture field".into(),
+            ));
+        }
         shard.definition_attributes.push(DefinitionAttributes {
+            capture: capture.map(Arc::new),
             kind: vfs::intern_shard_string(&kind),
             name,
             definition_range,

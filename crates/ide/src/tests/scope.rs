@@ -51,12 +51,7 @@ fn eu4_scope_link_chains_are_resolved_segment_by_segment() {
     let host = eu4_host(rules);
     let snapshot = host.snapshot();
 
-    let state = hir::ScopeState {
-        root: hir::ScopeValue::known_single("province"),
-        current: vec![hir::ScopeValue::known_single("province")],
-        from: vec![],
-        previous: vec![],
-    };
+    let state = hir::ScopeState::initial(hir::ScopeValue::known_single("province"));
     assert!(hir::is_ir_scope_link(snapshot.ir(), "owner.capital_scope"));
     let resolved =
         hir::transition_ir_scope(snapshot.ir(), state.clone(), None, "owner.capital_scope");

@@ -78,6 +78,27 @@ impl<'a> PropertyQueryIndex<'a> {
             .map(|index| &self.properties[*index])
     }
 
+    /// The CST scalar stream includes the right side of assignments. Only
+    /// unkeyed tokens belonging directly to this block are list elements.
+    /// An unknown child block still owns its contents even if it has no schema.
+    pub fn is_direct_item(&self, container: TextRange, range: TextRange) -> bool {
+        if range.start() < container.start() || range.end() > container.end() {
+            return false;
+        }
+        let mut cursor = self
+            .properties
+            .partition_point(|property| property.key_range.start() <= range.start())
+            .checked_sub(1);
+        while let Some(index) = cursor {
+            let property = &self.properties[index];
+            if range.end() <= property.range.end() {
+                return property.scalar.is_none() && property.value_range == Some(container);
+            }
+            cursor = self.parents[index];
+        }
+        self.owner(container).is_none()
+    }
+
     pub fn in_container(&self, container: TextRange) -> PropertyQueryContext<'_> {
         match self.containers.get(&container) {
             Some(&parent) => PropertyQueryContext::borrowed(&self.children[parent]),
@@ -134,6 +155,45 @@ impl<'a> PropertyQueryContext<'a> {
                 .filter(|property| Some(property.path.len()) == depth)
                 .collect(),
         )
+    }
+
+    /// Direct inputs for a reader whose repeated blocks write to one slot.
+    /// Only combine siblings in this physical parent. Ordinary selectors and
+    /// cardinality checks still use the individual containers.
+    pub fn repeated_block_inputs(
+        &self,
+        hir: &'a crate::HirFile,
+        name: &str,
+        field: rules::ir::FieldId,
+    ) -> Option<Self> {
+        let mut inputs = Vec::new();
+        for block in self.properties.iter() {
+            if block.key.contains('$') || self.unknown(block.key_range) {
+                return None;
+            }
+            if !block.key.eq_ignore_ascii_case(name) {
+                continue;
+            }
+            let range = block.value_range?;
+            if block.operator.is_none()
+                || block.scalar.is_some()
+                || hir.field_fact_at(block.key_range)?.fields.as_slice() != [field]
+                || hir.parameter_conditionals().iter().any(|guard| {
+                    block.range.start() < guard.range.end()
+                        && guard.range.start() < block.range.end()
+                })
+                || hir.syntax().errors().iter().any(|error| {
+                    range.start() <= error.range.start() && error.range.start() <= range.end()
+                })
+            {
+                return None;
+            }
+            inputs.extend(
+                hir.properties_in_range(range)
+                    .filter(|p| p.path.len() == block.path.len() + 1),
+            );
+        }
+        Some(Self::new(inputs).defer_templates(true))
     }
 
     pub(crate) fn from_indices(properties: &'a [HirProperty], indices: &[usize]) -> Self {

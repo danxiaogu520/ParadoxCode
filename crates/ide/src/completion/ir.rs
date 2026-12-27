@@ -468,11 +468,10 @@ fn try_ir_completion_inner(
             || matches!(current, hir::ScopeValue::Known(scopes) if scopes.iter().all(|scope| scope.eq_ignore_ascii_case("any"))))
         && let Some(owner) = hir.definitions().iter().find(|definition| contains(definition.range, position)
             && crate::semantic::dynamic_definition_type(snapshot, &definition.kind))
-        && let crate::template_contracts::ScopeContract::Scopes(scopes) =
-            crate::template_contracts::template_contract_with_cancellation(snapshot, &owner.kind, &owner.name, cancellation)?
-        && scopes.len() == 1
     {
-        state.current = vec![hir::ScopeValue::known_single(&scopes[0])];
+        crate::template_contracts::seed_definition_scope(
+            snapshot, &owner.kind, &owner.name, state, cancellation,
+        )?;
     }
     if let Some(property) = value_property {
         let Some(fact) = hir.field_fact_at(property.key_range) else {
@@ -655,6 +654,9 @@ fn try_ir_completion_inner(
         // A schema's own keys__ bundle ranks like local declarations. Other
         // schemas borrowing the same bundle still prefer their local fields.
         let schema_name = ir.strings().resolve(ir.schema(schema_fact.schema).name);
+        let preview = std::cell::LazyCell::new(|| {
+            hir::checking::display_ranges(ir, hir).contains_descendant(TextRange::empty(position))
+        });
         let local_fields = format!("/schemas/{schema_name}/fields/");
         let own_bundle = format!("/mixins/keys__{schema_name}/fields/");
         for field_id in ir.fields(schema_fact.schema) {
@@ -665,7 +667,8 @@ fn try_ir_completion_inner(
                     && state.current.first().is_some_and(|current| {
                         !ir_semantic::scope_allows(ir, current, &scope.scopes_in)
                     })
-            }) {
+            }) && !*preview
+            {
                 continue;
             }
             let matcher = field.key;
@@ -714,22 +717,16 @@ fn try_ir_completion_inner(
                     continue;
                 };
                 if let Some(kind) = &template_kind
-                    && let crate::template_contracts::ScopeContract::Scopes(expected) =
-                        crate::template_contracts::template_contract_with_cancellation(
-                            snapshot,
-                            kind,
-                            &label,
-                            cancellation,
-                        )?
-                    && let Some(current) = state.current.first()
+                    && !*preview
+                    && !crate::template_contracts::allows_call(
+                        snapshot,
+                        kind,
+                        &label,
+                        state,
+                        cancellation,
+                    )?
                 {
-                    let expected = expected
-                        .iter()
-                        .filter_map(|name| ir.strings().lookup_folded(name))
-                        .collect::<Vec<_>>();
-                    if !ir_semantic::scope_allows(ir, current, &expected) {
-                        continue;
-                    }
+                    continue;
                 }
                 if field.card.max.is_some_and(|max| {
                     existing_counts
@@ -1038,7 +1035,12 @@ fn template_invocation_at<'a>(
             })?;
             if hir.definitions().iter().any(|definition| {
                 definition.kind.eq_ignore_ascii_case(&kind)
-                    && definition.name.eq_ignore_ascii_case(&property.key)
+                    && crate::resolution::same_symbol_name(
+                        snapshot,
+                        &kind,
+                        &definition.name,
+                        &property.key,
+                    )
                     && definition.range.start() <= property.range.start()
                     && property.range.end() <= definition.range.end()
             }) {

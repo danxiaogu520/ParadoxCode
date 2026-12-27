@@ -48,9 +48,10 @@ pub fn prewarm_completion<E>(
     for definition in snapshot.index().definitions_iter() {
         checkpoint()?;
         if semantic::dynamic_definition_type(snapshot, &definition.kind) {
-            definitions.insert((
-                definition.kind.to_ascii_lowercase(),
-                definition.name.to_ascii_lowercase(),
+            definitions.insert(resolution::symbol_key(
+                snapshot,
+                &definition.kind,
+                &definition.name,
             ));
         }
     }

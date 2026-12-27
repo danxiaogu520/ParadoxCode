@@ -14,12 +14,42 @@ pub enum Selection {
     One,
 }
 
+/// An integer spelling for a shared numeric input, in multiples of its base unit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Multiple<F> {
+    pub field: F,
+    pub multiplier: u32,
+}
+
+/// Inclusive bounds and replacement in whole units for a signed 32-bit
+/// fixed-point slot. The decimal field supplies its precision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FixedPointRange {
+    pub min: i32,
+    pub max: i32,
+    pub fallback: i32,
+}
+
 /// Execution inputs for one block. Exact roles are field names, pattern
 /// roles are zero-based indices. Both become field IDs in compiled rules.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[schemars(rename = "BlockReader")]
 pub enum BlockReader<F = String, P = usize> {
+    /// The last direct assignment sets the base value before conditional modifiers.
+    BaseValue {
+        value: F,
+        multiples: Vec<Multiple<F>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fixed_point: Option<FixedPointRange>,
+        /// A separate numeric field applied after conditional modifiers.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        post_multiplier: Option<F>,
+    },
     /// Choose a numeric threshold or the comparison object's own value.
     Threshold {
         value: F,
@@ -62,6 +92,30 @@ impl BlockReader {
         pattern: impl FnOnce(&'static str, usize) -> Result<T, E>,
     ) -> Result<BlockReader<T, T>, E> {
         Ok(match self {
+            Self::BaseValue {
+                value,
+                multiples,
+                unit,
+                fixed_point,
+                post_multiplier,
+            } => BlockReader::BaseValue {
+                value: field("value", value)?,
+                multiples: multiples
+                    .iter()
+                    .map(|input| {
+                        Ok(Multiple {
+                            field: field("multiples", &input.field)?,
+                            multiplier: input.multiplier,
+                        })
+                    })
+                    .collect::<Result<_, E>>()?,
+                unit: unit.clone(),
+                fixed_point: *fixed_point,
+                post_multiplier: post_multiplier
+                    .as_ref()
+                    .map(|name| field("post_multiplier", name))
+                    .transpose()?,
+            },
             Self::Threshold {
                 value,
                 use_alternative,

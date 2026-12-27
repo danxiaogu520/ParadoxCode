@@ -58,6 +58,54 @@ roles are zero-based indices. Both become field IDs in compiled rules.
   "oneOf": [
     {
       "additionalProperties": false,
+      "description": "The last direct assignment sets the base value before conditional modifiers.",
+      "properties": {
+        "fixed_point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixedPointRange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "const": "base_value",
+          "type": "string"
+        },
+        "multiples": {
+          "items": {
+            "$ref": "#/$defs/Multiple"
+          },
+          "type": "array"
+        },
+        "post_multiplier": {
+          "description": "A separate numeric field applied after conditional modifiers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value",
+        "multiples"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
       "description": "Choose a numeric threshold or the comparison object's own value.",
       "properties": {
         "alternative": {
@@ -424,6 +472,7 @@ must be present (checked by the compiler).
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
 | `at_suffix` | no | — | `{"type":["string","null"]}` | Optional matcher for a dynamic suffix following an at sign. |
+| `auto_radix` | no | — | `{"type":"boolean"}` | The integer part is scanned separately with C-style base autodetection. |
 | `body` | no | `null` | `{"type":["string","null"]}` | Block: schema name (or `"self"`), optionally instantiated. |
 | `capabilities` | no | — | `{"items":{"type":"string"},"type":"array"}` | Opt-in tags for schema queries and stable switch selectors. |
 | `card` | yes | — | `{"type":"string"}` | Cardinality, e.g. `"1"`, `"0..1"`, `"2..5"`. Mandatory: the corpus has no majority value, and the field drives missing/repeated-key diagnostics, so it is never defaulted (D14). |
@@ -460,6 +509,17 @@ structure is described.
 | `resolution` | no | — | `{"anyOf":[{"$ref":"#/$defs/SourceFileResolution"},{"type":"null"}]}` | Override the game default for this file category. |
 | `root` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/RootSpec"},{"type":"null"}]}` | Root structure: a schema name, or a field spec with `def` describing a whole-file symbol instance. Parsers without script structure (`localisation`, `asset`) may omit it. |
 | `strict` | no | `null` | `{"type":["boolean","null"]}` | When true, `path` does not recurse into subdirectories. |
+
+## FixedPointRange
+
+Inclusive bounds and replacement in whole units for a signed 32-bit
+fixed-point slot. The decimal field supplies its precision.
+
+| Field | Required | Source default | Shape | Meaning |
+| --- | --- | --- | --- | --- |
+| `fallback` | yes | — | `{"format":"int32","type":"integer"}` |  |
+| `max` | yes | — | `{"format":"int32","type":"integer"}` |  |
+| `min` | yes | — | `{"format":"int32","type":"integer"}` |  |
 
 ## ImplSpec
 
@@ -571,6 +631,15 @@ A mixin: a pure structural field bundle.
 | --- | --- | --- | --- | --- |
 | `field_key_loc` | no | — | `{"type":["string","null"]}` | Localisation template for the exact keys contributed by this mixin. |
 | `fields` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/FieldOverloads"},"type":"object"}` | Field specs contributed to every including schema. |
+
+## Multiple
+
+An integer spelling for a shared numeric input, in multiples of its base unit.
+
+| Field | Required | Source default | Shape | Meaning |
+| --- | --- | --- | --- | --- |
+| `field` | yes | — | `{"type":"string"}` |  |
+| `multiplier` | yes | — | `{"format":"uint32","minimum":0,"type":"integer"}` |  |
 
 ## RegisterRole
 
@@ -686,6 +755,7 @@ The scope effect of a field: only the object form exists.
 
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
+| `entry` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Possible initial ROOT/current pairs (the two start equal). Direct requirements in an `entry_guard` block can narrow these alternatives. |
 | `in` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Scopes the field is valid in (empty = any). |
 | `push` | no | `null` | `{"type":["string","null"]}` | Scope entered by the nested block. |
 | `set` | no | `null` | `{"additionalProperties":{"type":"string"},"type":["object","null"]}` | Registers replaced on entry: register name → scope type. |
@@ -875,3 +945,4 @@ One symbol namespace.
 | `open` | no | `null` | `{"type":["boolean","null"]}` | Open world: any name may exist; `ref` never reports undefined names. |
 | `resolution` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/TypeResolution"},{"type":"null"}]}` | Conflict behavior; defaults to `independent`. |
 | `subtypes` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/SubtypeSpec"},"type":"object"}` | Named subtypes of this type. |
+| `track_callers` | no | `false` | `{"type":"boolean"}` | Track the ROOT of literal calls for definitions gated by `from_caller`. |

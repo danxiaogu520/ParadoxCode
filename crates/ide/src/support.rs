@@ -204,6 +204,19 @@ pub(crate) fn input_for_text(
     path: &LogicalPath,
     text: &str,
 ) -> Option<ParsedInput> {
+    // A mod and Vanilla can share a logical path. File IDs are hashes, so
+    // iterating them in order can attribute the active body to a hidden file.
+    let owner = snapshot
+        .resolve(path)
+        .into_iter()
+        .find(|source| source.active);
+    if let Some(id) = owner
+        .as_ref()
+        .and_then(|source| source.document_id.as_ref())
+        && snapshot.document(id).is_some_and(|doc| doc.text() == text)
+    {
+        return input_for_document(snapshot, id);
+    }
     let format = format_for_path(snapshot, path)?;
     let source = Arc::<str>::from(text);
     let parsed = Arc::new(parse(format, &source));
@@ -215,14 +228,9 @@ pub(crate) fn input_for_text(
         snapshot.ir(),
         &crate::ir_queries::SnapshotSymbolFacts { snapshot },
     ));
-    let file = snapshot
-        .source_files()
-        .values()
-        .find(|file| file.logical_path == *path)
-        .map(|file| file.id);
     Some(ParsedInput {
         document: None,
-        file,
+        file: owner.and_then(|source| source.file_id),
         path: Some(path.clone()),
         format,
         source,

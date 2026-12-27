@@ -104,6 +104,7 @@ fn write_cache(
              resolution TEXT NOT NULL,
              syntax_error_count INTEGER NOT NULL CHECK(syntax_error_count >= 0),
              reference_coverage_known INTEGER NOT NULL CHECK(reference_coverage_known IN (0, 1)),
+             scope_dispatches TEXT,
              fingerprint TEXT NOT NULL CHECK(length(fingerprint) = 64),
              metadata_fingerprint TEXT CHECK(metadata_fingerprint IS NULL OR length(metadata_fingerprint) = 64)
          );
@@ -157,6 +158,7 @@ fn write_cache(
             definition_range_end INTEGER NOT NULL,
             attribute_keys TEXT NOT NULL,
             subtypes TEXT NOT NULL,
+            scope_capture TEXT,
             PRIMARY KEY(file_id, ordinal)
         );
         CREATE TABLE symbol_references(
@@ -232,8 +234,8 @@ fn write_cache(
         )?;
     }
     let mut insert_source_file = transaction.prepare(
-        "INSERT INTO source_files(file_id, logical_path, category_id, resolution, syntax_error_count, fingerprint, metadata_fingerprint, reference_coverage_known)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO source_files(file_id, logical_path, category_id, resolution, syntax_error_count, fingerprint, metadata_fingerprint, reference_coverage_known, scope_dispatches)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
     let mut insert_definition = transaction.prepare(
         "INSERT INTO definitions(file_id, ordinal, kind, name, range_start, range_end, selection_start, selection_end, active)
@@ -252,8 +254,8 @@ fn write_cache(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     let mut insert_definition_attributes = transaction.prepare(
-        "INSERT INTO definition_attributes(file_id, ordinal, kind, name, definition_range_start, definition_range_end, attribute_keys, subtypes)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO definition_attributes(file_id, ordinal, kind, name, definition_range_start, definition_range_end, attribute_keys, subtypes, scope_capture)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
     let mut insert_dynamic_parameter = transaction.prepare(
         "INSERT INTO dynamic_parameters(file_id, dynamic_ordinal, ordinal, name, required)
@@ -290,6 +292,14 @@ fn write_cache(
             })?,
             metadata_fingerprint.as_deref(),
             shard.reference_coverage_known,
+            shard
+                .scope_dispatches
+                .as_deref()
+                .map(serde_json::to_string)
+                .transpose()
+                .map_err(|_| IndexCacheError::InvalidData(
+                    "scope dispatches are not encodable".into()
+                ))?,
         ])?;
         for (ordinal, definition) in shard.definitions.iter().enumerate() {
             insert_definition.execute(params![
@@ -380,6 +390,14 @@ fn write_cache(
                 i64::from(attributes.definition_range.end()),
                 keys_payload,
                 subtypes_payload,
+                attributes
+                    .capture
+                    .as_deref()
+                    .map(serde_json::to_string)
+                    .transpose()
+                    .map_err(|_| {
+                        IndexCacheError::InvalidData("scope capture is not encodable".into())
+                    })?,
             ])?;
         }
         for (dynamic_ordinal, summary) in shard.dynamic_definitions.iter().enumerate() {

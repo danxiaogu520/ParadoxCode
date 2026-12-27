@@ -105,6 +105,11 @@ pub(super) fn hover_for_symbol_in_language(
             signature.push_str(&crate::template_contracts::contract_hover_line(
                 snapshot, kind, name,
             ));
+        } else if let Some(constraint) =
+            crate::template_contracts::root_hover(snapshot, kind, name, cancellation)?
+        {
+            signature.push('\n');
+            signature.push_str(&constraint);
         }
         model.push_section(signature);
     }

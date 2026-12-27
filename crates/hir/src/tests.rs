@@ -1409,8 +1409,13 @@ fn equivalent_rule_alternatives_share_one_cached_transition() {
         fact.state.current.first(),
         Some(&ScopeValue::known(vec!["country".to_owned()]))
     );
+}
 
-    let conflicting = lower_with_profile(
+#[test]
+fn event_time_units_and_modifiers_inherit_the_event_scope() {
+    let rules = runtime_rules().expect("embedded rules");
+    let path = LogicalPath::parse("events/time_scope.txt").expect("logical path");
+    let time = lower_with_profile(
         parse(
             FileFormat::Script,
             "country_event = { mean_time_to_happen = { days = 30 } }\n",
@@ -1419,16 +1424,16 @@ fn equivalent_rule_alternatives_share_one_cached_transition() {
         &rules,
         &profile(),
     );
-    let days = conflicting
+    let days = time
         .properties()
         .iter()
         .find(|property| property.key == "days")
-        .expect("conflicting-transition child");
-    let days_fact = conflicting
+        .expect("time unit");
+    let days_fact = time
         .scope_facts()
         .iter()
         .find(|fact| fact.range == days.key_range)
-        .expect("the child key statically eliminates the modifier-rule transition");
+        .expect("time unit scope");
     assert_eq!(
         days_fact.state.current.first(),
         Some(&ScopeValue::known(vec!["country".to_owned()]))
@@ -1456,7 +1461,7 @@ fn equivalent_rule_alternatives_share_one_cached_transition() {
         .scope_facts()
         .iter()
         .find(|fact| fact.range == modifier_property.key_range)
-        .expect("the child key statically eliminates the event mean-time transition");
+        .expect("weight modifier scope");
     assert_eq!(
         modifier_fact.state.current.first(),
         Some(&ScopeValue::known(vec!["country".to_owned()]))
@@ -1466,7 +1471,7 @@ fn equivalent_rule_alternatives_share_one_cached_transition() {
         modifier
             .schema_facts()
             .iter()
-            .any(|fact| ir_schema_name(fact.schema).contains("mean_time_to_happen"))
+            .any(|fact| ir_schema_name(fact.schema) == "base_time")
     );
 }
 

@@ -274,6 +274,9 @@ pub struct FieldSpec {
     /// Maximum significant fractional digits consumed by a decimal reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decimal_places: Option<u8>,
+    /// The integer part is scanned separately with C-style base autodetection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_radix: bool,
     /// Smallest ID handled as a literal by a scope-or-ID reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_literal_id: Option<u32>,
@@ -358,6 +361,10 @@ pub struct ScopeEffect {
     /// Scopes the field is valid in (empty = any).
     #[serde(default, rename = "in")]
     pub scope_in: Option<Vec<String>>,
+    /// Possible initial ROOT/current pairs (the two start equal). Direct
+    /// requirements in an `entry_guard` block can narrow these alternatives.
+    #[serde(default)]
+    pub entry: Option<Vec<String>>,
     /// Scope entered by the nested block.
     #[serde(default)]
     pub push: Option<String>,
@@ -411,6 +418,22 @@ pub struct ControlSpec {
 /// Capability for a scalar predicate with a stable result for identical
 /// keys within a single switch. It does not turn a predicate into a keyword.
 pub const STABLE_SELECTOR: &str = "stable_selector";
+
+/// Direct conditions that must hold in the enclosing entry scope.
+pub const ENTRY_GUARD: &str = "entry_guard";
+
+/// Effects executed before a choice is evaluated.
+pub const CAPTURE_PRELUDE: &str = "capture_prelude";
+/// A choice that can consume local targets saved by the prelude or caller.
+pub const CAPTURE_RECEIVER: &str = "capture_receiver";
+/// Mandatory predicate block on a choice.
+pub const CAPTURE_GUARD: &str = "capture_guard";
+/// A positive test for the presence of the referenced local target.
+pub const CAPTURE_TEST: &str = "capture_test";
+/// A literal identifier receiving local targets from the current execution.
+pub const CAPTURE_DISPATCH: &str = "capture_dispatch";
+/// A true value makes the receiving definition dependent on explicit callers.
+pub const FROM_CALLER: &str = "from_caller";
 
 /// The closed set of control-flow primitives.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
@@ -477,6 +500,9 @@ pub struct TypeSpec {
     /// A direct scalar definition saves the current scope for later sibling links.
     #[serde(default)]
     pub capture_scope: bool,
+    /// Track the ROOT of literal calls for definitions gated by `from_caller`.
+    #[serde(default)]
+    pub track_callers: bool,
     /// Named subtypes of this type.
     #[serde(default)]
     pub subtypes: BTreeMap<String, SubtypeSpec>,
@@ -880,6 +906,7 @@ mod tests {
                 key: None,
                 key_loc: None,
                 decimal_places: None,
+                auto_radix: false,
                 min_literal_id: None,
                 at_suffix: None,
                 default: None,

@@ -125,8 +125,8 @@
           "value": "float"
         },
         "movement_evaluation": {
-          "body": "rebel_type_body__movement_evaluation",
-          "card": "1",
+          "body": "modifier_rule",
+          "card": "1..*",
           "doc": "This is checked for EACH province in the Area of Operations",
           "scope": {
             "set": {
@@ -182,8 +182,8 @@
           "value": "bool"
         },
         "spawn_chance": {
-          "body": "rebel_type_body__spawn_chance",
-          "card": "1",
+          "body": "modifier_rule",
+          "card": "1..*",
           "doc": "The rebel type with the highest modifier for this province gets picked",
           "scope": {
             "set": {
@@ -202,35 +202,6 @@
           "value": "bool"
         }
       }
-    },
-    "rebel_type_body__color": {
-      "items": "int[0..]"
-    },
-    "rebel_type_body__movement_evaluation": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "rebel_type_body__spawn_chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     }
   }
 }

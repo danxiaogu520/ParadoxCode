@@ -107,12 +107,13 @@ fn directory_prefix_matches(candidate: &str, prefix: &str, case_sensitive: bool)
     }
 }
 
-/// Tests whether a scalar is a campaign date such as `1444.11.11`, `1444.11`, or `1444`.
+/// Script dates can predate the common era, including historical monuments.
 pub(crate) fn is_eu4_date(value: &str) -> bool {
     let mut parts = value.split('.');
     let Some(year) = parts.next() else {
         return false;
     };
+    let year = year.strip_prefix('-').unwrap_or(year);
     if year.is_empty() || year.len() > 4 || !year.bytes().all(|byte| byte.is_ascii_digit()) {
         return false;
     }
@@ -124,4 +125,22 @@ pub(crate) fn is_eu4_date(value: &str) -> bool {
         }
     }
     trailing <= 2
+}
+
+#[test]
+fn historical_dates_accept_a_negative_year_only() {
+    for date in ["1444", "1444.11", "1444.11.11", "-432.01.01", "-2500.1.1"] {
+        assert!(is_eu4_date(date), "{date}");
+    }
+    for date in [
+        "-",
+        "-.1.1",
+        "--1.1.1",
+        "-12345.1.1",
+        "1.-2.3",
+        "1.2.-3",
+        "-1..3",
+    ] {
+        assert!(!is_eu4_date(date), "{date}");
+    }
 }

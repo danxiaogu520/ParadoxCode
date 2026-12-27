@@ -347,6 +347,7 @@ mod tests {
                 parameters: BTreeSet::from(["body".into()]),
                 binding_name: Some("body".into()),
                 binding_source: None,
+                from_literal_call: false,
                 hole: false,
                 uncertain_text: false,
                 structural_hole: false,

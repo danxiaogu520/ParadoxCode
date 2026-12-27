@@ -121,6 +121,8 @@ pub enum DiagnosticCode {
     /// wrong game scope, including a dynamic definition called outside its
     /// inferred entry contract.
     WrongScope,
+    /// A filtered write may leave the fallback target in an incompatible scope.
+    ConditionalScope,
     /// Recursive dynamic-definition expansion reached a definition already on the active stack.
     DynamicDefinitionCycle,
     /// A mission-tree dependency is illegal: missing target, a cycle, or a
@@ -182,6 +184,7 @@ impl DiagnosticCode {
         Self::UnknownTexturePath,
         Self::Cardinality,
         Self::WrongScope,
+        Self::ConditionalScope,
         Self::DynamicDefinitionCycle,
         Self::InvalidDependency,
         Self::LogicalContainer,
@@ -229,6 +232,7 @@ impl DiagnosticCode {
             Self::UnknownTexturePath => "UnknownTexturePath",
             Self::Cardinality => "Cardinality",
             Self::WrongScope => "WrongScope",
+            Self::ConditionalScope => "ConditionalScope",
             Self::DynamicDefinitionCycle => "DynamicDefinitionCycle",
             Self::InvalidDependency => "InvalidDependency",
             Self::LogicalContainer => "LogicalContainer",
@@ -255,7 +259,7 @@ impl DiagnosticCode {
     #[must_use]
     pub const fn severity(self) -> Severity {
         match self {
-            Self::AnalysisIncomplete => Severity::Information,
+            Self::AnalysisIncomplete | Self::ConditionalScope => Severity::Information,
             // An unknown key is silently ignored by the game, so the authored line is
             // ineffective code; it is an error once the surrounding context is known.
             Self::UnknownKey => Severity::Error,
@@ -528,7 +532,7 @@ pub struct RelatedLocation {
 }
 
 impl Diagnostic {
-    /// Creates a diagnostic with conservative, certain defaults.
+    /// Creates a diagnostic with the certainty appropriate to its category.
     #[must_use]
     pub fn new(
         code: DiagnosticCode,
@@ -541,7 +545,11 @@ impl Diagnostic {
             severity,
             range,
             message,
-            certainty: DiagnosticCertainty::Certain,
+            certainty: if code == DiagnosticCode::ConditionalScope {
+                DiagnosticCertainty::Contextual
+            } else {
+                DiagnosticCertainty::Certain
+            },
             notes: Vec::new(),
             expected: None,
             related: Vec::new(),

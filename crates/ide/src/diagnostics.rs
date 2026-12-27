@@ -43,7 +43,23 @@ impl DiagnosticCollector {
                 diagnostic.severity,
             )
         });
-        self.values.dedup_by(|left, right| {
+        // Different instructions in an expanded body can project to the same
+        // token in A, B, A order. Preserve the first occurrence order of
+        // distinct messages (notably the declaration order of required keys).
+        for group in self
+            .values
+            .chunk_by_mut(|a, b| a.range == b.range && a.code == b.code)
+        {
+            if group.len() > 2 {
+                let mut first = rustc_hash::FxHashMap::default();
+                for (i, diagnostic) in group.iter().enumerate() {
+                    first.entry(diagnostic.message.clone()).or_insert(i);
+                }
+                group.sort_by_key(|d| first[&d.message]);
+            }
+        }
+        // Vec removes the first argument and retains the second.
+        self.values.dedup_by(|right, left| {
             if left.code == right.code && left.range == right.range && left.message == right.message
             {
                 for fix in right.fixes.drain(..) {
@@ -56,7 +72,11 @@ impl DiagnosticCollector {
                         left.related.push(related);
                     }
                 }
-                left.notes.append(&mut right.notes);
+                for note in right.notes.drain(..) {
+                    if !left.notes.contains(&note) {
+                        left.notes.push(note);
+                    }
+                }
                 true
             } else {
                 false
@@ -223,6 +243,7 @@ pub fn text_diagnostics_with_cancellation(
         );
     };
     if input.file.is_none()
+        && input.document.is_none()
         && input.format == FileFormat::Script
         && let Some(hir) = input
             .hir
@@ -345,6 +366,35 @@ pub(crate) fn analyze_input_with_cancellation(
                 input,
                 cancellation,
             )?);
+        // Direct fields and projected template calls share the outer display
+        // boundary. Keep reader errors (including argument checks) intact.
+        let scope_issue = |d: &Diagnostic| {
+            matches!(
+                d.code,
+                DiagnosticCode::WrongScope | DiagnosticCode::ConditionalScope
+            )
+        };
+        if let Some(hir) = input.hir.as_deref()
+            && diagnostics.values.iter().any(scope_issue)
+        {
+            let display = hir::checking::display_ranges(snapshot.ir(), hir);
+            diagnostics.values.retain(|d| {
+                if !scope_issue(d) {
+                    return true;
+                }
+                if display.contains_descendant(d.range) {
+                    return false;
+                }
+                // A nested literal call lacks the outer path and can project
+                // advice onto an unrelated argument. Emit it once at use.
+                d.code != DiagnosticCode::ConditionalScope
+                    || (!hir::checking::inactive_branch(snapshot.ir(), hir, d.range)
+                        && !hir.dynamic_templates().iter().any(|t| {
+                            t.body_range.start() <= d.range.start()
+                                && d.range.end() <= t.body_range.end()
+                        }))
+            });
+        }
     }
     diagnostics
         .values
@@ -369,13 +419,23 @@ pub(crate) fn analyze_input_with_cancellation(
         });
         diagnostics.values.extend(mission);
     }
-    let optional_localisation: std::collections::HashSet<_> = input
-        .hir
-        .iter()
-        .flat_map(|hir| hir.references())
-        .filter(|reference| reference.origin == hir::HirReferenceOrigin::OptionalLocalisation)
-        .map(|reference| reference.range)
-        .collect();
+    let mut optional_localisation = std::collections::HashSet::new();
+    let mut unbound = std::collections::HashSet::new();
+    for reference in input.hir.iter().flat_map(|hir| hir.references()) {
+        match reference.origin {
+            hir::HirReferenceOrigin::OptionalLocalisation => {
+                optional_localisation.insert(reference.range);
+            }
+            hir::HirReferenceOrigin::UnboundScope => {
+                unbound.insert((
+                    reference.range,
+                    reference.kind.as_ref(),
+                    reference.name.as_str(),
+                ));
+            }
+            _ => {}
+        }
+    }
     for reference in &semantic.references {
         cancellation.checkpoint()?;
         if reference.name.contains('$') {
@@ -421,11 +481,23 @@ pub(crate) fn analyze_input_with_cancellation(
                             )
                         }) => {}
             Resolution::Missing => {
+                // A possible link body supplies navigation, but has no field
+                // facts until the enclosing parameter is bound. Let the
+                // instantiated rule decide whether a missing name is an error.
+                if unbound.contains(&(
+                    reference.range,
+                    reference.kind.as_str(),
+                    reference.name.as_str(),
+                )) {
+                    continue;
+                }
                 let ir_already_explains_value = ir_schema_path
                     && diagnostics.values.iter().any(|diagnostic| {
                         matches!(
                             diagnostic.code,
-                            DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope
+                            DiagnosticCode::InvalidValue
+                                | DiagnosticCode::WrongScope
+                                | DiagnosticCode::InvalidDependency
                         ) && diagnostic.range == reference.range
                     });
                 if !ir_already_explains_value {

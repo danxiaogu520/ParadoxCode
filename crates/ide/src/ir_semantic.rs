@@ -790,6 +790,13 @@ fn schema_diagnostics(
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
     let mut result = schema_diagnostics_at_depth(snapshot, hir, cancellation, 0, false)?;
+    result.extend(
+        hir::checking::script_token_issues(snapshot.ir(), hir.syntax(), &mut || {
+            cancellation.checkpoint()
+        })?
+        .into_iter()
+        .map(diagnostic_from_constraint),
+    );
     if hir
         .analysis_coverage()
         .limits
@@ -912,6 +919,19 @@ fn append_selector_errors(
     failed
 }
 
+fn insert_equals(key: &str, gap: TextRange, text: &str) -> crate::QuickFix {
+    let (range, replacement) = if text.contains(['\n', '\r']) {
+        (TextRange::empty(gap.start()), " =")
+    } else {
+        (gap, " = ")
+    };
+    crate::QuickFix::suggestion(
+        format!("Insert `=` after `{key}`"),
+        range,
+        replacement.to_owned(),
+    )
+}
+
 fn schema_diagnostics_at_depth(
     snapshot: &AnalysisSnapshot,
     hir: &HirFile,
@@ -943,6 +963,18 @@ fn schema_diagnostics_at_depth(
     }
     for property in properties {
         cancellation.checkpoint()?;
+        if let Some(issue) = hir::checking::operator_issue(ir, hir, property) {
+            let mut diagnostic = diagnostic_from_constraint(issue);
+            if property.operator.is_none()
+                && let Some(value) = property.value_range
+                && let Some(gap) = TextRange::new(property.key_range.end(), value.start())
+                && let Some(text) = hir.syntax().text(gap)
+            {
+                diagnostic = diagnostic.with_fix(insert_equals(&property.key, gap, text));
+            }
+            diagnostics.push(diagnostic);
+            continue;
+        }
         let owner_range = (!hir.parameter_references().is_empty())
             .then(|| {
                 hir.definitions()
@@ -1136,8 +1168,17 @@ fn schema_diagnostics_at_depth(
             && property.key.bytes().any(|b| b.is_ascii_uppercase())
         {
             let mut spelling = property.key.to_ascii_lowercase();
-            // The suffix of a data-driven callback is a mod's own identifier.
-            if matches!(ir.matcher(field.key), Matcher::Pattern(_))
+            // An enum and a data-driven name can share one scope rule.
+            // Preserve a mod's identifier, but still fix known callbacks.
+            let dynamic = match ir.matcher(field.key) {
+                Matcher::Pattern(_) => true,
+                Matcher::Union(ids) => !ids.iter().any(|&id| {
+                    matches!(ir.matcher(id), Matcher::Enum { id } if ir.enum_contains(*id, &spelling))
+                }),
+                _ => false,
+            };
+            if dynamic
+                && spelling.starts_with("on_harmonized_")
                 && let Some(suffix) = property.key.get("on_harmonized_".len()..)
             {
                 spelling = format!("on_harmonized_{suffix}");
@@ -1272,8 +1313,8 @@ fn schema_diagnostics_at_depth(
             ) {
                 continue;
             }
-            let wrong_scope =
-                matcher_has_scope(ir, matcher) && hir::is_ir_scope_link(ir, &scalar.value);
+            let wrong_scope = hir::checking::matcher_has_scope(ir, matcher)
+                && hir::is_ir_scope_link(ir, &scalar.value);
             let texture = asset_category(ir, matcher);
             let mut diagnostic = Diagnostic::new(
                 if wrong_scope {
@@ -1322,31 +1363,6 @@ fn schema_diagnostics_at_depth(
             diagnostics.push(diagnostic);
         }
     }
-    let hidden_event_bodies = hir
-        .properties()
-        .iter()
-        .filter(|parent| {
-            snapshot.rules().game_id() == "eu4"
-                && parent.top_level
-                && (parent.key.eq_ignore_ascii_case("country_event")
-                    || parent.key.eq_ignore_ascii_case("province_event"))
-        })
-        .filter_map(|parent| {
-            let body = parent.value_range?;
-            hir.properties_in_range(parent.range)
-                .any(|child| {
-                    child.path.len() == parent.path.len() + 1
-                        && child.path.starts_with(&parent.path)
-                        && child.key.eq_ignore_ascii_case("hidden")
-                        && child.operator.as_deref() == Some("=")
-                        && child
-                            .scalar
-                            .as_ref()
-                            .is_some_and(|scalar| scalar.value.eq_ignore_ascii_case("yes"))
-                })
-                .then_some(body)
-        })
-        .collect::<std::collections::BTreeSet<_>>();
     for fact in hir.schema_facts() {
         if hir.overload_facts().iter().any(|overload| {
             overload.validation != hir::analysis::Validation::Valid
@@ -1365,66 +1381,67 @@ fn schema_diagnostics_at_depth(
                 && fact.range.end() as usize == hir.syntax().source().len());
         let empty = hir::cardinality::BlockOccurrences::default();
         let occurrences = blocks.get(&(fact.range, fact.schema)).unwrap_or(&empty);
-        if !partial
-            && !schema.forms.is_empty()
-            && ir.match_forms(
-                &schema.forms,
-                |id| occurrences.count(id),
-                &query_index.in_container(fact.range).defer_templates(true),
-            ) == rules::ir::FormMatch::Mismatch
-        {
-            let forms = schema
-                .forms
-                .iter()
-                .map(|form| {
-                    form.counts
-                        .iter()
-                        .map(|(ids, card)| {
-                            let name = ids
-                                .first()
-                                .map(|id| matcher_key_name(ir, ir.field(*id).key))
-                                .unwrap_or_default();
-                            let bounds = match card.max {
-                                Some(max) if max == card.min => card.min.to_string(),
-                                Some(max) => format!("{}..{max}", card.min),
-                                None => format!("{}..*", card.min),
-                            };
-                            format!("`{name}` × {bounds}")
-                        })
-                        .chain(form.values.iter().map(|test| {
-                            let name = matcher_key_name(ir, ir.field(test.field).key);
-                            let prefix = match ir.field(test.field).repeat {
-                                Some(rules::source::RepeatPolicy::First) => "first ",
-                                Some(rules::source::RepeatPolicy::Last) => "last ",
-                                None => "",
-                            };
-                            format!("{prefix}`{name} = {}`", ir.strings.resolve(test.expected))
-                        }))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+        let owner_range = || {
+            query_index
+                .owner(fact.range)
+                .map_or(TextRange::empty(fact.range.start()), |owner| {
+                    owner.key_range
                 })
-                .collect::<Vec<_>>()
-                .join("; or ");
-            let mut diagnostic = Diagnostic::new(
-                DiagnosticCode::Cardinality,
-                DiagnosticCode::Cardinality.severity(),
-                TextRange::empty(fact.range.start()),
-                format!("block must match one of these forms: {forms}"),
-            );
-            if schema.reader.is_some()
-                && !hir.has_parameter_conditional_in(fact.range)
-                && let Some(owner) = query_index.owner(fact.range)
-                && !hir.syntax().errors().iter().any(|error| {
+        };
+        let context =
+            std::cell::LazyCell::new(|| query_index.in_container(fact.range).defer_templates(true));
+        let execution = std::cell::LazyCell::new(|| {
+            schema.reader.as_ref()?;
+            let owner = query_index.owner(fact.range)?;
+            if hir.has_parameter_conditional_in(fact.range)
+                || hir.syntax().errors().iter().any(|error| {
                     fact.range.start() <= error.range.start()
                         && error.range.start() <= fact.range.end()
                 })
-                && let Some(read) = hir::reader::read_block(
-                    ir,
-                    fact.schema,
-                    &owner.key,
-                    &query_index.in_container(fact.range).defer_templates(true),
-                    &facts,
-                )
+            {
+                return None;
+            }
+            hir::reader::read_block(ir, fact.schema, &owner.key, &context, &facts)
+        });
+        if !partial
+            && matches!(
+                schema.reader.as_deref(),
+                Some(rules::reader::BlockReader::BaseValue {
+                    fixed_point: Some(_),
+                    ..
+                })
+            )
+            && let Some(
+                read @ hir::reader::BlockRead::BaseValue {
+                    input,
+                    adjustment: Some(_),
+                    ..
+                },
+            ) = *execution
+            && let Some(rules::ir::ScalarOrigin::Explicit {
+                range: Some(range), ..
+            }) = input.origin
+            && let Some(message) = crate::reader::summary(ir, read)
+        {
+            diagnostics.push(Diagnostic::new(
+                DiagnosticCode::InvalidValue,
+                Severity::Warning,
+                range,
+                message,
+            ));
+        }
+        if !partial
+            && !schema.forms.is_empty()
+            && ir.match_forms(&schema.forms, |id| occurrences.count(id), &*context)
+                == rules::ir::FormMatch::Mismatch
+        {
+            let mut diagnostic = Diagnostic::new(
+                DiagnosticCode::Cardinality,
+                DiagnosticCode::Cardinality.severity(),
+                owner_range(),
+                form_failure_message(ir, &schema.forms),
+            );
+            if let Some(read) = *execution
                 && let Some(note) = crate::reader::summary(ir, read)
             {
                 diagnostic.notes.push(note);
@@ -1444,46 +1461,112 @@ fn schema_diagnostics_at_depth(
                 )
             } else {
                 let name = matcher_key_name(ir, field.key);
-                if ir.strings.resolve(schema.name) == "event_body"
-                    && name == "option"
-                    && hidden_event_bodies.contains(&fact.range)
-                {
-                    continue;
-                }
                 let min = issue.minimum;
-                let range = hir
-                    .properties()
-                    .iter()
-                    .find(|property| property.value_range == Some(fact.range))
-                    .map_or(TextRange::empty(fact.range.start()), |property| {
-                        property.key_range
-                    });
                 let message = if min == 1 {
                     format!("this block is missing required key `{name}`")
                 } else {
                     format!("`{name}` must occur at least {min} times")
                 };
-                (range, message)
+                (owner_range(), message)
             };
-            diagnostics.push(field_diagnostic(
-                ir,
-                fact.schema,
-                issue.field,
-                Diagnostic::new(
-                    DiagnosticCode::Cardinality,
-                    severity(field.severity),
-                    range,
-                    message,
-                ),
-            ));
+            let mut diagnostic = Diagnostic::new(
+                DiagnosticCode::Cardinality,
+                severity(field.severity),
+                range,
+                message,
+            );
+            if issue.maximum.is_some_and(|max| issue.count > max)
+                && let Some(repeat) = field.repeat
+                && !partial
+                && !hir.has_parameter_conditional_in(fact.range)
+                && let rules::query::SiblingValue::Scalar(value) =
+                    ir.effective_scalar(issue.field, &*context, &facts)
+            {
+                let order = match repeat {
+                    rules::source::RepeatPolicy::First => "first",
+                    rules::source::RepeatPolicy::Last => "last",
+                };
+                let key = matcher_key_name(ir, field.key);
+                let selected = crate::hover::code_span(&format!("{key} = {value}"));
+                diagnostic.notes.push(format!(
+                    "The game reads the {order} assignment, {selected}."
+                ));
+            }
+            diagnostics.push(field_diagnostic(ir, fact.schema, issue.field, diagnostic));
         }
     }
-    for value in hir.bare_values() {
+    let mut values = hir.bare_values().iter().peekable();
+    while let Some(value) = values.next() {
         cancellation.checkpoint()?;
         let Some(fact) = schema_index.at(value.range.start(), None) else {
             continue;
         };
-        let Some(matcher) = ir.schema(fact.schema).items else {
+        if !query_index.is_direct_item(fact.range, value.range) {
+            continue;
+        }
+        let schema = ir.schema(fact.schema);
+        let Some(matcher) = schema.items else {
+            if schema.open
+                || value.value.contains('$')
+                || hir.parameter_conditionals().iter().any(|guard| {
+                    guard.range.start() <= value.range.start()
+                        && value.range.end() <= guard.range.end()
+                })
+                || hir.overload_facts().iter().any(|overload| {
+                    overload.validation != hir::analysis::Validation::Valid
+                        && overload.container.start() <= value.range.start()
+                        && value.range.end() <= overload.container.end()
+                })
+            {
+                continue;
+            }
+            // Offer a single repair only for a known key followed on the
+            // same line by a compatible value. Leave list syntax alone.
+            if !value.quoted
+                && let Some(next) = values.peek()
+                && !next.value.contains('$')
+                && let Some(gap) = TextRange::new(value.range.end(), next.range.start())
+                && let Some(text) = hir.syntax().text(gap)
+                && !text.is_empty()
+                && text.bytes().all(|b| matches!(b, b' ' | b'\t'))
+                && query_index.is_direct_item(fact.range, next.range)
+                && ir
+                    .lookup_exact(fact.schema, &value.value, Shape::Scalar)
+                    .any(|id| {
+                        let FieldValue::Scalar(matcher) = ir.field(id).value else {
+                            return false;
+                        };
+                        matcher_matches_with_context(
+                            ir,
+                            matcher,
+                            &next.value,
+                            &facts,
+                            &fact.state,
+                            &query_index.in_container(fact.range),
+                        )
+                    })
+            {
+                diagnostics.push(
+                    Diagnostic::new(
+                        DiagnosticCode::InvalidValue,
+                        Severity::Error,
+                        value.range,
+                        format!("missing `=` after `{}`", value.value),
+                    )
+                    .with_fix(insert_equals(&value.value, gap, text)),
+                );
+                values.next();
+                continue;
+            }
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::InvalidValue,
+                    Severity::Error,
+                    value.range,
+                    format!("unexpected unkeyed value `{}`", value.value),
+                )
+                .with_expected("an assignment such as `key = value`".to_owned()),
+            );
             continue;
         };
         let context = query_index.in_container(fact.range);
@@ -1717,14 +1800,6 @@ fn diagnostic_range<T: std::fmt::Display>(name: &str, min: Option<T>, max: Optio
     }
 }
 
-fn matcher_has_scope(ir: &RulesIr, matcher: MatcherId) -> bool {
-    match ir.matcher(matcher) {
-        Matcher::Scope(_) | Matcher::ScopedEnum { .. } => true,
-        Matcher::Union(items) => items.iter().any(|item| matcher_has_scope(ir, *item)),
-        _ => false,
-    }
-}
-
 fn numeric_range_overflow(ir: &RulesIr, matcher: MatcherId, value: &str) -> bool {
     match ir.matcher(matcher) {
         Matcher::Int { min, max } => value.parse::<i64>().is_ok_and(|value| {
@@ -1816,7 +1891,12 @@ fn template_argument_diagnostics(
         };
         if hir.definitions().iter().any(|definition| {
             definition.kind.eq_ignore_ascii_case(&kind)
-                && definition.name.eq_ignore_ascii_case(&property.key)
+                && crate::resolution::same_symbol_name(
+                    snapshot,
+                    &kind,
+                    &definition.name,
+                    &property.key,
+                )
                 && definition.range.start() <= property.range.start()
                 && property.range.end() <= definition.range.end()
         }) {
@@ -1910,10 +1990,12 @@ fn template_argument_diagnostics(
             );
             missing.extend(unconditional.iter().cloned());
         }
+        let mut projected_rejections = Vec::new();
         // A missing stand-alone operand can swallow the following key when
         // reparsed. Report the binding once, then validate supplied arguments
         // against their definition sites independently.
         if missing.is_empty()
+            && required.missing_in_calls.is_empty()
             && crate::ir_template::needs_body_analysis(snapshot, &summary)
             && let Some(body) =
                 crate::ir_template::analyse_body(snapshot, hir, property, None, cancellation)?
@@ -1927,6 +2009,25 @@ fn template_argument_diagnostics(
                 ));
             }
             for evidence in &body.evidence {
+                // A missing assignment can be created by argument splicing.
+                // Only deduplicate when the entire container is literal.
+                if evidence.kind == hir::checking::IssueKind::Assignment
+                    && body.rendered.is_literal(evidence.container)
+                    && crate::ir_template::evidence_dependencies(&body, evidence).is_empty()
+                {
+                    continue;
+                }
+                // An intact logic block can be checked at its source unless
+                // a parameter determines which schema contains it.
+                if evidence.kind == hir::checking::IssueKind::LogicalContainer
+                    && body
+                        .hir
+                        .property_at_key_range(evidence.range)
+                        .is_some_and(|p| body.rendered.is_literal(p.range))
+                    && crate::ir_template::evidence_dependencies(&body, evidence).is_empty()
+                {
+                    continue;
+                }
                 if evidence.kind == hir::checking::IssueKind::Syntax {
                     let dependencies = crate::ir_template::evidence_dependencies(&body, evidence);
                     let already_in_payload = arguments.iter().any(|argument| {
@@ -1944,15 +2045,25 @@ fn template_argument_diagnostics(
                         continue;
                     }
                 }
+                use crate::ir_template::ArgumentProjection;
+                let projection = crate::ir_template::argument_projection(ir, &body, evidence);
+                if matches!(projection, Some(ArgumentProjection::CheckedAtDefinition)) {
+                    continue;
+                }
                 let code = constraint_code(evidence.kind);
                 let range =
-                    crate::ir_template::project_evidence_range(&body, evidence, hir, property);
-                diagnostics.push(Diagnostic::new(
+                    crate::ir_template::project_evidence_range(ir, &body, evidence, hir, property);
+                let diagnostic = Diagnostic::new(
                     code,
                     severity(evidence.severity),
                     range,
                     format!("Template `{}`: {}", summary.name, evidence.explanation),
-                ));
+                );
+                if let Some(ArgumentProjection::Rejection { site, value }) = projection {
+                    projected_rejections.push((site, value.to_owned(), diagnostic));
+                } else {
+                    diagnostics.push(diagnostic);
+                }
             }
         }
         let mut counts = BTreeMap::<String, u32>::new();
@@ -2029,6 +2140,36 @@ fn template_argument_diagnostics(
                 let invalid = sites
                     .iter()
                     .filter(|site| !site.accepts(snapshot, &argument.key, &scalar.value))
+                    // The argument and the rendered body can reject the same
+                    // occurrence. Only merge equal ranges, values and fields.
+                    // Keep field-specific reference warnings and parameter errors.
+                    .filter(|site| {
+                        let same = |(usage, value, projected): &(
+                            crate::ir_template::RejectionSite,
+                            String,
+                            Diagnostic,
+                        )| {
+                            projected.range == scalar.range
+                                && projected.severity == severity(site.severity)
+                                && usage.matches(site)
+                                && site.rendered_value(&argument.key, &scalar.value).as_ref()
+                                    == Some(value)
+                        };
+                        // A known command or register can fail solely because
+                        // of its caller. Keep that reason instead of reporting
+                        // a second, misleading unknown-key/value error.
+                        if projected_rejections
+                            .iter()
+                            .any(|item| item.2.code == DiagnosticCode::WrongScope && same(item))
+                        {
+                            false
+                        } else if site.severity == RuleSeverity::Warning {
+                            !projected_rejections.iter().any(same)
+                        } else {
+                            projected_rejections.retain(|item| !same(item));
+                            true
+                        }
+                    })
                     .collect::<Vec<_>>();
                 if !invalid.is_empty() {
                     let key_site = invalid.iter().find_map(|site| match site.domain {
@@ -2093,6 +2234,27 @@ fn template_argument_diagnostics(
                     ),
                 ));
             }
+        }
+        diagnostics.extend(
+            projected_rejections
+                .into_iter()
+                .map(|(_, _, diagnostic)| diagnostic),
+        );
+        for (callee, names) in &required.missing_in_calls {
+            let listed = names
+                .iter()
+                .map(|name| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            diagnostics.push(Diagnostic::new(
+                DiagnosticCode::Cardinality,
+                DiagnosticCode::Cardinality.severity(),
+                property.key_range,
+                format!(
+                    "scripted `{}` calls `{callee}` without required parameter(s) {listed}",
+                    summary.name
+                ),
+            ));
         }
         if !missing.is_empty() {
             let listed = missing
@@ -2163,7 +2325,12 @@ fn template_argument_key_ranges(
         };
         if hir.definitions().iter().any(|definition| {
             definition.kind.eq_ignore_ascii_case(&kind)
-                && definition.name.eq_ignore_ascii_case(&invocation.key)
+                && crate::resolution::same_symbol_name(
+                    snapshot,
+                    &kind,
+                    &definition.name,
+                    &invocation.key,
+                )
                 && definition.range.start() <= invocation.range.start()
                 && invocation.range.end() <= definition.range.end()
         }) {
@@ -2229,6 +2396,71 @@ fn severity(value: RuleSeverity) -> Severity {
     }
 }
 
+fn form_failure_message(ir: &RulesIr, forms: &[rules::ir::BlockForm]) -> String {
+    // A required field with one literal exception can be explained directly.
+    if let [left, right] = forms {
+        let (required, exception) = if left.counts.is_empty() {
+            (right, left)
+        } else {
+            (left, right)
+        };
+        if let [(ids, card)] = &*required.counts
+            && required.values.is_empty()
+            && card.min == 1
+            && card.max.is_none()
+            && let [id] = &**ids
+            && let Matcher::Literal(name) = ir.matcher(ir.field(*id).key)
+            && exception.counts.is_empty()
+            && let [test] = &*exception.values
+        {
+            let field = ir.field(test.field);
+            let selector = matcher_key_name(ir, field.key);
+            let expected = ir.strings().resolve(test.expected);
+            let input = match field.repeat {
+                Some(rules::source::RepeatPolicy::First) => "the first",
+                Some(rules::source::RepeatPolicy::Last) => "the last",
+                None => "the",
+            };
+            let name = ir.strings().resolve(*name);
+            return format!(
+                "this block requires at least one `{name}` unless {input} `{selector}` value is `{expected}`"
+            );
+        }
+    }
+    let forms = forms
+        .iter()
+        .map(|form| {
+            form.counts
+                .iter()
+                .map(|(ids, card)| {
+                    let name = ids
+                        .first()
+                        .map(|id| matcher_key_name(ir, ir.field(*id).key))
+                        .unwrap_or_default();
+                    let bounds = match card.max {
+                        Some(max) if max == card.min => card.min.to_string(),
+                        Some(max) => format!("{}..{max}", card.min),
+                        None => format!("{}..*", card.min),
+                    };
+                    format!("`{name}` × {bounds}")
+                })
+                .chain(form.values.iter().map(|test| {
+                    let name = matcher_key_name(ir, ir.field(test.field).key);
+                    let prefix = match ir.field(test.field).repeat {
+                        Some(rules::source::RepeatPolicy::First) => "first ",
+                        Some(rules::source::RepeatPolicy::Last) => "last ",
+                        None => "",
+                    };
+                    format!("{prefix}`{name} = {}`", ir.strings.resolve(test.expected))
+                }))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .collect::<Vec<_>>()
+        .join("; or ");
+    format!("block must match one of these forms: {forms}")
+}
+
 fn matcher_key_name(ir: &RulesIr, matcher: MatcherId) -> String {
     match ir.matcher(matcher) {
         Matcher::Literal(value) => ir.strings().resolve(*value).to_owned(),
@@ -2291,8 +2523,9 @@ fn constraint_code(kind: hir::checking::IssueKind) -> DiagnosticCode {
     match kind {
         IssueKind::Syntax => DiagnosticCode::Syntax,
         IssueKind::Key => DiagnosticCode::UnknownKey,
-        IssueKind::Value => DiagnosticCode::InvalidValue,
+        IssueKind::Value | IssueKind::Assignment => DiagnosticCode::InvalidValue,
         IssueKind::Scope => DiagnosticCode::WrongScope,
+        IssueKind::ConditionalScope => DiagnosticCode::ConditionalScope,
         IssueKind::Cardinality => DiagnosticCode::Cardinality,
         IssueKind::OrphanElse => DiagnosticCode::OrphanElse,
         IssueKind::LogicalContainer => DiagnosticCode::LogicalContainer,
@@ -2327,12 +2560,7 @@ mod tests {
             range: TextRange::new(start, end).unwrap(),
             schema,
             subtypes: Default::default(),
-            state: ScopeState {
-                root: ScopeValue::Unknown,
-                current: vec![ScopeValue::Unknown],
-                from: Vec::new(),
-                previous: Vec::new(),
-            },
+            state: ScopeState::initial(ScopeValue::Unknown),
         });
         let index = SchemaFactIndex::new(&facts);
         for position in 0..=33 {

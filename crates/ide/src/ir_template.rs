@@ -40,21 +40,78 @@ fn has_structural_reads(template: &hir::Template, snapshot: &AnalysisSnapshot) -
     let schema = ir
         .type_by_name(&template.kind)
         .and_then(|kind| hir::template::template_body(ir, kind));
-    template.source.contains("[[") || template.program.blocks.iter().any(|block|block.iter().any(|node|match node {
-        TemplateInstruction::Recover(_)|TemplateInstruction::Consume(_)|TemplateInstruction::When{..}=>true,
-        TemplateInstruction::Dispatch(property)=>{
-            if matches!(property.value,TemplateOperand::Block(_)) || property.key.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{..}))
-                || matches!(&property.value,TemplateOperand::Scalar(token) if (token.quoted || token.fragments.len() > 1) && token.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{..}))) {return true;}
-            let key=property.key.fragments.iter().map(|part|match part {TemplateFragment::Literal(text)=>Some(text.as_str()),_=>None}).collect::<Option<String>>();
-            if schema.zip(key.as_ref()).is_some_and(|(schema,key)|hir::checking::field_candidates(ir,schema,key,rules::ir::Shape::Scalar,&WorkspaceFacts{snapshot}).is_empty() && !hir::checking::field_candidates(ir,schema,key,rules::ir::Shape::Block,&WorkspaceFacts{snapshot}).is_empty()) {return true;}
-            schema.zip(key).is_some_and(|(schema,key)|hir::checking::field_candidates(ir,schema,&key,rules::ir::Shape::Scalar,&WorkspaceFacts{snapshot})
-                .iter().any(|id| {
+    let facts = WorkspaceFacts { snapshot };
+    template.source.contains("[[")
+        || template
+            .program
+            .blocks
+            .iter()
+            .flat_map(|block| block.iter())
+            .any(|node| {
+                let TemplateInstruction::Dispatch(property) = node else {
+                    return true;
+                };
+                let TemplateOperand::Scalar(value) = &property.value else {
+                    return true;
+                };
+                let bound = value
+                    .fragments
+                    .iter()
+                    .any(|part| matches!(part, TemplateFragment::Parameter { .. }));
+                if bound && (value.quoted || value.fragments.len() > 1) {
+                    return true;
+                }
+                let Some(key) = property
+                    .key
+                    .fragments
+                    .iter()
+                    .map(|part| match part {
+                        TemplateFragment::Literal(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Option<String>>()
+                else {
+                    return true;
+                };
+                let Some(schema) = schema else { return false };
+                let fields = hir::checking::field_candidates(
+                    ir,
+                    schema,
+                    &key,
+                    rules::ir::Shape::Scalar,
+                    &facts,
+                );
+                if fields.is_empty() {
+                    return !hir::checking::field_candidates(
+                        ir,
+                        schema,
+                        &key,
+                        rules::ir::Shape::Block,
+                        &facts,
+                    )
+                    .is_empty();
+                }
+                fields.iter().any(|id| {
                     let field = ir.field(*id);
-                    hir::template::template_kind(ir,field.key).is_some() || ir_semantic::has_field_query(ir,field.key)
-                        || matches!(field.value,rules::ir::FieldValue::Scalar(matcher) if ir_semantic::has_field_query(ir, matcher))
-                }))
-        }
-    }))
+                    // A fixed operand such as ROOT is still supplied by the
+                    // caller. Even a one-line script must check that register.
+                    let scope_operand = matches!(field.value, rules::ir::FieldValue::Scalar(matcher)
+                        if hir::checking::matcher_has_scope(ir, matcher)
+                            && (bound || matches!(value.fragments.as_slice(),
+                                [TemplateFragment::Literal(text)] if hir::is_ir_scope_link(ir, text))));
+                    // A matcher alone cannot tell whether the consuming field
+                    // truncates a number, changes its radix or ignores an ID.
+                    scope_operand || (bound
+                        && (field.decimal_places.is_some()
+                            || field.auto_radix
+                            || field.min_literal_id.is_some()
+                            || field.at_suffix.is_some()))
+                        || hir::template::template_kind(ir, field.key).is_some()
+                        || ir_semantic::has_field_query(ir, field.key)
+                        || matches!(field.value, rules::ir::FieldValue::Scalar(matcher)
+                        if ir_semantic::has_field_query(ir, matcher))
+                })
+            })
 }
 
 pub(crate) fn needs_body_analysis(
@@ -338,6 +395,110 @@ pub(crate) fn evidence_dependencies(
     dependencies
 }
 
+/// A usage that can be compared with a failure at the supplied argument.
+pub(crate) enum RejectionSite {
+    Field(FieldId),
+    Key(rules::ir::SchemaId, rules::ir::Shape),
+}
+
+impl RejectionSite {
+    pub(crate) fn matches(&self, site: &ParameterSite) -> bool {
+        match self {
+            Self::Field(id) => site.scalar_field == Some(*id),
+            Self::Key(parent, expected) => matches!(site.domain, Domain::Key { schema, shape }
+                if schema == *parent && shape == *expected),
+        }
+    }
+}
+
+/// A literal already checked in a definition needs no warning at every caller.
+/// Leave overloads, selectors, dynamic suffixes and scope checks to the full
+/// instance, where a different binding can change their meaning.
+pub(crate) enum ArgumentProjection<'a> {
+    CheckedAtDefinition,
+    Rejection { site: RejectionSite, value: &'a str },
+}
+
+pub(crate) fn argument_projection<'a>(
+    ir: &rules::ir::RulesIr,
+    body: &'a BodyAnalysis,
+    evidence: &hir::checking::ConstraintEvidence,
+) -> Option<ArgumentProjection<'a>> {
+    if matches!(
+        evidence.kind,
+        hir::checking::IssueKind::Key | hir::checking::IssueKind::Scope
+    ) && let Some(property) = body.hir.property_at_key_range(evidence.range)
+    {
+        let fact = body.hir.field_fact_at(property.key_range)?;
+        let shape = if property.scalar.is_some() {
+            rules::ir::Shape::Scalar
+        } else {
+            rules::ir::Shape::Block
+        };
+        return Some(ArgumentProjection::Rejection {
+            site: RejectionSite::Key(fact.schema, shape),
+            value: &property.key,
+        });
+    }
+    if !matches!(
+        evidence.kind,
+        hir::checking::IssueKind::Value | hir::checking::IssueKind::Scope
+    ) {
+        return None;
+    }
+    let properties = body.hir.properties();
+    let end = properties.partition_point(|p| p.key_range.start() < evidence.range.start());
+    let property = properties[..end].last()?;
+    let scalar = property
+        .scalar
+        .as_ref()
+        .filter(|v| v.range == evidence.range)?;
+    let fact = body.hir.field_fact_at(property.key_range)?;
+    let [id] = fact.fields.as_slice() else {
+        return None;
+    };
+    let field = ir.field(*id);
+    let rules::ir::FieldValue::Scalar(matcher) = field.value else {
+        return None;
+    };
+    let reference = matches!(ir.matcher(matcher), Matcher::Ref(_));
+    if field.at_suffix.is_some()
+        || ir_semantic::has_field_query(ir, matcher)
+        || !ir
+            .lookup_exact(fact.schema, &property.key, rules::ir::Shape::Scalar)
+            .eq([*id])
+    {
+        return None;
+    }
+    if evidence.severity == rules::source::Severity::Error {
+        return Some(ArgumentProjection::Rejection {
+            site: RejectionSite::Field(*id),
+            value: &scalar.value,
+        });
+    }
+    if evidence.severity != rules::source::Severity::Warning
+        || (!reference
+            && field.decimal_places.is_none()
+            && !field.auto_radix
+            && field.min_literal_id.is_none())
+    {
+        return None;
+    }
+    let pieces = &body.rendered.pieces;
+    let start = pieces.partition_point(|p| p.range.end() <= property.range.start());
+    let end = pieces.partition_point(|p| p.range.start() < property.range.end());
+    let literal_call = start < end && pieces[start..end].iter().all(|p| p.from_literal_call);
+    if (literal_call || body.rendered.is_literal(property.range))
+        && evidence_dependencies(body, evidence).is_empty()
+    {
+        return Some(ArgumentProjection::CheckedAtDefinition);
+    }
+    reference.then_some(ArgumentProjection::Rejection {
+        site: RejectionSite::Field(*id),
+        value: &scalar.value,
+    })
+}
+
 /// Exact inverse projection for semantic facts and edits. Display fallbacks are
 /// deliberately excluded: a generated identifier may span several bindings.
 /// Sibling calls share a property path. Keep substitutions and diagnostics
@@ -368,6 +529,7 @@ pub(crate) fn project_source_range(
 }
 
 pub(crate) fn project_evidence_range(
+    ir: &rules::ir::RulesIr,
     body: &BodyAnalysis,
     evidence: &hir::checking::ConstraintEvidence,
     source: &hir::HirFile,
@@ -417,6 +579,29 @@ pub(crate) fn project_evidence_range(
                 scalar.range.start() + mapped.end(),
             )
             .unwrap_or(scalar.range);
+        }
+    }
+    // A supplied operand has priority above. Otherwise a spliced call can
+    // disappear from the expansion entirely. Recover its own key before
+    // falling back to the first argument influencing the surrounding block.
+    if matches!(
+        evidence.kind,
+        hir::checking::IssueKind::Scope | hir::checking::IssueKind::ConditionalScope
+    ) {
+        if let Some((parameter, relative)) = body.rendered.enclosing_call_source(evidence.range)
+            && let Some(range) = hir::template_instance::project_binding_range(
+                &parameter,
+                relative,
+                source.syntax(),
+                call_arguments(source, invocation),
+            )
+        {
+            return range;
+        }
+        // A presence guard may enable a literal ROOT block. Its value does
+        // not supply the register or the command and cannot fix the caller.
+        if literal_root_command(ir, body, evidence.range) {
+            return invocation.key_range;
         }
     }
     let dependencies = evidence_dependencies(body, evidence);
@@ -469,6 +654,41 @@ pub(crate) fn project_evidence_range(
     }
 }
 
+fn literal_root_command(
+    ir: &rules::ir::RulesIr,
+    body: &BodyAnalysis,
+    range: text::TextRange,
+) -> bool {
+    let Some(command) = body.hir.property_at_key_range(range) else {
+        return false;
+    };
+    let Some(parent) = command.path.iter().rev().nth(1) else {
+        return false;
+    };
+    if !ir
+        .scopes
+        .register(ir.strings(), parent)
+        .is_some_and(|(reg, _)| reg.role == rules::source::RegisterRole::Root)
+    {
+        return false;
+    }
+    let props = body.hir.properties();
+    let end = props.partition_point(|p| p.key_range.start() < range.start());
+    let Some(block) = props[..end]
+        .iter()
+        .rev()
+        .find(|p| p.range.end() >= range.end())
+    else {
+        return false;
+    };
+    body.rendered.pieces.iter().any(|piece| {
+        piece.binding_name.is_none()
+            && !piece.script
+            && piece.range.start() <= block.key_range.start()
+            && range.end() <= piece.range.end()
+    })
+}
+
 pub(crate) fn validate_candidate(
     snapshot: &AnalysisSnapshot,
     source: &hir::HirFile,
@@ -500,6 +720,7 @@ pub(crate) fn validate_candidate(
             !matches!(
                 evidence.kind,
                 hir::checking::IssueKind::LogicalContainer
+                    | hir::checking::IssueKind::ConditionalScope
                     | hir::checking::IssueKind::ConstantCondition
                     | hir::checking::IssueKind::MissingLimit
                     | hir::checking::IssueKind::EmptyBlock
@@ -654,6 +875,7 @@ fn body_interpretations(
 
 #[derive(Clone, Debug)]
 pub(crate) struct ParameterSite {
+    pub(crate) scalar_field: Option<FieldId>,
     pub(crate) severity: rules::source::Severity,
     pub(crate) domain: Domain,
     pub(crate) token: TemplateToken,
@@ -1049,6 +1271,7 @@ fn map_sites(sites: Analysis<Vec<hir::template::ParameterSite>>) -> Analysis<Vec
         .value
         .into_iter()
         .map(|site| ParameterSite {
+            scalar_field: site.scalar_field,
             domain: site.domain,
             severity: site.severity,
             token: site.token,
@@ -1251,12 +1474,7 @@ pub(crate) fn parameter_sites_at(
 pub(crate) fn invocation_state(hir: &hir::HirFile, invocation: &hir::HirProperty) -> ScopeState {
     hir.scope_fact_at(invocation.key_range)
         .map(|fact| fact.state.clone())
-        .unwrap_or(ScopeState {
-            root: hir::ScopeValue::Unknown,
-            current: vec![hir::ScopeValue::Unknown],
-            from: Vec::new(),
-            previous: Vec::new(),
-        })
+        .unwrap_or_else(|| ScopeState::initial(hir::ScopeValue::Unknown))
 }
 
 /// One exact position of a root argument in its complete instantiated parent.
@@ -1838,6 +2056,7 @@ fn validate_consumption_edit(
             !matches!(
                 evidence.kind,
                 hir::checking::IssueKind::LogicalContainer
+                    | hir::checking::IssueKind::ConditionalScope
                     | hir::checking::IssueKind::ConstantCondition
                     | hir::checking::IssueKind::MissingLimit
                     | hir::checking::IssueKind::EmptyBlock

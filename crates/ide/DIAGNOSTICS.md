@@ -18,6 +18,7 @@ VS Code's own transparent-encoding diagnostics are described alongside the serve
 | [UnknownTexturePath](#unknowntexturepath) | Error |
 | [Cardinality](#cardinality) | Error |
 | [WrongScope](#wrongscope) | Error |
+| [ConditionalScope](#conditionalscope) | Information |
 | [DynamicDefinitionCycle](#dynamicdefinitioncycle) | Information |
 | [InvalidDependency](#invaliddependency) | Error |
 | [LogicalContainer](#logicalcontainer) | Warning |
@@ -66,6 +67,11 @@ Template analysis stopped at a resource or recovery boundary. The message names 
 work; already proven errors remain visible. This information does not declare the script invalid
 or claim that unchecked statements passed. Completion and hover retain the same coverage state.
 
+When the text or syntax tree exceeds its budget, a second bounded pass can check a repeated
+literal block once in the same schema and scope. Each occurrence still counts in its parent.
+Parameters and conditional selections keep their own checks. The original partial result
+remains available if the repeated bodies cannot be verified.
+
 ## UnknownKey
 
 The key is not valid where it appears. The message names the container
@@ -73,6 +79,9 @@ The key is not valid where it appears. The message names the container
 correction, including a rename quick fix, when exactly one sibling key is
 close. Conditions inside effect blocks and effects inside trigger blocks
 are called out explicitly.
+
+An unexpected script argument names the selected trigger or effect. For a generated
+argument name, inspect its spelling at the highlighted substitution.
 
 ## LoadTimeReference
 
@@ -94,11 +103,11 @@ did-you-mean suggestion is included when a close key exists.
 
 ## AmbiguousDefinition
 
-Two definitions share one name (for example two events with the same id, or
-two sprites with the same name). Resolution follows later-wins: the last
-definition is the effective one, and the diagnostic points at it with a
-related location on the earlier definition it shadows. Rename one of the
-two.
+Two definitions share one name. The rule for the definition type determines
+which one remains active. EU4 scripted triggers and effects keep the first
+exact spelling. The warning on a later duplicate links to the active body.
+Types that keep the last definition link back to the earlier one it shadows.
+Rename one of the definitions if both should be usable.
 
 ## InvalidValue
 
@@ -147,14 +156,39 @@ opening brace. Over-quota findings anchor on the entry past the quota
 and render as unnecessary (dimmed) code, since removing that entry is the
 fix.
 
+For nested script calls the message identifies the callee missing a required
+argument. Check the wrapper's argument list and the active optional segments.
+
 ## WrongScope
 
-The key is valid, but not in the scope where it appears (for example a
-province-only effect used from country scope, or a scripted trigger/effect
-called from a scope its entry contract rejects). The `expected:` line lists
-the scopes the key works from; for dynamic definitions it lists the entry
-contract. Move the call into an appropriate scope block, or use a scope
-command to change the current scope first.
+A command or its operand needs a different scope. Check both the current
+scope and the caller's `ROOT`, including inside scripted triggers and effects.
+For example, `set_capital = ROOT` needs a country as the current scope and
+a province as `ROOT`. A province event can use `owner` to enter country scope
+while keeping the province root. In a country event, supply the target
+province directly or use a register that refers to a province.
+
+An explicitly triggered event can inherit the sender's `ROOT` as `FROM`
+even when a scope switch selected the recipient. The checker follows
+scripted effects when all visible senders agree. Missing callers, implicit
+dispatches and conflicting sender types leave `FROM` open. Refresh an older
+vanilla index to include sender and saved target information.
+
+For a saved target, a direct save, a guarded handoff or matching guarded
+writes can establish the type **if the target exists**. Conflicting saves
+keep it open. An effect inside `tooltip` is still parsed and checked for
+arguments. Execution checks apply inside `hidden_effect`.
+
+## ConditionalScope
+
+A filtered scope can leave an earlier event target in place. For example,
+after saving a province, `every_country` might save a country under the
+same name only when its `limit` matches. If no country matches, a subsequent
+`set_country_flag` would still run in province scope. Use a fallback with
+the required type or guard the command on a successful selection.
+
+This informational diagnostic checks adjacent saves and reads. It leaves the
+script's scope contract and completions unchanged.
 
 ## DynamicDefinitionCycle
 
@@ -201,9 +235,12 @@ or dedent the branch into one.
 
 ## EmptyScopeContract
 
-A scripted trigger/effect declares an entry scope contract but its body
-never establishes that scope. The contract can never be satisfied; fix the
-body or drop the contract.
+The analyzer could find no combination of entry scope and `ROOT` that
+satisfies the unconditional statements of a scripted trigger or effect.
+For example, `set_capital = ROOT` requires a province root, while
+`ROOT = { add_prestige = 1 }` requires a country root. Change one of the
+targets or move the operations into separate scripts. Requirements inside
+parameter guards are checked when a call selects the branch.
 
 ## ModifierScopeMismatch
 

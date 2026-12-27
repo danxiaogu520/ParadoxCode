@@ -812,6 +812,58 @@ impl AnalysisHost {
         let priorities = source_priorities(&roots, &files);
         index.resolve_priorities(&priorities);
 
+        // A project can be scanned before the base game arrives. A newly
+        // visible literal scope key can expose a save (and then a reference
+        // in another file). Replay from retained project text before
+        // publishing the combined index. Installed caches have no file states
+        // and their source trees need not be available.
+        let mut states = self.file_states.clone();
+        if !self.ir.files.is_empty() && states.values().any(|s| s.symbol_facts_dependency) {
+            let overlays = self
+                .documents
+                .values()
+                .filter(|d| d.source == DocumentSource::Overlay)
+                .filter(|d| !index.directory_overrides().hides_path(&roots, d.path()))
+                .filter_map(|d| d.hir.clone())
+                .collect::<Vec<_>>();
+            let context = SourceLoadContext {
+                limits: self.scan_limits,
+                previous_files: &self.source_files,
+                previous_states: &self.file_states,
+                rules: &self.rules,
+                profile: &self.profile,
+                ir: Some(&self.ir),
+                parse_cache: self.parse_cache.as_ref(),
+                cancellation: &WorkspaceScanToken::new(),
+                progress: None,
+            };
+            stabilize_symbol_dependent_files(
+                &files,
+                Arc::make_mut(&mut states),
+                &mut index,
+                &self.ir,
+                &overlays,
+                &overlay_source_file_ids(&self.documents, &files),
+                &priorities,
+                &context,
+                None,
+            )
+            .map_err(|err| {
+                IndexCacheError::InvalidData(format!(
+                    "project facts after cache installation: {err}"
+                ))
+            })?;
+            for (id, state) in states.iter() {
+                if self
+                    .file_states
+                    .get(id)
+                    .is_none_or(|old| !Arc::ptr_eq(old, state))
+                {
+                    index.replace_position_ranges(*id, position_ranges_for_state(state));
+                }
+            }
+        }
+
         // Cache installation owns the preview identity of its files: drop any
         // scanned entries for them so the serving map never mixes the two
         // renderings per range, then rebuild the serving set.
@@ -831,6 +883,7 @@ impl AnalysisHost {
         self.roots = Arc::from(roots);
         self.source_files = Arc::new(files);
         self.source_file_paths = Arc::new(source_file_paths(&self.source_files));
+        self.file_states = states;
         self.index = Arc::new(index);
         self.installed_localisation_previews = installed;
         self.rebuild_serving_localisation_previews();
@@ -1558,7 +1611,8 @@ impl AnalysisHost {
             DocumentSource::Overlay,
             path,
         );
-        let declares_dynamic_definitions = self.document_declares_dynamic_definitions(&document);
+        let declares_dynamic_definitions = self.document_declares_dynamic_definitions(&document)
+            || self.hides_indexed_templates(&document);
         let contributes_symbol_facts = self.document_contributes_symbol_facts(&document);
         let overlay_file = document
             .path
@@ -1600,6 +1654,7 @@ impl AnalysisHost {
             return Err(DocumentError::AlreadyOpen(id));
         }
         let document = staged_overlay_document(id.clone(), version, text, path);
+        let hides_templates = self.hides_indexed_templates(&document);
         let descriptor = self.is_descriptor(document.path());
         Arc::make_mut(&mut self.documents).insert(id, document);
         // The unparsed overlay already hides any disk-backed definition at this path. Rebuild
@@ -1610,6 +1665,9 @@ impl AnalysisHost {
         // here would wipe the index domain on every document open and starve
         // workspace-wide passes still reading the previous revision.
         self.advance_document_revision(descriptor);
+        if hides_templates {
+            self.query_cache.advance_definitions(self.revision);
+        }
         Ok(())
     }
 
@@ -1792,7 +1850,8 @@ impl AnalysisHost {
         // Closing a declaring overlay changes the dynamic-definition set just
         // like editing one; the restored index candidate counts too (an edit
         // that removed every definition must still invalidate).
-        let mut declares_dynamic_definitions = self.document_declares_dynamic_definitions(current);
+        let mut declares_dynamic_definitions = self.document_declares_dynamic_definitions(current)
+            || self.hides_indexed_templates(current);
         let contributes_symbol_facts = self.document_contributes_symbol_facts(current);
         let overlay_file = current
             .path
@@ -1863,6 +1922,17 @@ impl AnalysisHost {
             self.query_cache.advance_definitions(self.revision);
         }
         true
+    }
+
+    /// An empty or not-yet-parsed overlay can remove the first registration
+    /// of a name. Its disk shard still exists when the frontend was evicted.
+    fn hides_indexed_templates(&self, document: &DocumentSnapshot) -> bool {
+        document
+            .path
+            .as_ref()
+            .and_then(|path| self.source_file_paths.get(path))
+            .and_then(|file| self.index.shard(*file))
+            .is_some_and(|shard| !shard.dynamic_definitions.is_empty())
     }
 
     /// True when the document's HIR declares a definition of a

@@ -58,6 +58,10 @@ pub struct ScopeState {
     pub from: Vec<ScopeValue>,
     /// PREV/previous registers, nearest first.
     pub previous: Vec<ScopeValue>,
+    /// Type of a guarded local link if it resolves. Kept in the caller state
+    /// so two otherwise identical scripted calls cannot share this evidence.
+    /// This does not assert that the named object exists.
+    pub guarded_links: Option<Arc<std::collections::BTreeMap<String, ScopeValue>>>,
 }
 
 impl ScopeState {
@@ -67,6 +71,7 @@ impl ScopeState {
             current: vec![scope],
             from: Vec::new(),
             previous: Vec::new(),
+            guarded_links: None,
         }
     }
 }
@@ -172,6 +177,8 @@ pub struct DefinitionAttributes {
     pub attribute_keys: Vec<Arc<str>>,
     /// Proven subtypes of this symbol instance when lowered from Rules IR.
     pub subtypes: Vec<Arc<str>>,
+    /// The saved object, only for typed scalar definitions that capture scope.
+    pub capture: Option<Arc<rules::ir::ScopeCapture>>,
 }
 
 /// One profile-interpreted symbol definition.
@@ -190,6 +197,8 @@ pub struct HirDefinition {
 /// One profile- or category-interpreted symbol reference.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HirReference {
+    /// Sparse sender information for types that read their caller's ROOT.
+    pub dispatch: Option<Box<rules::ir::ScopeDispatch>>,
     /// Stable target symbol kind.
     pub kind: Arc<str>,
     /// Referenced symbol spelling.
@@ -285,6 +294,9 @@ pub enum HirReferenceOrigin {
     /// layer can omit unresolved typed values from its navigation view while retaining the
     /// semantic validator's more precise value diagnostic.
     SemanticTyped,
+    /// A possible typed reference below an unbound scope key. Navigation can
+    /// use it, but the invocation determines the consuming field and severity.
+    UnboundScope,
     /// A concrete scripted-effect or scripted-trigger invocation selected by dynamic-definition metadata.
     DynamicDefinition,
     /// A required type-instance localisation mapping expanded from a first-party template.
@@ -500,6 +512,11 @@ impl HirFile {
     #[must_use]
     pub fn references(&self) -> &[HirReference] {
         &self.references
+    }
+
+    /// Context retained even in an index without the navigation references.
+    pub fn scope_dispatches(&self) -> impl Iterator<Item = &rules::ir::ScopeDispatch> {
+        self.references.iter().filter_map(|r| r.dispatch.as_deref())
     }
 
     /// Returns cached semantic-root scope facts in source order.

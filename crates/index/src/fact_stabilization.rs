@@ -36,11 +36,7 @@ pub(crate) struct TrackingFacts<'a> {
 }
 impl TrackingFacts<'_> {
     fn read(&self, ty: TypeId, name: &str) {
-        let folded = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            std::borrow::Cow::Owned(name.to_ascii_lowercase())
-        } else {
-            std::borrow::Cow::Borrowed(name)
-        };
+        let folded = self.ir.type_info(ty).name_key(name);
         let mut reads = self
             .reads
             .lock()
@@ -62,15 +58,28 @@ impl TrackingFacts<'_> {
                     .strings
                     .resolve(self.ir.type_info(ty).name)
                     .to_ascii_lowercase();
-                names.into_keys().map(move |name| SymbolDependency {
-                    kind: kind.clone(),
-                    name: Some(name),
+                // Invalidation buckets are folded, but answers for case-sensitive
+                // names must stay distinct within a file's discovery round.
+                names.into_keys().map(move |mut name| {
+                    name.make_ascii_lowercase();
+                    SymbolDependency {
+                        kind: kind.clone(),
+                        name: Some(name),
+                    }
                 })
             })
             .collect()
     }
 }
 impl SymbolFacts for TrackingFacts<'_> {
+    fn scope_dispatches(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeDispatch>> {
+        self.read(ty, name);
+        self.facts.scope_dispatches(ty, name)
+    }
+    fn scope_captures(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeCapture>> {
+        self.read(ty, name);
+        self.facts.scope_captures(ty, name)
+    }
     fn shared_template_memo(&self) -> Option<Arc<rules::template::TemplateMemo>> {
         self.facts.shared_template_memo()
     }
@@ -97,11 +106,7 @@ impl SymbolFacts for TrackingFacts<'_> {
         self.facts.template(ty, name)
     }
     fn type_member(&self, ty: TypeId, name: &str) -> bool {
-        let folded = if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            std::borrow::Cow::Owned(name.to_ascii_lowercase())
-        } else {
-            std::borrow::Cow::Borrowed(name)
-        };
+        let folded = self.ir.type_info(ty).name_key(name);
         {
             let reads = self
                 .reads
@@ -151,6 +156,9 @@ fn changed_dependencies(old: &FileIndexShard, new: &FileIndexShard) -> BTreeSet<
         for attrs in &shard.definition_attributes {
             add(&attrs.kind, &attrs.name);
         }
+        for site in shard.scope_dispatches.iter().flatten() {
+            add(&site.target.0, &site.target.1);
+        }
         for write in &shard.flag_writes {
             add(&write.kind, &write.name);
         }
@@ -174,6 +182,7 @@ pub fn affected_fact_readers(
         references: Vec::new(),
         dynamic_definitions: Vec::new(),
         definition_attributes: Vec::new(),
+        scope_dispatches: Some(Box::default()),
         flag_writes: Vec::new(),
         reference_coverage_known: true,
         syntax_error_count: 0,
@@ -275,6 +284,14 @@ fn retained_bytes(shard: &FileIndexShard) -> usize {
                 .sum::<usize>(),
         )
         .saturating_add(shard.definition_attributes.len().saturating_mul(256))
+        .saturating_add(
+            shard
+                .scope_dispatches
+                .iter()
+                .flatten()
+                .map(rules::ir::ScopeDispatch::retained_bytes)
+                .sum::<usize>(),
+        )
         .saturating_add(
             shard
                 .flag_writes

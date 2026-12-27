@@ -407,6 +407,14 @@ pub struct Schema {
     pub open: bool,
 }
 
+impl Schema {
+    /// A closed set of fields with no list elements.
+    #[must_use]
+    pub fn assignments_only(&self) -> bool {
+        !self.open && self.items.is_none()
+    }
+}
+
 /// One alternative conjunction of direct-field counts and literal tests.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockForm {
@@ -465,6 +473,30 @@ pub enum DecimalRead<'a> {
     Exact(&'a str),
     Truncated { value: &'a str, places: u8 },
     UnsupportedExponent,
+    MissingInteger,
+    OctalInteger { digits: &'a str, value: u64 },
+}
+
+/// The integer scan stops before the decimal point. With a leading zero
+/// it also stops at the first 8 or 9. Ignore padding that preserves the value.
+pub(crate) fn integer_prefix_issue(raw: &str) -> Option<DecimalRead<'_>> {
+    let unsigned = raw.strip_prefix(['-', '+']).unwrap_or(raw);
+    if !unsigned.starts_with(['0', '.']) || unsigned.contains(['e', 'E']) {
+        return None;
+    }
+    let digits = unsigned
+        .split_once('.')
+        .map_or(unsigned, |(whole, _)| whole);
+    if digits.is_empty() {
+        return raw
+            .parse::<f64>()
+            .is_ok()
+            .then_some(DecimalRead::MissingInteger);
+    }
+    let decimal = digits.parse::<u64>().ok()?;
+    let end = digits.find(['8', '9']).unwrap_or(digits.len());
+    let value = u64::from_str_radix(&digits[..end], 8).ok()?;
+    (decimal != value).then_some(DecimalRead::OctalInteger { digits, value })
 }
 
 pub(crate) fn read_decimal(raw: &str, places: u8) -> Option<DecimalRead<'_>> {
@@ -495,30 +527,40 @@ pub(crate) fn read_decimal(raw: &str, places: u8) -> Option<DecimalRead<'_>> {
 }
 
 impl<'a> ScalarRead<'a> {
-    /// Convert only a selected numeric input with a declared precision.
+    /// Convert only a selected numeric input with a declared reader.
     pub fn decimal(self, ir: &RulesIr) -> Option<DecimalRead<'a>> {
         let crate::query::SiblingValue::Scalar(raw) = self.value else {
             return None;
         };
         let (ScalarOrigin::Explicit { field, .. } | ScalarOrigin::Default(field)) = self.origin?;
         let field = ir.field(field);
-        let places = field.decimal_places?;
+        if field.decimal_places.is_none() && !field.auto_radix {
+            return None;
+        }
         let FieldValue::Scalar(matcher) = field.value else {
             return None;
         };
         // Occurrence checks also see invalid values and non-numeric union branches.
         // Only a matching numeric branch has a meaningful precision.
-        fn accepts(ir: &RulesIr, matcher: MatcherId, raw: &str) -> bool {
+        fn accepts(ir: &RulesIr, matcher: MatcherId, raw: &str, auto_radix: bool) -> bool {
             match ir.matcher(matcher) {
+                Matcher::Int { min, max } if auto_radix => int_matches(raw, *min, *max),
                 Matcher::Float { decimal, min, max } => float_matches(raw, *decimal, *min, *max),
-                Matcher::Union(parts) => parts.iter().any(|part| accepts(ir, *part, raw)),
+                Matcher::Union(parts) => {
+                    parts.iter().any(|part| accepts(ir, *part, raw, auto_radix))
+                }
                 _ => false,
             }
         }
-        if !accepts(ir, matcher, raw) {
+        if !accepts(ir, matcher, raw, field.auto_radix) {
             return None;
         }
-        read_decimal(raw, places)
+        if field.auto_radix
+            && let Some(issue) = integer_prefix_issue(raw)
+        {
+            return Some(issue);
+        }
+        read_decimal(raw, field.decimal_places?)
     }
 
     /// Validation checks each written occurrence, even if a later one supersedes it.
@@ -665,6 +707,9 @@ pub struct Field {
     /// Decimal precision of the scalar reader, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decimal_places: Option<u8>,
+    /// Whether a leading zero selects octal for the mandatory integer part.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_radix: bool,
     /// Smallest ID handled as a literal by a scope-or-ID reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_literal_id: Option<u32>,
@@ -752,6 +797,9 @@ pub struct Card {
 pub struct ScopeEffect {
     /// Scopes the field is valid in; empty means any.
     pub scopes_in: Box<[Symbol]>,
+    /// Initial ROOT/current alternatives before any explicit register writes.
+    #[serde(default)]
+    pub entry: Box<[Symbol]>,
     /// Scope entered by the nested block.
     pub push: Option<Symbol>,
     /// Registers replaced on entry, sorted by register name.
@@ -911,6 +959,9 @@ pub struct TypeInfo {
     /// A direct scalar definition saves the current scope for later sibling links.
     #[serde(default)]
     pub capture_scope: bool,
+    /// Collect direct callers for register inference.
+    #[serde(default)]
+    pub track_callers: bool,
     /// Named subtypes, in declaration order.
     pub subtypes: Vec<SubtypeInfo>,
     /// Open world: any name may exist.
@@ -1292,11 +1343,69 @@ impl GameConfig {
     }
 }
 
+/// A typed local save and an optional, directly witnessed handoff to a named
+/// definition. The receiver is (type name, canonical identifier).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ScopeCapture {
+    /// Concrete current scope at the save.
+    pub scope: String,
+    /// Optional direct handoff (type name, canonical identifier).
+    pub receiver: Option<(String, String)>,
+}
+
+/// Source of the ROOT copied into an explicitly dispatched definition's FROM.
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub enum CallerRoot {
+    /// A list, an implicit call or an unresolved sender cannot prove a type.
+    Unknown,
+    /// Concrete sender ROOT, independent of the current scope at dispatch.
+    Known(String),
+    /// A scripted body runs with the ROOT of its own callers.
+    Template(String, String),
+}
+
+/// One call or potentially conflicting reference to a tracked type.
+#[derive(Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+pub struct ScopeDispatch {
+    /// The target type and its canonical name.
+    pub target: (String, String),
+    /// Required target subtype, if any.
+    pub subtype: Option<String>,
+    /// Known or deferred sender ROOT.
+    pub root: CallerRoot,
+}
+
+impl ScopeDispatch {
+    /// Estimated size of one retained call and its strings.
+    pub fn retained_bytes(&self) -> usize {
+        std::mem::size_of_val(self)
+            + self.target.0.len()
+            + self.target.1.len()
+            + self.subtype.as_ref().map_or(0, String::len)
+            + match &self.root {
+                CallerRoot::Unknown => 0,
+                CallerRoot::Known(root) => root.len(),
+                CallerRoot::Template(kind, name) => kind.len() + name.len(),
+            }
+    }
+}
+
 /// Workspace facts the IR cannot decide alone.
 ///
 /// A `ref<…>` matcher may name a symbol that only the
 /// workspace index knows, so the IR asks for it instead of guessing.
 pub trait SymbolFacts {
+    /// Visible dispatches. Missing information must never imply a unique caller.
+    fn scope_dispatches(&self, _ty: TypeId, _name: &str) -> Option<Vec<ScopeDispatch>> {
+        None
+    }
+
+    /// All visible saves of a literal symbol. An empty list proves absence,
+    /// while missing evidence or even one untyped write returns `None`.
+    fn scope_captures(&self, _ty: TypeId, _name: &str) -> Option<Vec<ScopeCapture>> {
+        None
+    }
+
     /// A dependency-validated memo that may outlive this fact view. Consumers
     /// must validate and replay every recorded read before reusing its values.
     fn shared_template_memo(&self) -> Option<std::sync::Arc<crate::template::TemplateMemo>> {

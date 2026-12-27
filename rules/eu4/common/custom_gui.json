@@ -19,6 +19,9 @@
         },
         "potential": {
           "body": "trigger",
+          "capabilities": [
+            "entry_guard"
+          ],
           "card": "1",
           "doc": "If true, the button will be shown in the interface"
         },
@@ -33,6 +36,9 @@
         },
         "trigger": {
           "body": "trigger",
+          "capabilities": [
+            "entry_guard"
+          ],
           "card": "1",
           "doc": "If true, the button will be clickable"
         }

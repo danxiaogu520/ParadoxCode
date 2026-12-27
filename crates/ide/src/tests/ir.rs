@@ -3948,14 +3948,22 @@ fn unknown_script_prefix_does_not_prove_a_suffix_scope_or_value_error() {
 
 #[test]
 fn ambiguous_callee_binding_maps_are_not_validated_as_statements() {
-    let mut host = host();
+    // Use a template type without EU4's first-registration policy.
+    let mut host = script_items_host();
     open(
         &mut host,
-        "common/scripted_triggers/ambiguous.txt",
-        "ambiguous_leaf = { always = $VALUE$ } ambiguous_leaf = { always = $VALUE$ } relay_ambiguous = { ambiguous_leaf = { VALUE = yes } }",
+        "ambiguous.txt",
+        "__templates = {
+            ambiguous_leaf = { numbers = { $VALUE$ } }
+            ambiguous_leaf = { numbers = { $VALUE$ } }
+            relay_ambiguous = { ambiguous_leaf = { VALUE = 1 } }
+        }",
     );
-    let source = "country_event = { id = unresolved.1 trigger = { relay_ambiguous = yes } option = { name = unresolved.1 } }";
-    let id = open(&mut host, "events/ambiguous-callee.txt", source);
+    let id = open(
+        &mut host,
+        "ambiguous-callee.txt",
+        "__calls = { relay_ambiguous = {} }",
+    );
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
         !values.iter().any(
@@ -3974,7 +3982,7 @@ fn ambiguous_callee_binding_maps_are_not_validated_as_statements() {
 fn script_items_host() -> AnalysisHost {
     super::support::fixture_host(serde_json::json!({
         "traits":{"Template":{}},"types":{"fixture_template":{"impl":{"Template":{"body":"effect"}},"resolution":"replace"}},
-        "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"}}},
+        "schemas":{"fixture_root":{"fields":{"__templates":{"body":"definitions","card":"0..*"},"__calls":{"body":"effect","card":"0..*"}}},
             "definitions":{"patterns":[{"key":"def<fixture_template>","body":"effect","card":"0..*"}]},"arguments":{"patterns":[{"key":"scalar","value":"scalar","card":"0..*"}]},
             "effect":{"fields":{"numbers":{"list":"float","card":"0..*"}},"patterns":[{"key":"ref<fixture_template>","body":"arguments","card":"0..*"}]}}
     }))
@@ -4172,6 +4180,10 @@ fn hidden_events_do_not_require_options_but_visible_events_do() {
         for (body, required) in [
             ("hidden = yes immediate = { }", false),
             ("hidden = yes trigger = { always = no }", false),
+            ("hidden = yes hidden = no", true),
+            ("hidden = no hidden = yes", false),
+            ("hidden = yes hidden = no option = { name = action }", false),
+            ("hidden = no hidden = $VISIBILITY$", false),
             ("hidden = no", true),
             ("", true),
             ("trigger = { always = no }", true),
@@ -4181,6 +4193,11 @@ fn hidden_events_do_not_require_options_but_visible_events_do() {
             let source = format!("{kind} = {{ id = hidden_probe.1 {body} }}");
             let id = open(&mut host, "events/hidden_probe.txt", &source);
             let results = diagnostics(&host.snapshot(), &id);
+            assert!(
+                !results.iter().any(|d| d.code == DiagnosticCode::Cardinality
+                    && d.message.contains("at most")),
+                "{source}: {results:?}"
+            );
             assert_eq!(
                 results
                     .iter()

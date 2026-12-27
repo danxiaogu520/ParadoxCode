@@ -513,6 +513,15 @@
     "interface/state_view",
     "localisation"
   ],
+  "script_operators": [
+    "=",
+    "<",
+    ">"
+  ],
+  "script_token_limits": {
+    "bare": 511,
+    "quoted": 510
+  },
   "scripted_localisation_directories": [
     "scripted_localisation",
     "scripted_localization",

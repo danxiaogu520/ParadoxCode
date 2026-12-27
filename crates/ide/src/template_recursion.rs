@@ -30,6 +30,7 @@ pub(crate) fn template_recursion_diagnostics(
     {
         if let Some(message) =
             cycle_message(snapshot, &definition.kind, &definition.name, cancellation)?
+            && crate::semantic::owns_template_diagnostic(snapshot, input, definition)
         {
             diagnostics.push(
                 Diagnostic::new(
@@ -55,7 +56,7 @@ fn cycle_message(
     let key = format!(
         "template:recursion-coverage:{}:{}",
         kind.to_ascii_lowercase(),
-        name.to_ascii_lowercase()
+        name
     );
     if let Some(message) = snapshot
         .query_cache()
@@ -68,12 +69,7 @@ fn cycle_message(
         kind,
         name,
         &BTreeMap::new(),
-        hir::ScopeState {
-            root: hir::ScopeValue::Unknown,
-            current: vec![hir::ScopeValue::Unknown],
-            previous: Vec::new(),
-            from: Vec::new(),
-        },
+        hir::ScopeState::initial(hir::ScopeValue::Unknown),
         cancellation,
     )?;
     let message = analysed.coverage.limits.contains(&AnalysisLimit::RecursiveState).then(||

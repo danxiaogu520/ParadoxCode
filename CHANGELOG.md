@@ -9,6 +9,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- EU4 reports `ConditionalScope` as information when a filtered save can
+  leave an event target with a type that the next command cannot use.
+- EU4 hovers show how time and AI weight blocks select their base value. Event
+  options and other weights with a separate multiplier show when it applies.
+  Diagnostics point to values that overflow or trigger a fallback.
+- EU4 diagnostics flag precision loss, unexpected octal input and values outside
+  the storage range of trigger and effect readers. They also report unsupported
+  operators and overlong script tokens, with quick fixes for missing `=` signs.
 - VS Code now uses four-column tabs for EU4 scripts and one space per indentation
   level for localisation files, with automatic indentation detection disabled by default.
 - Removed TXT selection conversion from VS Code. TXT files stay in their native editors.
@@ -19,6 +27,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- EU4 checks scripted calls with the sender's `ROOT` in triggered events,
+  the initial `FROM` and `PREV` of additional on_actions, the selected
+  custom button scope and guarded event targets. It also checks
+  the input of scope links in expanded scripts. Display-only tooltips keep
+  argument checks without reporting execution errors.
+- EU4 scripted triggers and effects now check `ROOT` operands even in
+  single-command scripts. Hovers and completions account for which roots
+  work with each entry scope. Batch diagnostics locate conflicting scope
+  requirements in the active mod file when it overrides a vanilla file.
+- EU4 scripted triggers and effects keep the first definition of each
+  case-sensitive name. Calls use its parameters, scopes and body even when a
+  later file repeats the name.
+- Large script expansions can reuse repeated literal blocks. Checks now reach
+  later arguments and report invalid forwarded names, missing arguments of
+  nested calls and precision loss after substitution.
+- EU4 crown land interactions use the acting country as `ROOT` in triggers,
+  effects and AI weights, including calls to scripted triggers and effects.
+- Find References on a mission ID includes uses in scripted calls, even when
+  its title and description share the same source range.
+- Go to Definition can follow a scripted name assembled from fixed text and
+  one argument. Renaming through a partial name stays disabled.
+- EU4 rules now handle repeated event and government reform fields, the four
+  great project tiers, institution spread conditions and idea purchase triggers.
+  Leader death reasons link to their localisation keys.
+- Scripted triggers and effects report a repeated literal warning at its source
+  while keeping diagnostics that depend on arguments at the call site.
+- EU4 scripts recognize `;` and `!` line comments. The editor checks monthly
+  disaster events, estate privilege mechanics and interface colour lists.
+- Go to Definition and Find References now include typed list elements,
+  including event IDs in the monthly effects of disasters.
 - Automatic localisation editing now reads EDG escape variants, highlights damaged
   markers in context and preserves existing encoding exceptions when saving other edits.
 - EU4 and localisation files now respect your VS Code preferences for accepting

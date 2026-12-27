@@ -55,10 +55,17 @@ fn environment_identity(snapshot: &AnalysisSnapshot) -> Option<String> {
         for attributes in hir.definition_attributes() {
             write!(
                 identity,
-                "attributes:{:?}:{:?}:{:?}:{:?};",
-                attributes.kind, attributes.name, attributes.attribute_keys, attributes.subtypes
+                "attributes:{:?}:{:?}:{:?}:{:?}:{:?};",
+                attributes.kind,
+                attributes.name,
+                attributes.attribute_keys,
+                attributes.subtypes,
+                attributes.capture
             )
             .ok()?;
+        }
+        for dispatch in hir.scope_dispatches() {
+            write!(identity, "dispatch:{dispatch:?};").ok()?;
         }
         for template in hir.dynamic_templates() {
             // Source and ranges determine both program semantics and definition-side maps.
@@ -83,6 +90,7 @@ pub(crate) struct SnapshotSymbolFacts<'a> {
 }
 
 struct OverlayView {
+    hirs: Vec<Arc<hir::HirFile>>,
     registrations: rustc_hash::FxHashMap<(String, String), Vec<ResolutionDefinition>>,
     symbols: engine::OverlaySymbols,
     hidden: std::collections::BTreeSet<engine::SourceFileId>,
@@ -191,6 +199,7 @@ impl SnapshotSymbolFacts<'_> {
         let view = Arc::new(OverlayView {
             registrations,
             symbols: engine::OverlaySymbols::new(snapshot.ir(), &hirs),
+            hirs,
             hidden,
             patterns,
         });
@@ -206,6 +215,37 @@ impl SnapshotSymbolFacts<'_> {
             .unwrap_or(view);
         local_facts(snapshot, |cache| cache.overlays = Some(view.clone()));
         view
+    }
+
+    /// Consult the same effective declarations as navigation, without lowering
+    /// an open document again while its template dependencies are being read.
+    pub(crate) fn first_definition(
+        &self,
+        type_id: TypeId,
+        name: &str,
+    ) -> Option<ResolutionDefinition> {
+        let snapshot = self.snapshot;
+        let ir = snapshot.ir();
+        let ty = ir.type_info(type_id);
+        let kind = ir.strings.resolve(ty.name);
+        let overlays = self.overlays();
+        let mut candidates = overlays
+            .registrations
+            .get(&symbol_key(snapshot, kind, name))
+            .cloned()
+            .unwrap_or_default();
+        candidates.extend(
+            snapshot
+                .index()
+                .definitions_with_state_iter(kind, name)
+                .filter(|(def, _)| {
+                    ty.same_name(&def.name, name)
+                        && !overlays.hidden.contains(&def.file_id)
+                        && snapshot.source_is_effective(None, Some(def.file_id))
+                })
+                .map(|(def, _)| index_definition(snapshot, def)),
+        );
+        winning_definition(snapshot, kind, candidates)
     }
 
     fn member_uncached(&self, type_id: TypeId, name: &str) -> bool {
@@ -247,6 +287,28 @@ impl SnapshotSymbolFacts<'_> {
     }
 }
 impl SymbolFacts for SnapshotSymbolFacts<'_> {
+    fn scope_dispatches(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeDispatch>> {
+        let overlays = self.overlays();
+        self.snapshot.index().scope_dispatches(
+            self.snapshot.ir(),
+            ty,
+            name,
+            &overlays.hirs,
+            |file| {
+                !overlays.hidden.contains(&file)
+                    && self.snapshot.source_is_effective(None, Some(file))
+            },
+        )
+    }
+    fn scope_captures(&self, ty: TypeId, name: &str) -> Option<Vec<rules::ir::ScopeCapture>> {
+        let overlays = self.overlays();
+        self.snapshot
+            .index()
+            .scope_captures(self.snapshot.ir(), ty, name, &overlays.hirs, |file| {
+                !overlays.hidden.contains(&file)
+                    && self.snapshot.source_is_effective(None, Some(file))
+            })
+    }
     fn shared_template_memo(&self) -> Option<Arc<rules::template::TemplateMemo>> {
         Some(self.snapshot.shared_template_memo())
     }
@@ -338,7 +400,10 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
         let kind = ir.strings().resolve(ir.type_info(type_id).name);
         // A revision-scoped definition cache tracks body edits, overlays and rule replacement.
         // Unknown/budget-limited answers are deliberately never cached as eligible.
-        let key = format!("template:no-arguments:{kind}:{}", name.to_ascii_lowercase());
+        let key = format!(
+            "template:no-arguments:{kind}:{}",
+            ir.type_info(type_id).name_key(name)
+        );
         let revision = self.snapshot.revision();
         if let Some(eligible) = self.snapshot.query_cache().get::<bool>(revision, &key) {
             return Some(*eligible);
@@ -353,7 +418,7 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
             &mut || if checkpoint() { Err(()) } else { Ok(()) },
         )
         .ok()?;
-        let eligible = if !required.missing.is_empty() {
+        let eligible = if required.has_binding_error() {
             false
         } else if required.coverage.is_known() {
             true
@@ -401,26 +466,8 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
         let ir = snapshot.ir();
         let kind = ir.strings.resolve(ir.type_info(type_id).name);
         let subtype = ir.strings.resolve(subtype);
-        let overlays = self.overlays();
         if first_registration(snapshot, kind) {
-            let mut candidates = overlays
-                .registrations
-                .get(&symbol_key(snapshot, kind, name))
-                .cloned()
-                .unwrap_or_default();
-            candidates.extend(
-                snapshot
-                    .index()
-                    .definitions(kind, name)
-                    .into_iter()
-                    .filter(|def| {
-                        ir.type_info(type_id).same_name(&def.name, name)
-                            && !overlays.hidden.contains(&def.file_id)
-                            && snapshot.source_is_effective(None, Some(def.file_id))
-                    })
-                    .map(|def| index_definition(snapshot, def)),
-            );
-            let Some(winner) = winning_definition(snapshot, kind, candidates) else {
+            let Some(winner) = self.first_definition(type_id, name) else {
                 return false;
             };
             let attrs = if let Some(id) = winner.location.document.as_ref() {
@@ -446,6 +493,7 @@ impl SymbolFacts for SnapshotSymbolFacts<'_> {
                 })
             });
         }
+        let overlays = self.overlays();
         overlays.symbols.subtype(kind, name, subtype)
             || snapshot
                 .index()
