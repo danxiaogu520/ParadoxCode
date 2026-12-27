@@ -19,6 +19,15 @@ class Uri {
     toString() { return pathToFileURL(this.fsPath).href.replace(/^file:/, `${this.scheme}:`); }
 }
 
+class Position {
+    constructor(line, character) { Object.assign(this, { line, character }); }
+}
+
+class Selection {
+    constructor(anchor, active = anchor) { Object.assign(this, { anchor, active }); }
+    get isEmpty() { return this.anchor.line === this.active.line && this.anchor.character === this.active.character; }
+}
+
 function host(root, settings = {}) {
     const callbacks = {};
     const event = (name) => (callback) => {
@@ -29,8 +38,8 @@ function host(root, settings = {}) {
         contexts: new Map(), commands: new Map(), providers: [], requests: [], messages: [], opens: [],
         settings, active: undefined, wholeFileTranscode: true,
         emit(name, value) { for (const callback of callbacks[name] ?? []) callback(value); },
-        show(document) {
-            this.active = document ? { document, async edit(build) {
+        show(document, selection = new Selection(new Position(0, 0))) {
+            this.active = document ? { document, selection, revealRange(range) { this.revealed = range; }, async edit(build) {
                 build({ replace: (range, text) => {
                     const [start, end] = range.args;
                     state.lastEdit = { start: start.character, end: end.character };
@@ -44,7 +53,8 @@ function host(root, settings = {}) {
         },
     };
     const vscode = {
-        Uri,
+        Uri, Position, Selection, TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+        MarkdownString: class {},
         Disposable: class { constructor(dispose) { this.dispose = dispose; } static from() { return { dispose() {} }; } },
         EventEmitter: class { event = () => ({ dispose() {} }); fire() {} dispose() {} },
         StatusBarAlignment: { Left: 1 },
@@ -67,7 +77,7 @@ function host(root, settings = {}) {
             onDidChangeActiveTextEditor: event('active'),
             createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
             tabGroups: { all: [], onDidChangeTabs: event('tabs') },
-            async showTextDocument(document) { state.opens.push(document); state.show(document); return state.active; },
+            async showTextDocument(document) { state.opens.push(document); state.show(document, document.savedSelection); return state.active; },
             showInformationMessage(message) { state.messages.push(message); },
             showErrorMessage(message) { state.messages.push(message); },
         },
@@ -308,6 +318,36 @@ try {
         assert.deepEqual(readFileSync(document.uri.fsPath), original);
         assert.match(state.messages.at(-1), /byte 2/i);
         assert.throws(() => readFileSync(`${document.uri.fsPath}.pre-transcode.bak`), /ENOENT/);
+    });
+
+    await test('restoring a decoded tab can activate the provider before language detection', () => {
+        assert.ok(packageJson.activationEvents.includes('onFileSystem:pdcloc'));
+    });
+
+    await test('automatic redirect preserves the decoded view unless the raw editor has a navigation target', async () => {
+        const state = host(root, { encodingMode: 'automatic' });
+        const raw = state.document('localisation/scroll.yml');
+        const decoded = state.document('localisation/scroll.yml');
+        decoded.uri = raw.uri.with({ scheme: 'pdcloc' });
+        decoded.lineCount = 500;
+        decoded.lineAt = () => ({ text: ' key:0 "value"' });
+        decoded.savedSelection = new Selection(new Position(321, 4));
+        await state.activate();
+
+        state.show(raw);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(state.active.document, decoded);
+        assert.equal(state.active.selection, decoded.savedSelection);
+        assert.equal(state.active.revealed, undefined);
+
+        // Search may set the selection after activation, while decoding is in flight.
+        state.show(raw);
+        const match = new Selection(new Position(93, 1), new Position(93, 4));
+        state.active.selection = match;
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(state.active.document, decoded);
+        assert.deepEqual(state.active.selection, match);
+        assert.deepEqual(state.active.revealed.args[0], match.active);
     });
 
     await test('automatic recovery diagnoses decoded positions and frames the original bytes for save', async () => {

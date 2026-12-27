@@ -45,6 +45,7 @@
     "missions"
   ],
   "activationEvents": [
+    "onFileSystem:pdcloc",
     "onLanguage:eu4",
     "onLanguage:localisation",
     "workspaceContains:**/common/achievements.txt",
