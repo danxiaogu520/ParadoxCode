@@ -3,8 +3,8 @@
     "ai_personality_body": {
       "fields": {
         "chance": {
-          "body": "ai_personality_body__chance",
-          "card": "1",
+          "body": "modifier_rule",
+          "card": "1..*",
           "scope": {
             "set": {
               "root": "country",
@@ -17,19 +17,6 @@
           "value": "int[1..6]"
         }
       }
-    },
-    "ai_personality_body__chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     }
   }
 }

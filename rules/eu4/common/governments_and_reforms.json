@@ -1,4 +1,410 @@
 {
+  "mixins": {
+    "keys__reform_attributes": {
+      "fields": {
+        "admirals_become_rulers": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_banners": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_carolean": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_cawa": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_convert": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_draft_transport_ships": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_force_tributary": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_migration": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_normal_conversion": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_vassal_alliance": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "allow_vassal_war": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "assimilation_cultures": {
+          "body": "government_reform_body__assimilation_cultures",
+          "card": "0..1"
+        },
+        "block_cultural_union": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "boost_income": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "can_change_primary_culture": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "can_customise_heir": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "can_form_trade_league": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "can_inherit_personal_unions": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "can_remove_idea_group": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "can_use_trade_post": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "claim_states": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "cossacks_mechanic": {
+          "card": "0..*",
+          "doc": "Enables the Cossacks government mechanic.",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "custom_attributes": {
+          "body": "government_reform_body__custom_attributes",
+          "card": "0..*",
+          "doc": "Each block adds entries to the same reform attribute table."
+        },
+        "dictatorship": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "different_religion_acceptance": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "int"
+        },
+        "different_religion_group_acceptance": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "int"
+        },
+        "disallowed_trade_goods": {
+          "card": "0..1",
+          "list": "ref<trade_good>"
+        },
+        "duration": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "int"
+        },
+        "election_on_death": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "factions": {
+          "card": "0..1",
+          "list": "ref<faction>"
+        },
+        "factions_frame": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "int"
+        },
+        "fixed_rank": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "int"
+        },
+        "force_admiral_leader": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "force_conversion_gives_global_holy_war_released_modifier": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "force_general_leader": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "foreign_slave_rulers": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "free_city": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "free_concentrate_development": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "generals_become_rulers": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "government_abilities": {
+          "card": "0..*",
+          "list": "ref<government_mechanic>"
+        },
+        "has_cultural_union": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "has_devotion": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "has_harem": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "has_janissaries": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "has_meritocracy": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "has_parliament": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "has_pashas": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "has_term_election": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "heir": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "heirs_can_be_generals": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "is_elective": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "is_eligible_for_hre_emperor": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "is_trading_city": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "maintain_dynasty": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "mercs_do_not_cost_army_professionalism": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "min_autonomy": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "int"
+        },
+        "monarchy": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "monastic": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "nation_designer_cost": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "int"
+        },
+        "nation_designer_trigger": {
+          "body": "trigger",
+          "card": "0..1",
+          "doc": "This trigger is reset before reading a new nation designer condition block.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
+        },
+        "native_mechanic": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "nomad": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "papacy": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "queen": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "raze_province": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "religion": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "republic": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "republican_name": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "revolutionary": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "revolutionary_client_state": {
+          "card": "0..*",
+          "doc": "Used By Revolutionary Client State",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "royal_marriage": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "rulers_can_be_generals": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "start_territory_to_estates": {
+          "card": "0..*",
+          "decimal_places": 3,
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
+        },
+        "states_general_mechanic": {
+          "body": "government_reform_body__states_general_mechanic",
+          "card": "0..1"
+        },
+        "trade_city_reform": {
+          "card": "0..*",
+          "doc": "Reform used for trade cities. An empty string clears the setting.",
+          "repeat": "last",
+          "value": "ref<government_reform> | ''"
+        },
+        "tribal": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "uses_revolutionary_zeal": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "valid_for_nation_designer": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "valid_for_new_country": {
+          "card": "0..*",
+          "repeat": "last",
+          "value": "bool"
+        }
+      }
+    }
+  },
   "schemas": {
     "government_body": {
       "fields": {
@@ -66,13 +472,7 @@
         }
       }
     },
-    "government_body__color": {
-      "items": "int[0..]"
-    },
     "government_body__empty": {},
-    "government_body__exclusive_reforms": {
-      "items": "ref<government_reform>"
-    },
     "government_body__government_reform": {
       "fields": {
         "basic_reform": {
@@ -163,9 +563,9 @@
     "government_mechanic_body__interactions__government_mechanic_interaction": {
       "fields": {
         "ai_chance": {
-          "body": "government_mechanic_body__interactions__government_mechanic_interaction__ai_chance",
-          "card": "0..1",
-          "doc": "AI weighting block for options: factor = base relative weight.",
+          "body": "modifier_rule",
+          "card": "0..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -231,19 +631,6 @@
           }
         }
       }
-    },
-    "government_mechanic_body__interactions__government_mechanic_interaction__ai_chance": {
-      "fields": {
-        "factor": {
-          "card": "0..1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float[0.0..10000.0]"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     },
     "government_mechanic_body__powers": {
       "patterns": [
@@ -704,14 +1091,9 @@
     },
     "government_reform_body": {
       "fields": {
-        "admirals_become_rulers": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
         "ai": {
-          "body": "government_reform_body__ai",
-          "card": "0..1",
+          "body": "modifier_rule",
+          "card": "0..*",
           "override": true,
           "scope": {
             "set": {
@@ -720,109 +1102,21 @@
             }
           }
         },
-        "allow_banners": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_carolean": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_cawa": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_convert": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_draft_transport_ships": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_force_tributary": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_migration": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_normal_conversion": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_vassal_alliance": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "allow_vassal_war": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "assimilation_cultures": {
-          "body": "government_reform_body__assimilation_cultures",
-          "card": "0..1",
-          "override": true
+        "allow": {
+          "body": "trigger",
+          "card": "0..*",
+          "doc": "Conditions used when the reform is evaluated as a conditional entry."
         },
         "basic_reform": {
-          "card": "0..1",
-          "doc": "invisible/does not take up a slot",
-          "value": "'yes'"
-        },
-        "block_cultural_union": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "boost_income": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "can_change_primary_culture": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "can_customise_heir": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "can_form_trade_league": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "can_inherit_personal_unions": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "can_remove_idea_group": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "can_use_trade_post": {
-          "card": "0..1",
-          "override": true,
+          "card": "0..*",
+          "default": "no",
+          "doc": "A basic reform is invisible and does not occupy a reform slot.",
+          "repeat": "last",
           "value": "bool"
         },
         "change_for_corruption_effect": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Country effects for changing the reform for corruption.",
           "scope": {
             "set": {
@@ -831,55 +1125,21 @@
             }
           }
         },
-        "claim_states": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
         "conditional": {
           "body": "government_reform_body__conditional",
           "card": "0..*",
           "override": true
         },
-        "custom_attributes": {
-          "body": "government_reform_body__custom_attributes",
-          "card": "0..*",
-          "doc": "Each block adds entries to the same reform attribute table.",
-          "override": true
-        },
-        "dictatorship": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "different_religion_acceptance": {
-          "card": "0..1",
-          "override": true,
-          "value": "int"
-        },
-        "different_religion_group_acceptance": {
-          "card": "0..1",
-          "override": true,
-          "value": "int"
-        },
-        "disallowed_trade_goods": {
-          "card": "0..1",
-          "list": "ref<trade_good>",
-          "override": true
-        },
         "done_at_start": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "doc": "Marks this reform as completed at the start.",
+          "repeat": "last",
           "value": "bool"
-        },
-        "duration": {
-          "card": "0..1",
-          "override": true,
-          "value": "int"
         },
         "effect": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Block of effects executed by the containing entry.",
           "override": true,
           "scope": {
@@ -889,150 +1149,11 @@
             }
           }
         },
-        "election_on_death": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "factions": [
-          {
-            "body": "government_reform_body__empty",
-            "card": "0..1",
-            "override": true
-          },
-          {
-            "card": "0..1",
-            "list": "ref<faction>",
-            "override": true
-          }
-        ],
-        "factions_frame": [
-          {
-            "card": "0..1",
-            "override": true,
-            "value": "int"
-          },
-          {
-            "card": "0..1",
-            "override": true,
-            "value": "'2' | '9'"
-          }
-        ],
-        "fixed_rank": {
-          "card": "0..1",
-          "override": true,
-          "value": "int"
-        },
-        "force_admiral_leader": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "force_conversion_gives_global_holy_war_released_modifier": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "force_general_leader": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "foreign_slave_rulers": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "free_city": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "free_concentrate_development": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "generals_become_rulers": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "government_abilities": {
-          "card": "0..1",
-          "list": "ref<government_mechanic>",
-          "override": true
-        },
-        "has_cultural_union": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "has_devotion": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "has_harem": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "has_janissaries": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "has_meritocracy": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "has_parliament": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "has_pashas": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "has_term_election": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "heir": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "heirs_can_be_generals": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
         "icon": {
           "card": "0..1",
           "override": true,
           "severity": "info",
           "value": "scalar"
-        },
-        "is_elective": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "is_eligible_for_hre_emperor": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "is_trading_city": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
         },
         "legacy_equivalent": {
           "card": "0..1",
@@ -1041,29 +1162,19 @@
           "value": "ref<government_reform>"
         },
         "legacy_government": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "deprecated": "silent",
-          "value": "scalar"
+          "doc": "Marks the reform as a legacy government.",
+          "repeat": "last",
+          "value": "bool"
         },
         "lock_level_when_selected": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "override": true,
+          "repeat": "last",
           "value": "bool"
-        },
-        "maintain_dynasty": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "mercs_do_not_cost_army_professionalism": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "min_autonomy": {
-          "card": "0..1",
-          "override": true,
-          "value": "int"
         },
         "modifiers": {
           "body": "modifier_with_properties_body",
@@ -1076,50 +1187,9 @@
             }
           }
         },
-        "monarchy": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "monastic": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "nation_designer_cost": {
-          "card": "0..1",
-          "override": true,
-          "value": "int"
-        },
-        "nation_designer_trigger": {
-          "body": "trigger",
-          "card": "0..1",
-          "override": true,
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "native_mechanic": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "nomad": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "papacy": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
         "post_enact_effect": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Country effects for the period after enactment.",
           "scope": {
             "set": {
@@ -1130,7 +1200,7 @@
         },
         "post_removed_effect": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "override": true,
           "scope": {
             "set": {
@@ -1141,7 +1211,7 @@
         },
         "potential": {
           "body": "trigger",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
           "override": true,
           "scope": {
@@ -1151,24 +1221,9 @@
             }
           }
         },
-        "queen": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "raze_province": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "religion": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
         "removed_effect": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "override": true,
           "scope": {
             "set": {
@@ -1182,40 +1237,9 @@
           "override": true,
           "value": "ref<government_reform>"
         },
-        "republic": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "republican_name": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "revolutionary": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "revolutionary_client_state": {
-          "card": "0..1",
-          "doc": "Used By Revolutionary Client State",
-          "override": true,
-          "value": "bool"
-        },
-        "royal_marriage": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "rulers_can_be_generals": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
         "select_for_points_effect": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Country effects for selecting the reform for points.",
           "scope": {
             "set": {
@@ -1224,29 +1248,9 @@
             }
           }
         },
-        "start_territory_to_estates": {
-          "card": "0..1",
-          "override": true,
-          "value": "float"
-        },
-        "states_general_mechanic": {
-          "body": "government_reform_body__empty",
-          "card": "0..1",
-          "override": true
-        },
-        "trade_city_reform": {
-          "card": "0..1",
-          "override": true,
-          "value": "''"
-        },
-        "tribal": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
         "trigger": {
           "body": "trigger",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
           "override": true,
           "scope": {
@@ -1255,35 +1259,10 @@
               "this": "country"
             }
           }
-        },
-        "uses_revolutionary_zeal": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "valid_for_nation_designer": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        },
-        "valid_for_new_country": {
-          "card": "0..1",
-          "override": true,
-          "value": "bool"
-        }
-      }
-    },
-    "government_reform_body__ai": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
         }
       },
       "include": [
-        "keys__modifier_rule"
+        "keys__reform_attributes"
       ]
     },
     "government_reform_body__assimilation_cultures": {
@@ -1401,336 +1380,20 @@
     "government_reform_body__conditional": {
       "fields": {
         "allow": {
-          "body": "government_reform_body__conditional__allow",
-          "card": "1",
-          "doc": "Trigger conditions checked when using the entry."
-        },
-        "allow_banners": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "allow_carolean": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "allow_cawa": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "allow_draft_transport_ships": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "allow_migration": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "can_form_trade_league": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "can_use_trade_post": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "claim_states": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "custom_attributes": {
-          "body": "government_reform_body__conditional__custom_attributes",
-          "card": "0..1"
-        },
-        "duration": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "election_on_death": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "factions": {
-          "card": "0..1",
-          "list": "ref<faction>"
-        },
-        "foreign_slave_rulers": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "government_abilities": {
-          "card": "0..1",
-          "list": "ref<government_mechanic>"
-        },
-        "has_devotion": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "has_harem": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "has_janissaries": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "has_meritocracy": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "has_parliament": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "has_pashas": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "has_term_election": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "heir": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "is_elective": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "is_eligible_for_hre_emperor": {
-          "card": "0..1",
-          "value": "'no'"
-        },
-        "queen": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "raze_province": {
-          "card": "0..1",
-          "value": "bool"
-        },
-        "states_general_mechanic": {
-          "body": "government_reform_body__conditional__states_general_mechanic",
-          "card": "0..1"
-        },
-        "trade_city_reform": {
-          "card": "0..1",
-          "value": "ref<government_reform>"
-        }
-      }
-    },
-    "government_reform_body__conditional__allow": {
-      "fields": {
-        "NOT": {
-          "body": "government_reform_body__conditional__allow__not",
-          "card": "0..*",
-          "control": {
-            "kind": "logic",
-            "op": "NOT"
-          }
-        },
-        "OR": {
-          "body": "government_reform_body__conditional__allow__or",
-          "card": "0..*",
-          "control": {
-            "kind": "logic",
-            "op": "OR"
-          }
-        },
-        "has_dlc": {
-          "card": "0..*",
-          "value": "enum<DLCs>"
-        }
-      }
-    },
-    "government_reform_body__conditional__allow__not": {
-      "fields": {
-        "OR": {
-          "body": "government_reform_body__conditional__allow__not__or",
-          "card": "0..*",
-          "control": {
-            "kind": "logic",
-            "op": "OR"
-          }
-        },
-        "has_dlc": {
-          "card": "0..*",
-          "value": "enum<DLCs>"
-        }
-      }
-    },
-    "government_reform_body__conditional__allow__not__or": {
-      "fields": {
-        "has_dlc": {
-          "card": "0..*",
-          "value": "enum<DLCs>"
-        }
-      }
-    },
-    "government_reform_body__conditional__allow__or": {
-      "fields": {
-        "has_dlc": {
-          "card": "0..*",
-          "value": "enum<DLCs>"
-        }
-      }
-    },
-    "government_reform_body__conditional__custom_attributes": {
-      "fields": {
-        "admirals_become_rulers": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "better_purbias_interaction": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "block_cultural_union": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "can_remove_idea_group": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "cannot_become_dictatorship": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "election_on_death": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "enables_aristocratic_idea_group": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "enables_nepotism": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "enables_plutocratic_idea_group": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "force_admiral_leader": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "force_general_leader": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "gives_war_against_the_world_tooltip_dummy": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "is_merchant_republic": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "locked_government_type": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "lottery_election": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "maratha_general_interaction": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        },
-        "mercs_do_not_cost_army_professionalism": {
-          "card": "0..1",
-          "def": {
-            "type": "custom_attribute"
-          },
-          "value": "bool"
-        }
-      },
-      "patterns": [
-        {
-          "card": "0..*",
-          "key": "def<custom_attribute>",
-          "value": "bool"
-        }
-      ]
-    },
-    "government_reform_body__conditional__factions": {
-      "items": "ref<faction>"
-    },
-    "government_reform_body__conditional__government_abilities": {
-      "items": "ref<government_mechanic>"
-    },
-    "government_reform_body__conditional__states_general_mechanic": {
-      "forms": [
-        {
-          "patterns": {
-            "0": "2"
-          }
-        }
-      ],
-      "patterns": [
-        {
-          "body": "modifier",
-          "card": "0..1",
-          "key": "def<states_general_faction>",
+          "body": "trigger",
+          "card": "1..*",
+          "doc": "Tests whether these attributes apply. The check starts without a country or province.",
           "scope": {
             "set": {
-              "root": "country",
-              "this": "country"
+              "from": "none",
+              "root": "none",
+              "this": "none"
             }
           }
         }
+      },
+      "include": [
+        "keys__reform_attributes"
       ]
     },
     "government_reform_body__custom_attributes": {
@@ -1863,15 +1526,32 @@
         }
       ]
     },
-    "government_reform_body__disallowed_trade_goods": {
-      "items": "ref<trade_good>"
-    },
-    "government_reform_body__empty": {},
-    "government_reform_body__factions": {
-      "items": "ref<faction>"
-    },
-    "government_reform_body__government_abilities": {
-      "items": "ref<government_mechanic>"
+    "government_reform_body__states_general_mechanic": {
+      "forms": [
+        {
+          "patterns": {
+            "0": "0"
+          }
+        },
+        {
+          "patterns": {
+            "0": "2"
+          }
+        }
+      ],
+      "patterns": [
+        {
+          "body": "modifier",
+          "card": "0..1",
+          "key": "def<states_general_faction>",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
+        }
+      ]
     },
     "government_reform_level_body": {
       "fields": {

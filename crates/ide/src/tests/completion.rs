@@ -1150,7 +1150,7 @@ fn completion_traversal_uses_hir_to_disambiguate_nested_rule_contexts() {
                     .ir()
                     .strings()
                     .resolve(snapshot.ir().schema(parent.schema).name)
-                    == "event_body__mean_time_to_happen"
+                    == "base_time"
                     && parent.range.start() <= position
                     && position <= parent.range.end())
         );
@@ -1216,11 +1216,6 @@ fn decision_completion_skips_type_instance_wrapper() {
 
     let result = complete(&snapshot, &id, position);
     for label in ["potential", "allow", "effect"] {
-        // IR completion enforces the declared maximum of one potential block.
-        if input.hir.as_ref().unwrap().uses_ir() && label == "potential" {
-            assert!(result.items.iter().all(|item| item.label != label));
-            continue;
-        }
         assert!(
             result.items.iter().any(|item| item.label == label),
             "decision key `{label}` was not completed: {:?}",
@@ -1242,7 +1237,7 @@ fn decision_completion_skips_type_instance_wrapper() {
 }
 
 #[test]
-fn empty_mtth_block_completion_unions_scalar_and_alias_destinations() {
+fn empty_mtth_block_completion_offers_all_base_inputs_and_modifiers() {
     let text = concat!(
         "country_event = {\n",
         "  mean_time_to_happen = {\n",
@@ -1263,8 +1258,17 @@ fn empty_mtth_block_completion_unions_scalar_and_alias_destinations() {
         assert_ir_context_keys(&snapshot, &input, position, &["days", "modifier"]);
     }
     let completion = complete(&snapshot, &id, position);
-    assert!(completion.items.iter().any(|item| item.label == "days"));
-    assert!(completion.items.iter().any(|item| item.label == "modifier"));
+    for label in ["days", "months", "years", "factor", "modifier"] {
+        assert_eq!(
+            completion
+                .items
+                .iter()
+                .filter(|item| item.label == label)
+                .count(),
+            1,
+            "{label}"
+        );
+    }
 }
 
 #[test]
@@ -3019,9 +3023,9 @@ fn mission_potential_trigger_and_effect_blocks_enter_scoped_contexts() {
         "series keys must not leak into the trigger context: {labels:?}"
     );
 
-    // The instance trigger adds the mission specialization rule.
+    // Missions use the ordinary trigger reader, including loaded scripted triggers.
     let (labels, ctx) = mission_probe(potential_text, "      \n", "missions/instance-trigger.txt");
-    assert_mission_context(&ctx, "mission_series_body__mission__trigger");
+    assert_mission_context(&ctx, "trigger");
     for label in [
         "ai",
         "has_country_flag",

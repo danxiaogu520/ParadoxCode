@@ -326,6 +326,7 @@ struct FieldDraft<'d> {
 struct FieldKey {
     key_loc: Option<Symbol>,
     decimal_places: Option<u8>,
+    auto_radix: bool,
     min_literal_id: Option<u32>,
     at_suffix: Option<MatcherId>,
     default: Option<Symbol>,
@@ -1202,6 +1203,7 @@ impl<'a> Lowering<'a> {
             .map(|doc| self.strings.intern_verbatim(doc));
         let field = Field {
             decimal_places: spec.decimal_places,
+            auto_radix: spec.auto_radix,
             min_literal_id: spec.min_literal_id,
             at_suffix: spec
                 .at_suffix
@@ -1242,6 +1244,7 @@ impl<'a> Lowering<'a> {
         let fingerprint = FieldKey {
             key_loc: field.key_loc,
             decimal_places: field.decimal_places,
+            auto_radix: field.auto_radix,
             min_literal_id: field.min_literal_id,
             at_suffix: field.at_suffix,
             default: field.default,

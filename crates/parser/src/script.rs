@@ -4,6 +4,17 @@ use super::{
     CstKind, ParseParts, SyntaxError, SyntaxErrorKind, SyntaxToken, SyntaxTreeBuilder, TokenKind,
 };
 
+/// Tests an unquoted script token boundary, outside parameter conditions.
+/// Keep `!=` as one operator in the shared CST so a dialect can diagnose it.
+#[must_use]
+pub fn starts_script_comment(rest: &[u8]) -> bool {
+    match rest {
+        [b'!', b'=', ..] => false,
+        [b'#' | b';' | b'!', ..] => true,
+        _ => false,
+    }
+}
+
 pub(crate) fn parse(source: &str) -> ParseParts {
     let mut parser = Parser::new(source);
     let mark = parser.tree.child_mark();
@@ -137,7 +148,7 @@ impl<'source, 'guard> Parser<'source, 'guard> {
             if terminator.is_some_and(|value| self.peek() == Some(value)) {
                 break;
             }
-            if self.peek() == Some(b'#') {
+            if starts_script_comment(&self.source.as_bytes()[self.position..]) {
                 let comment = self.parse_comment();
                 self.push(comment);
                 continue;
@@ -244,7 +255,8 @@ impl<'source, 'guard> Parser<'source, 'guard> {
 
         self.skip_whitespace();
         let value = if self.position >= self.source.len()
-            || matches!(self.peek(), Some(b'#' | b'}' | b']'))
+            || matches!(self.peek(), Some(b'}' | b']'))
+            || starts_script_comment(&self.source.as_bytes()[self.position..])
         {
             let at = self.position;
             // Underline the key and operator that never received a value;
@@ -463,7 +475,17 @@ impl<'source, 'guard> Parser<'source, 'guard> {
             if byte.is_ascii_whitespace()
                 || matches!(
                     byte,
-                    b'{' | b'}' | b'[' | b']' | b'#' | b'=' | b'<' | b'>' | b'!' | b'?' | b'"'
+                    b'{' | b'}'
+                        | b'['
+                        | b']'
+                        | b'#'
+                        | b';'
+                        | b'='
+                        | b'<'
+                        | b'>'
+                        | b'!'
+                        | b'?'
+                        | b'"'
                 )
             {
                 break;
@@ -504,7 +526,8 @@ impl<'source, 'guard> Parser<'source, 'guard> {
     }
 
     fn operator_starts_here(&self) -> bool {
-        matches!(self.peek(), Some(b'=' | b'<' | b'>' | b'!' | b'?'))
+        matches!(self.peek(), Some(b'=' | b'<' | b'>' | b'?'))
+            || self.source.as_bytes()[self.position..].starts_with(b"!=")
     }
 
     fn starts_parameter_block(&self) -> bool {

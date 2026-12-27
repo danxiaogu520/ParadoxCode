@@ -379,23 +379,33 @@ fn ir_field_hover(
                     hir::query::PropertyQueryContext::in_container(hir.properties(), range)
                         .defer_templates(true)
                 });
-                let execution = ir.schema(child).reader.as_ref().and_then(|_| {
+                let repeated = std::cell::LazyCell::new(|| {
+                    query_context.repeated_block_inputs(hir, &property.key, *id)
+                });
+                let execution = ir.schema(child).reader.as_deref().and_then(|reader| {
+                    let inputs = match reader {
+                        rules::reader::BlockReader::BaseValue { .. } => repeated.as_ref()?,
+                        _ => &*block,
+                    };
                     hir::reader::read_block(
                         ir,
                         child,
                         &property.key,
-                        &block,
+                        inputs,
                         &crate::ir_queries::SnapshotSymbolFacts { snapshot },
                     )
                 });
-                if let Some(summary) = execution.and_then(|read| crate::reader::summary(ir, read)) {
+                if let Some(summary) =
+                    execution.and_then(|read| crate::reader::hover_summary(ir, read))
+                {
                     model.push_section(summary);
                 }
-                let unused = execution.and_then(|read| read.unused_default(ir, child));
                 let mut defaults = Vec::new();
                 for (name, ids) in &ir.schema(child).exact {
                     let [id] = ids.as_ref() else { continue };
-                    if ir.field(*id).default.is_none() || unused == Some(*id) {
+                    if ir.field(*id).default.is_none()
+                        || hir::reader::BlockRead::hides_default(execution, ir, child, *id)
+                    {
                         continue;
                     }
                     let read = ir.read_scalar(

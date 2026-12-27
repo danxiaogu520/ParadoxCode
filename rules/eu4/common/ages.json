@@ -44,9 +44,9 @@
     "game_age_body__abilities__game_age_ability": {
       "fields": {
         "ai_will_do": {
-          "body": "game_age_body__abilities__game_age_ability__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -82,19 +82,6 @@
           "doc": "Block of modifiers applied while the containing entry is active."
         }
       }
-    },
-    "game_age_body__abilities__game_age_ability__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     },
     "game_age_body__absolutism": {
       "fields": {

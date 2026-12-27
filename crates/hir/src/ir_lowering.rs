@@ -497,6 +497,16 @@ fn descend(
     for (position, index) in indices.iter().copied().enumerate() {
         out.query_context = query_context.clone();
         let p = &props[index];
+        // An unreadable operator cannot introduce a definition or contribute
+        // a field to the enclosing block. Keep its property for the repair.
+        if (p.operator.is_some() || ir.schema(schema).assignments_only())
+            && !ir
+                .game
+                .profile
+                .accepts_script_operator(p.operator.as_deref())
+        {
+            continue;
+        }
         let mut role = slots.record(ir, schema, p);
         let root_memo = if p.top_level && !needs_query && !ordered_root {
             out.root_memo.clone()
@@ -724,6 +734,7 @@ fn descend(
                 let schema_start = out.schema_facts.len();
                 let field_start = out.field_facts.len();
                 let scope_start = out.scope_facts.len();
+                let reference_start = out.references.len();
                 let mut child_state = state.clone();
                 child_state.current = vec![ScopeValue::Unknown];
                 descend(
@@ -746,6 +757,11 @@ fn descend(
                 out.schema_facts.truncate(schema_start);
                 out.field_facts.truncate(field_start);
                 out.scope_facts.truncate(scope_start);
+                for reference in &mut out.references[reference_start..] {
+                    if reference.origin == HirReferenceOrigin::SemanticTyped {
+                        reference.origin = HirReferenceOrigin::UnboundScope;
+                    }
+                }
             }
         }
         let saved_scope =
@@ -796,38 +812,7 @@ fn descend(
             next_sibling = position + 1;
         }
         if fork {
-            out.fork_generation += 1;
-            // Branches read definition ancestry and the current query context,
-            // but all other fact vectors are append-only within this property.
-            // Share that prefix in `out` instead of cloning it for every branch.
-            let definition_prefix = out.definitions.len();
-            let mut branches = Vec::new();
-            for id in candidates {
-                let mut branch = IrFacts {
-                    prefix_memo: None,
-                    root_memo: None,
-                    fork_generation: 0,
-                    query_context: out.query_context.clone(),
-                    query_depth: out.query_depth,
-                    analysis_coverage: out.analysis_coverage.clone(),
-                    pattern_ambiguous: out.pattern_ambiguous.clone(),
-                    pattern_search_incomplete: out.pattern_search_incomplete.clone(),
-                    overload_facts: Vec::new(),
-                    unknown_ranges: out.unknown_ranges.clone(),
-                    retain_validation_facts: out.retain_validation_facts,
-                    symbol_facts_dependency: out.symbol_facts_dependency.clone(),
-                    schema_facts: Vec::new(),
-                    field_facts: Vec::new(),
-                    scope_facts: Vec::new(),
-                    definitions: out.definitions.clone(),
-                    local_definitions: out.local_definitions.clone(),
-                    references: Vec::new(),
-                    binding_references: Vec::new(),
-                    definition_attributes: Vec::new(),
-                    template_kinds: out.template_kinds.clone(),
-                    runtime_parameter_guards: Vec::new(),
-                };
-                let mut branch_seen = seen.clone();
+            lower_overload_branches(out, seen, candidates, |branch, branch_seen, id| {
                 lower_field_candidate(
                     ir,
                     path,
@@ -841,76 +826,14 @@ fn descend(
                     saved_scope,
                     facts,
                     source,
-                    &mut branch,
-                    &mut branch_seen,
+                    branch,
+                    branch_seen,
                     branch_self_schema,
                     scalar_symbol_fields.as_ref(),
                     role,
                     id,
                 );
-                branches.push(branch);
-            }
-            if let Some(first) = branches.first() {
-                macro_rules! common {
-                    ($field:ident) => {
-                        common!($field, 0)
-                    };
-                    ($field:ident,$prefix:expr) => {
-                        let additions = first.$field[$prefix..]
-                            .iter()
-                            .filter(|item| {
-                                out.$field.contains(item)
-                                    || branches
-                                        .iter()
-                                        .all(|branch| branch.$field[$prefix..].contains(item))
-                            })
-                            .cloned()
-                            .collect::<Vec<_>>();
-                        out.$field.extend(additions);
-                    };
-                }
-                common!(field_facts);
-                common!(scope_facts);
-                let definitions = first.definitions[definition_prefix..]
-                    .iter()
-                    .filter(|item| {
-                        out.definitions.contains(item)
-                            || branches.iter().all(|branch| {
-                                branch.definitions[definition_prefix..].contains(item)
-                            })
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                for definition in &definitions {
-                    out.local_definitions.insert(definition);
-                }
-                out.definitions.extend(definitions);
-                common!(references);
-                common!(binding_references);
-                let attribute_start = out.definition_attributes.len();
-                common!(definition_attributes);
-                for attributes in &out.definition_attributes[attribute_start..] {
-                    out.local_definitions.insert_attributes(attributes);
-                }
-                common!(runtime_parameter_guards);
-                common!(overload_facts);
-                out.schema_facts.extend(
-                    branches
-                        .iter()
-                        .flat_map(|branch| branch.schema_facts.iter().cloned()),
-                );
-                out.schema_facts
-                    .sort_by_key(|fact| (fact.range, fact.schema.index()));
-                out.schema_facts.dedup();
-                for branch in &branches {
-                    out.analysis_coverage.merge(&branch.analysis_coverage);
-                }
-                out.symbol_facts_dependency.set(
-                    branches
-                        .iter()
-                        .any(|branch| branch.symbol_facts_dependency.get()),
-                );
-            }
+            });
         } else {
             for id in candidates {
                 out.query_context = query_context.clone();
@@ -948,6 +871,113 @@ fn descend(
         if let Some(metadata) = root_metadata {
             metadata.restore(out);
         }
+    }
+}
+
+/// Keep the temporary facts for ambiguous overloads off the recursive
+/// stack when descending through ordinary blocks, including deep templates.
+#[inline(never)]
+fn lower_overload_branches(
+    out: &mut IrFacts,
+    seen: &std::collections::BTreeSet<(u32, u32)>,
+    candidates: Vec<FieldId>,
+    mut lower: impl FnMut(&mut IrFacts, &mut std::collections::BTreeSet<(u32, u32)>, FieldId),
+) {
+    out.fork_generation += 1;
+    // Branches read definition ancestry and the current query context,
+    // but all other fact vectors are append-only within this property.
+    // Share that prefix in `out` instead of cloning it for every branch.
+    let definition_prefix = out.definitions.len();
+    let mut branches = Vec::new();
+    for id in candidates {
+        let mut branch = IrFacts {
+            prefix_memo: None,
+            root_memo: None,
+            fork_generation: 0,
+            query_context: out.query_context.clone(),
+            query_depth: out.query_depth,
+            analysis_coverage: out.analysis_coverage.clone(),
+            pattern_ambiguous: out.pattern_ambiguous.clone(),
+            pattern_search_incomplete: out.pattern_search_incomplete.clone(),
+            overload_facts: Vec::new(),
+            unknown_ranges: out.unknown_ranges.clone(),
+            retain_validation_facts: out.retain_validation_facts,
+            symbol_facts_dependency: out.symbol_facts_dependency.clone(),
+            schema_facts: Vec::new(),
+            field_facts: Vec::new(),
+            scope_facts: Vec::new(),
+            definitions: out.definitions.clone(),
+            local_definitions: out.local_definitions.clone(),
+            references: Vec::new(),
+            binding_references: Vec::new(),
+            definition_attributes: Vec::new(),
+            template_kinds: out.template_kinds.clone(),
+            runtime_parameter_guards: Vec::new(),
+        };
+        let mut branch_seen = seen.clone();
+        lower(&mut branch, &mut branch_seen, id);
+        branches.push(branch);
+    }
+    if let Some(first) = branches.first() {
+        macro_rules! common {
+            ($field:ident) => {
+                common!($field, 0)
+            };
+            ($field:ident,$prefix:expr) => {
+                let additions = first.$field[$prefix..]
+                    .iter()
+                    .filter(|item| {
+                        out.$field.contains(item)
+                            || branches
+                                .iter()
+                                .all(|branch| branch.$field[$prefix..].contains(item))
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>();
+                out.$field.extend(additions);
+            };
+        }
+        common!(field_facts);
+        common!(scope_facts);
+        let definitions = first.definitions[definition_prefix..]
+            .iter()
+            .filter(|item| {
+                out.definitions.contains(item)
+                    || branches
+                        .iter()
+                        .all(|branch| branch.definitions[definition_prefix..].contains(item))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for definition in &definitions {
+            out.local_definitions.insert(definition);
+        }
+        out.definitions.extend(definitions);
+        common!(references);
+        common!(binding_references);
+        let attribute_start = out.definition_attributes.len();
+        common!(definition_attributes);
+        for attributes in &out.definition_attributes[attribute_start..] {
+            out.local_definitions.insert_attributes(attributes);
+        }
+        common!(runtime_parameter_guards);
+        common!(overload_facts);
+        out.schema_facts.extend(
+            branches
+                .iter()
+                .flat_map(|branch| branch.schema_facts.iter().cloned()),
+        );
+        out.schema_facts
+            .sort_by_key(|fact| (fact.range, fact.schema.index()));
+        out.schema_facts.dedup();
+        for branch in &branches {
+            out.analysis_coverage.merge(&branch.analysis_coverage);
+        }
+        out.symbol_facts_dependency.set(
+            branches
+                .iter()
+                .any(|branch| branch.symbol_facts_dependency.get()),
+        );
     }
 }
 
@@ -1178,20 +1208,9 @@ fn lower_field_candidate(
                 state: child_state.clone(),
             });
         }
-        // Retain identities from merged lists before load-time filtering. Even
-        // an ignored entry remains a reference for navigation and rename.
-        if !children[index].is_empty()
-            || ir.schema(child_schema).items.is_some_and(|item| {
-                matcher_has_localisation_reference(ir, item)
-                    || (p.path.len() == 2
-                        && matches!(ir.matcher(item), Matcher::Ref(_))
-                        && ir.file_rule(path).is_some_and(|(_, file)| {
-                            file.load_warnings
-                                .iter()
-                                .any(|warning| warning.merged_items(ir, id, schema).is_some())
-                        }))
-            })
-        {
+        // A list of scalars has no child properties. Visit its item matcher
+        // for navigation and rename, including entries ignored at load time.
+        if !children[index].is_empty() || ir.schema(child_schema).items.is_some() {
             descend(
                 ir,
                 path,
@@ -2393,21 +2412,6 @@ fn matcher_has_reference(ir: &RulesIr, id: MatcherId) -> bool {
     }
 }
 
-fn matcher_has_localisation_reference(ir: &RulesIr, id: MatcherId) -> bool {
-    match ir.matcher(id) {
-        Matcher::Loc => true,
-        Matcher::Ref(RefTarget::Type { type_id, .. }) => {
-            ir.strings().resolve(ir.type_info(*type_id).name) == "localisation"
-        }
-        Matcher::Union(items) => items
-            .iter()
-            .any(|item| matcher_has_localisation_reference(ir, *item)),
-        Matcher::Pattern(parts) => parts.iter().any(|part| {
-            matches!(part, rules::ir::PatternPart::Hole(item) if matcher_has_localisation_reference(ir, *item))
-        }),
-        _ => false,
-    }
-}
 fn matcher_has_pattern(ir: &RulesIr, id: MatcherId) -> bool {
     match ir.matcher(id) {
         Matcher::Pattern(_) => true,

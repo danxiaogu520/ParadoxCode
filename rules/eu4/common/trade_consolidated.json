@@ -213,8 +213,8 @@
     "trade_good_body": {
       "fields": {
         "chance": {
-          "body": "trade_good_body__chance",
-          "card": "0..1",
+          "body": "modifier_rule",
+          "card": "0..*",
           "override": true,
           "scope": {
             "set": {
@@ -279,19 +279,6 @@
           }
         }
       }
-    },
-    "trade_good_body__chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     },
     "trade_good_body__color": {
       "items": "float[0.0..1.0]"

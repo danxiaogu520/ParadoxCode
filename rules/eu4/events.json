@@ -123,7 +123,7 @@
       "fields": {
         "after": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Effects executed after an option has been chosen, without repeating them in every option.",
           "override": true
         },
@@ -142,25 +142,32 @@
           }
         ],
         "exclusive": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "doc": "Sets the exclusive flag for this event.",
+          "repeat": "last",
           "value": "bool"
         },
         "fire_only_once": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "doc": "If yes, after this event fires it will never fire again for any country, even when triggered directly in code.",
           "override": true,
+          "repeat": "last",
           "value": "bool"
         },
         "goto": {
           "card": "0..1",
-          "doc": "Scope-based event camera target.\nHighlights and refocuses the camera to the given province when the option is taken.",
+          "doc": "Sets a single camera target. A later goto replaces the previous target.",
           "override": true,
+          "repeat": "last",
           "value": "scope<any> | ref<province_id> | ref<event_target> | ref<global_event_target> | 'root' | 'from' | ref<estate>"
         },
         "hidden": {
-          "card": "0..1",
-          "doc": "If yes, the event runs in the background without popping up for the player; option blocks are optional.",
+          "card": "0..*",
+          "default": "no",
+          "doc": "Runs the event in the background. The last hidden setting determines whether the event needs an option.",
+          "repeat": "last",
           "value": "bool"
         },
         "id": {
@@ -171,41 +178,48 @@
         },
         "immediate": {
           "body": "effect",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Effects executed immediately on the event firing, before any option is chosen.",
           "override": true
         },
         "is_mtth_scaled_to_size": {
-          "card": "0..1",
+          "card": "0..*",
+          "decimal_places": 3,
+          "default": "0",
           "override": true,
-          "value": "float"
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "is_triggered_only": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "doc": "If yes, the event has no MTTH and only occurs when triggered from another source (an event or an on_action pulse).",
+          "repeat": "last",
           "value": "bool"
         },
         "major": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "doc": "If yes, every country will be notified which options are selected.",
           "override": true,
+          "repeat": "last",
           "value": "bool"
         },
         "major_trigger": {
           "body": "trigger",
-          "card": "0..1",
-          "doc": "Only displays the event to country validating the trigger",
+          "card": "0..*",
+          "doc": "Only countries that satisfy this trigger receive the notification.",
           "override": true
         },
         "mean_time_to_happen": {
-          "body": "event_body__mean_time_to_happen",
-          "card": "0..1",
-          "doc": "How frequently the event fires when triggers are met; the base is defined in days or months and adjusted by modifier blocks."
+          "body": "base_time",
+          "card": "0..*",
+          "doc": "Base time before conditional modifiers. The last direct factor, days, months or years assignment sets the base in days. Modifier blocks accumulate."
         },
         "option": {
           "body": "event_body__option",
-          "card": "1..*",
-          "doc": "A selectable choice; points to its localisation text and holds effects, availability triggers, ai_chance, highlight and goto. Required for visible events; optional when hidden = yes.",
+          "card": "0..*",
+          "doc": "A selectable choice with its text, effects, trigger and AI weight. A visible event requires at least one option.",
           "override": true
         },
         "picture": [
@@ -230,11 +244,23 @@
         },
         "trigger": {
           "body": "trigger",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Conditions that must all be true for the event (or, inside an option, for that option) to be available.",
           "override": true
         }
-      }
+      },
+      "forms": [
+        {
+          "fields": {
+            "option": "1..*"
+          }
+        },
+        {
+          "values": {
+            "hidden": "yes"
+          }
+        }
+      ]
     },
     "event_body__desc": {
       "fields": {
@@ -250,33 +276,12 @@
         }
       }
     },
-    "event_body__mean_time_to_happen": {
-      "fields": {
-        "days": {
-          "card": "0..1",
-          "doc": "Base mean time to happen in days (months = <int> is the alternative).",
-          "override": true,
-          "value": "int[1..]"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ],
-      "patterns": [
-        {
-          "card": "0..1",
-          "key": "enum<days_months_years>",
-          "override": true,
-          "value": "int | '1'"
-        }
-      ]
-    },
     "event_body__option": {
       "fields": {
         "ai_chance": {
-          "body": "event_body__option__ai_chance",
-          "card": "0..1",
-          "doc": "Relative weight for the AI choosing this option; factors are relative, by convention specified out of 100.",
+          "body": "independent_weight",
+          "card": "0..*",
+          "doc": "Relative AI weight for this option. Its factor is stored separately from days, months and years.",
           "override": true
         },
         "else": {
@@ -290,8 +295,9 @@
         },
         "goto": {
           "card": "0..1",
-          "doc": "Scope-based event option camera target.\nHighlights and refocuses the camera to the given province when the option is taken.",
+          "doc": "Sets a single camera target. A later goto replaces the previous target.",
           "override": true,
+          "repeat": "last",
           "value": "scope<any> | ref<province_id> | ref<event_target> | 'root' | 'from' | ref<estate>"
         },
         "hidden_effect": {
@@ -304,9 +310,11 @@
           "override": true
         },
         "highlight": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "doc": "Controls whether the option is highlighted.",
           "override": true,
+          "repeat": "last",
           "value": "bool"
         },
         "name": [
@@ -337,7 +345,7 @@
         },
         "trigger": {
           "body": "trigger",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Conditions that must all be true for the event (or, inside an option, for that option) to be available.",
           "override": true
         }
@@ -462,19 +470,6 @@
         }
       ]
     },
-    "event_body__option__ai_chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float[0.0..10000.0]"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "event_body__picture": {
       "fields": {
         "picture": {
@@ -531,27 +526,6 @@
         }
       }
     },
-    "event_file__empty": {},
-    "event_type_body": {
-      "fields": {
-        "hidden": {
-          "card": "0..1",
-          "doc": "If yes, the event runs in the background without popping up for the player.",
-          "value": "'yes'"
-        },
-        "is_triggered_only": {
-          "card": "0..1",
-          "doc": "If yes, the event has no MTTH and only occurs when triggered from another source (an event or an on_action pulse).",
-          "value": "'yes'"
-        },
-        "mean_time_to_happen": {
-          "body": "event_type_body__empty",
-          "card": "0..1",
-          "doc": "How frequently the event fires when triggers are met; the base is defined in days or months and adjusted by modifier blocks."
-        }
-      }
-    },
-    "event_type_body__empty": {},
     "on_action_body<S>": {
       "fields": {
         "else": {

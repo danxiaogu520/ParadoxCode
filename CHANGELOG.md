@@ -7,6 +7,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- EU4 hovers show how time and AI weight blocks select their base value. Event
+  options and other weights with a separate multiplier show when it applies.
+  Diagnostics point to values that overflow or trigger a fallback.
+- EU4 diagnostics flag precision loss, unexpected octal input and values outside
+  the storage range of trigger and effect readers. They also report unsupported
+  operators and overlong script tokens, with quick fixes for missing `=` signs.
+
+### Fixed
+
+- EU4 rules now handle repeated event and government reform fields, the four
+  great project tiers, institution spread conditions and idea purchase triggers.
+  Leader death reasons link to their localisation keys.
+- Scripted triggers and effects report a repeated literal warning at its source
+  while keeping diagnostics that depend on arguments at the call site.
+- EU4 scripts recognize `;` and `!` line comments. The editor checks monthly
+  disaster events, estate privilege mechanics and interface colour lists.
+- Go to Definition and Find References now include typed list elements,
+  including event IDs in the monthly effects of disasters.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn list_layout_survives_conditional_blocks_and_block_overloads() {
+    fn list_layout_survives_conditional_blocks_and_shared_reform_fields() {
         let source = "series = { task = { [[dlc]required_missions={a b}] } }\n";
         let output = formatted("missions/test.txt", source);
         assert!(output.contains("[[dlc]\n\t\t\trequired_missions = {\n\t\t\t\ta\n\t\t\t\tb\n"));
@@ -195,6 +195,13 @@ mod tests {
         assert_eq!(
             output,
             "test_reform = {\n\tfactions = {\n\t\tfaction_a\n\t\tfaction_b\n\t}\n}\n"
+        );
+
+        let source = "test_reform = { conditional = { factions = { a b } } }\n";
+        let output = formatted("common/government_reforms/test.txt", source);
+        assert!(
+            output.contains("factions = {\n\t\t\ta\n\t\t\tb\n\t\t}"),
+            "{output}"
         );
     }
 

@@ -17,8 +17,9 @@
           }
         },
         "mean_time_to_happen": {
-          "body": "incident_body__mean_time_to_happen",
-          "card": "1",
+          "body": "base_time",
+          "card": "1..*",
+          "doc": "Base time in days before conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -49,22 +50,12 @@
           }
         },
         "variable_initial": {
-          "card": "1",
-          "value": "int"
+          "card": "1..*",
+          "decimal_places": 3,
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         }
       }
-    },
-    "incident_body__mean_time_to_happen": {
-      "fields": {
-        "months": {
-          "card": "1",
-          "override": true,
-          "value": "int"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     }
   }
 }

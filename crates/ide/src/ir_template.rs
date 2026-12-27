@@ -338,6 +338,64 @@ pub(crate) fn evidence_dependencies(
     dependencies
 }
 
+/// Plain symbol references and fixed precision have a workspace-wide answer.
+/// A literal already checked in a definition needs no warning at every caller.
+/// Leave overloads, selectors, dynamic suffixes and scope checks to the full
+/// instance, where a different binding can change their meaning.
+pub(crate) enum ScalarWarning<'a> {
+    CheckedAtDefinition,
+    Reference { matcher: MatcherId, value: &'a str },
+}
+
+pub(crate) fn scalar_warning<'a>(
+    ir: &rules::ir::RulesIr,
+    body: &'a BodyAnalysis,
+    evidence: &hir::checking::ConstraintEvidence,
+) -> Option<ScalarWarning<'a>> {
+    if evidence.kind != hir::checking::IssueKind::Value
+        || evidence.severity != rules::source::Severity::Warning
+    {
+        return None;
+    }
+    let properties = body.hir.properties();
+    let end = properties.partition_point(|p| p.key_range.start() < evidence.range.start());
+    let property = properties[..end].last()?;
+    let scalar = property
+        .scalar
+        .as_ref()
+        .filter(|v| v.range == evidence.range)?;
+    let fact = body.hir.field_fact_at(property.key_range)?;
+    let [id] = fact.fields.as_slice() else {
+        return None;
+    };
+    let field = ir.field(*id);
+    let rules::ir::FieldValue::Scalar(matcher) = field.value else {
+        return None;
+    };
+    let reference = matches!(ir.matcher(matcher), Matcher::Ref(_));
+    if field.at_suffix.is_some()
+        || (!reference && field.decimal_places.is_none() && !field.auto_radix)
+        || !ir
+            .lookup_exact(fact.schema, &property.key, rules::ir::Shape::Scalar)
+            .eq([*id])
+    {
+        return None;
+    }
+    let pieces = &body.rendered.pieces;
+    let start = pieces.partition_point(|p| p.range.end() <= property.range.start());
+    let end = pieces.partition_point(|p| p.range.start() < property.range.end());
+    let literal_call = start < end && pieces[start..end].iter().all(|p| p.from_literal_call);
+    if (literal_call || body.rendered.is_literal(property.range))
+        && evidence_dependencies(body, evidence).is_empty()
+    {
+        return Some(ScalarWarning::CheckedAtDefinition);
+    }
+    reference.then_some(ScalarWarning::Reference {
+        matcher,
+        value: &scalar.value,
+    })
+}
+
 /// Exact inverse projection for semantic facts and edits. Display fallbacks are
 /// deliberately excluded: a generated identifier may span several bindings.
 /// Sibling calls share a property path. Keep substitutions and diagnostics

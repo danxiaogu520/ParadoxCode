@@ -20,6 +20,9 @@ pub struct SourcePiece {
     pub binding_name: Option<String>,
     /// Exact byte-boundary projection into one root binding, when recoverable.
     pub binding_source: Option<BindingSource>,
+    /// This part of the expansion is also checked at a complete, literal call
+    /// in a definition, including its argument list.
+    pub from_literal_call: bool,
     /// The piece represents a missing or editing value.
     pub hole: bool,
     /// Inserted markers have no adopted engine rescan interpretation.
@@ -165,6 +168,24 @@ struct RenderFrame {
 }
 
 impl RenderedTemplate {
+    /// A single uninterrupted span of definition text. An empty dependency
+    /// set alone is not enough: a forwarded constant can share an argument
+    /// list with substitutions which prevent checking that call in isolation.
+    pub fn is_literal(&self, range: text::TextRange) -> bool {
+        let first = self
+            .pieces
+            .partition_point(|p| p.range.end() <= range.start());
+        self.pieces.get(first).is_some_and(|piece| {
+            piece.range.start() <= range.start()
+                && range.end() <= piece.range.end()
+                && piece.binding_name.is_none()
+                && piece.parameters.is_empty()
+                && !piece.hole
+                && !piece.script
+                && !piece.uncertain_text
+        })
+    }
+
     /// Binding dependencies intersecting a generated range.
     pub fn dependencies(&self, range: text::TextRange) -> BTreeSet<String> {
         self.pieces
@@ -347,7 +368,7 @@ fn select_blocks<'a>(
             escaped = true;
         } else if ch == b'"' {
             quoted = !quoted;
-        } else if !quoted && ch == b'#' {
+        } else if !quoted && parser::starts_script_comment(&bytes[cursor..]) {
             comment = true;
         }
         cursor += 1;
@@ -481,7 +502,7 @@ fn render_with_views(
                 } else if ch == '"' {
                     quoted = false;
                 }
-            } else if ch == '#' {
+            } else if parser::starts_script_comment(remaining.as_bytes()) {
                 comment = true;
             } else if ch == '"' {
                 quoted = true;
@@ -531,6 +552,7 @@ fn render_with_views(
                 uncertain_text: binding_name.is_some() && value.contains('$'),
                 binding_name,
                 binding_source: None,
+                from_literal_call: false,
                 structural_hole: hole && !quoted && !scalar_uses.contains(&original),
                 hole,
             });
@@ -785,6 +807,7 @@ enum RenderTask {
         present: BTreeSet<String>,
         root_names: BTreeMap<String, BTreeSet<String>>,
         binding_sources: BTreeMap<String, BindingSource>,
+        from_literal_call: bool,
         influence: BTreeSet<String>,
         schema: rules::ir::SchemaId,
         state: Box<crate::ScopeState>,
@@ -873,6 +896,7 @@ fn render_expanded_impl<E>(
                 )
             })
             .collect(),
+        from_literal_call: false,
         influence: BTreeSet::new(),
         schema,
         state: Box::new(state),
@@ -908,6 +932,7 @@ fn render_expanded_impl<E>(
                 present,
                 root_names,
                 binding_sources,
+                from_literal_call,
                 influence,
                 schema,
                 state,
@@ -1015,6 +1040,7 @@ fn render_expanded_impl<E>(
                     rendered
                 };
                 for piece in &mut rendered.pieces {
+                    piece.from_literal_call = from_literal_call;
                     if let Some(name) = &piece.binding_name
                         && let (Some(binding), Some(value)) =
                             (binding_sources.get(name), bindings.get(name))
@@ -1383,6 +1409,8 @@ fn render_expanded_impl<E>(
                             present: child_present,
                             root_names: child_roots,
                             binding_sources: child_sources,
+                            from_literal_call: from_literal_call
+                                || rendered.is_literal(property.range),
                             influence: child_influence,
                             schema: body,
                             state: Box::new(scope),

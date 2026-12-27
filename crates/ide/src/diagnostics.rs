@@ -369,13 +369,23 @@ pub(crate) fn analyze_input_with_cancellation(
         });
         diagnostics.values.extend(mission);
     }
-    let optional_localisation: std::collections::HashSet<_> = input
-        .hir
-        .iter()
-        .flat_map(|hir| hir.references())
-        .filter(|reference| reference.origin == hir::HirReferenceOrigin::OptionalLocalisation)
-        .map(|reference| reference.range)
-        .collect();
+    let mut optional_localisation = std::collections::HashSet::new();
+    let mut unbound = std::collections::HashSet::new();
+    for reference in input.hir.iter().flat_map(|hir| hir.references()) {
+        match reference.origin {
+            hir::HirReferenceOrigin::OptionalLocalisation => {
+                optional_localisation.insert(reference.range);
+            }
+            hir::HirReferenceOrigin::UnboundScope => {
+                unbound.insert((
+                    reference.range,
+                    reference.kind.as_ref(),
+                    reference.name.as_str(),
+                ));
+            }
+            _ => {}
+        }
+    }
     for reference in &semantic.references {
         cancellation.checkpoint()?;
         if reference.name.contains('$') {
@@ -421,11 +431,23 @@ pub(crate) fn analyze_input_with_cancellation(
                             )
                         }) => {}
             Resolution::Missing => {
+                // A possible link body supplies navigation, but has no field
+                // facts until the enclosing parameter is bound. Let the
+                // instantiated rule decide whether a missing name is an error.
+                if unbound.contains(&(
+                    reference.range,
+                    reference.kind.as_str(),
+                    reference.name.as_str(),
+                )) {
+                    continue;
+                }
                 let ir_already_explains_value = ir_schema_path
                     && diagnostics.values.iter().any(|diagnostic| {
                         matches!(
                             diagnostic.code,
-                            DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope
+                            DiagnosticCode::InvalidValue
+                                | DiagnosticCode::WrongScope
+                                | DiagnosticCode::InvalidDependency
                         ) && diagnostic.range == reference.range
                     });
                 if !ir_already_explains_value {

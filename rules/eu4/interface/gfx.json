@@ -463,7 +463,6 @@
         }
       }
     },
-    "bitmap_font_body__empty": {},
     "bitmap_font_body__textcolors": {
       "patterns": [
         {
@@ -472,9 +471,9 @@
           "value": "scalar"
         },
         {
-          "body": "bitmap_font_body__empty",
           "card": "0..*",
-          "key": "scalar"
+          "key": "scalar",
+          "list": "int[0..255]"
         }
       ]
     },
@@ -778,13 +777,13 @@
           "value": "enum<interface_click_sound>"
         },
         "color": {
-          "body": "sprite_body__empty",
+          "body": "sprite_body__color",
           "card": "0..1",
           "doc": "Progress bar fill colour as an RGB float block: color = { 0.0 0.5 0.0 }.",
           "override": true
         },
         "colortwo": {
-          "body": "sprite_body__empty",
+          "body": "sprite_body__colortwo",
           "card": "0..1",
           "doc": "Progress bar background colour as an RGB float block.",
           "override": true
@@ -994,7 +993,6 @@
     "sprite_body__colortwo": {
       "items": "float"
     },
-    "sprite_body__empty": {},
     "sprite_body__size": {
       "fields": {
         "x": {

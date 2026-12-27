@@ -1,4 +1,4 @@
-Cardinality Error 0..13 this block is missing required key `option`
+Cardinality Error 0..13 this block requires at least one `option` unless the last `hidden` value is `yes`
 InvalidValue Error 54..59 invalid value `maybe` for `is_triggered_only`
   expected: yes or no
 UnknownKey Error 61..68 unknown key `mystery` in an `event` definition

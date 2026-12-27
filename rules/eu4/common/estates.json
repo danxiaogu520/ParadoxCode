@@ -58,9 +58,9 @@
           }
         },
         "selection_weight": {
-          "body": "estate_agenda_body__selection_weight",
-          "card": "0..1",
-          "doc": "Determines how likely (compared to the estate's other agendas) this agenda is to be selected. Initial factor will ignore numbers below 1, use a modifier for that!"
+          "body": "modifier_rule",
+          "card": "0..*",
+          "doc": "Relative weight of this agenda among the estate's eligible agendas."
         },
         "task_completed_effect": {
           "body": "effect",
@@ -73,19 +73,6 @@
           "doc": "Conditions for completing the task successfully"
         }
       }
-    },
-    "estate_agenda_body__selection_weight": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float[1.0..]"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     },
     "estate_body": {
       "fields": {
@@ -179,8 +166,8 @@
           "list": "ref<estate_privilege>"
         },
         "province_independence_weight": {
-          "body": "estate_body__province_independence_weight",
-          "card": "1",
+          "body": "modifier_rule",
+          "card": "1..*",
           "doc": "For each province bordering another country, the neighboring provinces with the highest weights are added, until (share of land ownership * total development) is reached. From all these tries (It will do 32 of the highest weight border provinces at most), the result with the highest total sum of weights is then selected and these provinces then become the new country.",
           "scope": {
             "set": {
@@ -205,12 +192,6 @@
           }
         }
       }
-    },
-    "estate_body__agendas": {
-      "items": "ref<estate_agenda>"
-    },
-    "estate_body__color": {
-      "items": "int[0..]"
     },
     "estate_body__custom_desc": {
       "fields": {
@@ -296,22 +277,6 @@
         }
       }
     },
-    "estate_body__privileges": {
-      "items": "ref<estate_privilege>"
-    },
-    "estate_body__province_independence_weight": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "estate_crown_land_bonus_body": {
       "fields": {
         "key": {
@@ -339,9 +304,9 @@
     "estate_interaction_body": {
       "fields": {
         "ai_will_do": {
-          "body": "estate_interaction_body__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "0..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "push": "country"
           }
@@ -376,19 +341,6 @@
         }
       }
     },
-    "estate_interaction_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "estate_privilege_body": {
       "fields": {
         "additional_description": {
@@ -397,9 +349,9 @@
           "list": "ref<localisation> | scalar"
         },
         "ai_will_do": {
-          "body": "estate_privilege_body__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it."
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers."
         },
         "benefits": {
           "body": "static_modifier_body",
@@ -474,7 +426,7 @@
           "value": "int"
         },
         "mechanics": {
-          "body": "estate_privilege_body__empty",
+          "body": "estate_privilege_body__mechanics",
           "card": "0..1",
           "doc": "Special mechanics the privilege enables"
         },
@@ -545,22 +497,6 @@
         }
       }
     },
-    "estate_privilege_body__additional_description": {
-      "items": "ref<localisation> | scalar"
-    },
-    "estate_privilege_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "estate_privilege_body__conditional_modifier": {
       "fields": {
         "is_bad": {
@@ -580,7 +516,6 @@
         }
       }
     },
-    "estate_privilege_body__empty": {},
     "estate_privilege_body__influence_scaled_conditional_modifier": {
       "fields": {
         "is_bad": {

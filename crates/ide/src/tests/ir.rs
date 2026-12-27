@@ -4172,6 +4172,10 @@ fn hidden_events_do_not_require_options_but_visible_events_do() {
         for (body, required) in [
             ("hidden = yes immediate = { }", false),
             ("hidden = yes trigger = { always = no }", false),
+            ("hidden = yes hidden = no", true),
+            ("hidden = no hidden = yes", false),
+            ("hidden = yes hidden = no option = { name = action }", false),
+            ("hidden = no hidden = $VISIBILITY$", false),
             ("hidden = no", true),
             ("", true),
             ("trigger = { always = no }", true),
@@ -4181,6 +4185,11 @@ fn hidden_events_do_not_require_options_but_visible_events_do() {
             let source = format!("{kind} = {{ id = hidden_probe.1 {body} }}");
             let id = open(&mut host, "events/hidden_probe.txt", &source);
             let results = diagnostics(&host.snapshot(), &id);
+            assert!(
+                !results.iter().any(|d| d.code == DiagnosticCode::Cardinality
+                    && d.message.contains("at most")),
+                "{source}: {results:?}"
+            );
             assert_eq!(
                 results
                     .iter()

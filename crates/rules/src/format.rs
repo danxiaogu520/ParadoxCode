@@ -229,6 +229,7 @@ fn field(value: &mut Value, expanded: bool) {
             ("key", Value::Null),
             ("key_loc", Value::Null),
             ("decimal_places", Value::Null),
+            ("auto_radix", json!(false)),
             ("min_literal_id", Value::Null),
             ("at_suffix", Value::Null),
             ("default", Value::Null),

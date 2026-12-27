@@ -1,12 +1,65 @@
 //! Descriptions shared by block hover and explanations of invalid forms.
 
 use crate::hover::code_span;
-use hir::reader::{BlockRead, Inputs, Operand, Sample, numeric};
+use hir::reader::{BaseAdjustment, BlockRead, Inputs, Operand, Sample, numeric};
 use rules::ir::RulesIr;
 use rules::query::SiblingValue;
 
+/// Hover can combine sibling blocks. Range diagnostics describe only the
+/// base at each block's closing brace, before the multiplier is applied.
+pub(crate) fn hover_summary(ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
+    let mut text = summary(ir, read)?;
+    if let BlockRead::BaseValue {
+        post_multiplier: Some(multiplier),
+        ..
+    } = read
+        && let Some(n) = numeric(ir, multiplier)
+    {
+        text.push_str(&format!(
+            " After conditional modifiers, multiply by {}.",
+            code_span(n)
+        ));
+    }
+    Some(text)
+}
+
 pub(crate) fn summary(ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
     Some(match read {
+        BlockRead::BaseValue {
+            input,
+            converted,
+            unit,
+            adjustment,
+            ..
+        } => {
+            let raw = numeric(ir, input)?;
+            let unit = unit.map_or_else(String::new, |s| format!(" ({s})"));
+            let label = format!("Base value before modifiers{unit}");
+            let source = converted.map_or_else(
+                || code_span(raw),
+                |(key, _)| code_span(&format!("{key} = {raw}")),
+            );
+            match adjustment {
+                Some(BaseAdjustment::Fallback(n)) => format!(
+                    "{source} is out of range after conversion. {label} falls back to {}.",
+                    code_span(&n.to_string())
+                ),
+                Some(BaseAdjustment::Wrapped { stored, scale }) => {
+                    let value = f64::from(stored) / f64::from(scale);
+                    format!(
+                        "{source} overflows the signed 32-bit field. {label} wraps to {}.",
+                        code_span(&value.to_string())
+                    )
+                }
+                None => match converted {
+                    Some((_, number)) => format!(
+                        "{label} is {} from {source}.",
+                        code_span(&number.to_string())
+                    ),
+                    None => format!("{label} is {source}."),
+                },
+            }
+        }
         BlockRead::Threshold {
             value,
             alternative,

@@ -3,8 +3,8 @@
     "ancestor_personalities_body": {
       "fields": {
         "ai_pick_ancestor": {
-          "body": "ancestor_personalities_body__ai_pick_ancestor",
-          "card": "0..1",
+          "body": "independent_weight",
+          "card": "0..*",
           "doc": "Each level of skill is worth 50."
         },
         "alliance_acceptance": {
@@ -22,11 +22,11 @@
         },
         "chance": {
           "body": "modifier_rule",
-          "card": "0..1"
+          "card": "0..*"
         },
         "consort_allow": {
-          "body": "ancestor_personalities_body__consort_allow",
-          "card": "0..1"
+          "body": "ancestor_personalities_body__eligibility",
+          "card": "0..*"
         },
         "custom_ai_explanation": {
           "card": "0..1",
@@ -57,8 +57,8 @@
           "value": "int"
         },
         "heir_allow": {
-          "body": "ancestor_personalities_body__heir_allow",
-          "card": "0..1"
+          "body": "ancestor_personalities_body__eligibility",
+          "card": "0..*"
         },
         "heretic_ally_acceptance": {
           "card": "0..1",
@@ -97,8 +97,8 @@
           "value": "bool"
         },
         "ruler_allow": {
-          "body": "ancestor_personalities_body__ruler_allow",
-          "card": "0..1",
+          "body": "ancestor_personalities_body__eligibility",
+          "card": "0..*",
           "scope": {
             "set": {
               "root": "country",
@@ -156,7 +156,7 @@
         },
         "war_priority": {
           "body": "modifier_rule",
-          "card": "0..1"
+          "card": "0..*"
         }
       },
       "include": [
@@ -244,55 +244,16 @@
         }
       ]
     },
-    "ancestor_personalities_body__ai_pick_ancestor": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "int"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "ancestor_personalities_body__consort_allow": {
+    "ancestor_personalities_body__eligibility": {
       "fields": {
         "allow": {
           "body": "trigger",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "Trigger conditions checked when using the entry."
         },
         "chance": {
           "body": "modifier_rule",
-          "card": "1"
-        }
-      }
-    },
-    "ancestor_personalities_body__heir_allow": {
-      "fields": {
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry."
-        },
-        "chance": {
-          "body": "modifier_rule",
-          "card": "1"
-        }
-      }
-    },
-    "ancestor_personalities_body__ruler_allow": {
-      "fields": {
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry."
-        },
-        "chance": {
-          "body": "modifier_rule",
-          "card": "1"
+          "card": "1..*"
         }
       }
     }

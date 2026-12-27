@@ -114,6 +114,80 @@ fn imperial_influence_changes_global_authority_in_whole_points() {
 }
 
 #[test]
+fn leader_death_reason_resolves_and_completes_only_the_suffix() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let loc = DocumentId::new("file:///tmp/localisation/reasons_l_english.yml");
+    let labels = "l_english:\n leader_death_reason_at_sea:0 \"Lost at sea\"\n at_home:0 \"Home\"\n";
+    host.open_document(loc.clone(), 1, labels.into(), None)
+        .unwrap();
+    let id = DocumentId::new("file:///tmp/events/reason.txt");
+    let source = "country_event = { id = 7 hidden = yes immediate = {
+        kill_leader = { type = admiral desc = at_sea }
+        kill_leader = { desc = at_home }
+        kill_leader = { type = random type = general }
+    } }";
+    host.open_document(id.clone(), 1, source.into(), None)
+        .unwrap();
+    let snap = host.snapshot();
+    let ds = diagnostics(&snap, &id);
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].severity, crate::Severity::Warning);
+    assert_eq!(
+        &source[ds[0].range.start() as usize..ds[0].range.end() as usize],
+        "at_home"
+    );
+    let cursor = source.find("at_sea").unwrap() as u32 + 2;
+    let defs = definition(&snap, &id, cursor);
+    assert!(
+        defs.iter().any(|d| d.document.as_ref() == Some(&loc)
+            && d.range.start() == labels.find("leader_death_reason_at_sea").unwrap() as u32),
+        "{defs:?}"
+    );
+    let suggestions = complete(&snap, &id, cursor);
+    let names = suggestions
+        .items
+        .iter()
+        .map(|item| item.label.as_str())
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"at_sea"), "{names:?}");
+    assert!(!names.contains(&"at_home"));
+    assert!(!names.contains(&"leader_death_reason_at_sea"));
+}
+
+#[test]
+fn possible_vassal_compares_a_literal_tag_without_resolving_a_scope() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let tags = DocumentId::new("file:///tmp/common/country_tags/probe.txt");
+    host.open_document(
+        tags.clone(),
+        1,
+        r#"ABC = "countries/Test.txt""#.into(),
+        None,
+    )
+    .unwrap();
+    let id = DocumentId::new("file:///tmp/events/probe.txt");
+    let text = "country_event = { id = 1 hidden = yes is_triggered_only = yes trigger = {
+        is_possible_vassal = ABC is_possible_vassal = ROOT is_possible_vassal = THIS
+        war_with = ROOT alliance_with = THIS
+    } }";
+    host.open_document(id.clone(), 1, text.into(), None)
+        .unwrap();
+    let snap = host.snapshot();
+    let ds = diagnostics(&snap, &id);
+    let invalid = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .map(|d| &text[d.range.start() as usize..d.range.end() as usize])
+        .collect::<Vec<_>>();
+    assert_eq!(invalid, ["ROOT", "THIS"], "{ds:?}");
+    let defs = definition(&snap, &id, text.find("ABC").unwrap() as u32);
+    assert!(
+        defs.iter().any(|d| d.document.as_ref() == Some(&tags)),
+        "{defs:?}"
+    );
+}
+
+#[test]
 fn trigger_operands_resolve_owners_and_capitals_only_where_supported() {
     let ds = event(
         "province",
@@ -1503,6 +1577,104 @@ fn exile_records_share_names_but_consume_separate_roles() {
 }
 
 #[test]
+fn conditional_reforms_share_registered_attributes_and_check_their_own_allow_scope() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let id = DocumentId::new("file:///tmp/common/government_reforms/registered.txt");
+    let source = r#"
+        trading_reform = { }
+        base = {
+            basic_reform = no legacy_government = yes
+            cossacks_mechanic = yes cossacks_mechanic = no
+            allow = { always = yes }
+            trigger = { prestige = 1 } trigger = { stability = 0 }
+            effect = { set_global_flag = test_flag } effect = { set_global_flag = another_flag }
+            trade_city_reform = trading_reform
+            start_territory_to_estates = 0.125
+            factions = { } states_general_mechanic = { }
+            conditional = {
+                allow = { AND = { always = yes has_global_flag = test_flag } }
+                allow = { NOT = { has_global_flag = another_flag } }
+                cossacks_mechanic = no is_eligible_for_hre_emperor = yes
+                fixed_rank = 2 can_customise_heir = yes
+                trade_city_reform = ""
+                custom_attributes = { attr_one = yes }
+                custom_attributes = { attr_two = no }
+            }
+        }
+    "#;
+    host.open_document(id.clone(), 1, source.into(), None)
+        .unwrap();
+    let event = DocumentId::new("file:///tmp/events/registered.txt");
+    let checks = "country_event = { id = 1 trigger = {
+        has_government_attribute = attr_one has_government_attribute = attr_two
+    } }";
+    host.open_document(event.clone(), 1, checks.into(), None)
+        .unwrap();
+    let snap = host.snapshot();
+    let ds = diagnostics(&snap, &id);
+    assert!(
+        !ds.iter().any(|d| matches!(
+            d.code,
+            DiagnosticCode::InvalidValue
+                | DiagnosticCode::WrongScope
+                | DiagnosticCode::Cardinality
+                | DiagnosticCode::UnknownKey
+        )),
+        "{ds:?}"
+    );
+    for attr in ["attr_one", "attr_two"] {
+        let targets = definition(&snap, &event, checks.find(attr).unwrap() as u32);
+        assert!(
+            targets.iter().any(|d| d.document.as_ref() == Some(&id)),
+            "{targets:?}"
+        );
+    }
+    let targets = definition(&snap, &id, source.rfind("trading_reform").unwrap() as u32);
+    assert_eq!(targets.len(), 1, "{targets:?}");
+    assert_eq!(
+        targets[0].range.start(),
+        source.find("trading_reform").unwrap() as u32
+    );
+
+    let invalid = "base = {
+        basic_reform = maybe legacy_government = legacy_marker
+        trade_city_reform = missing_reform start_territory_to_estates = 0.1259
+        conditional = {
+            allow = { prestige = 1 development = 1 }
+            cossacks_mechanic = 2 fixed_rank = 0.5
+            is_eligible_for_hre_emperor = invalid
+        }
+    }";
+    host.apply_document_changes(&id, 2, &[engine::TextChange::full(invalid)])
+        .unwrap();
+    let ds = diagnostics(&host.snapshot(), &id);
+    let locations = |code| {
+        ds.iter()
+            .filter(|d| d.code == code)
+            .map(|d| &invalid[d.range.start() as usize..d.range.end() as usize])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        locations(DiagnosticCode::InvalidValue),
+        [
+            "maybe",
+            "legacy_marker",
+            "missing_reform",
+            "0.1259",
+            "2",
+            "0.5",
+            "invalid"
+        ],
+        "{ds:?}"
+    );
+    assert_eq!(
+        locations(DiagnosticCode::WrongScope),
+        ["prestige", "development"],
+        "{ds:?}"
+    );
+}
+
+#[test]
 fn government_attribute_references_see_all_repeated_reform_blocks() {
     let mut host = eu4_host(game::eu4::bootstrap_rules());
     let def = DocumentId::new("file:///tmp/common/government_reforms/fixture.txt");
@@ -2221,6 +2393,170 @@ fn saved_names_can_use_the_current_province() {
                 "{ds:?}"
             );
         }
+    }
+}
+
+#[test]
+fn logic_warnings_follow_changes_to_the_rendered_child_count() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let id = DocumentId::new("file:///tmp/common/scripted_triggers/logic.txt");
+    let source = "fixed_logic = { OR = { prestige = 1 } }
+        scoped_logic = { $who$ = { OR = { prestige = 1 } } }
+        guarded_logic = { OR = { prestige = 1 [[extra] stability = $extra$ ] } }";
+    host.open_document(id.clone(), 1, source.into(), None)
+        .unwrap();
+    let caller = DocumentId::new("file:///tmp/events/logic.txt");
+    let text = "country_event = { id = 735 hidden = yes is_triggered_only = yes trigger = {
+        fixed_logic = yes fixed_logic = no
+        scoped_logic = { who = ROOT }
+        guarded_logic = yes guarded_logic = { extra = 1 }
+    } }";
+    host.open_document(caller.clone(), 1, text.into(), None)
+        .unwrap();
+    let snap = host.snapshot();
+    for (file, offsets) in [
+        (&id, vec![source.find("OR").unwrap() as u32]),
+        (
+            &caller,
+            vec![
+                text.find("ROOT").unwrap() as u32,
+                text.find("guarded_logic").unwrap() as u32,
+            ],
+        ),
+    ] {
+        let ds = diagnostics(&snap, file);
+        let warnings = ds
+            .iter()
+            .filter(|d| d.code == DiagnosticCode::LogicalContainer)
+            .map(|d| d.range.start())
+            .collect::<Vec<_>>();
+        assert_eq!(warnings, offsets, "{ds:?}");
+    }
+}
+
+#[test]
+fn scripted_attribute_checks_keep_their_severity_inside_a_parameterized_scope() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let triggers = DocumentId::new("file:///tmp/common/scripted_triggers/dynamic_scope.txt");
+    let body = "scoped_check = { $who$ = { has_government_attribute = missing_attribute } }";
+    host.open_document(triggers.clone(), 1, body.into(), None)
+        .unwrap();
+    let event = DocumentId::new("file:///tmp/events/dynamic_scope.txt");
+    let source =
+        "country_event = { id = 750 hidden = yes trigger = { scoped_check = { who = ROOT } } }";
+    host.open_document(event.clone(), 1, source.into(), None)
+        .unwrap();
+    let snap = host.snapshot();
+    let ds = diagnostics(&snap, &triggers);
+    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    let ds = diagnostics(&snap, &event);
+    let values = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .collect::<Vec<_>>();
+    assert_eq!(values.len(), 1, "{ds:?}");
+    assert_eq!(values[0].severity, crate::Severity::Warning, "{ds:?}");
+    assert_eq!(values[0].range.start(), source.find("ROOT").unwrap() as u32);
+    assert!(values[0].message.contains("missing_attribute"), "{ds:?}");
+
+    let reform = DocumentId::new("file:///tmp/common/government_reforms/dynamic_scope.txt");
+    host.open_document(
+        reform,
+        1,
+        "sample = { custom_attributes = { missing_attribute = yes } }".into(),
+        None,
+    )
+    .unwrap();
+    let snap = host.snapshot();
+    let result = definition(
+        &snap,
+        &triggers,
+        body.find("missing_attribute").unwrap() as u32,
+    );
+    assert_eq!(result.len(), 1, "{result:?}");
+    let ds = diagnostics(&snap, &event);
+    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+
+    // A strict field under the same link must still fail at the call.
+    let tags = DocumentId::new("file:///tmp/common/country_tags/dynamic_scope.txt");
+    host.open_document(tags, 1, r#"ABC = "countries/Test.txt""#.into(), None)
+        .unwrap();
+    host.apply_document_changes(
+        &triggers,
+        2,
+        &[engine::TextChange::full(body.replace(
+            "has_government_attribute = missing_attribute",
+            "is_possible_vassal = XYZ",
+        ))],
+    )
+    .unwrap();
+    let snap = host.snapshot();
+    let ds = diagnostics(&snap, &event);
+    let errors = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .collect::<Vec<_>>();
+    assert_eq!(errors.len(), 1, "{ds:?}");
+    assert_eq!(errors[0].severity, crate::Severity::Error);
+    assert!(errors[0].message.contains("XYZ"), "{ds:?}");
+}
+
+#[test]
+fn scripted_reference_warnings_belong_to_the_call_that_supplies_the_value() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let triggers = DocumentId::new("file:///tmp/common/scripted_triggers/attributes.txt");
+    let definitions = r#"
+        literal_attr = { OR = { has_government_attribute = missing_fixed prestige = 1 } }
+        check_attr = { has_government_attribute = missing_$estate$ }
+        fixed_attr = { literal_attr = yes check_attr = { estate = constant } }
+        pass_attr = { check_attr = { estate = $estate$ } }
+        pair_attr = { has_government_attribute = missing_$estate$ prestige = $score$ }
+        mixed_attr = { pair_attr = { estate = mixed score = $n$ } }
+    "#;
+    host.open_document(triggers.clone(), 1, definitions.into(), None)
+        .unwrap();
+    let id = DocumentId::new("file:///tmp/events/attributes.txt");
+    let event = r#"
+        country_event = { id = 735 hidden = yes is_triggered_only = yes trigger = {
+            literal_attr = yes
+            fixed_attr = yes
+            pass_attr = { estate = caller }
+            mixed_attr = { n = 1 }
+        } }
+    "#;
+    host.open_document(id.clone(), 1, event.into(), None)
+        .unwrap();
+    let snapshot = host.snapshot();
+    for (file, text, expected) in [
+        (&triggers, definitions, &["missing_fixed", "constant"][..]),
+        // The mixed call in the definition still has an unresolved argument.
+        // Its expansion is the first place the constant can be checked.
+        (&id, event, &["caller", "mixed_attr"][..]),
+    ] {
+        let ds = diagnostics(&snapshot, file);
+        let values = ds
+            .iter()
+            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .map(|d| {
+                assert_eq!(d.severity, crate::Severity::Warning, "{ds:?}");
+                &text[d.range.start() as usize..d.range.end() as usize]
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(values, expected, "{ds:?}");
+    }
+    host.open_document(
+        DocumentId::new("file:///tmp/common/government_reforms/attributes.txt"),
+        1,
+        "reform = { custom_attributes = {
+            missing_fixed = yes missing_constant = yes missing_caller = yes missing_mixed = yes
+        } }"
+        .into(),
+        None,
+    )
+    .unwrap();
+    for file in [&triggers, &id] {
+        let ds = diagnostics(&host.snapshot(), file);
+        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
     }
 }
 

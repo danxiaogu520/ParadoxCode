@@ -3,9 +3,9 @@
     "advisor_type_body": {
       "fields": {
         "ai_will_do": {
-          "body": "advisor_type_body__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -26,8 +26,8 @@
           "value": "'yes'"
         },
         "chance": {
-          "body": "advisor_type_body__chance",
-          "card": "1",
+          "body": "modifier_rule",
+          "card": "1..*",
           "scope": {
             "set": {
               "root": "province",
@@ -126,32 +126,6 @@
           },
           "value": "float"
         }
-      ]
-    },
-    "advisor_type_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "advisor_type_body__chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
       ]
     },
     "advisor_type_body__skill_scaled_modifier": {

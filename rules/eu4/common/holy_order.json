@@ -3,8 +3,8 @@
     "holy_order_body": {
       "fields": {
         "ai_priority": {
-          "body": "holy_order_body__ai_priority",
-          "card": "1",
+          "body": "modifier_rule",
+          "card": "1..*",
           "scope": {
             "set": {
               "root": "province",
@@ -17,8 +17,10 @@
           "list": "int[0..]"
         },
         "cost": {
-          "card": "1",
-          "value": "int"
+          "card": "1..*",
+          "decimal_places": 3,
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "cost_type": {
           "card": "1",
@@ -76,19 +78,6 @@
           }
         }
       }
-    },
-    "holy_order_body__ai_priority": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     },
     "holy_order_body__color": {
       "items": "int[0..]"

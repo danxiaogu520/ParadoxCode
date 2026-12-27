@@ -4,13 +4,15 @@
       "fields": {
         "build_cost": {
           "card": "1",
-          "doc": "how much to build one",
+          "decimal_places": 3,
+          "doc": "Base construction cost in ducats.",
           "override": true,
-          "value": "int"
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "build_trigger": {
           "body": "trigger",
-          "card": "1",
+          "card": "1..*",
           "doc": "can we build it?",
           "override": true,
           "scope": {
@@ -29,7 +31,7 @@
         },
         "can_upgrade_trigger": {
           "body": "trigger",
-          "card": "1",
+          "card": "1..*",
           "doc": "can our country upgrade it?",
           "override": true,
           "scope": {
@@ -42,7 +44,7 @@
         },
         "can_use_modifiers_trigger": {
           "body": "trigger",
-          "card": "1",
+          "card": "1..*",
           "doc": "can our country use it?",
           "override": true,
           "scope": {
@@ -55,13 +57,14 @@
         },
         "date": {
           "card": "1",
-          "doc": "date built in real life (so anything built during game time will be there if you start a game after that date)",
+          "doc": "Historical date of construction.",
           "override": true,
-          "value": "scalar"
+          "repeat": "last",
+          "value": "date"
         },
         "keep_trigger": {
           "body": "trigger",
-          "card": "1",
+          "card": "1..*",
           "doc": "can our country keep it or is it destroyed when we get hold of it?",
           "override": true,
           "scope": {
@@ -74,13 +77,16 @@
         },
         "move_days_per_unit_distance": {
           "card": "0..1",
-          "doc": "time to move the project one unit of distance, in days",
+          "decimal_places": 3,
+          "default": "1",
+          "doc": "Days needed to move the project one unit of distance.",
           "override": true,
-          "value": "int"
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "on_built": {
           "body": "great_project_body__on_built",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "what to do when it's built",
           "override": true,
           "scope": {
@@ -93,7 +99,7 @@
         },
         "on_destroyed": {
           "body": "great_project_body__on_destroyed",
-          "card": "0..1",
+          "card": "0..*",
           "doc": "what to do when it's destroyed",
           "override": true,
           "scope": {
@@ -112,38 +118,39 @@
         },
         "starting_tier": {
           "card": "1",
-          "doc": "tier that the project starts at when first placed in the game (be that at game start or when built by a country as the game progresses)",
+          "doc": "Initial project tier, from 0 to 3.",
           "override": true,
-          "value": "int"
+          "repeat": "last",
+          "value": "int[0..3]"
         },
         "tier_0": {
-          "body": "great_project_body__tier_0",
+          "body": "great_project_tier",
           "card": "1",
-          "doc": "tier data",
+          "doc": "Construction costs, modifiers and effects at tier 0.",
           "override": true
         },
         "tier_1": {
-          "body": "great_project_body__tier_1",
+          "body": "great_project_tier",
           "card": "1",
-          "doc": "tier data",
+          "doc": "Construction costs, modifiers and effects at tier 1.",
           "override": true
         },
         "tier_2": {
-          "body": "great_project_body__tier_2",
+          "body": "great_project_tier",
           "card": "1",
-          "doc": "tier data",
+          "doc": "Construction costs, modifiers and effects at tier 2.",
           "override": true
         },
         "tier_3": {
-          "body": "great_project_body__tier_3",
+          "body": "great_project_tier",
           "card": "1",
-          "doc": "tier data",
+          "doc": "Construction costs, modifiers and effects at tier 3.",
           "override": true
         },
         "time": {
-          "body": "great_project_body__time",
-          "card": "1",
-          "doc": "time to build",
+          "body": "base_time",
+          "card": "1..*",
+          "doc": "Base construction time in days before conditional modifiers.",
           "override": true
         },
         "type": {
@@ -467,80 +474,7 @@
         }
       ]
     },
-    "great_project_body__tier_0": {
-      "fields": {
-        "area_modifier": {
-          "body": "modifier_with_properties_body",
-          "card": "0..1",
-          "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "conditional_modifier": {
-          "body": "great_project_body__tier_0__conditional_modifier",
-          "card": "0..*",
-          "doc": "Modifier that are applied if the specified conditions are true."
-        },
-        "cost_to_upgrade": {
-          "body": "great_project_body__tier_0__cost_to_upgrade",
-          "card": "1",
-          "doc": "cost to upgrade to this level (0 for tier 0)"
-        },
-        "country_modifiers": {
-          "body": "modifier_with_properties_body",
-          "card": "0..1",
-          "doc": "what modifiers are added to the country when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "on_upgraded": {
-          "body": "great_project_body__tier_0__on_upgraded",
-          "card": "0..1",
-          "doc": "Effects to run when the project is upgraded to tier 0",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "province_modifiers": {
-          "body": "modifier_with_properties_body",
-          "card": "1",
-          "doc": "what modifiers are added to the province when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "region_modifier": {
-          "body": "modifier_with_properties_body",
-          "card": "0..1",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "upgrade_time": {
-          "body": "great_project_body__tier_0__upgrade_time",
-          "card": "1",
-          "doc": "time to upgrade to this level (0 for tier 0)"
-        }
-      }
-    },
-    "great_project_body__tier_0__conditional_modifier": {
+    "great_project_conditional_modifier": {
       "fields": {
         "is_bad": {
           "card": "0..1",
@@ -564,180 +498,11 @@
         }
       }
     },
-    "great_project_body__tier_0__cost_to_upgrade": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__tier_0__on_upgraded": {
-      "fields": {
-        "add_canal": {
-          "card": "0..1",
-          "override": true,
-          "value": "ref<great_project>"
-        },
-        "else": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "branch_continue"
-          },
-          "doc": "Follows if/else_if; executes when no previous branch ran.",
-          "override": true
-        },
-        "hidden_effect": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "transparent"
-          },
-          "doc": "Hides the enclosed effects from appearing as tooltips",
-          "override": true
-        },
-        "this": {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Switches the block's scope to the current scope; block contents are effects.",
-          "override": true
-        }
-      },
-      "include": [
-        "keys__effect"
-      ],
-      "patterns": [
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the country tags listed /Europa Universalis IV/common/country_tags",
-          "key": "ref<country_tag>",
-          "scope": {
-            "push": "country"
-          }
-        },
-        {
-          "body": "effect__area_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<area.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__colonial_region",
-          "card": "0..*",
-          "doc": "Refers to any colonial region found in /Europa Universalis IV/common/colonial_regions/",
-          "key": "ref<colonial_region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__continent",
-          "card": "0..*",
-          "doc": "Refers to any continent found in /Europa Universalis IV/map/continent.txt",
-          "key": "ref<continent>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__province_group_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_group.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_id>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Spawns the defined rebel type in the current province scope. Rebel types found in /Europa Universalis IV/common/rebel_types/*.txt.",
-          "key": "ref<rebel_type>",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "effect__region",
-          "card": "0..*",
-          "doc": "Refers to any region found in /Europa Universalis IV/map/region.txt",
-          "key": "ref<region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "key": "ref<scripted_effect>",
-          "value": "'yes'"
-        },
-        {
-          "body": "effect__scripted_effect",
-          "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
-          "key": "ref<scripted_effect>"
-        },
-        {
-          "body": "effect__superregion",
-          "card": "0..*",
-          "doc": "Refers to any superregion found in /Europa Universalis IV/map/superregion.txt",
-          "key": "ref<superregion>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__trade_company",
-          "card": "0..*",
-          "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
-          "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
-          "key": "ref<unit_type>",
-          "value": "alias<province> | alias<country>"
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "key": "link"
-        }
-      ]
-    },
-    "great_project_body__tier_0__upgrade_time": {
-      "fields": {
-        "months": {
-          "card": "1",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__tier_1": {
+    "great_project_tier": {
       "fields": {
         "area_modifier": {
           "body": "modifier_with_properties_body",
-          "card": "1",
+          "card": "0..1",
           "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
           "scope": {
             "set": {
@@ -747,14 +512,21 @@
           }
         },
         "conditional_modifier": {
-          "body": "great_project_body__tier_1__conditional_modifier",
+          "body": "great_project_conditional_modifier",
           "card": "0..*",
           "doc": "Modifier that are applied if the specified conditions are true."
         },
         "cost_to_upgrade": {
-          "body": "great_project_body__tier_1__cost_to_upgrade",
-          "card": "1",
-          "doc": "cost to upgrade to this level (0 for tier 0)"
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base cost in ducats for this tier. Conditions run in the project province with the paying country in FROM.",
+          "scope": {
+            "set": {
+              "from": "country",
+              "root": "province",
+              "this": "province"
+            }
+          }
         },
         "country_modifiers": {
           "body": "modifier_with_properties_body",
@@ -768,9 +540,9 @@
           }
         },
         "on_upgraded": {
-          "body": "great_project_body__tier_1__on_upgraded",
-          "card": "0..1",
-          "doc": "Effects to run when the project is upgraded to tier 1",
+          "body": "effect",
+          "card": "0..*",
+          "doc": "Effects executed in the province upon reaching this tier.",
           "scope": {
             "set": {
               "root": "province",
@@ -780,7 +552,7 @@
         },
         "province_modifiers": {
           "body": "modifier_with_properties_body",
-          "card": "1",
+          "card": "0..1",
           "doc": "what modifiers are added to the province when we have this project here on this tier",
           "scope": {
             "set": {
@@ -800,750 +572,16 @@
           }
         },
         "upgrade_time": {
-          "body": "great_project_body__tier_1__upgrade_time",
-          "card": "1",
-          "doc": "time to upgrade to this level (0 for tier 0)"
-        }
-      }
-    },
-    "great_project_body__tier_1__conditional_modifier": {
-      "fields": {
-        "is_bad": {
-          "card": "0..1",
-          "doc": "Specifies whether the tooltip should list it as positive or not",
-          "value": "bool"
-        },
-        "modifier": {
-          "body": "static_modifier_body",
-          "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
-        },
-        "tooltip_potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "If true will show the conditional modifier, will be hidden otherwise"
-        },
-        "trigger": {
-          "body": "trigger",
-          "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
-        }
-      }
-    },
-    "great_project_body__tier_1__cost_to_upgrade": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__tier_1__on_upgraded": {
-      "fields": {
-        "add_canal": {
-          "card": "0..1",
-          "override": true,
-          "value": "ref<great_project>"
-        },
-        "else": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "branch_continue"
-          },
-          "doc": "Follows if/else_if; executes when no previous branch ran.",
-          "override": true
-        },
-        "hidden_effect": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "transparent"
-          },
-          "doc": "Hides the enclosed effects from appearing as tooltips",
-          "override": true
-        },
-        "this": {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Switches the block's scope to the current scope; block contents are effects.",
-          "override": true
-        }
-      },
-      "include": [
-        "keys__effect"
-      ],
-      "patterns": [
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the country tags listed /Europa Universalis IV/common/country_tags",
-          "key": "ref<country_tag>",
-          "scope": {
-            "push": "country"
-          }
-        },
-        {
-          "body": "effect__area_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<area.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__colonial_region",
-          "card": "0..*",
-          "doc": "Refers to any colonial region found in /Europa Universalis IV/common/colonial_regions/",
-          "key": "ref<colonial_region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__continent",
-          "card": "0..*",
-          "doc": "Refers to any continent found in /Europa Universalis IV/map/continent.txt",
-          "key": "ref<continent>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__province_group_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_group.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_id>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Spawns the defined rebel type in the current province scope. Rebel types found in /Europa Universalis IV/common/rebel_types/*.txt.",
-          "key": "ref<rebel_type>",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "effect__region",
-          "card": "0..*",
-          "doc": "Refers to any region found in /Europa Universalis IV/map/region.txt",
-          "key": "ref<region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "key": "ref<scripted_effect>",
-          "value": "'yes'"
-        },
-        {
-          "body": "effect__scripted_effect",
-          "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
-          "key": "ref<scripted_effect>"
-        },
-        {
-          "body": "effect__superregion",
-          "card": "0..*",
-          "doc": "Refers to any superregion found in /Europa Universalis IV/map/superregion.txt",
-          "key": "ref<superregion>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__trade_company",
-          "card": "0..*",
-          "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
-          "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
-          "key": "ref<unit_type>",
-          "value": "alias<province> | alias<country>"
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "key": "link"
-        }
-      ]
-    },
-    "great_project_body__tier_1__upgrade_time": {
-      "fields": {
-        "months": {
-          "card": "1",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__tier_2": {
-      "fields": {
-        "area_modifier": {
-          "body": "modifier_with_properties_body",
-          "card": "1",
-          "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
+          "body": "base_time",
+          "card": "1..*",
+          "doc": "Base duration in days for this tier. Conditions run in the project province with the paying country in FROM.",
           "scope": {
             "set": {
+              "from": "country",
               "root": "province",
               "this": "province"
             }
           }
-        },
-        "conditional_modifier": {
-          "body": "great_project_body__tier_2__conditional_modifier",
-          "card": "0..*",
-          "doc": "Modifier that are applied if the specified conditions are true."
-        },
-        "cost_to_upgrade": {
-          "body": "great_project_body__tier_2__cost_to_upgrade",
-          "card": "1",
-          "doc": "cost to upgrade to this level (0 for tier 0)"
-        },
-        "country_modifiers": {
-          "body": "modifier_with_properties_body",
-          "card": "0..1",
-          "doc": "what modifiers are added to the country when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "on_upgraded": {
-          "body": "great_project_body__tier_2__on_upgraded",
-          "card": "0..1",
-          "doc": "Effects to run when the project is upgraded to tier 2",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "province_modifiers": {
-          "body": "modifier_with_properties_body",
-          "card": "1",
-          "doc": "what modifiers are added to the province when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "region_modifier": {
-          "body": "modifier_with_properties_body",
-          "card": "0..1",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "upgrade_time": {
-          "body": "great_project_body__tier_2__upgrade_time",
-          "card": "1",
-          "doc": "time to upgrade to this level (0 for tier 0)"
-        }
-      }
-    },
-    "great_project_body__tier_2__conditional_modifier": {
-      "fields": {
-        "is_bad": {
-          "card": "0..1",
-          "doc": "Specifies whether the tooltip should list it as positive or not",
-          "value": "bool"
-        },
-        "modifier": {
-          "body": "static_modifier_body",
-          "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
-        },
-        "tooltip_potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "If true will show the conditional modifier, will be hidden otherwise"
-        },
-        "trigger": {
-          "body": "trigger",
-          "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
-        }
-      }
-    },
-    "great_project_body__tier_2__cost_to_upgrade": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__tier_2__on_upgraded": {
-      "fields": {
-        "add_canal": {
-          "card": "0..1",
-          "override": true,
-          "value": "ref<great_project>"
-        },
-        "else": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "branch_continue"
-          },
-          "doc": "Follows if/else_if; executes when no previous branch ran.",
-          "override": true
-        },
-        "hidden_effect": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "transparent"
-          },
-          "doc": "Hides the enclosed effects from appearing as tooltips",
-          "override": true
-        },
-        "this": {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Switches the block's scope to the current scope; block contents are effects.",
-          "override": true
-        }
-      },
-      "include": [
-        "keys__effect"
-      ],
-      "patterns": [
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the country tags listed /Europa Universalis IV/common/country_tags",
-          "key": "ref<country_tag>",
-          "scope": {
-            "push": "country"
-          }
-        },
-        {
-          "body": "effect__area_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<area.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__colonial_region",
-          "card": "0..*",
-          "doc": "Refers to any colonial region found in /Europa Universalis IV/common/colonial_regions/",
-          "key": "ref<colonial_region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__continent",
-          "card": "0..*",
-          "doc": "Refers to any continent found in /Europa Universalis IV/map/continent.txt",
-          "key": "ref<continent>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__province_group_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_group.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_id>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Spawns the defined rebel type in the current province scope. Rebel types found in /Europa Universalis IV/common/rebel_types/*.txt.",
-          "key": "ref<rebel_type>",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "effect__region",
-          "card": "0..*",
-          "doc": "Refers to any region found in /Europa Universalis IV/map/region.txt",
-          "key": "ref<region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "key": "ref<scripted_effect>",
-          "value": "'yes'"
-        },
-        {
-          "body": "effect__scripted_effect",
-          "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
-          "key": "ref<scripted_effect>"
-        },
-        {
-          "body": "effect__superregion",
-          "card": "0..*",
-          "doc": "Refers to any superregion found in /Europa Universalis IV/map/superregion.txt",
-          "key": "ref<superregion>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__trade_company",
-          "card": "0..*",
-          "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
-          "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
-          "key": "ref<unit_type>",
-          "value": "alias<province> | alias<country>"
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "key": "link"
-        }
-      ]
-    },
-    "great_project_body__tier_2__upgrade_time": {
-      "fields": {
-        "months": {
-          "card": "1",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__tier_3": {
-      "fields": {
-        "area_modifier": {
-          "body": "modifier_with_properties_body",
-          "card": "1",
-          "doc": "what modifiers are added to the provinces in the map area when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "conditional_modifier": {
-          "body": "great_project_body__tier_3__conditional_modifier",
-          "card": "0..*",
-          "doc": "Modifier that are applied if the specified conditions are true."
-        },
-        "cost_to_upgrade": {
-          "body": "great_project_body__tier_3__cost_to_upgrade",
-          "card": "1",
-          "doc": "cost to upgrade to this level (0 for tier 0)"
-        },
-        "country_modifiers": {
-          "body": "modifier_with_properties_body",
-          "card": "0..1",
-          "doc": "what modifiers are added to the country when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "on_upgraded": {
-          "body": "great_project_body__tier_3__on_upgraded",
-          "card": "0..1",
-          "doc": "Effects to run when the project is upgraded to tier 3",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "province_modifiers": {
-          "body": "modifier_with_properties_body",
-          "card": "1",
-          "doc": "what modifiers are added to the province when we have this project here on this tier",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "region_modifier": {
-          "body": "modifier_with_properties_body",
-          "card": "0..1",
-          "scope": {
-            "set": {
-              "root": "province",
-              "this": "province"
-            }
-          }
-        },
-        "upgrade_time": {
-          "body": "great_project_body__tier_3__upgrade_time",
-          "card": "1",
-          "doc": "time to upgrade to this level (0 for tier 0)"
-        }
-      }
-    },
-    "great_project_body__tier_3__conditional_modifier": {
-      "fields": {
-        "is_bad": {
-          "card": "0..1",
-          "doc": "Specifies whether the tooltip should list it as positive or not",
-          "value": "bool"
-        },
-        "modifier": {
-          "body": "static_modifier_body",
-          "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
-        },
-        "tooltip_potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "If true will show the conditional modifier, will be hidden otherwise"
-        },
-        "trigger": {
-          "body": "trigger",
-          "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
-        }
-      }
-    },
-    "great_project_body__tier_3__cost_to_upgrade": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__tier_3__on_upgraded": {
-      "fields": {
-        "add_canal": {
-          "card": "0..1",
-          "override": true,
-          "value": "ref<great_project>"
-        },
-        "else": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "branch_continue"
-          },
-          "doc": "Follows if/else_if; executes when no previous branch ran.",
-          "override": true
-        },
-        "hidden_effect": {
-          "body": "effect",
-          "card": "0..*",
-          "control": {
-            "kind": "transparent"
-          },
-          "doc": "Hides the enclosed effects from appearing as tooltips",
-          "override": true
-        },
-        "this": {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Switches the block's scope to the current scope; block contents are effects.",
-          "override": true
-        }
-      },
-      "include": [
-        "keys__effect"
-      ],
-      "patterns": [
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the country tags listed /Europa Universalis IV/common/country_tags",
-          "key": "ref<country_tag>",
-          "scope": {
-            "push": "country"
-          }
-        },
-        {
-          "body": "effect__area_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<area.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__colonial_region",
-          "card": "0..*",
-          "doc": "Refers to any colonial region found in /Europa Universalis IV/common/colonial_regions/",
-          "key": "ref<colonial_region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__continent",
-          "card": "0..*",
-          "doc": "Refers to any continent found in /Europa Universalis IV/map/continent.txt",
-          "key": "ref<continent>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__province_group_used",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_group.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_id>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Spawns the defined rebel type in the current province scope. Rebel types found in /Europa Universalis IV/common/rebel_types/*.txt.",
-          "key": "ref<rebel_type>",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "effect__region",
-          "card": "0..*",
-          "doc": "Refers to any region found in /Europa Universalis IV/map/region.txt",
-          "key": "ref<region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "key": "ref<scripted_effect>",
-          "value": "'yes'"
-        },
-        {
-          "body": "effect__scripted_effect",
-          "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
-          "key": "ref<scripted_effect>"
-        },
-        {
-          "body": "effect__superregion",
-          "card": "0..*",
-          "doc": "Refers to any superregion found in /Europa Universalis IV/map/superregion.txt",
-          "key": "ref<superregion>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "effect__trade_company",
-          "card": "0..*",
-          "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies/",
-          "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "In country scope, spawns a specific unit (e.g. \"british_redcoat\") for the current scope in the defined province scope. In province scope, spawns a specific unit in the current province scope for the defined country scope. Units can be found in /Europa Universalis IV/common/units/*.txt.",
-          "key": "ref<unit_type>",
-          "value": "alias<province> | alias<country>"
-        },
-        {
-          "body": "effect",
-          "card": "0..*",
-          "key": "link"
-        }
-      ]
-    },
-    "great_project_body__tier_3__upgrade_time": {
-      "fields": {
-        "months": {
-          "card": "1",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_body__time": {
-      "fields": {
-        "months": {
-          "card": "1",
-          "value": "int"
-        }
-      }
-    },
-    "great_project_type_body": {
-      "fields": {
-        "type": {
-          "card": "1",
-          "value": "'monument' | 'canal'"
         }
       }
     }

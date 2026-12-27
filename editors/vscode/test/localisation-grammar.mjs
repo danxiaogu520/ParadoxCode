@@ -9,10 +9,23 @@ import format from '../media/loc-format.js';
 const require = createRequire(import.meta.url);
 await onig.loadWASM(readFileSync(require.resolve('vscode-oniguruma/release/onig.wasm')));
 const grammar = JSON.parse(readFileSync(new URL('../syntaxes/localisation.tmLanguage.json', import.meta.url)));
+const scriptGrammar = JSON.parse(readFileSync(new URL('../syntaxes/eu4.tmLanguage.json', import.meta.url)));
 const registry = new tm.Registry({
   onigLib: Promise.resolve(onig),
-  loadGrammar: async name => name === grammar.scopeName ? grammar : null,
+  loadGrammar: async name => [grammar, scriptGrammar].find(g => g.scopeName === name) ?? null,
 });
+const script = await registry.loadGrammar(scriptGrammar.scopeName);
+for (const [line, expected] of [
+  ['a = one; ignore = yes', ['; ignore = yes']],
+  ['! ignored', ['! ignored']],
+  ['[[!PARAM] a != yes ] # tail', ['# tail']],
+  ['name = "a!b;c#d" ! end', ['! end']],
+]) {
+  const comments = script.tokenizeLine(line, tm.INITIAL).tokens
+    .filter(t => t.scopes.some(scope => scope.startsWith('comment.line.')))
+    .map(t => line.slice(t.startIndex, t.endIndex));
+  assert.deepEqual(comments, expected, line);
+}
 const language = await registry.loadGrammar(grammar.scopeName);
 let state = tm.INITIAL;
 function tokenize(line) {

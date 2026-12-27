@@ -274,6 +274,9 @@ pub struct FieldSpec {
     /// Maximum significant fractional digits consumed by a decimal reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decimal_places: Option<u8>,
+    /// The integer part is scanned separately with C-style base autodetection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_radix: bool,
     /// Smallest ID handled as a literal by a scope-or-ID reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_literal_id: Option<u32>,
@@ -880,6 +883,7 @@ mod tests {
                 key: None,
                 key_loc: None,
                 decimal_places: None,
+                auto_radix: false,
                 min_literal_id: None,
                 at_suffix: None,
                 default: None,

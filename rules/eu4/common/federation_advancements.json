@@ -3,9 +3,9 @@
     "federation_advancements_body": {
       "fields": {
         "ai_chance": {
-          "body": "federation_advancements_body__ai_chance",
-          "card": "1",
-          "doc": "AI weighting block for options: factor = base relative weight.",
+          "body": "independent_weight",
+          "card": "1..*",
+          "doc": "Relative AI weight. The factor is stored separately from the time fields.",
           "scope": {
             "set": {
               "root": "country",
@@ -48,15 +48,6 @@
               "this": "country"
             }
           }
-        }
-      }
-    },
-    "federation_advancements_body__ai_chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "value": "int"
         }
       }
     },

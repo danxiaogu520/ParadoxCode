@@ -54,10 +54,28 @@ impl Sample {
     }
 }
 
+/// Changes between the selected spelling and the stored base value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaseAdjustment {
+    /// The stored value was out of range when the block closed.
+    Fallback(i32),
+    /// Integer multiplication wrapped to a value inside the accepted range.
+    Wrapped { stored: i32, scale: i32 },
+}
+
 /// Selected execution inputs. Numeric inputs retain source spelling and
 /// provenance. No game state is evaluated here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockRead<'a> {
+    BaseValue {
+        input: ScalarRead<'a>,
+        /// The selected integer key and its value converted to base units.
+        converted: Option<(&'a str, i64)>,
+        unit: Option<&'a str>,
+        adjustment: Option<BaseAdjustment>,
+        /// This input stays separate even if it follows the last base write.
+        post_multiplier: Option<ScalarRead<'a>>,
+    },
     Threshold {
         value: ScalarRead<'a>,
         alternative: Option<&'a str>,
@@ -79,20 +97,38 @@ pub enum BlockRead<'a> {
 
 impl BlockRead<'_> {
     /// Do not suggest an omitted numeric input if another source supplies it.
-    pub fn unused_default(self, ir: &RulesIr, schema: SchemaId) -> Option<FieldId> {
-        match (self, ir.schema(schema).reader.as_deref()?) {
+    pub fn hides_default(
+        read: Option<Self>,
+        ir: &RulesIr,
+        schema: SchemaId,
+        field: FieldId,
+    ) -> bool {
+        let Some(reader) = ir.schema(schema).reader.as_deref() else {
+            return false;
+        };
+        match (read, reader) {
+            // Repeated blocks can supply either input. A default computed from
+            // one physical block can contradict the combined read.
             (
-                Self::Threshold {
-                    alternative: Some(_),
+                _,
+                BlockReader::BaseValue {
+                    value,
+                    post_multiplier,
                     ..
                 },
+            ) => *value == field || *post_multiplier == Some(field),
+            (
+                Some(Self::Threshold {
+                    alternative: Some(_),
+                    ..
+                }),
                 BlockReader::Threshold { value, .. },
-            ) => Some(*value),
-            (Self::Operand { input, .. }, BlockReader::Operand { value, .. }) => match input {
-                Operand::Number(n) if n.origin == Some(ScalarOrigin::Default(*value)) => None,
-                _ => Some(*value),
-            },
-            _ => None,
+            ) => *value == field,
+            (Some(Self::Operand { input, .. }), BlockReader::Operand { value, .. }) => {
+                *value == field
+                    && !matches!(input, Operand::Number(n) if n.origin == Some(ScalarOrigin::Default(*value)))
+            }
+            _ => false,
         }
     }
 }
@@ -246,7 +282,11 @@ pub fn numeric<'a>(ir: &RulesIr, read: ScalarRead<'a>) -> Option<&'a str> {
     };
     match read.decimal(ir) {
         Some(DecimalRead::Exact(s) | DecimalRead::Truncated { value: s, .. }) => Some(s),
-        Some(DecimalRead::UnsupportedExponent) => None,
+        Some(
+            DecimalRead::UnsupportedExponent
+            | DecimalRead::MissingInteger
+            | DecimalRead::OctalInteger { .. },
+        ) => None,
         None => raw.parse::<f64>().is_ok_and(f64::is_finite).then_some(raw),
     }
 }
@@ -270,6 +310,75 @@ pub fn read_block<'a>(
         ir.scalar_outcome_with_context(matcher, raw, facts, context) == Some(true)
     };
     match reader {
+        BlockReader::BaseValue {
+            value,
+            multiples,
+            unit,
+            fixed_point,
+            post_multiplier,
+        } => {
+            // Only direct writes compete. A factor in a nested modifier belongs
+            // to that modifier, even when it follows the last base assignment.
+            let mut selected = *value;
+            let mut multiple = None;
+            for item in items.iter().rev() {
+                let Some(id) = ir.lookup_exact(schema, &item.key, Shape::Scalar).next() else {
+                    continue;
+                };
+                if id == *value {
+                    break;
+                }
+                if let Some(m) = multiples.iter().find(|m| m.field == id) {
+                    selected = id;
+                    multiple = Some((item.key.as_str(), m.multiplier));
+                    break;
+                }
+            }
+            let input = read(selected);
+            let raw = numeric(ir, input)?;
+            let converted = match multiple {
+                Some((key, scale)) => {
+                    Some((key, raw.parse::<i64>().ok()?.checked_mul(i64::from(scale))?))
+                }
+                None => None,
+            };
+            let adjustment = if let Some(bounds) = fixed_point {
+                let precision = ir.field(post_multiplier.unwrap_or(*value)).decimal_places?;
+                let scale = 10i32.checked_pow(precision.into())?;
+                let whole = match converted {
+                    Some((_, whole)) => Some(whole),
+                    None if post_multiplier.is_some() => Some(raw.parse::<i64>().ok()?),
+                    None => None,
+                };
+                if let Some(whole) = whole {
+                    // Integer inputs are multiplied directly into a
+                    // signed 32-bit slot. Range checking follows that write.
+                    let scaled = i128::from(whole) * i128::from(scale);
+                    let stored = scaled as i32;
+                    let allowed = bounds.min.checked_mul(scale)?..=bounds.max.checked_mul(scale)?;
+                    if !allowed.contains(&stored) {
+                        Some(BaseAdjustment::Fallback(bounds.fallback))
+                    } else if i128::from(stored) != scaled {
+                        Some(BaseAdjustment::Wrapped { stored, scale })
+                    } else {
+                        None
+                    }
+                } else {
+                    let accepted = f64::from(bounds.min)..=f64::from(bounds.max);
+                    (!accepted.contains(&raw.parse::<f64>().ok()?))
+                        .then_some(BaseAdjustment::Fallback(bounds.fallback))
+                }
+            } else {
+                None
+            };
+            Some(BlockRead::BaseValue {
+                input,
+                converted,
+                unit: unit.as_deref(),
+                adjustment,
+                post_multiplier: post_multiplier.map(read),
+            })
+        }
         BlockReader::Threshold {
             value,
             use_alternative,

@@ -3,9 +3,9 @@
     "parliament_bribe_body": {
       "fields": {
         "ai_will_do": {
-          "body": "parliament_bribe_body__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "from": "province",
@@ -15,8 +15,8 @@
           }
         },
         "chance": {
-          "body": "parliament_bribe_body__chance",
-          "card": "0..1",
+          "body": "modifier_rule",
+          "card": "0..*",
           "doc": "Chance a bribe will appear in a parliament issue",
           "scope": {
             "set": {
@@ -59,38 +59,12 @@
         }
       }
     },
-    "parliament_bribe_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "parliament_bribe_body__chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "parliament_issue_body": {
       "fields": {
         "ai_will_do": {
-          "body": "parliament_issue_body__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -119,8 +93,8 @@
           "value": "int"
         },
         "chance": {
-          "body": "parliament_issue_body__chance",
-          "card": "0..1",
+          "body": "modifier_rule",
+          "card": "0..*",
           "scope": {
             "set": {
               "root": "country",
@@ -178,32 +152,6 @@
           "value": "ref<estate>"
         }
       }
-    },
-    "parliament_issue_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "parliament_issue_body__chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     }
   }
 }

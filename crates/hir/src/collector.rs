@@ -143,8 +143,21 @@ impl<'syntax> FactCollector<'syntax> {
                 quoted: node.kind() == CstKind::QuotedString,
             });
         }
-        if node.kind() == CstKind::Property
-            && let Some(key_node) = node.children().find(|child| child.kind() == CstKind::Key)
+        // A prefix inside an assigned value (e.g. `color = rgb { ... }`)
+        // belongs to that value. It is neither a list item nor a new key.
+        if node.kind() == CstKind::Value
+            && let Some(header) = node.child(0)
+            && header.kind() == CstKind::HeaderBlock
+            && let Some(block) = header.child(1)
+        {
+            self.collect(block, false, inside_key, parent_path);
+            return;
+        }
+        // Keep the owner of `key { ... }` even without an operator. Otherwise
+        // its fields leak into the surrounding schema and cause follow-on errors.
+        let header = node.kind() == CstKind::HeaderBlock;
+        if (header || node.kind() == CstKind::Property)
+            && let Some(key_node) = node.child(0)
             && let Some(key) = self
                 .syntax
                 .text(key_node.range())
@@ -167,18 +180,12 @@ impl<'syntax> FactCollector<'syntax> {
                 path: path.clone(),
                 top_level,
                 value_range: node
-                    .children()
-                    .find(|child| child.kind() == CstKind::Value)
+                    .child(if header { 1 } else { 2 })
                     .map(|child| child.range()),
                 scalar: direct_scalar(self.syntax, node),
             });
-            for child in node.children() {
-                self.collect(
-                    child,
-                    false,
-                    inside_key || node.kind() == CstKind::Key,
-                    &path,
-                );
+            for child in node.children().skip(usize::from(header)) {
+                self.collect(child, false, inside_key, &path);
             }
             return;
         }

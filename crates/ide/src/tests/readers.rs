@@ -1,6 +1,10 @@
 //! Regression cases from the 1.37.5 reader and execution checks.
 use super::support::*;
 
+mod assignments;
+mod numeric;
+mod weights;
+
 fn open(host: &mut AnalysisHost, path: &str, text: &str) -> DocumentId {
     let id = DocumentId::new(format!("file:///tmp/{path}"));
     host.open_document(id.clone(), 1, text.into(), None)

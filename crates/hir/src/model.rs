@@ -285,6 +285,9 @@ pub enum HirReferenceOrigin {
     /// layer can omit unresolved typed values from its navigation view while retaining the
     /// semantic validator's more precise value diagnostic.
     SemanticTyped,
+    /// A possible typed reference below an unbound scope key. Navigation can
+    /// use it, but the invocation determines the consuming field and severity.
+    UnboundScope,
     /// A concrete scripted-effect or scripted-trigger invocation selected by dynamic-definition metadata.
     DynamicDefinition,
     /// A required type-instance localisation mapping expanded from a first-party template.

@@ -3,9 +3,9 @@
     "aspects_and_blessings_body": {
       "fields": {
         "ai_will_do": {
-          "body": "aspects_and_blessings_body__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "0..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "override": true,
           "scope": {
             "set": {
@@ -15,9 +15,12 @@
           }
         },
         "cost": {
-          "card": "0..1",
+          "card": "0..*",
+          "decimal_places": 3,
+          "default": "0",
           "override": true,
-          "value": "int"
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "effect": {
           "body": "effect",
@@ -32,8 +35,10 @@
           }
         },
         "is_blessing": {
-          "card": "0..1",
-          "value": "'yes'"
+          "card": "0..*",
+          "default": "no",
+          "repeat": "last",
+          "value": "bool"
         },
         "modifier": {
           "body": "static_modifier_body",
@@ -83,19 +88,6 @@
         }
       }
     },
-    "aspects_and_blessings_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "aspects_and_blessings_type_body": {
       "fields": {
         "is_blessing": {
@@ -104,12 +96,76 @@
         }
       }
     },
+    "papal_policy_body": {
+      "fields": {
+        "ai_will_do": {
+          "body": "modifier_rule",
+          "card": "0..*",
+          "doc": "Base AI weight and conditional modifiers.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
+        },
+        "allow": {
+          "body": "trigger",
+          "card": "0..*",
+          "doc": "Trigger conditions checked when using the entry.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
+        },
+        "cost": {
+          "card": "0..*",
+          "decimal_places": 3,
+          "default": "0",
+          "doc": "Papal influence spent by the country.",
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
+        },
+        "curia_treasury_cost": {
+          "card": "0..*",
+          "decimal_places": 3,
+          "default": "0",
+          "doc": "Amount spent from the Curia treasury.",
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
+        },
+        "effect": {
+          "body": "effect",
+          "card": "0..*",
+          "doc": "Block of effects executed by the containing entry.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
+        },
+        "potential": {
+          "body": "trigger",
+          "card": "0..*",
+          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
+        }
+      }
+    },
     "personal_deity_body": {
       "fields": {
         "ai_will_do": {
-          "body": "personal_deity_body__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -235,19 +291,6 @@
           },
           "value": "float"
         }
-      ]
-    },
-    "personal_deity_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
       ]
     },
     "religion_group_body": {
@@ -595,9 +638,9 @@
     "religion_group_body__religion__celebrate": {
       "fields": {
         "ai_will_do": {
-          "body": "religion_group_body__religion__celebrate__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -617,8 +660,10 @@
           }
         },
         "cost": {
-          "card": "1",
-          "value": "int"
+          "card": "1..*",
+          "decimal_places": 3,
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "effect": {
           "body": "effect",
@@ -644,19 +689,6 @@
         }
       }
     },
-    "religion_group_body__religion__celebrate__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "religion_group_body__religion__color": {
       "items": "int[0..] | float[0.0..1.0]"
     },
@@ -675,8 +707,8 @@
     "religion_group_body__religion__gurus__guru": {
       "fields": {
         "chance": {
-          "body": "religion_group_body__religion__gurus__guru__chance",
-          "card": "1"
+          "body": "modifier_rule",
+          "card": "1..*"
         },
         "modifier": {
           "body": "modifier",
@@ -698,274 +730,6 @@
           "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
         }
       }
-    },
-    "religion_group_body__religion__gurus__guru__chance": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "value": "int"
-        },
-        "modifier": {
-          "body": "religion_group_body__religion__gurus__guru__chance__modifier",
-          "card": "0..*",
-          "doc": "Block of modifiers applied while the containing entry is active."
-        }
-      }
-    },
-    "religion_group_body__religion__gurus__guru__chance__modifier": {
-      "fields": {
-        "AND": {
-          "body": "trigger",
-          "card": "0..*",
-          "control": {
-            "kind": "logic",
-            "op": "AND"
-          },
-          "doc": "Evaluates to true when every trigger inside the block is true.",
-          "override": true
-        },
-        "NOT": {
-          "body": "trigger",
-          "card": "0..*",
-          "control": {
-            "kind": "logic",
-            "op": "NOT"
-          },
-          "doc": "Evaluates to true when the trigger inside the block is false.",
-          "override": true
-        },
-        "OR": {
-          "body": "trigger",
-          "card": "0..*",
-          "control": {
-            "kind": "logic",
-            "op": "OR"
-          },
-          "doc": "Evaluates to true when at least one trigger inside the block is true.",
-          "override": true
-        },
-        "else": {
-          "body": "trigger",
-          "card": "0..*",
-          "control": {
-            "kind": "branch_continue"
-          },
-          "doc": "Follows if/else_if; executes when no previous branch ran.",
-          "override": true
-        },
-        "exclude_from_progress": {
-          "body": "trigger",
-          "card": "0..*",
-          "doc": "Excludes the triggers inside for the trigger counter in the UI, used in Age Objeciives.",
-          "override": true
-        },
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        },
-        "hidden_trigger": {
-          "body": "trigger",
-          "card": "0..*",
-          "doc": "Hides the enclosed conditions so that they are still required but cannot be seen by human players.",
-          "override": true
-        },
-        "this": {
-          "body": "trigger",
-          "card": "0..*",
-          "doc": "Switches the block's scope to the current scope; block contents are triggers.",
-          "override": true
-        }
-      },
-      "include": [
-        "keys__trigger"
-      ],
-      "patterns": [
-        {
-          "body": "trigger",
-          "card": "0..*",
-          "doc": "Refers to the country tags listed /Europa Universalis IV/common/country_tags",
-          "key": "ref<country_tag>",
-          "scope": {
-            "push": "country"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Returns true if the country has hired an advisor of the specified type which has at least level X.",
-          "key": "ref<advisor_type>",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int[1..5]"
-        },
-        {
-          "body": "trigger__area_used",
-          "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
-          "key": "ref<area.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Returns true if the country has at least X buildings from the specified building type.",
-          "key": "ref<building>",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "trigger__colonial_region",
-          "card": "0..*",
-          "doc": "Refers to any colonial region found in /Europa Universalis IV/common/colonial_regions/",
-          "key": "ref<colonial_region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "trigger__continent",
-          "card": "0..*",
-          "doc": "Refers to any continent found in /Europa Universalis IV/map/continent.txt",
-          "key": "ref<continent>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Returns true if the country has at least X ideas from the specified idea group.",
-          "key": "ref<idea_group>",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int[0..8]"
-        },
-        {
-          "card": "0..*",
-          "doc": "Returns true if the support for the specified institution in the province is at least X.",
-          "key": "ref<institution>",
-          "scope": {
-            "in": [
-              "province"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "trigger__province_group_used",
-          "card": "0..*",
-          "doc": "Refers to the province_group listed /Europa Universalis IV/map/provincegroup.txt",
-          "key": "ref<province_group.used>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "trigger",
-          "card": "0..*",
-          "doc": "Refers to the province ids listed /Europa Universalis IV/map/definition.csv",
-          "key": "ref<province_id>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "trigger__region",
-          "card": "0..*",
-          "doc": "Refers to any region found in /Europa Universalis IV/map/region.txt",
-          "key": "ref<region>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Returns true if the country has a tolerance of at least X of the specified religion. Note: No correct localisation.",
-          "key": "ref<religion>",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "card": "0..*",
-          "key": "ref<scripted_trigger>",
-          "value": "bool"
-        },
-        {
-          "body": "trigger__scripted_trigger",
-          "card": "0..*",
-          "key": "ref<scripted_trigger>"
-        },
-        {
-          "card": "0..*",
-          "doc": "Returns true if the country has at least X vassals.",
-          "key": "ref<subject_type>",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "trigger__superregion",
-          "card": "0..*",
-          "doc": "Refers to any superregion found in /Europa Universalis IV/map/superregion.txt",
-          "key": "ref<superregion>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "body": "trigger__trade_company",
-          "card": "0..*",
-          "doc": "Refers to any trade company found in /Europa Universalis IV/common/trade_companies//",
-          "key": "ref<trade_company>",
-          "scope": {
-            "push": "province"
-          }
-        },
-        {
-          "card": "0..*",
-          "doc": "Returns true if the country has at least X provinces producing the specified trade good.",
-          "key": "ref<trade_good>",
-          "scope": {
-            "in": [
-              "country"
-            ]
-          },
-          "value": "int"
-        },
-        {
-          "body": "trigger",
-          "card": "0..*",
-          "key": "link"
-        },
-        {
-          "body": "trigger",
-          "card": "0..*",
-          "doc": "Runs triggers in the province where this institution originated.",
-          "key": "'{ref<institution>}_origin'",
-          "scope": {
-            "push": "province"
-          }
-        }
-      ]
     },
     "religion_group_body__religion__gurus__guru__teachings": {
       "patterns": [
@@ -1095,9 +859,9 @@
     "religion_group_body__religion__orthodox_icons__orthodox_icon": {
       "fields": {
         "ai_will_do": {
-          "body": "religion_group_body__religion__orthodox_icons__orthodox_icon__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "override": true
         },
         "allow": {
@@ -1197,23 +961,10 @@
         }
       ]
     },
-    "religion_group_body__religion__orthodox_icons__orthodox_icon__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
     "religion_group_body__religion__papacy": {
       "fields": {
         "bless_monarch": {
-          "body": "religion_group_body__religion__papacy__bless_monarch",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
@@ -1228,11 +979,13 @@
           "card": "0..1"
         },
         "election_cost": {
-          "card": "1",
-          "value": "int"
+          "card": "1..*",
+          "decimal_places": 3,
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "forgiveness_for_usury": {
-          "body": "religion_group_body__religion__papacy__forgiveness_for_usury",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
@@ -1243,28 +996,28 @@
           "card": "0..1"
         },
         "indulgence_for_sins": {
-          "body": "religion_group_body__religion__papacy__indulgence_for_sins",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
           }
         },
         "investigate_heresy": {
-          "body": "religion_group_body__religion__papacy__investigate_heresy",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
           }
         },
         "levy_church_tax": {
-          "body": "religion_group_body__religion__papacy__levy_church_tax",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
           }
         },
         "local_saint": {
-          "body": "religion_group_body__religion__papacy__local_saint",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
@@ -1279,14 +1032,14 @@
           "value": "ref<country_tag>"
         },
         "proclaim_holy_war": {
-          "body": "religion_group_body__religion__papacy__proclaim_holy_war",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
           }
         },
         "sanction_commercial_monopoly": {
-          "body": "religion_group_body__religion__papacy__sanction_commercial_monopoly",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
@@ -1297,77 +1050,19 @@
           "value": "ref<province_id>"
         },
         "send_papal_legate": {
-          "body": "religion_group_body__religion__papacy__send_papal_legate",
+          "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
           }
         }
-      }
-    },
-    "religion_group_body__religion__papacy__bless_monarch": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__bless_monarch__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__bless_monarch__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
       },
-      "include": [
-        "keys__modifier_rule"
+      "patterns": [
+        {
+          "body": "papal_policy_body",
+          "card": "0..1",
+          "key": "def<papal_policy>"
+        }
       ]
     },
     "religion_group_body__religion__papacy__concessions": {
@@ -1437,526 +1132,6 @@
           "card": "0..1"
         }
       }
-    },
-    "religion_group_body__religion__papacy__forgiveness_for_usury": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__forgiveness_for_usury__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__forgiveness_for_usury__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "religion_group_body__religion__papacy__indulgence_for_sins": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__indulgence_for_sins__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__indulgence_for_sins__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "religion_group_body__religion__papacy__investigate_heresy": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__investigate_heresy__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "curia_treasury_cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__investigate_heresy__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "religion_group_body__religion__papacy__levy_church_tax": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__levy_church_tax__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__levy_church_tax__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "religion_group_body__religion__papacy__local_saint": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__local_saint__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__local_saint__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "religion_group_body__religion__papacy__proclaim_holy_war": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__proclaim_holy_war__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__proclaim_holy_war__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "religion_group_body__religion__papacy__sanction_commercial_monopoly": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__sanction_commercial_monopoly__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__sanction_commercial_monopoly__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
-    },
-    "religion_group_body__religion__papacy__send_papal_legate": {
-      "fields": {
-        "ai_will_do": {
-          "body": "religion_group_body__religion__papacy__send_papal_legate__ai_will_do",
-          "card": "0..1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "allow": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "cost": {
-          "card": "0..1",
-          "value": "int"
-        },
-        "effect": {
-          "body": "effect",
-          "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        },
-        "potential": {
-          "body": "trigger",
-          "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
-          "scope": {
-            "set": {
-              "root": "country",
-              "this": "country"
-            }
-          }
-        }
-      }
-    },
-    "religion_group_body__religion__papacy__send_papal_legate__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     },
     "religion_group_body__religious_schools": {
       "patterns": [
@@ -2111,9 +1286,11 @@
     "religion_propagation_body": {
       "fields": {
         "base_conversion_speed": {
-          "card": "1",
+          "card": "1..*",
+          "decimal_places": 3,
           "override": true,
-          "value": "float"
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "map_icon": {
           "card": "1",
@@ -2121,10 +1298,12 @@
           "value": "ref<sprite>"
         },
         "max_distance": {
-          "card": "0..1",
+          "card": "0..*",
+          "decimal_places": 3,
           "doc": "From Center of Reformation center province (default is NDefines::NReligion::MAX_RELIGIOUS_CENTER_SPREAD_DISTANCE).",
           "override": true,
-          "value": "float"
+          "repeat": "last",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "religion": {
           "card": "0..1",
@@ -2132,8 +1311,9 @@
           "value": "ref<religion>"
         },
         "target_province_weights": {
-          "body": "religion_propagation_body__target_province_weights",
-          "card": "1",
+          "body": "independent_weight",
+          "card": "1..*",
+          "doc": "Target province weight. A time field does not replace the factor.",
           "override": true,
           "scope": {
             "set": {
@@ -2144,24 +1324,13 @@
           }
         },
         "trading_policy": {
-          "card": "0..1",
+          "card": "0..*",
+          "default": "no",
           "doc": "Religion is taken from country using the trading policy. max_distance is not used.",
-          "value": "'yes'"
+          "repeat": "last",
+          "value": "bool"
         }
       }
-    },
-    "religion_propagation_body__target_province_weights": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
-      ]
     },
     "religion_propagation_type_body": {
       "fields": {
@@ -2182,9 +1351,9 @@
     "religious_reform_group_body": {
       "fields": {
         "ai_will_do": {
-          "body": "religious_reform_group_body__ai_will_do",
-          "card": "1",
-          "doc": "AI weighting block: factor = base weight, modifier blocks adjust it.",
+          "body": "modifier_rule",
+          "card": "1..*",
+          "doc": "Base AI weight and conditional modifiers.",
           "scope": {
             "set": {
               "root": "country",
@@ -2201,6 +1370,18 @@
               "this": "country"
             }
           }
+        },
+        "free": {
+          "card": "0..*",
+          "default": "no",
+          "repeat": "last",
+          "value": "bool"
+        },
+        "important": {
+          "card": "0..*",
+          "default": "no",
+          "repeat": "last",
+          "value": "bool"
         },
         "trigger": {
           "body": "trigger",
@@ -2233,19 +1414,6 @@
             }
           }
         }
-      ]
-    },
-    "religious_reform_group_body__ai_will_do": {
-      "fields": {
-        "factor": {
-          "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
-          "override": true,
-          "value": "float"
-        }
-      },
-      "include": [
-        "keys__modifier_rule"
       ]
     }
   }
