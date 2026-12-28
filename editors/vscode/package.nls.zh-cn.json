@@ -33,6 +33,7 @@
   "commands.reloadServer.title": "重载 ParadoxCode 语言服务器",
   "commands.exportDiagnostics.title": "导出工作区诊断",
   "commands.formatWorkspace.title": "格式化工作区脚本",
+  "commands.openModdingGuide.title": "搜索 EU4 模组开发指南",
   "commands.openOutput.title": "打开 ParadoxCode 输出",
   "commands.toggleDebug.title": "切换调试模式",
   "commands.openDebugOutput.title": "打开 ParadoxCode 调试输出",

@@ -54,6 +54,45 @@ Diagnostic ignore codes and severity overrides are extension settings; unknown c
 The workspace-wide diagnostics setting controls publication for closed files, while validation
 commands can still compute a complete workspace summary.
 
+### Rule documentation
+
+Hover a script key or a named value and look for **Documentation**. To see the
+note while typing, invoke **Trigger Suggest** and open the selected item's
+details. For example, in `common/on_actions` hover `on_cawa_raised` to see
+which province raised the unit and which scope holds the country.
+
+In `common/defines.lua`, `common/defines/*.lua` and `map/random/tweaks.lua`,
+hover the final key in a literal Lua assignment. Type `NDefines.NGame.` and
+request suggestions to see the keys for that table. The same leaf name can
+have different meanings. `NGame.MAX_CLIENT_STATES` reserves a global pool
+of tags, while `NDiplomacy.MAX_CLIENT_STATES` limits a single country.
+The server reads static assignments without running Lua.
+
+Notes marked **Vanilla 1.37.5** describe the shipped implementation. Follow
+**Go to Definition** to check whether a mod changed it. An obsolete key can
+have a warning on hover and still be excluded from completion. For worked
+examples see the [EU4 modding guide (中文)](../../rules/eu4-guide/README.md).
+
+Run **ParadoxCode: Search the EU4 Modding Guide (Chinese)** from the Command
+Palette. Type a key such as `estate_led_regency_influence`, a Chinese phrase
+or a section number such as `04-12`. Picking a result opens the chapter at
+that heading in a read-only Markdown editor. The guide ships with the
+extension and works offline. Links to rule sources open the repository.
+
+With a scripted effect or trigger loaded, hover an argument at the call
+site or the corresponding `$parameter$` in the definition. For example, in
+`add_development_from_building`, `type` explains how the script chooses the
+development statistic. Hover `production` to see what that choice raises.
+Only parameters present in the loaded definition receive argument notes.
+Spelling and case matter, even when the script name is case-insensitive.
+
+To document a scripted trigger or effect in your mod, place consecutive
+`#` comment lines directly above the definition. When there is no header,
+the server also looks for comments immediately inside the opening brace.
+A blank line ends the group. Hover the name at its declaration or a call site to see **Definition
+comments** alongside the inferred signature. These comments come from the
+source available in the workspace and may be absent for index-only entries.
+
 ### Localisation text
 
 In a localisation value, type `[` for a scope or command and `.` for the next

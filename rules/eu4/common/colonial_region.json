@@ -4,43 +4,53 @@
       "fields": {
         "color": {
           "card": "1",
+          "doc": "Map color for the colonial region as red, green and blue values from 0 to 255.",
           "list": "int[0..255]"
         },
         "culture": {
           "body": "colonial_region_body__culture",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Relative culture weights for provinces generated in this colonial region in a Random New World."
         },
         "names": {
           "body": "colonial_region_body__names",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "A candidate name for a colonial nation. Repeat for culture- or tag-specific names and include a fallback for other colonizers."
         },
         "native_ferocity": {
           "card": "0..1",
+          "doc": "Native ferocity setting for provinces generated in this region in a Random New World.",
           "value": "int"
         },
         "native_hostileness": {
           "card": "0..1",
+          "doc": "Native hostility setting for Random New World provinces. Preserve the field spelling `native_hostileness`.",
           "value": "int"
         },
         "native_size": {
           "card": "0..1",
+          "doc": "Native population setting for Random New World generation. Fixed-map provinces have their own `native_size` history entries.",
           "value": "int"
         },
         "provinces": {
           "card": "0..1",
+          "doc": "Province IDs in this colonial region on the fixed map. Include new provinces here when changing colonial nation boundaries.",
           "list": "ref<province_id>"
         },
         "religion": {
           "body": "colonial_region_body__religion",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Relative religion weights for provinces generated here in a Random New World."
         },
         "tax_income": {
           "card": "0..1",
+          "doc": "Tax setting for Random New World generation in this region. Use province history for fixed-map base tax.",
           "value": "int"
         },
         "trade_goods": {
           "body": "colonial_region_body__trade_goods",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Relative trade good weights for Random New World generation. Define the historical map's province resources in province history."
         }
       }
     },
@@ -51,6 +61,7 @@
       "patterns": [
         {
           "card": "1..*",
+          "doc": "Use a culture ID as the key and an integer weight relative to the other cultures in this pool.",
           "key": "ref<culture>",
           "value": "int"
         }
@@ -60,12 +71,13 @@
       "fields": {
         "name": {
           "card": "1",
+          "doc": "Localisation key for the candidate colonial nation name. Define translations for each conditional variant.",
           "value": "loc"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country conditions for this naming variant. Vanilla tests the colonizing country's tag or primary culture.",
           "scope": {
             "set": {
               "root": "country",
@@ -82,6 +94,7 @@
       "patterns": [
         {
           "card": "1..*",
+          "doc": "Use a religion ID as the key and an integer weight relative to the other religions in this pool.",
           "key": "ref<religion>",
           "value": "int"
         }
@@ -91,6 +104,7 @@
       "patterns": [
         {
           "card": "1..*",
+          "doc": "Relative generation weight of this trade good. The weights in the pool need not add up to 100.",
           "key": "ref<trade_good>",
           "value": "int"
         }

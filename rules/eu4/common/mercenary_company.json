@@ -4,117 +4,138 @@
       "fields": {
         "artillery_fire": {
           "body": "mercenary_company_body__artillery_fire",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for artillery fire. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "artillery_power": {
           "body": "mercenary_company_body__artillery_power",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for artillery combat ability. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "artillery_shock": {
           "body": "mercenary_company_body__artillery_shock",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for artillery shock. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "artillery_weight": {
           "card": "0..1",
+          "doc": "Share of the company composition allocated to artillery. Express as a fraction from 0 to 1.",
           "value": "float[0.0..1.0]"
         },
         "cavalry_cap": {
           "card": "0..1",
+          "doc": "Maximum number of cavalry regiments regardless of the cavalry weight.",
           "value": "int"
         },
         "cavalry_fire": {
           "body": "mercenary_company_body__cavalry_fire",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for cavalry fire. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "cavalry_flanking": {
           "body": "mercenary_company_body__cavalry_flanking",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for cavalry flanking ability. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "cavalry_power": {
           "body": "mercenary_company_body__cavalry_power",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for cavalry combat ability. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "cavalry_shock": {
           "body": "mercenary_company_body__cavalry_shock",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for cavalry shock. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "cavalry_weight": {
           "card": "0..1",
+          "doc": "Desired cavalry fraction from 0 to 1. A separate `cavalry_cap` can limit the count.",
           "value": "float[0.0..1.0]"
         },
         "cost_modifier": {
           "card": "0..1",
+          "doc": "Company cost adjustment. Base hiring price sums monthly costs for the infantry, cavalry and artillery present and multiplies by `MERCENARY_COMPANY_HIRING_COST_MONTHS`, 48 in vanilla. Modifiers and a minimum price also apply.",
           "value": "float"
         },
         "counts_towards_force_limit": {
           "card": "0..1",
-          "doc": "If mercenary company counts toward force limit",
+          "doc": "Use `no` for a company exempt from the usual land force limit accounting.",
           "value": "'no'"
         },
         "discipline": {
           "body": "mercenary_company_body__discipline",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for discipline. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "fire_damage": {
           "body": "mercenary_company_body__fire_damage",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for fire damage dealt. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "fire_damage_received": {
           "body": "mercenary_company_body__fire_damage_received",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for fire damage received. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "home_province": {
           "card": "0..1",
-          "doc": "No home province means local mercenary company",
+          "doc": "Home ID used for recruitment range. Omit for a local company. Availability for a country does not imply every location is eligible.",
           "value": "ref<province_id>"
         },
         "infantry_fire": {
           "body": "mercenary_company_body__infantry_fire",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for infantry fire. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "infantry_power": {
           "body": "mercenary_company_body__infantry_power",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for infantry combat ability. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "infantry_shock": {
           "body": "mercenary_company_body__infantry_shock",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for infantry shock. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "land_attrition": {
           "body": "mercenary_company_body__land_attrition",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for land attrition. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "land_morale": {
           "body": "mercenary_company_body__land_morale",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for army morale. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "manpower_pool": {
           "card": "0..1",
-          "doc": "Starting manpower pool",
+          "doc": "Initial manpower reserve for this mercenary company. Check starting regiments and reinforcement needs separately.",
           "value": "int[1..]"
         },
         "max_size": {
           "card": "0..1",
-          "doc": "Maximum size of the mercenary army",
+          "doc": "Maximum regiment count after development scaling. A written 40 caps at 40, even if an obsolete note says 100. Check the treatment of excess manpower too.",
           "value": "int[1..]"
         },
         "mercenary_desc_key": {
           "card": "0..1",
+          "doc": "Localisation key for additional company information, such as a force limit exemption. Set the mechanics separately. Test the company name before and after hiring because colour removal can split multibyte text.",
           "value": "loc"
         },
         "min_size": {
           "card": "0..1",
-          "doc": "Minimum size of the mercenary army",
+          "doc": "Lower bound on company size after development scaling. Compare with `max_size`.",
           "value": "int[1..]"
         },
         "modifier": {
           "body": "mercenary_company_body__modifier",
           "card": "0..1",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Fixed bonuses for this company's troops. The separate top-level range and weight blocks belong to random generation."
         },
         "movement_speed": {
           "body": "mercenary_company_body__movement_speed",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for army movement speed. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "no_additional_manpower_from_max_size": {
           "card": "0..1",
@@ -123,32 +144,38 @@
         },
         "prestige_from_land": {
           "body": "mercenary_company_body__prestige_from_land",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for prestige from land battles. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "regiments_per_development": {
           "card": "0..1",
+          "doc": "Regiments per point of development before the size limits. A value of 0.02 means one per 50 development. Check `min_size` and `max_size` rather than relying on nearby arithmetic examples.",
           "value": "float"
         },
         "reinforce_speed": {
           "body": "mercenary_company_body__reinforce_speed",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for reinforcement speed. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "shock_damage": {
           "body": "mercenary_company_body__shock_damage",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for shock damage dealt. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "shock_damage_received": {
           "body": "mercenary_company_body__shock_damage_received",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Random New World mercenary roll for shock damage received. Used in `rnw_modifier_weights`. For a fixed company bonus put the numeric value inside `modifier`."
         },
         "sprites": {
           "card": "0..1",
+          "doc": "Unit sprite packs available to the company. Include a base pack alongside DLC-specific choices for compatibility.",
           "list": "scalar"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Default: Always = yes",
+          "doc": "Country conditions for creating the instance. Hiring separately checks location, control, siege, combat, range from home, bankruptcy, cost, current employment and recovery date. Assembly takes time. Country monthly processing also refreshes mercenary availability. A scripted change and the displayed roster may update at different times.",
           "scope": {
             "set": {
               "root": "country",
@@ -162,22 +189,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling artillery fire. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random artillery fire range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random artillery fire range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random artillery fire entry with the `artillery` troop category.",
           "value": "'artillery'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling artillery fire in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -186,22 +218,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling artillery combat ability. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random artillery combat ability range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random artillery combat ability range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random artillery combat ability entry with the `artillery` troop category.",
           "value": "'artillery'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling artillery combat ability in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -210,22 +247,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling artillery shock. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random artillery shock range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random artillery shock range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random artillery shock entry with the `artillery` troop category.",
           "value": "'artillery'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling artillery shock in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -234,22 +276,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling cavalry fire. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random cavalry fire range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random cavalry fire range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random cavalry fire entry with the `cavalry` troop category.",
           "value": "'cavalry'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling cavalry fire in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -258,22 +305,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling cavalry flanking ability. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random cavalry flanking ability range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random cavalry flanking ability range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random cavalry flanking ability entry with the `cavalry` troop category.",
           "value": "'cavalry'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling cavalry flanking ability in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -282,22 +334,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling cavalry combat ability. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random cavalry combat ability range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random cavalry combat ability range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random cavalry combat ability entry with the `cavalry` troop category.",
           "value": "'cavalry'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling cavalry combat ability in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -306,22 +363,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling cavalry shock. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random cavalry shock range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random cavalry shock range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random cavalry shock entry with the `cavalry` troop category.",
           "value": "'cavalry'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling cavalry shock in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -330,18 +392,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling discipline. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random discipline range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random discipline range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling discipline in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -350,18 +416,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling fire damage dealt. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random fire damage dealt range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random fire damage dealt range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling fire damage dealt in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -370,18 +440,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling fire damage received. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random fire damage received range. A stronger reduction can be numerically smaller. Preserve the direction used in the vanilla weights.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random fire damage received range. Vanilla can use a less negative `min` than `max` for reductions.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling fire damage received in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -390,22 +464,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling infantry fire. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random infantry fire range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random infantry fire range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random infantry fire entry with the `infantry` troop category.",
           "value": "'infantry'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling infantry fire in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -414,22 +493,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling infantry combat ability. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random infantry combat ability range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random infantry combat ability range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random infantry combat ability entry with the `infantry` troop category.",
           "value": "'infantry'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling infantry combat ability in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -438,22 +522,27 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling infantry shock. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random infantry shock range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random infantry shock range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "sub_unit": {
           "card": "1",
+          "doc": "Associate this random infantry shock entry with the `infantry` troop category.",
           "value": "'infantry'"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling infantry shock in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -462,18 +551,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling land attrition. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random land attrition range. A stronger reduction can be numerically smaller. Preserve the direction used in the vanilla weights.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random land attrition range. Vanilla can use a less negative `min` than `max` for reductions.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling land attrition in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -482,18 +575,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling army morale. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random army morale range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random army morale range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling army morale in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -502,6 +599,7 @@
       "fields": {
         "may_recruit_female_generals": {
           "card": "0..1",
+          "doc": "Permit female generals for this company through its modifier block.",
           "override": true,
           "value": "'yes'"
         }
@@ -514,7 +612,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -569,7 +667,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -580,6 +678,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -594,18 +693,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling army movement speed. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random army movement speed range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random army movement speed range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling army movement speed in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -614,18 +717,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling prestige from land battles. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random prestige from land battles range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random prestige from land battles range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling prestige from land battles in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -634,18 +741,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling reinforcement speed. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random reinforcement speed range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random reinforcement speed range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling reinforcement speed in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -654,18 +765,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling shock damage dealt. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random shock damage dealt range. This controls magnitude independently of selection weight.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random shock damage dealt range. Check both endpoints when allowing penalties.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling shock damage dealt in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }
@@ -674,18 +789,22 @@
       "fields": {
         "cost_modifier": {
           "card": "1",
+          "doc": "Cost adjustment associated with rolling shock damage received. The company template has a separate overall `cost_modifier`.",
           "value": "float"
         },
         "max": {
           "card": "1",
+          "doc": "Other endpoint of the random shock damage received range. A stronger reduction can be numerically smaller. Preserve the direction used in the vanilla weights.",
           "value": "float"
         },
         "min": {
           "card": "1",
+          "doc": "Starting endpoint of the random shock damage received range. Vanilla can use a less negative `min` than `max` for reductions.",
           "value": "float"
         },
         "weight": {
           "card": "1",
+          "doc": "Relative weight for rolling shock damage received in the Random New World modifier pool. Compare with other eligible entries.",
           "value": "float"
         }
       }

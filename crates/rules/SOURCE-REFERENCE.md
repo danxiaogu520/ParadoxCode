@@ -275,6 +275,7 @@ The full description of one block.
 | `open` | no | — | `{"type":"boolean"}` | Whether undeclared keys are allowed; defaults to false. |
 | `patterns` | no | `[]` | `{"items":{"$ref":"#/$defs/FieldSpec"},"type":"array"}` | Non-exact keys, tried in written order. |
 | `reader` | no | — | `{"anyOf":[{"$ref":"#/$defs/BlockReader"},{"type":"null"}]}` | Optional execution inputs, independent of structural constraints. |
+| `unmatched_key_docs` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Hover notes for unrecognised keys, keyed by exact spelling (full path for Lua). These never declare a field, suppress a diagnostic or offer a completion. |
 
 ## CompatSpec
 
@@ -492,6 +493,7 @@ must be present (checked by the compiler).
 | `scope` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/ScopeEffect"},{"type":"null"}]}` | Scope effect: `in` / `push` / `set`. |
 | `severity` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/Severity"},{"type":"null"}]}` | Diagnostic severity for violations of this field. |
 | `value` | no | `null` | `{"type":["string","null"]}` | Scalar type expression for the value. |
+| `value_doc_type` | no | — | `{"type":["string","null"]}` | Look up a scalar's spelling in this type's documentation. Does not introduce a reference, restrict accepted names or add completion items. |
 
 ## FileRule
 
@@ -620,6 +622,7 @@ Localised enum members keep normal enum validation and completion.
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
 | `case_sensitive` | no | `false` | `{"type":"boolean"}` | Require exact member spelling in values. |
+| `docs` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Documentation for individual members, keyed by their authored spelling. |
 | `localisation` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Display labels mapped to localisation-key templates. |
 | `members` | yes | — | `{"items":{"type":"string"},"type":"array"}` | The accepted member spellings. |
 
@@ -640,6 +643,29 @@ An integer spelling for a shared numeric input, in multiples of its base unit.
 | --- | --- | --- | --- | --- |
 | `field` | yes | — | `{"type":"string"}` |  |
 | `multiplier` | yes | — | `{"format":"uint32","minimum":0,"type":"integer"}` |  |
+
+## ParameterDocsSpec
+
+Documentation for the named parameters of one script.
+
+```json
+{
+  "anyOf": [
+    {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Exact parameter names mapped to author notes.",
+      "type": "object"
+    },
+    {
+      "description": "Reuse a schema's exact fields and their value notes for display only.",
+      "type": "string"
+    }
+  ],
+  "description": "Documentation for the named parameters of one script."
+}
+```
 
 ## RegisterRole
 
@@ -749,6 +775,17 @@ A block description or a list shorthand.
 }
 ```
 
+## ScopeByBool
+
+Conditional register assignment for a nested block.
+
+| Field | Required | Source default | Shape | Meaning |
+| --- | --- | --- | --- | --- |
+| `field` | yes | — | `{"type":"string"}` | Direct boolean field in the enclosing schema. |
+| `no` | yes | — | `{"type":"string"}` | Scope for a false value. |
+| `register` | yes | — | `{"type":"string"}` | Register to set on entering the block. |
+| `yes` | yes | — | `{"type":"string"}` | Scope for a true value. |
+
 ## ScopeEffect
 
 The scope effect of a field: only the object form exists.
@@ -759,6 +796,7 @@ The scope effect of a field: only the object form exists.
 | `in` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Scopes the field is valid in (empty = any). |
 | `push` | no | `null` | `{"type":["string","null"]}` | Scope entered by the nested block. |
 | `set` | no | `null` | `{"additionalProperties":{"type":"string"},"type":["object","null"]}` | Registers replaced on entry: register name → scope type. |
+| `set_by_bool` | no | — | `{"anyOf":[{"$ref":"#/$defs/ScopeByBool"},{"type":"null"}]}` | Assign a register from the effective value of a sibling boolean. |
 
 ## ScopesSpec
 
@@ -937,12 +975,16 @@ One symbol namespace.
 
 | Field | Required | Source default | Shape | Meaning |
 | --- | --- | --- | --- | --- |
-| `builtin` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Engine-provided members. |
+| `builtin` | no | `null` | `{"items":{"type":"string"},"type":["array","null"]}` | Names the rules accept without a workspace declaration. |
 | `capture_scope` | no | `false` | `{"type":"boolean"}` | A direct scalar definition saves the current scope for later sibling links. |
 | `case_sensitive` | no | `false` | `{"type":"boolean"}` | Compare identifiers with their original casing. |
+| `doc_prefixes` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Fallback documentation for families of names. The longest prefix wins. |
+| `docs` | no | — | `{"additionalProperties":{"type":"string"},"type":"object"}` | Documentation keyed by instance name. This does not declare instances. |
 | `impl` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/ImplSpec"},"type":"object"}` | Traits implemented by this type and their arguments. |
 | `numeric_id_max` | no | — | `{"format":"uint32","minimum":0,"type":["integer","null"]}` | When set, canonicalize decimal IDs, including numeric namespace suffixes. Plain IDs must be between 1 and this inclusive maximum. |
 | `open` | no | `null` | `{"type":["boolean","null"]}` | Open world: any name may exist; `ref` never reports undefined names. |
+| `parameter_docs` | no | — | `{"additionalProperties":{"$ref":"#/$defs/ParameterDocsSpec"},"type":"object"}` | Script name to parameter notes or a schema name. The active definition determines the signature. |
 | `resolution` | no | `null` | `{"anyOf":[{"$ref":"#/$defs/TypeResolution"},{"type":"null"}]}` | Conflict behavior; defaults to `independent`. |
 | `subtypes` | no | `{}` | `{"additionalProperties":{"$ref":"#/$defs/SubtypeSpec"},"type":"object"}` | Named subtypes of this type. |
+| `suggest_documented_names` | no | — | `{"type":"boolean"}` | Offer the exact names in `docs` at definition sites even in an empty workspace. |
 | `track_callers` | no | `false` | `{"type":"boolean"}` | Track the ROOT of literal calls for definitions gated by `from_caller`. |

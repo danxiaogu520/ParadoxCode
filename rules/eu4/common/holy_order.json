@@ -5,6 +5,7 @@
         "ai_priority": {
           "body": "modifier_rule",
           "card": "1..*",
+          "doc": "Relative AI priority for selecting this order among eligible choices.",
           "scope": {
             "set": {
               "root": "province",
@@ -14,20 +15,24 @@
         },
         "color": {
           "card": "1",
+          "doc": "Map colour for this order. Supply the RGB channels as a list.",
           "list": "int[0..]"
         },
         "cost": {
           "card": "1..*",
           "decimal_places": 3,
+          "doc": "Base price for founding the order, paid from the monarch power pool selected by `cost_type`.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "cost_type": {
           "card": "1",
+          "doc": "Pay the founding cost in `adm_power`, `dip_power` or `mil_power`.",
           "value": "enum<holy_order_cost_types>"
         },
         "icon": {
           "card": "1",
+          "doc": "Registered sprite name for the order's icon.",
           "value": "ref<sprite>"
         },
         "localization": {
@@ -38,7 +43,7 @@
         "modifier": {
           "body": "static_modifier_body",
           "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active.",
+          "doc": "Ongoing local bonuses to provinces of the state with the order.",
           "scope": {
             "set": {
               "root": "province",
@@ -49,6 +54,7 @@
         "per_province_abandon_effect": {
           "body": "effect",
           "card": "1",
+          "doc": "Province effects when abandoning the state order. Consider undoing changes made on establishment.",
           "scope": {
             "set": {
               "root": "province",
@@ -59,6 +65,7 @@
         "per_province_effect": {
           "body": "effect",
           "card": "1",
+          "doc": "Run once for each province affected by establishing the order. `ROOT` and `THIS` are the province.",
           "scope": {
             "set": {
               "root": "province",
@@ -69,7 +76,7 @@
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country eligibility for this order. The manual action separately checks state ownership and absence of an existing order.",
           "scope": {
             "set": {
               "root": "country",

@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- EU4 hovers and completion details explain individual script parameters,
+  named values, on_actions and Lua settings. Hovers also show nearby author
+  comments on scripted triggers and effects when their source is available.
+- VS Code includes a searchable offline Chinese [EU4 modding guide](rules/eu4-guide/README.md)
+  with examples and notes on EU4 1.37.5 behaviour.
+
 ### Changed
 
 - EU4 reports `ConditionalScope` as information when a filtered save can
@@ -30,6 +38,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The language server stays responsive when unrelated files change or many
   scripts are open. VS Code releases script previews after navigation, and
   the server limits how many closed documents it keeps in memory.
+- EU4 validation now follows the investment's trading policy when choosing
+  the scoring scope, accepts fractional government power settings and
+  recognises named privileges in estate-led regencies.
 - EU4 checks scripted calls with the sender's `ROOT` in triggered events,
   the initial `FROM` and `PREV` of additional on_actions, the selected
   custom button scope and guarded event targets. It also checks

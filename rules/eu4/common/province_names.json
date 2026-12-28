@@ -4,12 +4,14 @@
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Override this province's name for the file's naming group. Quote names with spaces. Use a two-item block when the capital also needs a distinct name. Map search can return discovered provinces including sea, lake and wasteland provinces. Country visibility is checked through the capital. A land area uses its first province.",
           "key": "ref<province_id>",
           "value": "scalar"
         },
         {
           "body": "province_names_body__province_id",
           "card": "0..*",
+          "doc": "Supply the province name followed by the capital name, for example `172 = { \"Bro Naoned\" \"Naoned\" }`. Check both labels after changing culture. Map search can return discovered provinces including sea, lake and wasteland provinces. Country visibility is checked through the capital. A land area uses its first province.",
           "key": "ref<province_id>"
         }
       ]

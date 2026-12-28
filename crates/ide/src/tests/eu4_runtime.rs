@@ -877,6 +877,15 @@ fn on_action_registers_keep_the_initial_scope_separate_from_the_sender() {
             script.push_str("}\n");
         }
     }
+    // Both send a country in FROM. Neither documents a PREV binding.
+    for action in ["on_federation_leader_change", "on_cawa_raised"] {
+        let body = format!(
+            "{action} = {{ FROM = {{ add_prestige = 1 add_base_tax = 1 }} \
+            PREV = {{ add_prestige = 1 add_base_tax = 1 }} }}\n"
+        );
+        expected.push(script.len() + body.find("add_base_tax").unwrap());
+        script.push_str(&body);
+    }
     // No global default for other on_actions with an unspecified sender.
     script.push_str("on_yearly_pulse = { FROM = { add_base_tax = 1 add_prestige = 1 } }");
     let ds = check("common/on_actions/registers.txt", &script);
@@ -1670,6 +1679,63 @@ fn lua_defines_check_literal_tables_and_overrides_without_evaluating_code() {
 }
 
 #[test]
+fn lua_documentation_uses_the_exact_static_key_and_replaces_only_the_leaf() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    for (n, source) in [
+        "NDefines.NGame.START_DATE = '1444.11.11'",
+        "NDefines = { NGame = { START_DATE = '1444.11.11' } }",
+        "NDefines['NGame'][\"START_DATE\"] = '1444.11.11'",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = open(&mut host, &format!("common/defines/test{n}.lua"), source);
+        let snapshot = host.snapshot();
+        let pos = source.find("START_DATE").unwrap() as u32;
+        let doc = hover(&snapshot, &id, pos + 1).unwrap();
+        assert!(
+            doc.contents.contains("NDefines.NGame.START_DATE"),
+            "{doc:?}"
+        );
+        assert!(doc.contents.contains("Date string"), "{doc:?}");
+        assert!(hover(&snapshot, &id, source.find("1444").unwrap() as u32).is_none());
+        let items = complete(&snapshot, &id, pos + 2).items;
+        let item = items.iter().find(|it| it.label == "START_DATE").unwrap();
+        assert_eq!(item.insert_text, "START_DATE");
+        assert_eq!(
+            item.replacement_range,
+            TextRange::new(pos, pos + 10).unwrap()
+        );
+        assert!(item.documentation.as_ref().unwrap().contains("Date string"));
+    }
+    for (n, source) in [
+        "-- NDefines.NGame.START_DATE = 1",
+        "NDefines[dynamic].START_DATE = 1",
+        "NDefines['NGame.START_DATE'] = 1",
+        "NDefines.ngame.START_DATE = 1",
+        "local msg = 'NDefines.NGame.START_DATE = 1'",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = open(&mut host, &format!("common/defines/skip{n}.lua"), source);
+        let snapshot = host.snapshot();
+        let pos = source.find("START_DATE").unwrap() as u32 + 2;
+        assert!(hover(&snapshot, &id, pos).is_none(), "{source}");
+        assert!(complete(&snapshot, &id, pos).items.is_empty(), "{source}");
+    }
+    let source = "NDefines.NGame.";
+    let id = open(&mut host, "common/defines/new.lua", source);
+    let items = complete(&host.snapshot(), &id, source.len() as u32).items;
+    assert!(items.iter().any(|it| it.label == "START_DATE"));
+    assert!(
+        items
+            .iter()
+            .all(|it| it.detail.starts_with("NDefines.NGame."))
+    );
+}
+
+#[test]
 fn lua_defines_coverage_matches_the_six_native_readers_and_paths() {
     let ir = game::eu4::first_party_ir().unwrap();
     let mut names = std::collections::BTreeSet::new();
@@ -1681,10 +1747,16 @@ fn lua_defines_coverage_matches_the_six_native_readers_and_paths() {
         ("date", 4),
         ("string", 4),
     ] {
-        let info = ir.enum_info(ir.enum_by_name(&format!("lua_define_{kind}")).unwrap());
+        let enum_id = ir.enum_by_name(&format!("lua_define_{kind}")).unwrap();
+        let info = ir.enum_info(enum_id);
         assert_eq!(info.rows.len(), n);
         for row in &info.rows {
-            assert!(names.insert(ir.strings().resolve(row.spelling)));
+            let key = ir.strings().resolve(row.spelling);
+            assert!(names.insert(key));
+            let doc = ir
+                .enum_doc(enum_id, key)
+                .unwrap_or_else(|| panic!("No note for {key}"));
+            assert!(!doc.trim().is_empty(), "{key}");
         }
     }
     assert_eq!(names.len(), 2414);
@@ -1697,6 +1769,7 @@ fn lua_defines_coverage_matches_the_six_native_readers_and_paths() {
         "interface/other/sprites.gfx",
         "events/other/nested.txt",
         "map/default.map",
+        "map/random/tweaks.lua",
     ] {
         assert!(profile.allows_scan_file(path), "{path}");
     }
@@ -1705,6 +1778,8 @@ fn lua_defines_coverage_matches_the_six_native_readers_and_paths() {
         "common/defines/sub/hidden.lua",
         "events/mod.lua",
         "map/not_default.map",
+        "map/random/other.lua",
+        "map/random/sub/tweaks.lua",
         "common/tradenodes/other/hidden.txt",
     ] {
         assert!(!profile.allows_scan_file(path), "{path}");
@@ -2639,6 +2714,129 @@ fn duplicate_event_and_replace_localisation_follow_the_visible_directory_listing
 }
 
 #[test]
+fn conversion_weights_read_the_last_policy_flag_even_after_the_weights() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let id = DocumentId::new("file:///tmp/common/religious_conversions/example.txt");
+    for (version, flag, invalid) in [
+        (1, "", Some("is_at_war")),
+        (2, "trading_policy = yes", Some("is_city")),
+        (
+            3,
+            "trading_policy = yes trading_policy = no",
+            Some("is_at_war"),
+        ),
+        (
+            4,
+            "trading_policy = no trading_policy = yes",
+            Some("is_city"),
+        ),
+        (5, "trading_policy = broken", None),
+    ] {
+        let script = format!(
+            "example = {{ base_conversion_speed = 1 map_icon = GFX_example \
+            target_province_weights = {{ factor = 1 modifier = {{ factor = 2 is_city = yes \
+            ROOT = {{ is_city = yes }} FROM = {{ is_city = yes is_at_war = yes }} }} }} {flag} }}"
+        );
+        if version == 1 {
+            host.open_document(id.clone(), version, script, None)
+                .unwrap();
+        } else {
+            host.apply_document_changes(&id, version, &[engine::TextChange::full(script)])
+                .unwrap();
+        }
+        let ds = diagnostics(&host.snapshot(), &id);
+        let errors: Vec<_> = ds
+            .iter()
+            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .collect();
+        assert_eq!(
+            errors.len(),
+            usize::from(invalid.is_some()),
+            "{flag}: {ds:?}"
+        );
+        if let Some(key) = invalid {
+            assert!(errors[0].message.contains(key), "{flag}: {ds:?}");
+        }
+    }
+}
+
+#[test]
+fn ordinary_conversion_centres_need_the_owner_for_owns() {
+    let src = "example = { base_conversion_speed = 1 map_icon = GFX_example \
+        target_province_weights = { factor = 1 modifier = { factor = 2 \
+        FROM = { owns = PREV owner = { owns = 118 } } } } }";
+    let ds = check("common/religious_conversions/example.txt", src);
+    let mut errors = ds.iter().filter(|d| d.code == DiagnosticCode::WrongScope);
+    assert_eq!(
+        errors.next().unwrap().range.start() as usize,
+        src.find("owns").unwrap(),
+        "{ds:?}"
+    );
+    assert!(errors.next().is_none(), "{ds:?}");
+}
+
+#[test]
+fn government_power_and_interaction_costs_accept_thousandths() {
+    let src = "better = { powers = { energy = { min = -0.25 default = 0.751 max = 4.125 \
+        scaled_modifier = { start_value = 0.1 end_value = 3.456 extend_beyond_value = no \
+        modifier = { discipline = 0.1 } } } } interactions = { spend = { \
+        potential = { is_at_war = yes } cost = 0.001 effect = {} } } }";
+    for (value, expected) in [("4.125", 0), ("4.0125", 1)] {
+        let ds = check(
+            "common/government_mechanics/test.txt",
+            &src.replace("4.125", value),
+        );
+        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), expected, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::UnknownKey), 0, "{ds:?}");
+    }
+}
+
+#[test]
+fn regiment_requests_compare_category_names_in_country_scope() {
+    for key in [
+        "cossacks",
+        "mercenary",
+        "streltsy",
+        "geobukseon",
+        "revolutionary_guard",
+        "\"\"",
+    ] {
+        let ds = event("country", &format!("needs_regiment_type = {key}"), "");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{key}: {ds:?}");
+    }
+    for key in ["Cossacks", "infantry", "cossack"] {
+        let ds = event("country", &format!("needs_regiment_type = {key}"), "");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{key}: {ds:?}");
+    }
+    let ds = event("province", "needs_regiment_type = cossacks", "");
+    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 1, "{ds:?}");
+}
+
+#[test]
+fn map_setup_uses_full_setting_names() {
+    for key in ["normal", "historical", "random", "custom"] {
+        let ds = event("country", &format!("map_setup = map_setup_{key}"), "");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    }
+    let ds = event("country", "map_setup = normal", "");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+}
+
+#[test]
+fn investment_allow_checks_the_province_in_this_and_the_investor_in_root() {
+    let ds = check(
+        "common/tradecompany_investments/example.txt",
+        "example = { allow = { is_city = yes ROOT = { is_at_war = yes is_city = yes } } }",
+    );
+    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 1, "{ds:?}");
+    assert!(
+        ds.iter()
+            .any(|d| d.code == DiagnosticCode::WrongScope && d.message.contains("is_city")),
+        "{ds:?}"
+    );
+}
+
+#[test]
 fn trade_node_trigger_blocks_use_the_location_and_keep_the_parent_scope() {
     for (outer, trigger, effect) in [
         (
@@ -2875,6 +3073,19 @@ fn asset_readers_resolve_nested_entities_and_sound_definitions_by_domain() {
         let ds = check(path, script);
         assert_eq!(count(&ds, DiagnosticCode::UnknownKey), 1, "{path} {ds:?}");
     }
+}
+
+#[test]
+fn engine_name_notes_do_not_supply_definitions_for_unresolved_symbols() {
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let script = "country_event = { id = 704 trigger = { has_saved_event_target = ai_suppose_full_maintenance } }";
+    let id = open(&mut host, "events/notes.txt", script);
+    let snap = host.snapshot();
+    let pos = script.find("ai_suppose").unwrap() as u32 + 1;
+    let contents = hover(&snap, &id, pos).unwrap().contents;
+    assert!(contents.contains("unresolved event_target"), "{contents}");
+    assert!(contents.contains("maintenance evaluation"), "{contents}");
+    assert!(definition(&snap, &id, pos).is_empty());
 }
 
 #[test]

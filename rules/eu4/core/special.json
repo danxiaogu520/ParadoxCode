@@ -18,7 +18,8 @@
         },
         "modifier": {
           "body": "modifier_rule__modifier",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Conditional factor. Each matching block multiplies the current weight. The consumer decides how to use the result, for example as an AI score, a choice weight or an interval."
         },
         "months": {
           "card": "0..*",
@@ -40,66 +41,82 @@
       "fields": {
         "auto_explore_adjacent_to_colony": {
           "card": "0..1",
+          "doc": "Reveal provinces adjacent to a colony automatically.",
           "value": "'yes'"
         },
         "can_fabricate_for_vassals": {
           "card": "0..1",
+          "doc": "Allow fabricating claims on behalf of subjects.",
           "value": "'yes'"
         },
         "cb_on_overseas": {
           "card": "0..1",
+          "doc": "Enable the overseas CB flag tested by `cb_on_overseas`. The casus belli and target requirements are separate.",
           "value": "'yes'"
         },
         "cb_on_primitives": {
           "card": "0..1",
+          "doc": "Enable the country flag tested by `cb_on_primitives`. Whether an opponent qualifies is decided in the relevant casus belli and claim rules.",
           "value": "'yes'"
         },
         "cb_on_religious_enemies": {
           "card": "0..1",
+          "doc": "Enable the religious enemy CB flag. The `cb_on_religious_enemies` trigger tests this ability. Script the target's religion conditions in the CB.",
           "value": "'yes'"
         },
         "idea_claim_colonies": {
           "card": "0..1",
+          "doc": "Allow claims on qualifying overseas provinces. The overseas check concerns the owner of the target province.",
           "value": "'yes'"
         },
         "may_convert_territories": {
           "card": "0..1",
+          "doc": "Enable conversion in territories. Check the separate country defines for culture and religion and the relevant province eligibility tests.",
           "value": "'yes'"
         },
         "may_establish_frontier": {
           "card": "0..1",
+          "doc": "Allow the country to establish frontier colonies such as a Siberian frontier.",
           "value": "'yes'"
         },
         "may_explore": {
           "card": "0..1",
+          "doc": "Allows normal recruitment of explorers and conquistadors only if `can_not_build_colonies` is also off. Check fleet and mission requirements separately. Direct scripted leader creation follows its own path.",
           "value": "'yes'"
         },
         "may_not_reduce_inflation": {
           "card": "0..1",
+          "doc": "Disable manual inflation reduction. The negative name makes `yes` restrictive.",
           "value": "'yes'"
         },
         "may_perform_slave_raid": {
           "card": "0..1",
+          "doc": "Permit coastal raids by eligible fleets. Raiding the same faith has a separate permission.",
           "value": "'yes'"
         },
         "may_perform_slave_raid_on_same_religion": {
           "card": "0..1",
+          "doc": "Permit raids against countries sharing the raider's faith.",
           "value": "'yes'"
         },
         "may_recruit_female_generals": {
           "card": "0..1",
+          "doc": "Permit recruitment of female generals.",
           "value": "'yes'"
         },
         "no_religion_penalty": {
           "card": "0..1",
+          "doc": "Remove province penalties for heretic and heathen religions.",
           "value": "'yes'"
         },
         "reduced_stab_impacts": {
           "card": "0..1",
+          "doc": "Reduce applicable stability costs or losses. Check the action's own stability conditions.",
           "value": "'yes'"
         },
         "sea_repair": {
           "card": "0..1",
+          "doc": "Permit ships to repair in coastal sea zones.",
           "value": "'yes'"
         }
       }
@@ -118,6 +135,7 @@
         {
           "body": "alert_definition",
           "card": "0..*",
+          "doc": "Assign a default severity to a named alert. Adding this entry alone cannot create a new engine condition.",
           "key": "def<alert>"
         }
       ]
@@ -126,6 +144,7 @@
       "patterns": [
         {
           "card": "0..1",
+          "doc": "Icon used for alerts in this severity category.",
           "key": "enum<alert_level>",
           "value": "scalar"
         }
@@ -135,6 +154,7 @@
       "patterns": [
         {
           "card": "0..1",
+          "doc": "Sound identifier used when an alert of this severity is raised.",
           "key": "enum<alert_level>",
           "value": "scalar"
         }
@@ -173,78 +193,97 @@
       "fields": {
         "admiral_skill_gain_modifier": {
           "card": "0..1",
+          "doc": "Adjust the monthly chance of an admiral commanding the flagship gaining a pip. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "value": "float"
         },
         "barrage_cost_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Changes barrage cost for the flagship's fleet alongside `global_naval_barrage_cost`. A qualifying adjacent fleet needs at least 100 cannons per level of the coastal fort.",
           "value": "float"
         },
         "blockade_impact_on_siege_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Add to the siege impact of blockades by the flagship and its fleet.",
           "value": "int"
         },
         "cannons_for_hunting_pirates_in_fleet": {
           "card": "0..1",
+          "doc": "Adjust the effective cannon count when this fleet hunts pirates.",
           "value": "float"
         },
         "exploration_mission_range_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust the reach of this fleet's exploration missions.",
           "value": "float"
         },
         "flagship_durability": {
           "card": "0..1",
+          "doc": "Adjust the durability of the flagship itself. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "value": "float"
         },
         "flagship_morale": {
           "card": "0..1",
+          "doc": "Adjust the flagship's own morale. For the entire fleet see `morale_in_fleet_modifier`. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "value": "float"
         },
         "flagship_naval_engagement_modifier": {
           "card": "0..1",
+          "doc": "Adjust naval engagement width for the flagship's fleet. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "value": "int"
         },
         "landing_penalty": {
           "card": "0..1",
+          "doc": "Adjust the combat penalty when troops make a naval landing.",
           "value": "float"
         },
         "morale_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust the morale of the fleet containing the flagship.",
           "value": "float"
         },
         "movement_speed_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust the sailing speed of the fleet containing the flagship.",
           "value": "float"
         },
         "movement_speed_onto_off_boat_modifier": {
           "card": "0..1",
+          "doc": "Adjust the speed at which troops disembark from the fleet into a province.",
           "value": "float"
         },
         "naval_attrition_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust attrition in the flagship's fleet.",
           "value": "float"
         },
         "naval_maintenance_flagship_modifier": {
           "card": "0..1",
+          "doc": "Adjust upkeep for the flagship itself. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "value": "float"
         },
         "naval_tradition_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust naval tradition earned by the fleet in battle.",
           "value": "float"
         },
         "number_of_cannons_flagship_modifier": {
           "card": "0..1",
+          "doc": "Scale the flagship's cannon count. The separate `number_of_cannons_flagship` is a flat entry of uncertain effect. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "value": "float"
         },
         "prestige_from_battles_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust prestige earned by the fleet from naval battles.",
           "value": "int"
         },
         "privateering_efficiency_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust the fleet's efficiency on privateering missions.",
           "value": "float"
         },
         "trade_power_in_fleet_modifier": {
           "card": "0..1",
+          "doc": "Adjust trade power supplied by the fleet containing the flagship. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "value": "float"
         }
       }
@@ -253,6 +292,7 @@
       "fields": {
         "factor": {
           "card": "0..1",
+          "doc": "Base country weight for this imperial incident option. Matching `modifier` blocks adjust its score.",
           "value": "float[-10000.0..10000.0]"
         },
         "modifier": {
@@ -288,7 +328,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -385,12 +425,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -436,6 +478,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -484,7 +527,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -581,12 +624,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -632,6 +677,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -774,7 +820,7 @@
         "force_potential": {
           "card": "0..*",
           "default": "no",
-          "doc": "Controls whether the caller enforces the potential conditions.",
+          "doc": "In institution spread modifiers, `yes` hides the contribution from the detail view when `potential` fails. Keep the display gate separate from the contribution's other conditions.",
           "repeat": "last",
           "value": "bool"
         },
@@ -830,7 +876,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -927,12 +973,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -978,6 +1026,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -995,171 +1044,212 @@
       "fields": {
         "alliance_acceptance": {
           "card": "0..1",
+          "doc": "Add to AI acceptance of an alliance proposal.",
           "value": "int"
         },
         "building_budget_multiplier": {
           "card": "0..1",
+          "doc": "Scale the funds the AI allocates to construction.",
           "value": "float"
         },
         "different_religion_war_multiplier": {
           "card": "0..1",
+          "doc": "Scale AI willingness to start wars against countries of another religion.",
           "value": "float"
         },
         "easy_war_chance_multiplier": {
           "card": "0..1",
+          "doc": "Scale the AI's chance of pursuing wars judged easy. Compare `NAI.AGGRESSIVENESS_BONUS_EASY_WAR`.",
           "value": "float"
         },
         "enemy_strength_multiplier": {
           "card": "0..1",
+          "doc": "Scale the opposing strength perceived by the AI. Changing this estimate affects decisions without altering actual troop strength.",
           "value": "float"
         },
         "fair_fights": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek more evenly matched fights.",
           "value": "'yes'"
         },
         "gift_chance": {
           "card": "0..1",
+          "doc": "Adjust the AI's inclination to send gifts.",
           "value": "int"
         },
         "heathen_ally_acceptance": {
           "card": "0..1",
+          "doc": "Adjust alliance acceptance towards a country in another religious group.",
           "value": "int"
         },
         "heretic_ally_acceptance": {
           "card": "0..1",
+          "doc": "Adjust alliance acceptance towards a different faith in the same religious group.",
           "value": "int"
         },
         "knowledge_sharing": {
           "card": "0..1",
+          "doc": "Encourage the AI to use knowledge sharing when eligible.",
           "value": "'yes'"
         },
         "lower_autonomy": {
           "card": "0..1",
+          "doc": "Encourage the AI to lower local autonomy where possible.",
           "value": "'yes'"
         },
         "other_ai_help_us_multiplier": {
           "card": "0..1",
+          "doc": "Scale other AI countries' inclination to assist the country with this trait.",
           "value": "float"
         },
         "other_ai_peace_term_bonus": {
           "card": "0..1",
+          "doc": "Adjust how other AI countries score peace terms involving this country.",
           "value": "int"
         },
         "other_ai_war_chance_multiplier": {
           "card": "0..1",
+          "doc": "Scale other AI countries' propensity to declare war on this country.",
           "value": "float"
         },
         "peace_desire": {
           "card": "0..1",
+          "doc": "Adjust the AI's willingness to seek peace. War enthusiasm also depends on the current war.",
           "value": "int"
         },
         "random_insults": {
           "card": "0..1",
+          "doc": "Enable spontaneous insults by the AI.",
           "value": "'yes'"
         },
         "random_troop_moves": {
           "card": "0..1",
-          "doc": "\"Often indistinguishable from a bug\"",
+          "doc": "Allow random AI troop movements. Unexpected orders can be a deliberate consequence of this trait.",
           "value": "'yes'"
         },
         "razing": {
           "card": "0..1",
+          "doc": "Encourage the AI to raze eligible provinces.",
           "value": "'yes'"
         },
         "royal_marriage_acceptance": {
           "card": "0..1",
+          "doc": "Add to AI acceptance of royal marriage proposals.",
           "value": "int"
         },
         "send_warning_desire": {
           "card": "0..1",
+          "doc": "Adjust the AI's inclination to issue diplomatic warnings.",
           "value": "int"
         },
         "trade_league_acceptance": {
           "card": "0..1",
+          "doc": "Adjust willingness to accept a trade league invitation.",
           "value": "int"
         },
         "underestimate_ae": {
           "card": "0..1",
+          "doc": "Let the AI underestimate aggressive expansion when making decisions. Actual aggressive expansion is calculated separately.",
           "value": "'yes'"
         },
         "wants_avoid_debase": {
           "card": "0..1",
+          "doc": "Make the AI reluctant to debase currency.",
           "value": "'yes'"
         },
         "wants_avoid_loans": {
           "card": "0..1",
+          "doc": "Make the AI reluctant to borrow money.",
           "value": "'yes'"
         },
         "wants_avoid_ugly_borders": {
           "card": "0..1",
+          "doc": "Encourage the AI to favour a more compact border when choosing provinces.",
           "value": "'yes'"
         },
         "wants_betray_allies": {
           "card": "0..1",
+          "doc": "Allow the AI to favour its own gains at an ally's expense.",
           "value": "'yes'"
         },
         "wants_colonies": {
           "card": "0..1",
+          "doc": "Give the AI a preference for acquiring colonies.",
           "value": "'yes'"
         },
         "wants_condottieri": {
           "card": "0..1",
+          "doc": "Encourage AI interest in condottieri contracts. Separate eligibility and offer restrictions still apply.",
           "value": "'yes'"
         },
         "wants_debase": {
           "card": "0..1",
+          "doc": "Increase the AI's interest in debasing currency.",
           "value": "'yes'"
         },
         "wants_disclose_attack": {
           "card": "0..1",
+          "doc": "Encourage the AI to reveal a planned attack.",
           "value": "'yes'"
         },
         "wants_ecumenical_council": {
           "card": "0..1",
+          "doc": "Encourage the AI to call an ecumenical council.",
           "value": "'yes'"
         },
         "wants_excommunicate": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek excommunication of eligible targets.",
           "value": "'yes'"
         },
         "wants_explorers": {
           "card": "0..1",
+          "doc": "Increase AI interest in recruiting explorers.",
           "value": "'yes'"
         },
         "wants_gold": {
           "card": "0..1",
+          "doc": "Give the AI a preference for monetary gains.",
           "value": "'yes'"
         },
         "wants_heathen_land": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek provinces of another religious group.",
           "value": "'yes'"
         },
         "wants_heretic_land": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek provinces of another faith in its religious group.",
           "value": "'yes'"
         },
         "wants_land": {
           "card": "0..1",
+          "doc": "Give the AI a preference for territorial gains.",
           "value": "'yes'"
         },
         "wants_loans": {
           "card": "0..1",
+          "doc": "Increase the AI's willingness to take loans.",
           "value": "'yes'"
         },
         "wants_sell_provinces": {
           "card": "0..1",
+          "doc": "Make the AI more inclined to sell provinces.",
           "value": "'yes'"
         },
         "wants_threaten_war": {
           "card": "0..1",
+          "doc": "Encourage AI use of the Threaten War action.",
           "value": "'yes'"
         },
         "wants_to_appoint_cardinals_in_his_own_land": {
           "card": "0..1",
+          "doc": "Encourage the AI Papal State to appoint cardinals in its own provinces.",
           "value": "'yes'"
         },
         "war_chance_multiplier": {
           "card": "0..1",
+          "doc": "Scale the AI's inclination to start wars. This affects evaluation, without guaranteeing a declaration.",
           "value": "float"
         }
       }
@@ -1173,7 +1263,8 @@
         },
         "modifier": {
           "body": "units_display_modifier",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Apply a conditional adjustment to the relative display weight of this unit type."
         }
       }
     },
@@ -1185,10 +1276,12 @@
           "control": {
             "kind": "logic",
             "op": "OR"
-          }
+          },
+          "doc": "Apply the display adjustment when at least one of the enclosed conditions is true."
         },
         "factor": {
           "card": "1",
+          "doc": "Factor applied to the display entry when its conditions hold.",
           "value": "scalar"
         }
       },

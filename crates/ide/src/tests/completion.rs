@@ -3123,7 +3123,7 @@ fn closed_flag_kinds_complete_indexed_overlay_and_engine_seeded_names() {
     );
     assert!(
         labels.contains(&"la_pleiade"),
-        "an engine-set global flag must complete: {labels:?}"
+        "a built-in global flag must complete: {labels:?}"
     );
     let engine_seeded = result
         .items
@@ -3131,8 +3131,8 @@ fn closed_flag_kinds_complete_indexed_overlay_and_engine_seeded_names() {
         .find(|item| item.label == "la_pleiade")
         .expect("engine seed item");
     assert_eq!(
-        engine_seeded.detail, "engine-set global_flag",
-        "engine-set seeds carry their provenance"
+        engine_seeded.detail, "built-in global_flag",
+        "built-in names carry their provenance"
     );
     std::fs::remove_dir_all(root).expect("cleanup");
 }

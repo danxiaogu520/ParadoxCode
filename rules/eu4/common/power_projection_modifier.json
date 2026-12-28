@@ -4,6 +4,7 @@
       "fields": {
         "power": {
           "card": "1",
+          "doc": "Signed base amount for this source. The game can weight it by income share, economic impact, privateering or development. Inspect the source ID before predicting the displayed amount.",
           "value": "float[0.1..] | float[-1000.0..-0.1]"
         }
       }

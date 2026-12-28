@@ -19,6 +19,7 @@ import { localisationSync } from './localisationSync';
 import { activateScriptEncodingWarning } from './scriptEncodingWarning';
 import { localisationColours } from './localisationColours';
 import { SearchPanel } from './searchPanel';
+import { registerModdingGuide } from './moddingGuide';
 import { MissionPreviewPanel } from './previewPanel';
 import { parsePreviewTarget } from './eventPreviewPanel';
 import { PreviewManager, previewKind } from './previewManager';
@@ -1103,6 +1104,7 @@ function createClient({ command, source }: ServerResolution): LanguageClient {
             { pattern: '**/map/random/RandomLakeNames.txt' },
             { pattern: '**/map/random/RandomLandNames.txt' },
             { pattern: '**/map/random/RandomSeaNames.txt' },
+            { pattern: '**/map/random/tweaks.lua' },
             { pattern: '**/map/region.txt' },
             { pattern: '**/map/seasons.txt' },
             { pattern: '**/map/superregion.txt' },
@@ -1543,6 +1545,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // be restored from a previous session even while pdc is still starting.
     void activateTransparentLocalisation(context, log);
     activateScriptEncodingWarning(context);
+    registerModdingGuide(context);
     context.subscriptions.push(localisationColours(vscode));
 
     const previews = new PreviewManager(context.extensionUri, () => client);

@@ -5,7 +5,7 @@
         "condition": {
           "body": "scripted_function_body__condition",
           "card": "0..*",
-          "doc": "Block containing a tooltip, potential, and an allow section."
+          "doc": "Each condition whose `potential` passes imposes its own `allow` requirement. Every applicable condition must pass. One success cannot cancel another refusal. Engine checks can impose further restrictions."
         },
         "effect": {
           "body": "effect",
@@ -19,18 +19,19 @@
         "allow": {
           "body": "trigger",
           "card": "1",
-          "doc": "If triggered then action can be performed, even if potential is triggered."
+          "doc": "Must pass when the corresponding `potential` is true. All other applicable conditions must also allow the action."
         },
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "If triggered it will prevent the action from being performed."
+          "doc": "Selects when this condition applies. If false, the engine skips this condition. If true, it evaluates this condition's `allow`."
         },
         "tooltip": {
           "card": "0..1",
           "control": {
             "kind": "display_only"
           },
+          "doc": "Localisation key explaining this particular restriction. Keep the text consistent with its `potential` and `allow` pair.",
           "value": "loc"
         }
       }

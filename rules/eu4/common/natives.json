@@ -4,22 +4,27 @@
       "fields": {
         "color": {
           "card": "1",
+          "doc": "RGB map color of this native group. Supply three integers from 0 to 255.",
           "list": "int[0..255]"
         },
         "graphical_culture": {
           "card": "1",
+          "doc": "Graphical culture for the group's visual assets, such as `inuitgfx`. Select the combat unit separately.",
           "value": "enum<graphical_cultures>"
         },
         "icon": {
           "card": "1",
+          "doc": "Numeric icon selection for the native group. Verify the chosen frame in the province interface.",
           "value": "int"
         },
         "provinces": {
           "card": "1",
+          "doc": "Province IDs assigned to this native group. Update this list when moving between regions or renumbering the map.",
           "list": "ref<province_id>"
         },
         "unit": {
           "card": "1",
+          "doc": "Unit model for native troops, such as `native_indian_archer`. Use an ID from `common/units`.",
           "value": "ref<unit_type>"
         }
       }

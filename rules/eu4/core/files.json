@@ -919,6 +919,7 @@
         {
           "body": "achievement_body",
           "card": "0..1",
+          "doc": "A new campaign builds the eligible set from `possible`. Daily completion uses `happened`. A loaded campaign restores saved IDs. Check platform readiness and test eligibility changes with a new start.",
           "key": "def<achievement>"
         }
       ]
@@ -928,6 +929,7 @@
         {
           "body": "advisor_type_body",
           "card": "0..1",
+          "doc": "Advisor profession. Keep the ID stable across hiring effects, history and triggers. Province `chance` weights generation, country `ai_will_do` weights hiring.",
           "key": "def<advisor_type>"
         }
       ]
@@ -937,6 +939,7 @@
         {
           "body": "game_age_body",
           "card": "0..1",
+          "doc": "Historical age, objectives and abilities. The ordinary Golden Era button requires three objectives and no previous Golden Era. Its duration starts at `GOLDEN_ERA_YEARS × 365` days, plus any extension in months.",
           "key": "def<game_age>"
         }
       ]
@@ -945,7 +948,8 @@
       "fields": {
         "province": {
           "body": "common_ai_army_file__province",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Country-level army plans adjust province scores. The AI prefers the **lowest** score. Army assignment also uses regional limits, estimated arrival times and support strength. To inspect the result run `ai_army_tick`, select an army and open `mapmode armyeval`."
         }
       }
     },
@@ -954,6 +958,7 @@
         {
           "body": "ai_army_body",
           "card": "0..1",
+          "doc": "Name an army planning rule under `province`. It changes general priorities. Combat odds and invasion limits remain separate, including `NAI.ACCEPTABLE_BALANCE_*` and `NAI.INVADING_*`.",
           "key": "def<ai_army>"
         }
       ]
@@ -963,6 +968,7 @@
         {
           "body": "ai_personality_body",
           "card": "0..1",
+          "doc": "Choose an engine-defined AI personality. Retain the original names. A new script key cannot register new AI behaviour. Balance-of-power targeting and direct actions against players have independent `NAI` switches.",
           "key": "def<ai_personality>"
         }
       ]
@@ -977,6 +983,7 @@
             "strip_suffix": "_personality",
             "type": "ancestor_personality"
           },
+          "doc": "Personality used for ancestor selection. Configure eligibility by character role and give the AI a separate `ai_pick_ancestor` weight.",
           "key": "def<ancestor_personality>"
         }
       ]
@@ -989,7 +996,8 @@
           "def": {
             "name": "field:name",
             "type": "bookmark"
-          }
+          },
+          "doc": "A selectable historical start. Match the date to the country and province histories, and supply name and description localisation."
         }
       }
     },
@@ -998,6 +1006,7 @@
         {
           "body": "building_body",
           "card": "0..1",
+          "doc": "Define a building with required name `building_<id>` and sprite `GFX_<id>`. The longer `building_<id>_desc` localisation is optional. Names can depend on the owner when a province is provided. Without a province the default name is used.",
           "key": "def<building>"
         }
       ]
@@ -1007,6 +1016,7 @@
         {
           "body": "casus_belli_body",
           "card": "0..1",
+          "doc": "Reason for war. Keep native triggered CB IDs intact. In ordinary CB checks `ROOT` is the attacker and `FROM` the target. Check the linked war goal and overlapping exclusive CBs in the declaration screen.",
           "key": "def<casus_belli>"
         }
       ]
@@ -1016,6 +1026,7 @@
         {
           "body": "trade_center_body",
           "card": "0..1",
+          "doc": "A centre of trade for a specific level and inland or coastal type. War, siege and occupation can block manual level changes. Upgrading also checks state status, development, treasury and level limits.",
           "key": "def<trade_center>"
         }
       ]
@@ -1025,6 +1036,7 @@
         {
           "body": "aspects_and_blessings_body",
           "card": "0..1",
+          "doc": "Definition referenced in a religion's `aspects` or `blessings` list. The player checks for available slots and church power for ordinary aspects, and religion and holy site eligibility for blessings.",
           "key": "def<aspects_and_blessings>"
         }
       ]
@@ -1034,6 +1046,7 @@
         {
           "body": "client_state_body",
           "card": "0..1",
+          "doc": "Regional naming entry for generated client states. Provide eligible name variants and their localisation.",
           "key": "def<client_state>"
         }
       ]
@@ -1043,6 +1056,7 @@
         {
           "body": "colonial_region_body",
           "card": "0..1",
+          "doc": "Colonial region identifier. Define map membership with province IDs, provide conditional names for colonizers and set generation weights for a Random New World.",
           "key": "def<colonial_region>"
         }
       ]
@@ -1052,6 +1066,7 @@
         {
           "body": "culture_group_body",
           "card": "0..1",
+          "doc": "Group of named cultures with shared graphics, names and optional bonuses. A cultural union can accept the entire group. Test primary, promoted and same-group non-accepted cases separately.",
           "key": "def<culture_group>"
         }
       ]
@@ -1061,6 +1076,7 @@
         {
           "body": "custom_ideas_group",
           "card": "0..1",
+          "doc": "Group nation designer ideas under a unique key. Set the monarch power category on the group and define each idea's modifier, level costs and selection chance inside it.",
           "key": "scalar"
         }
       ]
@@ -1070,6 +1086,7 @@
         {
           "body": "decree_body",
           "card": "0..1",
+          "doc": "Empire of China decree. The current Emperor must pass activation conditions, avoid an existing active decree of this kind and have enough meritocracy. Celestial reforms spend Mandate separately.",
           "key": "def<decree>"
         }
       ]
@@ -1079,6 +1096,7 @@
         {
           "body": "defender_faith_body",
           "card": "0..1",
+          "doc": "One Defender of the Faith tier. Give neighbouring tiers matching end and start counts to avoid gaps or overlaps. Claiming the title also checks religion group, technology, funds, subject and regency status, female ruler permission, incumbency, prestige, date and revolutionary status before calling `can_claim_defender_of_faith`.",
           "key": "def<defender_faith>"
         }
       ]
@@ -1088,6 +1106,7 @@
         {
           "body": "diplomatic_action_body",
           "card": "0..1",
+          "doc": "Extend an existing engine action. Add conditions and at most one `effect`. Use `common/new_diplomatic_actions` to define a new action. Envoy availability, dispatch dates and duplicate offers can block sending before script checks.",
           "key": "def<diplomatic_action>"
         }
       ]
@@ -1097,6 +1116,7 @@
         {
           "body": "disaster_body",
           "card": "0..1",
+          "doc": "Country disaster definition. Separate availability, progress to 100, monthly events while active and exit conditions. Use the same ID for disaster triggers and localisation.",
           "key": "def<disaster>",
           "scope": {
             "set": {
@@ -1112,6 +1132,7 @@
         {
           "body": "estate_agenda_body",
           "card": "0..1",
+          "doc": "A country task offered by an estate. Filter candidates in `can_select`, select by final weight and use `pre_effect` to prepare targets. Success, failure and invalidation have separate outcomes and all can clear the active slot.",
           "key": "def<estate_agenda>",
           "scope": {
             "set": {
@@ -1130,7 +1151,8 @@
           "def": {
             "name": "field:key",
             "type": "estate_crown_land_bonus"
-          }
+          },
+          "doc": "One crownland band. Lower bound included, upper bound excluded. A gap is legal. Vanilla deliberately grants no bonus from 30 up to but excluding 50."
         },
         "interaction": {
           "body": "estate_interaction_body",
@@ -1139,6 +1161,7 @@
             "name": "field:key",
             "type": "estate_interaction"
           },
+          "doc": "A country action such as `sale_of_titles`, `summon_the_diet` or `seize_land`. The cooldown is checked separately from `trigger`. Keep content-specific event prerequisites in sync.",
           "scope": {
             "set": {
               "root": "country",
@@ -1153,6 +1176,7 @@
         {
           "body": "estate_privilege_body",
           "card": "0..1",
+          "doc": "Privilege definition. The interface can list valid and already granted entries. Check eligibility, capacity, crownland and estate restrictions before granting. Revocation is evaluated separately.",
           "key": "def<estate_privilege>",
           "scope": {
             "set": {
@@ -1168,6 +1192,7 @@
         {
           "body": "estate_body",
           "card": "0..1",
+          "doc": "Declare the estate and its privileges and agendas. Register additional influence or loyalty modifier keys in `common/estates_preload`. Extend explicit estate lists in helpers such as `each_estate_effect`. A permanently inactive estate can be intentional.",
           "key": "def<estate>"
         }
       ]
@@ -1177,6 +1202,7 @@
         {
           "body": "estate_modifier_body",
           "card": "0..1",
+          "doc": "Preload modifier definitions for this estate. Put the estate ID here and declare each usable modifier name under `modifier_definition.key`.",
           "key": "ref<estate>"
         }
       ]
@@ -1186,6 +1212,7 @@
         {
           "body": "event_modifier_body",
           "card": "0..1",
+          "doc": "Reusable named modifier. Empty entries can serve as timers. When adding an estuary entry, also extend the explicit list in `has_river_estuary_trigger`. The trigger does not discover new IDs automatically.",
           "key": "def<event_modifier>"
         }
       ]
@@ -1195,6 +1222,7 @@
         {
           "body": "faction_body",
           "card": "0..1",
+          "doc": "A faction can supply mechanics or a value for export. A permanently false `allow` can be deliberate. Legacy Celestial Empire factions are replaced at start when Mandate of Heaven is active.",
           "key": "def<faction>"
         }
       ]
@@ -1204,6 +1232,7 @@
         {
           "body": "federation_advancements_body",
           "card": "0..1",
+          "doc": "Federation advancement ID. Combine selection conditions, a one-time effect or continuing modifiers, the button sprite and AI weight.",
           "key": "def<federation_advancements>"
         }
       ]
@@ -1213,6 +1242,7 @@
         {
           "body": "fervor_body",
           "card": "0..1",
+          "doc": "One toggleable focus for religions using fervor. Several foci can be active at once. `effect` contains ongoing modifiers.",
           "key": "def<fervor>"
         }
       ]
@@ -1222,6 +1252,7 @@
         {
           "body": "cult_body",
           "card": "0..1",
+          "doc": "Selectable cult for a religion with the cult mechanic. Player selection requires the feature and expansion, no regency and no current cult. Verify list and command checks separately.",
           "key": "def<cult>"
         }
       ]
@@ -1231,11 +1262,13 @@
         {
           "body": "achievement_body",
           "card": "0..1",
+          "doc": "A new campaign builds the eligible set from `possible`. Daily completion uses `happened`. A loaded campaign restores saved IDs. Check platform readiness and test eligibility changes with a new start.",
           "key": "def<achievement>"
         },
         {
           "body": "luck_body",
           "card": "0..1",
+          "doc": "Historical lucky nation selection. When more countries qualify than can be picked, file order supplies priority. Preserve the intended order when reorganising this file.",
           "key": "def<luck>"
         }
       ]
@@ -1245,6 +1278,7 @@
         {
           "body": "flagship_modification_body",
           "card": "0..1",
+          "doc": "Flagship upgrade or base package. Distinguish effects on the flagship itself from those on its fleet. Several such modifiers have no verified effect as custom nation ideas.",
           "key": "def<flagship_modification>"
         }
       ]
@@ -1254,6 +1288,7 @@
         {
           "body": "golden_bull_body",
           "card": "0..1",
+          "doc": "One Golden Bull the Curia can select. Combine ordinary modifiers with the available named mechanics.",
           "key": "def<golden_bull>"
         }
       ]
@@ -1263,6 +1298,7 @@
         {
           "body": "government_mechanic_body",
           "card": "0..1",
+          "doc": "Declare a government ability and localise `ability_<id>`. Attach the ID to a reform's `government_abilities` list, then check `available`. The government view inserts the power and interaction windows. Reserve space for each.",
           "key": "def<government_mechanic>"
         }
       ]
@@ -1272,6 +1308,7 @@
         {
           "body": "government_name_body",
           "card": "0..1",
+          "doc": "Title set selected in list order. Put special culture and religion combinations before broad fallbacks. A later match cannot replace the first valid one.",
           "key": "def<government_name>"
         }
       ]
@@ -1281,6 +1318,7 @@
         {
           "body": "government_reform_body",
           "card": "0..1",
+          "doc": "Define the reform, then include its ID in the relevant government's tier or base reform. Grant mechanics via `government_abilities`. If adding a religion-specific alternative, review the vanilla trigger `has_no_religion_specific_government_available` so the generic clergy reform is excluded as intended.",
           "key": "def<government_reform>"
         }
       ]
@@ -1298,6 +1336,7 @@
         {
           "body": "government_body",
           "card": "0..1",
+          "doc": "Define a government family and its ordered reform tiers. When adding tiers, audit `has_completed_all_reforms_trigger` and `has_final_tier_reforms_trigger`, which use fixed vanilla counts. The reform GUI also limits choices per tier.",
           "key": "def<government>"
         }
       ]
@@ -1307,6 +1346,7 @@
         {
           "body": "great_project_body",
           "card": "0..1",
+          "doc": "Canal or monument. Coordinate starting province, date and tier. In 1.37.5, a specific `has_construction = <project>` cross-reference inside the project database can become stale as later projects load. Recheck the condition and tooltip after loading.",
           "key": "def<great_project>"
         }
       ]
@@ -1316,6 +1356,7 @@
         {
           "body": "hegemon_body",
           "card": "0..1",
+          "doc": "Hegemony definition. Separate proclamation conditions, immediate bonuses, scaling bonuses and the reward for reaching full power.",
           "key": "def<hegemon>"
         }
       ]
@@ -1325,6 +1366,7 @@
         {
           "body": "holy_order_body",
           "card": "0..1",
+          "doc": "A state-level order. The UI starts from a province, checks eligibility for the whole state and records the order and founding country there. Per-province effects still run in province scope.",
           "key": "def<holy_order>"
         }
       ]
@@ -1334,6 +1376,7 @@
         {
           "body": "idea_group_body",
           "card": "0..1",
+          "doc": "National ideas are sensitive to priority. Put narrow country or special cases before broad group matches and fallbacks. Update historical compatibility entries too. The old `colonial = yes` AI hint is unverified and a stray key may be parsed as an idea.",
           "key": "def<idea_group>"
         }
       ]
@@ -1343,6 +1386,7 @@
         {
           "body": "imperial_incident_body",
           "card": "0..1",
+          "doc": "Tie an Imperial incident to a country event and its zero-based option order. For testing use the console command `imperial_incident <key>`. The chooser must be the Emperor or a member.",
           "key": "def<imperial_incident>"
         }
       ]
@@ -1352,6 +1396,7 @@
         {
           "body": "imperial_reform_body",
           "card": "0..1",
+          "doc": "Reform of the Holy Roman Empire or Empire of China. Set `empire` to choose the system. Ordinary HRE passage depends on Imperial support and authority. Celestial reforms instead check Mandate, stability and their own conditions.",
           "key": "def<imperial_reform>"
         }
       ]
@@ -1361,6 +1406,7 @@
         {
           "body": "incident_body",
           "card": "0..1",
+          "doc": "Religion-related incident, for example a Shinto isolationism incident. Imperial incidents have a separate file and event voting mechanism.",
           "key": "def<incident>"
         }
       ]
@@ -1370,6 +1416,7 @@
         {
           "body": "institution_body",
           "card": "0..1",
+          "doc": "Define an institution and its graphics. Keep history, starting tech group prices and spawn conditions consistent. Manual embrace requires an existing institution and coverage of at least 10% of national development, plus funds where checked.",
           "key": "def<institution>"
         }
       ]
@@ -1379,6 +1426,7 @@
         {
           "body": "insult_body",
           "card": "0..1",
+          "doc": "Insult localisation key. Define a trigger to limit which diplomatic situations can produce this text. Test a recipient-specific name with the correct scope.",
           "key": "def<insult>"
         }
       ]
@@ -1388,6 +1436,7 @@
         {
           "body": "isolationism_body",
           "card": "0..1",
+          "doc": "One isolationism level. Pair its numeric position with the national modifiers granted at this level.",
           "key": "def<isolationism>"
         }
       ]
@@ -1397,6 +1446,7 @@
         {
           "body": "leader_personality_body",
           "card": "0..1",
+          "doc": "A military leader can have one trait. Post-battle chance is based on `NMilitary.LEADER_GAIN_PERSONALITY_BASE_CHANCE` times the tradition gained. Its modifiers affect only the force led by that leader.",
           "key": "def<leader_personality>"
         }
       ]
@@ -1406,6 +1456,7 @@
         {
           "body": "luck_body",
           "card": "0..1",
+          "doc": "Historical lucky nation selection. When more countries qualify than can be picked, file order supplies priority. Preserve the intended order when reorganising this file.",
           "key": "def<luck>"
         }
       ]
@@ -1415,6 +1466,7 @@
         {
           "body": "mercenary_company_body",
           "card": "0..1",
+          "doc": "Country eligibility creates hireable instances. An already hired company can remain listed. Display prefers an explicit name, then localisation of this ID. Hiring copies the name and strips colours by byte in vanilla 1.37.5. Check non-ASCII names in the list and on the army.",
           "key": "def<mercenary_company>"
         }
       ]
@@ -1424,6 +1476,7 @@
         {
           "body": "natives_body",
           "card": "0..1",
+          "doc": "Group provinces under a shared native unit model and visual style. Population, hostility and ferocity are set separately in province history.",
           "key": "def<natives>"
         }
       ]
@@ -1433,6 +1486,7 @@
         {
           "body": "naval_doctrine_body",
           "card": "0..1",
+          "doc": "Naval doctrine and its ongoing national modifiers. List eligibility checks the truncated naval force limit against `NAVAL_DOCTRINE_MIN_FORCE_LIMIT`. Price uses fleet sailor requirements.",
           "key": "def<naval_doctrine>"
         }
       ]
@@ -1441,13 +1495,15 @@
       "fields": {
         "static_actions": {
           "body": "static_diplomatic_actions_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Reserved section mapping built-in actions to incoming alert frames and tooltips. Keep it separate from new action declarations."
         }
       },
       "patterns": [
         {
           "body": "new_diplomatic_action_body",
           "card": "0..1",
+          "doc": "New action with the actor in `ROOT` and `THIS` and recipient in `FROM`. Test visibility, dispatch, acceptance and execution independently. Envoy availability, dispatch history and same-day offers can prevent sending. AI answers are usually immediate. Ordinary pending player offers use the action date plus two months, with action-specific exceptions.",
           "key": "def<new_diplomatic_action>"
         }
       ]
@@ -1457,6 +1513,7 @@
         {
           "body": "opinion_modifier_body",
           "card": "0..1",
+          "doc": "A directional opinion entry. Preserve IDs marked as hardcoded in the vanilla table. This does not reserve all mod-added names. Multiple records can contribute in one direction and some UI rows group distinct IDs.",
           "key": "def<opinion_modifier>"
         }
       ]
@@ -1466,6 +1523,7 @@
         {
           "body": "parliament_bribe_body",
           "card": "0..1",
+          "doc": "A way to secure a seat's support. Payment is implemented by the scripted effect. In the post-payment check, two of three seats are enough to pass directly.",
           "key": "def<parliament_bribe>"
         }
       ]
@@ -1475,6 +1533,7 @@
         {
           "body": "parliament_issue_body",
           "card": "0..1",
+          "doc": "A proposed parliamentary debate. Distinguish eligibility, proposal weight, selection effects and passage effects. Categories can influence later proposals.",
           "key": "def<parliament_issue>"
         }
       ]
@@ -1484,6 +1543,7 @@
         {
           "body": "peace_treaty_body",
           "card": "0..1",
+          "doc": "Scripted term for the two negotiating countries. `THIS` is the taker and `FROM` the giver. Province pricing does not add arbitrary province or third-country targets. Supply `<id>`, `<id>_desc` (bracket expressions), `CB_ALLOWED_<id>` (plain text) and `PEACE_<id>` (supports `$TAKER$`, `$TAKERS$`, `$GIVER$`, `$GIVERS$`). Scripted terms share internal category 39 and use a separate type ID. The UI tab is independent.",
           "key": "def<peace_treaty>"
         }
       ]
@@ -1493,6 +1553,7 @@
         {
           "body": "personal_deity_body",
           "card": "0..1",
+          "doc": "Personal deity offered to an eligible religion. Player selection checks the mechanic, DLC and regency. The command path alone does not establish when list conditions are evaluated.",
           "key": "def<personal_deity>"
         }
       ]
@@ -1502,6 +1563,7 @@
         {
           "body": "policy_body",
           "card": "0..1",
+          "doc": "Policies occupy category-specific slots. Distinguish country visibility, activation requirements, active status and remaining slots.",
           "key": "def<policy>"
         }
       ]
@@ -1511,6 +1573,7 @@
         {
           "body": "power_projection_body",
           "card": "0..1",
+          "doc": "Define a source of power projection. Distinguish recalculated status, immediate gains with decay, monthly changes and permanent entries. Match `great_power_<rank>` entries to `NUM_OF_GREAT_POWERS`. Recently displaced great powers get the final rank's bonus.",
           "key": "def<power_projection>"
         }
       ]
@@ -1520,6 +1583,7 @@
         {
           "body": "professionalism_modifier_body",
           "card": "0..1",
+          "doc": "Name a professionalism tier. Use a fractional threshold and any additional country trigger. The marker and unit sprites represent the tier in the UI.",
           "key": "def<professionalism_modifier>"
         }
       ]
@@ -1529,6 +1593,7 @@
         {
           "body": "province_triggered_modifier_body",
           "card": "0..1",
+          "doc": "Attach the entry with `add_province_triggered_modifier` first. Only attached modifiers can become active as their conditions change.",
           "key": "def<province_triggered_modifier>"
         }
       ]
@@ -1538,6 +1603,7 @@
         {
           "body": "rebel_type_body",
           "card": "0..1",
+          "doc": "Define a faction's recruitment, movement, siege and demands. These blocks use different scopes. Event-only factions can have zero natural spawn weight. Check independence and defection separately from their timers.",
           "key": "def<rebel_type>"
         }
       ]
@@ -1547,6 +1613,7 @@
         {
           "body": "religion_group_body",
           "card": "0..1",
+          "doc": "Group-level mechanics and individual faith definitions. Keep IDs stable because scripts and save data refer to internal names even after localisation changes.",
           "key": "def<religion_group>"
         }
       ]
@@ -1556,6 +1623,7 @@
         {
           "body": "religion_propagation_body",
           "card": "0..1",
+          "doc": "Define a conversion centre. Ordinary centres try adjacent candidates first, including possible cross-continent neighbours. Only if none wins do they search the source continent. Require `continent = FROM` in ordinary target conditions if necessary.",
           "key": "def<religion_propagation>"
         }
       ]
@@ -1565,6 +1633,7 @@
         {
           "body": "religious_reform_group_body",
           "card": "0..1",
+          "doc": "A group of reforms selected by country conditions. The historical `colonial = yes` spending hint is unconfirmed. Avoid treating it as a reform declaration.",
           "key": "def<religious_reform_group>"
         }
       ]
@@ -1574,6 +1643,7 @@
         {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Tag-specific province conditions for a country to emerge through revolt. Vanilla uses `always = no` to exclude some formables and checks for a Dutch core for `NED`.",
           "key": "def<revolt_trigger>",
           "scope": {
             "set": {
@@ -1589,6 +1659,7 @@
         {
           "body": "center_of_revolution_conversion_body",
           "card": "0..1",
+          "doc": "Rules for the center of revolution. In `target_province_weights` the current province is a candidate and `FROM` is the spreading center.",
           "key": "def<center_of_revolution_conversion>"
         }
       ]
@@ -1598,6 +1669,7 @@
         {
           "body": "ruler_personality_body",
           "card": "0..1",
+          "doc": "A ruler normally receives a first trait at age 15, then additional traits after 10 and 25 years of reign. Eligibility and incompatible traits still matter. Localise the name, description and death message without assuming a fixed gender or title.",
           "key": "def<ruler_personality>"
         }
       ]
@@ -1607,6 +1679,7 @@
         {
           "body": "effect",
           "card": "0..*",
+          "doc": "Defines a reusable effect. The first definition of this exact name wins within its own namespace. `$PARAM$` can supply part of a name or a scope key. Inspect the expansion in `error.log`. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "def<scripted_effect>"
         }
       ]
@@ -1619,6 +1692,7 @@
           "def": {
             "type": "scripted_function"
           },
+          "doc": "**Engine entry in 1.37.5** Adding a province to the HRE. `ROOT` is the province and `FROM` the country. Also inspect `is_possible_hre_province`, which supplies an upstream eligibility check. Vanilla supplies no active script condition here. Engine restrictions can still apply.",
           "scope": {
             "set": {
               "from": "country",
@@ -1633,6 +1707,7 @@
           "def": {
             "type": "scripted_function"
           },
+          "doc": "**Engine entry in 1.37.5** Joining a religious league. `ROOT` is the country. Vanilla requires peace through an unconditional `condition`.",
           "scope": {
             "set": {
               "root": "country",
@@ -1646,6 +1721,7 @@
           "def": {
             "type": "scripted_function"
           },
+          "doc": "**Engine entry in 1.37.5** Removing a province from the HRE. `ROOT` is the province and `FROM` the country. Vanilla checks the AI owner's `permanently_left_hre_flag`.",
           "scope": {
             "set": {
               "from": "country",
@@ -1659,6 +1735,7 @@
         {
           "body": "scripted_function_body",
           "card": "0..1",
+          "doc": "The engine looks up 43 fixed function names in 1.37.5. An extra definition alone has no such caller. Every applicable condition must allow the action. Test the UI command, including its queued recheck, separately from console effects.",
           "key": "def<scripted_function>"
         }
       ]
@@ -1668,6 +1745,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Defines a reusable trigger. The first definition of this exact name wins within its own namespace. `$PARAM$` can supply part of a name or a scope key. Inspect the expansion in `error.log`. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "def<scripted_trigger>"
         }
       ]
@@ -1677,6 +1755,7 @@
         {
           "body": "edict_body",
           "card": "0..1",
+          "doc": "A state edict. Notifications evaluate the country and all its provinces in the state. Enactment and revocation callbacks use a province as root.",
           "key": "def<edict>"
         }
       ]
@@ -1686,6 +1765,7 @@
         {
           "body": "static_modifier_body",
           "card": "0..1",
+          "doc": "Static effects are looked up by specific IDs. Missing keys can produce engine errors. Keep intentional empty hooks such as `resource_depleted` and `gov_rank_4` through `gov_rank_10`. Check which value scales a block before reading its numbers as flat bonuses.",
           "key": "def<static_modifier>"
         }
       ]
@@ -1695,6 +1775,7 @@
         {
           "body": "subject_upgrades_body",
           "card": "0..1",
+          "doc": "One named upgrade usable by subjects of eligible types. The upgrade conditions run on the subject with its overlord in `FROM`.",
           "key": "def<subject_upgrades>"
         }
       ]
@@ -1704,6 +1785,7 @@
         {
           "body": "subject_type_body",
           "card": "0..*",
+          "doc": "Keep native type names stable. New types need a way to create the relation, such as a new diplomatic action. Empty forward declarations allow mutual references. Put `copy_from` first. For tributary-like types update `is_subject_other_than_tributary_trigger` and `is_free_or_tributary_trigger` together. The 41 native interaction objects have fixed behaviour. Test the subject panel with and without Rights of Man.",
           "key": "def<subject_type>"
         }
       ]
@@ -1715,10 +1797,12 @@
           "card": "0..*",
           "def": {
             "type": "tech_ahead_of_time"
-          }
+          },
+          "doc": "Modifiers active when ahead in this category. The military table also supplies benefits in 1.37.5, including `monthly_russian_modernization`, despite an obsolete note in the file."
         },
         "monarch_power": {
           "card": "0..1",
+          "doc": "Power category of the entire table. Levels are numbered in encounter order within this category.",
           "value": "'ADM' | 'DIP' | 'MIL'"
         },
         "technology": {
@@ -1727,7 +1811,8 @@
           "def": {
             "name": "ordinal:monarch_power:_tech_cs_",
             "type": "technology"
-          }
+          },
+          "doc": "One level, numbered from 0 by occurrence within the power category. Append new levels at the end. Inserting one shifts later references and localisation. A commented research `effect` example in the administrative table has no confirmed reader support in 1.37.5."
         }
       }
     },
@@ -1736,6 +1821,7 @@
         {
           "body": "timed_modifier_body",
           "card": "0..1",
+          "doc": "Named time-dependent adjustment. Define its initial value and annual decay under the affected modifier key.",
           "key": "def<timed_modifier>"
         }
       ]
@@ -1745,6 +1831,7 @@
         {
           "body": "trade_company_body",
           "card": "0..1",
+          "doc": "Define a geographical trade company region. Joining through the UI also checks DLC, ownership, state and HRE status, recent removal and the superregion restriction.",
           "key": "def<trade_company>"
         }
       ]
@@ -1754,6 +1841,7 @@
         {
           "body": "trade_company_investment_body",
           "card": "0..1",
+          "doc": "Area investment with an optional upgrade path. The investor supplies `Root.GetAdjective` in the investment name. In `allow`, the current scope is a province.",
           "key": "def<trade_company_investment>"
         }
       ]
@@ -1763,6 +1851,7 @@
         {
           "body": "trade_good_body",
           "card": "0..1",
+          "doc": "Declare a unique trade good. Add a matching key to `common/prices` and update province history, manufactories, triggers and price events when renaming it.",
           "key": "def<trade_good>"
         }
       ]
@@ -1772,6 +1861,7 @@
         {
           "body": "trade_node_body",
           "card": "0..1",
+          "doc": "Define one node in the trade graph. Place downstream nodes after nodes that refer to them. Set a location province for scripts using the node as a scope.",
           "key": "def<trade_node>"
         }
       ]
@@ -1781,6 +1871,7 @@
         {
           "body": "trading_policy_body",
           "card": "0..1",
+          "doc": "Order matters. Merchant arrival can initialise the first policy whose `potential` the country satisfies. This default path does not repeat the manual `can_select` check. Reordering entries can change the default.",
           "key": "def<trading_policy>"
         }
       ]
@@ -1790,6 +1881,7 @@
         {
           "body": "triggered_modifier_body",
           "card": "0..1",
+          "doc": "Country modifier evaluated from eligibility and activation conditions. Even `potential` can affect behaviour, as with the vanilla `submission_to_emperor` and AI interest in joining the Empire.",
           "key": "def<triggered_modifier>"
         }
       ]
@@ -1799,6 +1891,7 @@
         {
           "body": "wargoal_type_body",
           "card": "0..1",
+          "doc": "War objective linked from a CB. Configure peace terms by side and retain list order for ordinary AI prioritisation. Use `defines.lua` for current base values.",
           "key": "def<wargoal_type>"
         }
       ]
@@ -1808,6 +1901,7 @@
       "patterns": [
         {
           "card": "0..1",
+          "doc": "Map the tag to a country definition path relative to `common`. Keep the tag consistent across country history, diplomacy, province ownership and localisation. Preserve the engine's special tags.",
           "key": "def<country_tag>",
           "value": "path"
         }
@@ -1824,6 +1918,7 @@
             "name": "field:name",
             "type": "custom_button"
           },
+          "doc": "Bind a click effect to a named `guiButtonType` with `scripted = yes` under a supported host. `FROM` is the clicking country. The host supplies `ROOT`. For branching missions, give the AI another route to the same choice.",
           "scope": {
             "entry": [
               "country",
@@ -1841,6 +1936,7 @@
             "name": "field:name",
             "type": "custom_icon"
           },
+          "doc": "Pair the name with a scripted `iconType` under a supported host window. `FROM` is the acting country. The host can supply a province or a selected country as `ROOT`.",
           "scope": {
             "set": {
               "from": "country"
@@ -1854,6 +1950,7 @@
             "name": "field:name",
             "type": "custom_shield"
           },
+          "doc": "Use a scripted `guiButtonType` under a supported host and a global event target for the shield. Check the represented country separately from the clicking country in `FROM`.",
           "scope": {
             "set": {
               "from": "country"
@@ -1867,6 +1964,7 @@
             "name": "field:name",
             "type": "custom_text_box"
           },
+          "doc": "Pair with an `instantTextBoxType` marked `scripted = yes`. The control name doubles as the localisation key. Dynamic text can select a different branch at runtime.",
           "scope": {
             "set": {
               "from": "country"
@@ -1880,6 +1978,7 @@
             "name": "field:name",
             "type": "custom_window"
           },
+          "doc": "Bind a matching `windowType` under a supported host. The parent's visibility gates evaluation of its children. Ordinary intervening windows are allowed.",
           "scope": {
             "set": {
               "from": "country"
@@ -1892,6 +1991,7 @@
       "fields": {
         "category": {
           "card": "0..1",
+          "doc": "Power category shared by the custom ideas in this group.",
           "value": "enum<power_categories>"
         }
       },
@@ -1899,6 +1999,7 @@
         {
           "body": "customideas_body",
           "card": "0..1",
+          "doc": "Custom nation idea with per-level costs. Review `IDEAS_LEVEL_COST_1` through `IDEAS_LEVEL_COST_10` before using the old quadratic formula. Several flagship-only bonuses are commented out as ineffective in vanilla custom ideas. Test them in the intended context.",
           "key": "def<customideas>"
         }
       ]
@@ -1911,7 +2012,8 @@
           "def": {
             "name": "field:name",
             "type": "defined_text"
-          }
+          },
+          "doc": "Define a dynamic text command. Use it in a bracketed expression such as `[Root.GetReligionNoun]`. For deterministic matching use `random = no` and put specific conditions before fallbacks. A title, description or inserted paragraph can each have its own command."
         }
       },
       "open": true
@@ -1921,6 +2023,7 @@
         {
           "body": "decision_body",
           "card": "0..1",
+          "doc": "Country decision ID. Supply `<id>_title` and `<id>_desc`, then distinguish visibility (`potential`), enactment (`allow`) and consequences (`effect`).",
           "key": "def<decision>"
         }
       ]
@@ -1934,6 +2037,7 @@
             "name": "field:key",
             "type": "estate_modifier"
           },
+          "doc": "Register a modifier key associated with this estate. Choose its property type and optionally restrict applicability in country scope.",
           "scope": {
             "set": {
               "root": "country",
@@ -1947,14 +2051,17 @@
       "fields": {
         "key": {
           "card": "1",
+          "doc": "ID used directly as a numeric modifier key. Keep it distinct from the estate ID and its automatic loyalty and influence keys.",
           "value": "scalar"
         },
         "trigger": {
           "body": "trigger",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Country conditions for this preloaded modifier. Vanilla checks estate presence and can distinguish religions under a single estate."
         },
         "type": {
           "card": "1",
+          "doc": "Choose whether the registered key affects loyalty, influence or privileges. Use the exact plural spelling `privileges` for that type.",
           "value": "'loyalty' | 'influence' | 'privileges'"
         }
       }
@@ -1967,6 +2074,7 @@
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Map a case-sensitive colour code to an RGB triplet. English conventions use `W` for default, `G` for positive, `R` for negative, `g` for unavailable, `Y` for neutral, `O` for branching missions, `V` for debug and `J` for mercenaries free of professionalism cost.",
           "key": "scalar",
           "list": "int[0..255]"
         }
@@ -1977,11 +2085,13 @@
         {
           "body": "sprite_pack_body",
           "card": "0..1",
+          "doc": "Sprite pack ID used in `gfx/sprite_packs_order`. Check graphical culture, country conditions, unit class and all four model tiers when replacing a pack.",
           "key": "def<packentity>"
         },
         {
           "body": "sprite_pack_body",
           "card": "0..1",
+          "doc": "Sprite pack ID used in `gfx/sprite_packs_order`. Check graphical culture, country conditions, unit class and all four model tiers when replacing a pack.",
           "key": "def<sprite_pack>"
         }
       ]
@@ -1992,10 +2102,12 @@
       "fields": {
         "base_monthly_growth": {
           "card": "1",
+          "doc": "Fixed monthly contribution before development and ruler skill. Ordinary power definitions default to zero.",
           "value": "float"
         },
         "development_scaled_monthly_growth": {
           "card": "1",
+          "doc": "Monthly contribution equals this coefficient times national development divided by `NCountry.COUNTRY_DEVELOPMENT_SCALE`. The vanilla divisor is 600. This term is independent of ruler skill.",
           "value": "float"
         }
       }
@@ -2011,6 +2123,7 @@
         {
           "body": "advisor_id_body",
           "card": "0..*",
+          "doc": "Historical advisor entry. Vanilla uses an `advisor` block with a unique numeric `advisor_id` inside it. Set the availability dates, province, type and skill.",
           "key": "def<advisor_id>"
         }
       ]
@@ -2024,7 +2137,8 @@
           "def": {
             "name": "field:name",
             "type": "bitmap_font"
-          }
+          },
+          "doc": "Register a bitmap font by name, file stem and palette. In 1.37.5 the high-resolution lookup starts at UI scale 1.1. Test both resources and keep the glyph metrics and atlas synchronized."
         }
       }
     },
@@ -2046,7 +2160,8 @@
           "def": {
             "name": "field:type",
             "type": "ambient_object_basis"
-          }
+          },
+          "doc": "Group map object instances under a shared model type, scale and animation configuration."
         }
       }
     },
@@ -2055,6 +2170,7 @@
         {
           "body": "area_body",
           "card": "0..1",
+          "doc": "A province belongs to one area. Sea areas have no stated size limit. Keep empty obsolete areas when other scripts still refer to their IDs. Check membership after merging map files.",
           "key": "def<area.used>"
         }
       ]
@@ -2064,6 +2180,7 @@
         {
           "body": "continent_body",
           "card": "0..1",
+          "doc": "Group provinces by continent. A continent ID can be used in script scopes and geographical checks independently of regions.",
           "key": "def<continent>"
         }
       ]
@@ -2072,55 +2189,66 @@
       "fields": {
         "categories": {
           "body": "map_file__categories",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Gameplay terrain categories. Define movement and combat properties here, then map bitmap palette entries to them in `terrain`."
         },
         "terrain": {
           "body": "map_file__terrain",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Graphical terrain entries map `terrain.bmp` palette indices to gameplay categories. Vanilla `snow` is a special marker for permanent snow."
         },
         "tree": {
           "body": "map_file__tree",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Map tree bitmap palette indices to terrain. Also review `tree` in `default.map`, which selects indices for automatic terrain assignment."
         },
         "type": {
           "body": "map_file__type",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Group map object instances under a shared model type, scale and animation configuration."
         }
       },
       "patterns": [
         {
           "body": "ambient_object_basis_body",
           "card": "0..1",
+          "doc": "Group map object instances under a shared model type, scale and animation configuration.",
           "key": "def<ambient_object_basis>"
         },
         {
           "body": "area_body",
           "card": "0..1",
+          "doc": "A province belongs to one area. Sea areas have no stated size limit. Keep empty obsolete areas when other scripts still refer to their IDs. Check membership after merging map files.",
           "key": "def<area>"
         },
         {
           "body": "continent_body",
           "card": "0..1",
+          "doc": "Group provinces by continent. A continent ID can be used in script scopes and geographical checks independently of regions.",
           "key": "def<continent>"
         },
         {
           "body": "province_group_body",
           "card": "0..1",
+          "doc": "Named set of province IDs for scripts. Use a group for a targeted list of provinces without moving them between areas.",
           "key": "def<province_group>"
         },
         {
           "body": "province_id_body",
           "card": "0..1",
+          "doc": "Province object anchors, rotations and heights. Match the ID to `definition.csv`. Check the paired positions and corresponding rotation and height entries together.",
           "key": "def<province_id>"
         },
         {
           "body": "region_body",
           "card": "0..1",
+          "doc": "Region ID with a list of areas. Keep `random_new_world_region = { }` first even when empty. A province should belong to a single region.",
           "key": "def<region>"
         },
         {
           "body": "superregion_body",
           "card": "0..1",
+          "doc": "List constituent regions. Each region belongs to only one superregion. Ocean boundaries affect AI naval bases and the fleets assigned to overseas interests.",
           "key": "def<superregion>"
         }
       ]
@@ -2130,6 +2258,7 @@
         {
           "body": "terrain_body",
           "card": "0..1",
+          "doc": "Gameplay terrain identifier referenced by the graphical layer's `type`. Its color is an RGB triplet. Palette indices belong to the graphical and tree layers.",
           "key": "def<terrain>"
         }
       ]
@@ -2139,6 +2268,7 @@
         {
           "body": "graphical_terrain_body",
           "card": "0..1",
+          "doc": "Graphical label connecting one or more `terrain.bmp` indices to a terrain category. Several labels can share a category.",
           "key": "def<graphical_terrain>"
         }
       ]
@@ -2148,6 +2278,7 @@
         {
           "body": "tree_terrain_body",
           "card": "0..1",
+          "doc": "Tree mapping for indices in `trees.bmp`. Check the terrain tag used by each group and the automatic tree list in `default.map` separately.",
           "key": "def<tree_terrain>"
         }
       ]
@@ -2157,6 +2288,7 @@
         {
           "body": "ambient_object_body",
           "card": "0..1",
+          "doc": "Individual ambient map object. Set its name, three-dimensional position, rotation and initial visibility.",
           "key": "def<ambient_object>"
         }
       ]
@@ -2166,6 +2298,7 @@
         {
           "body": "province_id_body",
           "card": "0..1",
+          "doc": "Province object anchors, rotations and heights. Match the ID to `definition.csv`. Check the paired positions and corresponding rotation and height entries together.",
           "key": "def<province_id>"
         }
       ]
@@ -2175,6 +2308,7 @@
         {
           "body": "province_group_body",
           "card": "0..1",
+          "doc": "Named set of province IDs for scripts. Use a group for a targeted list of provinces without moving them between areas.",
           "key": "def<province_group.used>"
         }
       ]
@@ -2184,6 +2318,7 @@
         {
           "body": "region_body",
           "card": "0..1",
+          "doc": "Region ID with a list of areas. Keep `random_new_world_region = { }` first even when empty. A province should belong to a single region.",
           "key": "def<region>"
         }
       ]
@@ -2193,6 +2328,7 @@
         {
           "body": "superregion_body",
           "card": "0..1",
+          "doc": "List constituent regions. Each region belongs to only one superregion. Ocean boundaries affect AI naval bases and the fleets assigned to overseas interests.",
           "key": "def<superregion>"
         }
       ]
@@ -2201,15 +2337,18 @@
       "fields": {
         "categories": {
           "body": "map_file__categories",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Gameplay terrain categories. Define movement and combat properties here, then map bitmap palette entries to them in `terrain`."
         },
         "terrain": {
           "body": "map_file__terrain",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Graphical terrain entries map `terrain.bmp` palette indices to gameplay categories. Vanilla `snow` is a special marker for permanent snow."
         },
         "tree": {
           "body": "map_file__tree",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Map tree bitmap palette indices to terrain. Also review `tree` in `default.map`, which selects indices for automatic terrain assignment."
         }
       }
     },
@@ -2219,6 +2358,7 @@
         {
           "body": "mission_series_body",
           "card": "0..1",
+          "doc": "Group missions for a single column. Check `slot`, `generic`, explicit rows, country eligibility and DLC gates across all files sharing the column. Vanilla Austria uses a late file to fit five DLC rows above the existing sixth row in column 3.",
           "key": "def<mission_series>"
         }
       ]
@@ -2234,7 +2374,7 @@
         {
           "body": "pre_dharma_mapping_entry",
           "card": "0..1",
-          "doc": "Legacy save government identifiers form a mapping table; they are not references to current reform definitions.",
+          "doc": "Original government ID in a pre-Dharma government mapping.",
           "key": "scalar"
         }
       ]
@@ -2243,11 +2383,13 @@
       "fields": {
         "government": {
           "card": "1",
+          "doc": "Government family used for this older government ID.",
           "value": "ref<government>"
         },
         "legacy_government": {
           "card": "1",
           "deprecated": "silent",
+          "doc": "Corresponding legacy government identifier for the old setup.",
           "value": "scalar"
         }
       }
@@ -2257,6 +2399,7 @@
       "fields": {
         "harmonized_modifier": {
           "card": "1",
+          "doc": "Name the modifier for harmonizing this faith. Within a religion group harmonization targets a faith. Outside the group check the group-level modifier instead.",
           "value": "scalar"
         }
       }
@@ -2272,6 +2415,7 @@
       "fields": {
         "name": {
           "card": "1",
+          "doc": "Identifier exposed as a dynamic localisation command. Match the exact spelling at each use and keep the expected scope consistent with the text conditions.",
           "value": "scalar"
         }
       },
@@ -2286,6 +2430,7 @@
             "name": "field:name",
             "type": "defined_text"
           },
+          "doc": "Scripted localisation definition. Its `name` supplies the callable identifier. Keep branch keys and translations together when moving it to a mod.",
           "key": "scalar"
         }
       ]
@@ -2300,10 +2445,12 @@
       "fields": {
         "alert_index": {
           "card": "0..1",
+          "doc": "Frame in `messageicons.dds`. Review hardcoded uses before assigning gaps. `callaction` uses 10, `requestpeace` can override its index and use 18 or 23–26, and a coalition leader path of `enforce_peace` uses 27.",
           "value": "int"
         },
         "alert_tooltip": {
           "card": "0..1",
+          "doc": "Localisation key for the incoming alert. Some built-in actions, including `sharemap`, have special tooltip handling. Forced actions need no acceptance alert.",
           "value": "loc"
         }
       }
@@ -2313,6 +2460,7 @@
         {
           "body": "static_diplomatic_action_body",
           "card": "0..1",
+          "doc": "Alert presentation for an existing action. Some actions override the table in code, so unused-looking frames need not be free.",
           "key": "def<diplomatic_action>"
         }
       ]
@@ -2321,18 +2469,22 @@
       "fields": {
         "ahead_of_time_benefit_adm": {
           "card": "0..1",
+          "doc": "Benefit marker used while ahead in administrative technology. Actual numeric bonuses are also specified in this block.",
           "value": "float"
         },
         "ahead_of_time_benefit_dip": {
           "card": "0..1",
+          "doc": "Benefit marker used while ahead in diplomatic technology. Actual numeric bonuses are also specified in this block.",
           "value": "float"
         },
         "ahead_of_time_benefit_mil": {
           "card": "0..1",
+          "doc": "Benefit marker used while ahead in military technology. Actual numeric bonuses are also specified in this block.",
           "value": "float"
         },
         "monthly_russian_modernization": {
           "card": "0..1",
+          "doc": "Monthly modernisation while ahead of time. Present even in the military table.",
           "value": "float"
         }
       },
@@ -2342,7 +2494,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -2397,7 +2549,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -2408,6 +2560,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -2422,14 +2575,17 @@
       "fields": {
         "adm_tech": {
           "card": "0..1",
+          "doc": "Path to the administrative technology table, relative to `common`. Use `technologies/adm.txt` for the vanilla table. Declare technology groups before the table paths.",
           "value": "path<common>"
         },
         "dip_tech": {
           "card": "0..1",
+          "doc": "Path to the diplomatic technology table, relative to `common`. Use `technologies/dip.txt` for the vanilla table. Declare technology groups before the table paths.",
           "value": "path<common>"
         },
         "mil_tech": {
           "card": "0..1",
+          "doc": "Path to the military technology table, relative to `common`. Use `technologies/mil.txt` for the vanilla table. Declare technology groups before the table paths.",
           "value": "path<common>"
         }
       }
@@ -2441,14 +2597,16 @@
           "card": "0..1",
           "def": {
             "type": "technology_file"
-          }
+          },
+          "doc": "Declare technology groups before `tables`. Each group's initial levels and Nation Designer pricing should agree with the intended institution history."
         },
         "tables": {
           "body": "technology_file_body",
           "card": "0..1",
           "def": {
             "type": "technology_file"
-          }
+          },
+          "doc": "Paths to the three technology tables. Declare `groups` first and keep the power of each table aligned with its entry here."
         }
       }
     },
@@ -2457,6 +2615,7 @@
         {
           "body": "technology_group_body",
           "card": "0..1",
+          "doc": "Group ID for technology, starting conditions and unit choices. Keep category table paths after this block and review Nation Designer pricing if starting institutions change.",
           "key": "def<technology_group>"
         }
       ]

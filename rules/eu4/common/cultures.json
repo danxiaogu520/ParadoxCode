@@ -15,18 +15,22 @@
         },
         "dynasty_names": {
           "card": "0..1",
+          "doc": "Pool of dynasty names associated with this culture or group. Quote names containing spaces.",
           "list": "scalar"
         },
         "female_names": {
           "card": "0..1",
+          "doc": "Female given names available from this culture or group. The country's weighted monarch list is a separate source.",
           "list": "scalar"
         },
         "graphical_culture": {
           "card": "0..1",
+          "doc": "Primary family of graphical assets. Supply a compatible fallback under `second_graphical_culture`.",
           "value": "enum<graphical_cultures>"
         },
         "male_names": {
           "card": "0..1",
+          "doc": "Male given names available from this culture or group. Check country-specific monarch naming separately.",
           "list": "scalar"
         },
         "province": {
@@ -42,7 +46,7 @@
         },
         "second_graphical_culture": {
           "card": "0..1",
-          "doc": "muslimgfx (fallback if the first does not exist)",
+          "doc": "Fallback graphics family for the group when the primary family lacks an asset. Pick a family with the required models and portraits.",
           "value": "enum<graphical_cultures>"
         }
       },
@@ -50,6 +54,7 @@
         {
           "body": "culture_group_body__culture",
           "card": "0..*",
+          "doc": "Unique culture ID. `primary` points to a preferred separatist country. A country's primary culture, fully accepted culture group and manually promoted cultures can all qualify as accepted.",
           "key": "def<culture>"
         }
       ]
@@ -69,22 +74,27 @@
         },
         "dynasty_names": {
           "card": "0..1",
+          "doc": "Pool of dynasty names associated with this culture or group. Quote names containing spaces.",
           "list": "scalar"
         },
         "female_names": {
           "card": "0..1",
+          "doc": "Female given names available from this culture or group. The country's weighted monarch list is a separate source.",
           "list": "scalar"
         },
         "graphical_culture": {
           "card": "0..1",
+          "doc": "Primary family of graphical assets. Supply a compatible fallback under `second_graphical_culture`.",
           "value": "enum<graphical_cultures>"
         },
         "male_names": {
           "card": "0..1",
+          "doc": "Male given names available from this culture or group. Check country-specific monarch naming separately.",
           "list": "scalar"
         },
         "primary": {
           "card": "0..1",
+          "doc": "Country tag favoured by rebels seeking independence for this culture. Also test whether a suitable tag exists before relying on a separatist faction.",
           "value": "ref<country_tag>"
         },
         "province": {
@@ -100,6 +110,7 @@
         },
         "second_graphical_culture": {
           "card": "0..1",
+          "doc": "Alternate graphics family to use if the primary graphical culture lacks the asset.",
           "value": "enum<graphical_cultures>"
         }
       }

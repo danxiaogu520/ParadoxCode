@@ -4,16 +4,19 @@
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Higher priority wins, with 0 as the default. Vanilla suggests 0 for graphical culture, 10–20 for culture groups, 30–40 for primary cultures, 50–60 for tags and 70 or more for exceptions. Intermediate integers are allowed.",
           "key": "enum<spritepacks>",
           "value": "int"
         },
         {
           "card": "0..*",
+          "doc": "Higher priority wins, with 0 as the default. Vanilla suggests 0 for graphical culture, 10–20 for culture groups, 30–40 for primary cultures, 50–60 for tags and 70 or more for exceptions. Intermediate integers are allowed.",
           "key": "ref<packentity>",
           "value": "int"
         },
         {
           "card": "0..*",
+          "doc": "Higher priority wins, with 0 as the default. Vanilla suggests 0 for graphical culture, 10–20 for culture groups, 30–40 for primary cultures, 50–60 for tags and 70 or more for exceptions. Intermediate integers are allowed.",
           "key": "scalar",
           "value": "int"
         }

@@ -376,12 +376,7 @@ impl rules::ir::SymbolFacts for IndexSymbolFacts<'_> {
     fn type_member(&self, type_id: rules::ir::TypeId, name: &str) -> bool {
         let ty = self.ir.type_info(type_id);
         let kind = self.ir.strings.resolve(ty.name);
-        ty.open
-            || ty
-                .builtin
-                .iter()
-                .any(|member| self.ir.strings.resolve(*member).eq_ignore_ascii_case(name))
-            || self.has_member(kind, name)
+        ty.open || self.ir.is_builtin_member(type_id, name) || self.has_member(kind, name)
     }
 
     fn type_subtype_member(

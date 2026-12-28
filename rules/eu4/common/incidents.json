@@ -4,11 +4,13 @@
       "fields": {
         "frame": {
           "card": "1",
+          "doc": "Frame number for the incident in the associated UI sprite sheet.",
           "value": "int"
         },
         "immediate_effect": {
           "body": "effect",
           "card": "1",
+          "doc": "Country effects run when this incident starts. Initialise event state here before later choices.",
           "scope": {
             "set": {
               "root": "country",
@@ -30,7 +32,7 @@
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Country eligibility for this incident. Keep the conditions for actually starting it in `trigger`.",
           "scope": {
             "set": {
               "root": "country",
@@ -52,6 +54,7 @@
         "variable_initial": {
           "card": "1..*",
           "decimal_places": 3,
+          "doc": "Initial numeric position for this incident. Later choices can adjust it with incident variable effects.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         }

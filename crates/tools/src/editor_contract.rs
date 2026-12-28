@@ -194,6 +194,7 @@ pub fn data() -> serde_json::Value {
       "{ pattern: '**/map/default.map' }",
       "{ pattern: '**/common/defines.lua' }",
       "{ pattern: '**/common/defines/*.lua' }",
+      "{ pattern: '**/map/random/tweaks.lua' }",
       "{ pattern: '**/localisation/**/*' }"
     ],
     "src/serverInstaller.ts": [

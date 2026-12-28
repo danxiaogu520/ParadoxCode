@@ -5,7 +5,7 @@
         "can_select": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Conditions for whether the agenda can be offered to you"
+          "doc": "Eligibility for the candidate pool. A player command separately rejects countries with an active agenda. Direct scripted starts need their own checks where relevant."
         },
         "fail_if": {
           "body": "trigger",
@@ -15,7 +15,7 @@
         "failing_effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Effects executed when the agenda is failed (i.e. when fail_if is true or time runs out)"
+          "doc": "Effects when the task fails or times out. Invalidation uses `on_invalid`. Both paths release the active task."
         },
         "immediate_effect": {
           "body": "effect",
@@ -25,11 +25,11 @@
         "invalid_trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Conditions for when the agenda should end without it counting as a fail (executing on_invalid rather than failing_effect). Happens by default it the estate giving the agenda is removed."
+          "doc": "End without counting success or failure and run `on_invalid`. Failure, timeout and completion can also release the slot. A cleared slot is insufficient proof of success."
         },
         "max_days_active": {
           "card": "0..1",
-          "doc": "Lets you override the default of 20 years for an agenda",
+          "doc": "Override `ESTATE_AGENDA_DEFAULT_MAX_ACTIVE_DAYS`, 7300 days in vanilla. `ESTATE_AGENDA_ABOUT_TO_EXPIRE_WARNING` controls the separate warning, normally 1095 days before expiry.",
           "value": "int"
         },
         "modifier": {
@@ -45,7 +45,7 @@
         "pre_effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Effects executed to set up the task (set flags and targets), before it is shown to the player."
+          "doc": "Set up flags and targets before presentation. The active agenda saves its scope and the selected targets. Recheck target lifetime in subsequent requirements and results."
         },
         "provinces_to_highlight": {
           "body": "trigger",
@@ -60,17 +60,17 @@
         "selection_weight": {
           "body": "modifier_rule",
           "card": "0..*",
-          "doc": "Relative weight of this agenda among the estate's eligible agendas."
+          "doc": "The inspected `start_estate_agenda` path multiplies the thousandths-precision base by matching modifiers before rounding positive weights up. Zero is skipped. `0.5 × 3` gives 2. A subtract-and-test boundary may favour the first candidate. Confirm ordering and cached offers in game. Do not generalise this to `random_list`."
         },
         "task_completed_effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Effects executed when the agenda is successfully completed"
+          "doc": "Effects on successful completion. Set success flags here. Failure, expiry, invalidation or removal of the estate can also leave no active agenda."
         },
         "task_requirements": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Conditions for completing the task successfully"
+          "doc": "Country conditions for completing the task. For load-order issues with a direct superregion scope in an agenda, vanilla uses `any_province = { superregion = india_superregion }`. This workaround is specific to that context. Keep auto-completion and alternative success branches. For example, the Rajput conversion agenda also succeeds if the province owner accepts the target culture."
         }
       }
     },
@@ -78,18 +78,22 @@
       "fields": {
         "agendas": {
           "card": "0..1",
+          "doc": "List of agenda IDs this estate can offer. Keep the eligibility and selection weights in the referenced agendas.",
           "list": "ref<estate_agenda>"
         },
         "base_influence": {
           "card": "1",
+          "doc": "Starting influence in points, before sources such as territory and conditional modifiers.",
           "value": "int"
         },
         "color": {
           "card": "1",
+          "doc": "Estate colour used for display. Supply integer red, green and blue channels.",
           "list": "int[0..]"
         },
         "contributes_to_curia_treasury": {
           "card": "0..1",
+          "doc": "Enable this estate's contribution to the Curia treasury for eligible countries.",
           "value": "'yes'"
         },
         "country_modifier_angry": {
@@ -109,15 +113,17 @@
         },
         "custom_desc": {
           "body": "estate_body__custom_desc",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Conditional description for this estate. Set `desc` to a localisation key and gate the variant with country triggers."
         },
         "custom_name": {
           "body": "estate_body__custom_name",
           "card": "0..*",
-          "doc": "Alternative naming of estates"
+          "doc": "Conditional localisation of the estate's name. For countries without the estate, vanilla `GetNobilityOrFallbackName` falls back to a base localisation key. Test both branches."
         },
         "icon": {
           "card": "1",
+          "doc": "Frame index for this estate's icon. Keep it consistent with the estate icon sheet.",
           "value": "int"
         },
         "independence_government": {
@@ -127,6 +133,7 @@
         },
         "independence_tech_group": {
           "card": "0..1",
+          "doc": "Technology group for the country created when this estate declares independence.",
           "value": "ref<technology_group>"
         },
         "independence_trigger": {
@@ -142,11 +149,13 @@
         },
         "influence_from_dev_modifier": {
           "card": "0..1",
+          "doc": "Scale the influence contribution from development. A multiplier of 1 leaves that contribution unchanged.",
           "value": "float"
         },
         "influence_modifier": {
           "body": "estate_body__influence_modifier",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Conditional estate adjustment. Vanilla recommends placing disqualifying conditions before `has_reform` for government reform recognition. This is an authoring precaution, not evidence that all equivalent rewrites change the bonus."
         },
         "land_ownership_modifier": {
           "body": "modifier",
@@ -155,14 +164,17 @@
         },
         "loyalty_modifier": {
           "body": "estate_body__loyalty_modifier",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Conditional estate adjustment. Vanilla recommends placing disqualifying conditions before `has_reform` for government reform recognition. This is an authoring precaution, not evidence that all equivalent rewrites change the bonus."
         },
         "other_religion_group_only": {
           "card": "0..1",
+          "doc": "Restrict the estate to provinces of other religion groups where this property is consulted. Vanilla uses it for the Dhimmi.",
           "value": "'yes'"
         },
         "privileges": {
           "card": "0..1",
+          "doc": "List of privilege IDs associated with this estate. Check selection and retention conditions on each privilege.",
           "list": "ref<estate_privilege>"
         },
         "province_independence_weight": {
@@ -178,12 +190,13 @@
         },
         "starting_reform": {
           "card": "0..1",
+          "doc": "Initial government reform for a newly independent estate. Match it to `independence_government`.",
           "value": "ref<government_reform>"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "If true, country will get estate",
+          "doc": "Country conditions for having the estate. The 1.37.5 daily pass rechecks estate, privilege and reform eligibility. Compare immediate results with the next day.",
           "scope": {
             "set": {
               "root": "country",
@@ -197,6 +210,7 @@
       "fields": {
         "desc": {
           "card": "1",
+          "doc": "Localisation key for the alternate estate description when this entry's conditions hold.",
           "value": "loc"
         },
         "trigger": {
@@ -216,6 +230,7 @@
       "fields": {
         "desc": {
           "card": "1",
+          "doc": "Localisation key for the alternate estate name, despite the field name `desc`. The estate's internal ID stays unchanged.",
           "value": "loc"
         },
         "trigger": {
@@ -235,16 +250,18 @@
       "fields": {
         "desc": {
           "card": "1",
+          "doc": "Localisation key for this source in the estate influence breakdown.",
           "value": "loc"
         },
         "influence": {
           "card": "1",
+          "doc": "Signed influence adjustment in whole points. Use 5 for five points here.",
           "value": "int[-100..100]"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country conditions for the estate adjustment. Put exclusions before `has_reform` when following the vanilla reform recognition convention.",
           "scope": {
             "set": {
               "root": "country",
@@ -258,16 +275,18 @@
       "fields": {
         "desc": {
           "card": "1",
+          "doc": "Localisation key for this source in the estate loyalty breakdown.",
           "value": "loc"
         },
         "loyalty": {
           "card": "1",
+          "doc": "Signed loyalty adjustment in whole points. Check the fractional values used in privileges separately.",
           "value": "int[-100..100]"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country conditions for the estate adjustment. Put exclusions before `has_reform` when following the vanilla reform recognition convention.",
           "scope": {
             "set": {
               "root": "country",
@@ -281,6 +300,7 @@
       "fields": {
         "key": {
           "card": "1",
+          "doc": "Localisation key identifying this crownland bonus. Keep it unique among the bands.",
           "value": "loc"
         },
         "modifier": {
@@ -293,10 +313,12 @@
         },
         "range_from": {
           "card": "1",
+          "doc": "Inclusive lower crownland percentage. In vanilla 50 begins the next rewarded band.",
           "value": "float"
         },
         "range_to": {
           "card": "1",
+          "doc": "Exclusive upper crownland percentage. Vanilla leaves `[30, 50)` without a reward. Bands need not cover every value.",
           "value": "float"
         }
       }
@@ -306,10 +328,11 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "0..*",
-          "doc": "Base AI weight and conditional modifiers."
+          "doc": "Country AI score. Vanilla describes a second evaluation with `ai_suppose_full_maintenance` present. If this improves the score and exceeds 50, the AI can raise maintenance and wait until the hypothetical evaluation no longer improves it. Compare both scores for `seize_land`."
         },
         "cooldown_months": {
           "card": "1",
+          "doc": "Minimum months between uses. A true `trigger` alone does not enable the sale, diet or seizure button while the cooldown is active.",
           "value": "int"
         },
         "effect": {
@@ -319,16 +342,18 @@
         },
         "key": {
           "card": "1",
+          "doc": "Interaction ID and localised name. For vanilla `seize_land`, review the eligibility branch used by `estate_privileges_and_agendas_events.2.a` as well.",
           "value": "loc"
         },
         "random_seed": {
           "card": "1",
+          "doc": "Use `crown_land_share` for a seed tied to current crownland or `random` for a random seed.",
           "value": "'crown_land_share' | 'random'"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
+          "doc": "Country conditions for the action. When editing vanilla `seize_land`, mirror relevant checks in the estate agenda event and review the first-day conflict with `theocracy.1`. These are vanilla content dependencies."
         }
       }
     },
@@ -342,7 +367,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base AI weight and conditional modifiers."
+          "doc": "Grant above `ESTATE_PRIVILEGE_GRANT_THRESHOLD` (9.99), revoke below the revoke threshold (5.01). Equality stays in the hold band. The last slot raises both by 3. The observed AI pass is roughly every 64 days. Some monopolies deliberately have zero weight because the AI can struggle to exit them."
         },
         "benefits": {
           "body": "static_modifier_body",
@@ -352,23 +377,23 @@
         "can_revoke": [
           {
             "card": "0..1",
-            "doc": "Conditions for whether it is possible for the country to revoke this privilege",
+            "doc": "Set an explicit revocation permission. A scripted removal can have different conditions from the player action.",
             "value": "bool"
           },
           {
             "body": "trigger",
             "card": "0..1",
-            "doc": "Conditions for whether the country can revoke the privilege"
+            "doc": "Country triggers for revoking the privilege. Check cooldown and estate restrictions independently of selection."
           }
         ],
         "can_select": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Conditions for whether the country is allowed to select the privilege (with conditions for why not displayed)"
+          "doc": "Check the country's selection conditions. The grant command also checks existing grants, affordability, crownland, slots and estate restrictions. A scripted grant need not repeat the full command path."
         },
         "check_valid_when_tag_switching": {
           "card": "0..1",
-          "doc": "Defaults to yes",
+          "doc": "By default the privilege’s validity is checked when changing country tag. Use `no` when it should survive the switch, then review `is_valid` for later checks.",
           "value": "'no'"
         },
         "conditional_modifier": {
@@ -383,10 +408,12 @@
         },
         "icon": {
           "card": "1",
+          "doc": "Icon identifier for the privilege in the estate panel. Match the interface sprite naming convention.",
           "value": "scalar"
         },
         "influence": {
           "card": "0..1",
+          "doc": "Change in estate influence as a fraction. A value of 0.10 grants ten percentage points.",
           "value": "float[-0.95..0.95]"
         },
         "influence_scaled_conditional_modifier": {
@@ -397,14 +424,16 @@
         "is_valid": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Conditions for whether it is possible for the country to have this privilege (it will not display on the list if they are false, and will be revoked if it has already been granted)"
+          "doc": "Conditions for remaining a valid privilege. Already granted entries may still be listed. Check the separate grant, revocation and invalidation paths."
         },
         "land_share": {
           "card": "0..1",
+          "doc": "Land share associated with granting this privilege in percentage points. Available crownland is checked separately from `can_select`.",
           "value": "int"
         },
         "loyalty": {
           "card": "0..1",
+          "doc": "Change to the estate's loyalty equilibrium as a fraction. A value of 0.05 corresponds to five percentage points.",
           "value": "float[-0.95..0.95]"
         },
         "loyalty_scaled_conditional_modifier": {
@@ -414,6 +443,7 @@
         },
         "max_absolutism": {
           "card": "0..1",
+          "doc": "Signed change to maximum absolutism while the privilege is held.",
           "value": "int"
         },
         "mechanics": {
@@ -444,7 +474,7 @@
         "on_granted_province": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Effects executed immediately upon the privilege being taken",
+          "doc": "Effects executed immediately upon the privilege being taken. Vanilla monopoly helpers run in the province and pair permanent `<privilege>_mod` application with removal by the same key. Test both paths before enabling AI selection.",
           "scope": {
             "set": {
               "this": "province"
@@ -474,7 +504,7 @@
         "on_revoked_province": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Effects executed upon the privilege being revoked by the country",
+          "doc": "Effects executed upon the privilege being revoked by the country. Vanilla monopoly helpers run in the province and pair permanent `<privilege>_mod` application with removal by the same key. Test both paths before enabling AI selection.",
           "scope": {
             "set": {
               "this": "province"

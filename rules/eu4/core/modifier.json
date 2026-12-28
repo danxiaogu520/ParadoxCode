@@ -16,7 +16,7 @@
         },
         "add_tribal_land_cost": {
           "card": "0..1",
-          "doc": "tribal land cost",
+          "doc": "Scale the administrative power cost of adding tribal land. Vanilla uses `-0.25` for a 25% reduction. Settlement and migration have separate costs.",
           "scope": {
             "in": [
               "country",
@@ -60,7 +60,7 @@
         },
         "admiral_cost": {
           "card": "0..1",
-          "doc": "Modifies the cost of hiring an admiral.",
+          "doc": "Admiral-specific diplomatic power cost modifier. Also check `leader_cost` and `PS_BUY_ADMIRAL`. Ordinary admiral recruitment requires a positive naval force limit.",
           "scope": {
             "in": [
               "country",
@@ -71,7 +71,7 @@
         },
         "admiral_skill_gain_modifier": {
           "card": "0..1",
-          "doc": "Modifies the monthly chance the flagship's admiral gains a pip",
+          "doc": "Adjust the monthly chance of an admiral commanding the flagship gaining a pip. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade.",
           "key_loc": "MODIFIER_MONTHLY_CHANCE_ADMIRAL_GAINING_SKILL",
           "scope": {
             "in": [
@@ -83,7 +83,7 @@
         },
         "advisor_cost": {
           "card": "0..1",
-          "doc": "Modifies the base cost of advisors.",
+          "doc": "Modifies the base cost of advisors. When comparing compensation, include skill, culture, religion and annual growth. Check monthly pay, the hiring price and the promotion charge separately.",
           "scope": {
             "in": [
               "country",
@@ -94,7 +94,7 @@
         },
         "advisor_pool": {
           "card": "0..1",
-          "doc": "Adds to the pool size for advisors.",
+          "doc": "Extra candidates in the advisor pool. Check the available choices in each power category separately from employed advisors and their levels.",
           "scope": {
             "in": [
               "country",
@@ -116,7 +116,7 @@
         },
         "all_estate_influence_modifier": {
           "card": "0..1",
-          "doc": "All estate influence modifier",
+          "doc": "Adjust influence for every estate. Compare with estate-specific influence modifiers when several shifts affect the same event threshold.",
           "scope": {
             "in": [
               "country",
@@ -127,7 +127,7 @@
         },
         "all_estate_loyalty_equilibrium": {
           "card": "0..1",
-          "doc": "All estate loyalty equilibrium",
+          "doc": "Change the loyalty equilibrium for every estate. Current loyalty moves toward equilibrium over time. Use `add_estate_loyalty` for an immediate change.",
           "scope": {
             "in": [
               "country",
@@ -193,7 +193,7 @@
         },
         "allow_mercenaries_to_split": {
           "card": "0..1",
-          "doc": "Allow mercenaries to split (as of 1.37, only works using split hotkey). They are supposed to be able to merge with regiments of their own company, but as of 1.37, this functionality is broken. Using the hotkey to create a new unit also creates empty 0-stacks that cannot be readjusted.",
+          "doc": "Allows splitting subject to combat, retreat, movement lock, transport and unit-count checks. In 1.37 the split shortcut may be required, merging back can fail and the shortcut can create empty stacks. Detaching special regiments uses a separate check and requires a mixed force.",
           "scope": {
             "in": [
               "country",
@@ -204,7 +204,7 @@
         },
         "allow_mercenary_drill": {
           "card": "0..1",
-          "doc": "Allows mercenaries the ability to drill. Also works in unit scope.",
+          "doc": "Mercenary drill can be allowed by the company itself or by the hiring country. One qualifying regiment is enough for this part of the army check. Technology, control, leader and movement still matter. Other regiments in the army need not benefit.",
           "scope": {
             "in": [
               "country",
@@ -324,7 +324,7 @@
         },
         "allowed_num_of_manufactories": {
           "card": "0..1",
-          "doc": "Allowed number of manufactories",
+          "doc": "Change how many manufactories a province can support. Check ordinary building slots and the trade good required by each manufactory separately.",
           "scope": {
             "in": [
               "province"
@@ -400,7 +400,7 @@
         },
         "allowed_voc_indiamen_fraction": {
           "card": "0..1",
-          "doc": "Modifies the amount of VOC indiamen that can be recruited.",
+          "doc": "Modifies the amount of VOC indiamen that can be recruited. Vanilla's `trade_efficiency` static block supplies 0.25 at 100% trade efficiency. One percentage point supplies a hundredth of that amount.",
           "scope": {
             "in": [
               "country",
@@ -444,7 +444,7 @@
         },
         "amount_of_cawa": {
           "card": "0..1",
-          "doc": "Country amount of cawa",
+          "doc": "Increase national Cawa capacity. Recruitment permission, local capacity contributions and the military power cost are separate settings.",
           "scope": {
             "in": [
               "country",
@@ -645,7 +645,7 @@
         },
         "artillery_barrage_cost": {
           "card": "0..1",
-          "doc": "Modifies the cost for using 'Artillery Barrage' action during sieges.",
+          "doc": "Land barrage cost combines the country and attacking leader modifiers. The siege needs an eligible leader of the siege, a fort, no assault or existing breach, and enough artillery strength after truncation to reach the fort level.",
           "scope": {
             "in": [
               "country",
@@ -735,7 +735,7 @@
         },
         "assault_fort_cost_modifier": {
           "card": "0..1",
-          "doc": "Modifies the military cost to assault forts.",
+          "doc": "Military power cost of assaulting a fort. The displayed quote uses the actual province, while the eligibility check passes province 0. Verify the button, tooltip and amount charged independently. A breach, infantry, morale and siege leadership still matter.",
           "scope": {
             "in": [
               "country",
@@ -768,7 +768,7 @@
         },
         "auto_explore_adjacent_to_colony": {
           "card": "0..1",
-          "doc": "Automatically explores provinces adjacent to colonies",
+          "doc": "Reveal provinces adjacent to a colony automatically.",
           "scope": {
             "in": [
               "country",
@@ -812,7 +812,7 @@
         },
         "barrage_cost_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies the barrage cost in the flagship's fleet",
+          "doc": "Changes barrage cost for the flagship's fleet alongside `global_naval_barrage_cost`. A qualifying adjacent fleet needs at least 100 cannons per level of the coastal fort.",
           "key_loc": "MODIFIER_NAVAL_BARRAGE_COST_IN_FLEET",
           "scope": {
             "in": [
@@ -836,7 +836,7 @@
         },
         "block_slave_raid": {
           "card": "0..1",
-          "doc": "Block slave raid",
+          "doc": "Protect this coast from slave raids. Apply it in province scope and check adjacent eligible coasts separately.",
           "key_loc": "MODIFIER_COAST_CAN_NOT_BE_RAIDED",
           "scope": {
             "in": [
@@ -869,7 +869,7 @@
         },
         "blockade_impact_on_siege_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies the blockade impact of the flagship and all other ships within its fleet",
+          "doc": "Add to the siege impact of blockades by the flagship and its fleet.",
           "key_loc": "MODIFIER_BLOCKADE_IMPACT_ON_SIEGE_IN_FLEET",
           "scope": {
             "in": [
@@ -881,7 +881,7 @@
         },
         "build_cost": {
           "card": "0..1",
-          "doc": "Modifies all building costs.",
+          "doc": "Scale building construction costs across the country. For example, `-0.1` reduces the price by 10% before other modifiers. Check `build_time` for speed.",
           "key_loc": "BUILD_COST",
           "scope": {
             "in": [
@@ -938,7 +938,7 @@
         },
         "can_fabricate_for_vassals": {
           "card": "0..1",
-          "doc": "May fabricate claims for subjects",
+          "doc": "Allow fabricating claims on behalf of subjects.",
           "key_loc": "MODIFIER_MAY_FABRICATE_FOR_VASSALS",
           "scope": {
             "in": [
@@ -950,7 +950,7 @@
         },
         "can_not_build_buildings": {
           "card": "0..1",
-          "doc": "Cannot build buildings",
+          "doc": "With `yes`, prevent new building construction. Existing buildings and their modifiers remain a separate concern.",
           "scope": {
             "in": [
               "country",
@@ -961,7 +961,7 @@
         },
         "can_not_build_colonies": {
           "card": "0..1",
-          "doc": "Cannot build colonies",
+          "doc": "Blocks colony building and normal recruitment of conquistadors and explorers, even when `may_explore` is enabled. Test scripted leader creation separately.",
           "scope": {
             "in": [
               "country",
@@ -972,7 +972,7 @@
         },
         "can_not_build_missionaries": {
           "card": "0..1",
-          "doc": "Cannot send missionaries",
+          "doc": "With `yes`, block missionary dispatch. Check missionary availability and conversion strength separately.",
           "scope": {
             "in": [
               "country",
@@ -983,7 +983,7 @@
         },
         "can_not_declare_war": {
           "card": "0..1",
-          "doc": "Cannot declare war",
+          "doc": "Prevent the affected country from declaring war. Calls to arms and wars started by script have separate checks.",
           "scope": {
             "in": [
               "country",
@@ -994,7 +994,7 @@
         },
         "can_not_send_merchants": {
           "card": "0..1",
-          "doc": "Cannot use merchants",
+          "doc": "Prevent dispatching merchants. Use the merchant count and local trade power modifiers for capacity and influence.",
           "scope": {
             "in": [
               "country",
@@ -1005,7 +1005,7 @@
         },
         "can_recruit_cawa": {
           "card": "0..1",
-          "doc": "Allows the usage of Cawa units. Doesn't work properly in 1.35.3",
+          "doc": "Enable Cawa recruitment. Check `amount_of_cawa`, provincial contributions, eligible unit types and the military power cost before diagnosing a missing button.",
           "scope": {
             "in": [
               "country",
@@ -1016,7 +1016,7 @@
         },
         "can_recruit_cossacks": {
           "card": "0..1",
-          "doc": "Allows the usage of Cossack units.",
+          "doc": "Enable Cossack recruitment. Check availability and the special force limit separately when granting access through a reform.",
           "scope": {
             "in": [
               "country",
@@ -1027,7 +1027,7 @@
         },
         "can_recruit_hussars": {
           "card": "0..1",
-          "doc": "Can recruit Hussars",
+          "doc": "Enable Hussar recruitment. Review `amount_of_hussars` and `local_amount_of_hussars` to ensure capacity is available.",
           "scope": {
             "in": [
               "country",
@@ -1038,7 +1038,7 @@
         },
         "can_recruit_janissaries": {
           "card": "0..1",
-          "doc": "Allows the usage of Janissary units.",
+          "doc": "Enable Janissary recruitment. Check the eligible provinces, cap and existing special units when testing the recruitment interface.",
           "scope": {
             "in": [
               "country",
@@ -1049,7 +1049,7 @@
         },
         "can_recruit_rajputs": {
           "card": "0..1",
-          "doc": "Allows the usage of Rajput units.",
+          "doc": "Enable Rajput recruitment. Check estate conditions, the available allowance and units already raised.",
           "scope": {
             "in": [
               "country",
@@ -1082,7 +1082,7 @@
         },
         "can_transfer_vassal_wargoal": {
           "card": "0..1",
-          "doc": "Can use transfer vassal Peace Option",
+          "doc": "Enable the option to take over a subject in a peace settlement. The war goal, subject relationship and treaty cost still affect availability.",
           "scope": {
             "in": [
               "country",
@@ -1115,7 +1115,7 @@
         },
         "cannons_for_hunting_pirates_in_fleet": {
           "card": "0..1",
-          "doc": "Modifies the amount of cannons available for hunting pirates in the flagship's fleet",
+          "doc": "Adjust the effective cannon count when this fleet hunts pirates.",
           "scope": {
             "in": [
               "country",
@@ -1229,7 +1229,7 @@
         },
         "cawa_cost_modifier": {
           "card": "0..1",
-          "doc": "Cawa cost modifier",
+          "doc": "Scale the cost of raising Cawa. The vanilla military power cost is `CREATE_CAWA_MIL_COST = 2` per unit.",
           "key_loc": "MODIFIER_CAWA_COST",
           "scope": {
             "in": [
@@ -1241,7 +1241,7 @@
         },
         "cb_on_government_enemies": {
           "card": "0..1",
-          "doc": "Required for the Revolutionary CB",
+          "doc": "Enable the government enemy CB flag. The `cb_on_government_enemies` trigger tests this ability. Script the target's government conditions in the CB.",
           "key_loc": "MODIFIER_MAY_ATTACK_GOVERNMENT_ENEMIES",
           "scope": {
             "in": [
@@ -1253,7 +1253,7 @@
         },
         "cb_on_overseas": {
           "card": "0..1",
-          "doc": "Can fabricate claims overseas",
+          "doc": "Enable the overseas CB flag tested by `cb_on_overseas`. The casus belli and target requirements are separate.",
           "key_loc": "MODIFIER_MAY_ATTACK_OVERSEAS",
           "scope": {
             "in": [
@@ -1265,7 +1265,7 @@
         },
         "cb_on_primitives": {
           "card": "0..1",
-          "doc": "Allows claims to be fabricated on overseas provinces in colonial regions.",
+          "doc": "Enable the country flag tested by `cb_on_primitives`. Whether an opponent qualifies is decided in the relevant casus belli and claim rules.",
           "key_loc": "MODIFIER_MAY_ATTACK_PRIMITIVES",
           "scope": {
             "in": [
@@ -1277,7 +1277,7 @@
         },
         "cb_on_religious_enemies": {
           "card": "0..1",
-          "doc": "Allows a casus belli against religious enemies. This modifier accepts yes or no.",
+          "doc": "Enable the religious enemy CB flag. The `cb_on_religious_enemies` trigger tests this ability. Script the target's religion conditions in the CB.",
           "key_loc": "MAY_ATTACK_RELIGIOUS_ENEMIES",
           "scope": {
             "in": [
@@ -1378,7 +1378,7 @@
         },
         "colonist_placement_chance": {
           "card": "0..1",
-          "doc": "Adds to the base colonial placement chance for colonists, which is the chance that additional settlers will be spawned while the colonist is present.",
+          "doc": "Adds to the base colonial placement chance for colonists, which is the chance that additional settlers will be spawned while the colonist is present. Vanilla's `production_efficiency` static block contributes 0.20 at 100% production efficiency. A single percentage point contributes 0.002.",
           "key_loc": "COLONIST_PLACEMENT_CHANCE",
           "scope": {
             "in": [
@@ -1402,7 +1402,7 @@
         },
         "colony_cost_modifier": {
           "card": "0..1",
-          "doc": "Modifies the colonial maintenance cost for a country.",
+          "doc": "Modifies colonial maintenance. Costs include unfinished colonies and settlements receiving growth promotion. Going over the available colonist count can change marginal cost. Normal dispatch also checks native policy and free colonists.",
           "scope": {
             "in": [
               "country",
@@ -1558,7 +1558,7 @@
         },
         "development_cost_modifier": {
           "card": "0..1",
-          "doc": "Changes the base cost of developing",
+          "doc": "Adjust the base cost calculation for developing provinces. Check ordinary `development_cost` and the province’s existing development alongside this modifier.",
           "scope": {
             "in": [
               "country",
@@ -1569,7 +1569,7 @@
         },
         "devotion": {
           "card": "0..1",
-          "doc": "Adds to the yearly rate of devotion.Does not appear or have an effect if a country's government does not use devotion.",
+          "doc": "Change yearly devotion for a government that uses it. The static modifier of the same name uses the current level and scales by `(level − 50) ÷ 100`.",
           "key_loc": "YEARLY_DEVOTION",
           "scope": {
             "in": [
@@ -1637,7 +1637,7 @@
         },
         "diplomats": {
           "card": "0..1",
-          "doc": "Adds to a country's diplomat count.",
+          "doc": "Extra diplomats available to the country. A gain in capacity does not recall diplomats already on missions.",
           "key_loc": "YEARLY_DIPLOMATS",
           "scope": {
             "in": [
@@ -1649,7 +1649,7 @@
         },
         "discipline": {
           "card": "0..1",
-          "doc": "Modifies the discipline of land units.",
+          "doc": "Adds to discipline for strength and morale damage. Each regiment can receive local modifiers from its company, leader and unit conditions. The battle panel uses a representative country and leader. Both panels look up the control spelled `dicipline_value`.",
           "scope": {
             "in": [
               "country",
@@ -1694,7 +1694,7 @@
         },
         "drill_gain_modifier": {
           "card": "0..1",
-          "doc": "Modifies the army drill gains while drilling",
+          "doc": "Modifies the army drill gains while drilling. Combat benefits scale with the individual regiment's drill relative to `ARMY_DRILL_MAX`. Army movement instead uses a strength-weighted mean.",
           "scope": {
             "in": [
               "country",
@@ -1848,7 +1848,7 @@
         },
         "expel_minorities_cost": {
           "card": "0..1",
-          "doc": "Modifies the cost of using the ‘Expel Minorities’ action.",
+          "doc": "Modifies the cost of using the ‘Expel Minorities’ action. Changing the price does not bypass `can_expel_minority_from` or later control, state-core, separatism, conversion and zeal checks.",
           "scope": {
             "in": [
               "country",
@@ -1859,7 +1859,7 @@
         },
         "exploration_mission_range_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies the exploration range by an defined amount",
+          "doc": "Adjust the reach of this fleet's exploration missions.",
           "key_loc": "MODIFIER_EXPLORATION_MISSION_RANGE_IN_FLEET",
           "scope": {
             "in": [
@@ -1871,7 +1871,7 @@
         },
         "extra_manpower_at_religious_war": {
           "card": "0..1",
-          "doc": "Triples manpower gain on wars declared with a casus belli that has religious_war = yes",
+          "doc": "Enable the extra manpower benefit in religious wars.",
           "scope": {
             "in": [
               "country",
@@ -1894,7 +1894,7 @@
         },
         "female_advisor_chance": {
           "card": "0..1",
-          "doc": "Modifies the base chance rate for female advisors.",
+          "doc": "Modifies the base chance rate for female advisors. The 1.37.5 mixed-sex heir name selection also uses `1 + female_advisor_chance` as its female weight factor. This is not the final probability. The name list and first-entry bias matter. Compare mixed lists in both orders.",
           "scope": {
             "in": [
               "country",
@@ -1905,7 +1905,7 @@
         },
         "fire_damage": {
           "card": "0..1",
-          "doc": "Modifies the fire damage done by land units.",
+          "doc": "Damage dealt during the corresponding phase. Add applicable bonuses on the dealing side before multiplying strength damage by `(1 + dealt) × (1 + received)`. The receiving side's total is floored at −0.95.",
           "scope": {
             "in": [
               "country",
@@ -1916,7 +1916,7 @@
         },
         "fire_damage_received": {
           "card": "0..1",
-          "doc": "Modifies the fire damage taken by land units.",
+          "doc": "Damage received in the corresponding phase. The total from applicable country, leader and regiment modifiers is floored at −0.95. Strength damage uses `(1 + received) × (1 + dealt)`. Daily losses are capped by remaining strength. This formula alone does not determine morale loss.",
           "key_loc": "MODIFIER_FIRE_DAMAGE_RECIEVED",
           "scope": {
             "in": [
@@ -1940,7 +1940,7 @@
         },
         "flagship_durability": {
           "card": "0..1",
-          "doc": "Modifies the ship durability for the flagship",
+          "doc": "Adjust the durability of the flagship itself. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade. Vanilla marks an attempted use of this key in custom nation ideas as ineffective. Test that context separately from flagship modifications.",
           "key_loc": "MODIFIER_FLAGSHIP_DURABILITY_MODIFIER",
           "scope": {
             "in": [
@@ -1952,7 +1952,7 @@
         },
         "flagship_morale": {
           "card": "0..1",
-          "doc": "Modifies the naval morale for the flagship",
+          "doc": "Adjust the flagship's own morale. For the entire fleet see `morale_in_fleet_modifier`. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade. Vanilla marks an attempted use of this key in custom nation ideas as ineffective. Test that context separately from flagship modifications.",
           "key_loc": "MODIFIER_MORALE_FLAGSHIP",
           "scope": {
             "in": [
@@ -1964,7 +1964,7 @@
         },
         "flagship_naval_engagement_modifier": {
           "card": "0..1",
-          "doc": "Modifies the naval engagement width in the flagship's fleet",
+          "doc": "Adjust naval engagement width for the flagship's fleet. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade. Vanilla marks an attempted use of this key in custom nation ideas as ineffective. Test that context separately from flagship modifications.",
           "key_loc": "MODIFIER_FLAGSHIP_NAVAL_ENGAGEMENT_IN_FLEET",
           "scope": {
             "in": [
@@ -1976,7 +1976,7 @@
         },
         "force_march_free": {
           "card": "0..1",
-          "doc": "Force March costs no military mana",
+          "doc": "Remove the military power cost of forced march. The ability to activate the movement mode has its own requirements.",
           "scope": {
             "in": [
               "country",
@@ -1998,7 +1998,7 @@
         },
         "fort_maintenance_modifier": {
           "card": "0..1",
-          "doc": "Modifies the base fort maintenance cost.",
+          "doc": "Modifies the base fort maintenance cost. Forts can be active, locked active or mothballed. Locking reactivates a mothballed fort. Bulk toggles skip besieged forts, forts outside the country's control and locked forts.",
           "key_loc": "FORT_MAINTENANCE_MODIFIER",
           "scope": {
             "in": [
@@ -2199,7 +2199,7 @@
         },
         "general_cost": {
           "card": "0..1",
-          "doc": "Modifies the base military power cost for recruiting Generals.",
+          "doc": "General-specific military power cost modifier. The general also uses `leader_cost` and `PS_BUY_GENERAL`. Conquistadors have a separate base cost.",
           "scope": {
             "in": [
               "country",
@@ -2232,7 +2232,7 @@
         },
         "global_attacker_dice_roll_bonus": {
           "card": "0..1",
-          "doc": "Modifies the dice roll on attack",
+          "doc": "Add to the country’s combat die roll when it is the attacker. Check the battle’s actual attacking side, especially at forts.",
           "scope": {
             "in": [
               "country",
@@ -2243,7 +2243,7 @@
         },
         "global_autonomy": {
           "card": "0..1",
-          "doc": "Adds to the monthly rate of autonomy in owned provinces.",
+          "doc": "Adds to the monthly rate of autonomy in owned provinces. Effective autonomy is bounded by the current minimum and maximum. Compare the province view with the bounded result when checking stored changes.",
           "key_loc": "GLOBAL_AUTONOMY_MOD",
           "scope": {
             "in": [
@@ -2267,7 +2267,7 @@
         },
         "global_defender_dice_roll_bonus": {
           "card": "0..1",
-          "doc": "Modifies the dice roll on defence",
+          "doc": "Add to the country’s combat die roll when it is the defender. Terrain and crossing penalties are separate adjustments.",
           "scope": {
             "in": [
               "country",
@@ -2301,7 +2301,7 @@
         },
         "global_heathen_missionary_strength": {
           "card": "0..1",
-          "doc": "Adds to the base missionary strength against heathen religions.",
+          "doc": "Adds to the base missionary strength against heathen religions. National, local and applicable religious terms feed monthly strength. Daily progress uses non-negative strength, percentage conversion, a 30-day month and a country multiplier. Completion occurs at 100. The UI estimates remaining whole days.",
           "scope": {
             "in": [
               "country",
@@ -2312,7 +2312,7 @@
         },
         "global_heretic_missionary_strength": {
           "card": "0..1",
-          "doc": "Adds to the base missionary strength against heretic religions.",
+          "doc": "Adds to the base missionary strength against heretic religions. National, local and applicable religious terms feed monthly strength. Daily progress uses non-negative strength, percentage conversion, a 30-day month and a country multiplier. Completion occurs at 100. The UI estimates remaining whole days.",
           "scope": {
             "in": [
               "country",
@@ -2358,7 +2358,7 @@
         },
         "global_missionary_strength": {
           "card": "0..1",
-          "doc": "Adds to the base missionary strength against all religions.",
+          "doc": "Adds to the base missionary strength against all religions. National, local and applicable religious terms feed monthly strength. Daily progress uses non-negative strength, percentage conversion, a 30-day month and a country multiplier. Completion occurs at 100. The UI estimates remaining whole days.",
           "key_loc": "GLOBAL_MISSIONARY_STRENGTH",
           "scope": {
             "in": [
@@ -2370,7 +2370,7 @@
         },
         "global_monthly_devastation": {
           "card": "0..1",
-          "doc": "Gobal monthly devastation",
+          "doc": "Monthly change in devastation across owned provinces. Use a negative value to reduce devastation and `local_monthly_devastation` for a single province.",
           "scope": {
             "in": [
               "country",
@@ -2381,7 +2381,7 @@
         },
         "global_naval_barrage_cost": {
           "card": "0..1",
-          "doc": "Modifies the cost for using the ‘Naval Barrage’ action.",
+          "doc": "Naval barrage cost combines the country's modifier and the nearby fleet's `barrage_cost_in_fleet_modifier`. Check coastal access, leadership of the siege, no assault or breach, and an adjacent owned fleet with at least 100 cannons per fort level.",
           "scope": {
             "in": [
               "country",
@@ -2425,7 +2425,7 @@
         },
         "global_prosperity_growth": {
           "card": "0..1",
-          "doc": "Global prosperity growth",
+          "doc": "Adjust prosperity growth across the country. Check devastation and the state’s eligibility for prosperity before judging the effect.",
           "key_loc": "MODIFIER_GLOBAL_PROPSPERITY_GROWTH",
           "scope": {
             "in": [
@@ -2449,7 +2449,7 @@
         },
         "global_rebel_suppression_efficiency": {
           "card": "0..1",
-          "doc": "Global rebel suppression efficiency",
+          "doc": "Adjust the effectiveness of armies assigned to rebel suppression. The army’s location and assigned provinces still matter.",
           "key_loc": "MODIFIER_GLOBAL_REBEL_SUPPRESSION",
           "scope": {
             "in": [
@@ -2485,7 +2485,7 @@
         },
         "global_religious_conversion_resistance": {
           "card": "0..1",
-          "doc": "Adds to conversion resistance from centres of reformation in all provinces.",
+          "doc": "Adds to conversion resistance from centres of reformation in all provinces. In target selection the score is scaled by `1 − local resistance − global resistance`. Only a positive final score can win.",
           "key_loc": "MODIFIER_RELIGIOUS_CONVERSION_RESISTANCE",
           "scope": {
             "in": [
@@ -2521,7 +2521,7 @@
         },
         "global_ship_cost": {
           "card": "0..1",
-          "doc": "Modifies the base cost of all ships.",
+          "doc": "Scale the cost of building ships in all classes. Check class-specific cost modifiers for additional adjustments.",
           "key_loc": "SHIP_COST",
           "scope": {
             "in": [
@@ -2660,7 +2660,7 @@
         },
         "global_unrest": {
           "card": "0..1",
-          "doc": "Adds to the base unrest value.",
+          "doc": "Change unrest in the country’s provinces by a flat number of points. A negative value reduces unrest. Local unrest and separatism still contribute.",
           "key_loc": "GLOBAL_UNREST",
           "scope": {
             "in": [
@@ -2672,7 +2672,7 @@
         },
         "gold_depletion_chance_modifier": {
           "card": "0..1",
-          "doc": "Country gold depletion chance modifier",
+          "doc": "Modify gold mine depletion risk across the country. Check `GOLD_MINE_DEPLETION_THRESHOLD` and `GOLD_MINE_DEPLETION_CHANCE` for the underlying risk from production.",
           "scope": {
             "in": [
               "country",
@@ -2683,7 +2683,7 @@
         },
         "governing_capacity": {
           "card": "0..1",
-          "doc": "Adds to the base governing capacity.",
+          "doc": "Adds to the base governing capacity. The used amount can lag behind an immediate province change. `governing_capacity_percentage` returns a special −1 for a zero capacity limit.",
           "scope": {
             "in": [
               "country",
@@ -2705,7 +2705,7 @@
         },
         "governing_cost": {
           "card": "0..1",
-          "doc": "Modifies the governing cost of all provinces",
+          "doc": "Modifies the governing cost of all provinces. Start with 1, add national cost, the applicable trade company, state or territory term, the local term and the owner's area-wide contributions. Floor the multiplier at 0.01. Multiply by development and truncate to thousandths before adding the flat local increase. Province cost cannot fall below zero.",
           "scope": {
             "in": [
               "country",
@@ -2716,7 +2716,7 @@
         },
         "great_project_upgrade_cost": {
           "card": "0..1",
-          "doc": "Country great project upgrade cost",
+          "doc": "Scale the cost of upgrading great projects across the country. Check the local modifier and the target tier’s base price.",
           "scope": {
             "in": [
               "country",
@@ -2727,7 +2727,7 @@
         },
         "great_project_upgrade_time": {
           "card": "0..1",
-          "doc": "Modifies the time needed to upgrade a great project.",
+          "doc": "Modifies the time needed to upgrade a great project. Both the displayed and actual upgrade duration truncate to whole days after applying conditional, country and province adjustments.",
           "scope": {
             "in": [
               "country",
@@ -2972,7 +2972,7 @@
         },
         "heir_chance": {
           "card": "0..1",
-          "doc": "Modifies the base chance for an heir during the heir generation tick.",
+          "doc": "Modifies the base chance for an heir during the heir generation tick. A vanilla disaster avoids relying on this modifier for harem governments. Test other special succession systems separately.",
           "scope": {
             "in": [
               "country",
@@ -2983,7 +2983,7 @@
         },
         "horde_unity": {
           "card": "0..1",
-          "doc": "Adds to the yearly rate of horde unity.Does not appear or have an effect if a country's government does not use horde unity.",
+          "doc": "Change yearly horde unity for a government that uses it. The static modifier of the same name uses the current level and scales by `(level − 50) ÷ 100`.",
           "key_loc": "YEARLY_HORDE_UNITY",
           "scope": {
             "in": [
@@ -3027,7 +3027,7 @@
         },
         "hull_size": {
           "card": "0..1",
-          "doc": "Adds to the hull size of all ships.",
+          "doc": "Flat change to hull size for ships. Use `hull_size_modifier` for a proportional change.",
           "scope": {
             "in": [
               "country",
@@ -3038,7 +3038,7 @@
         },
         "hull_size_modifier": {
           "card": "0..1",
-          "doc": "Modifies the hull size of all ships.",
+          "doc": "Proportional change to ship hull size. For example, `0.1` contributes 10%. Check ship class modifiers as well.",
           "scope": {
             "in": [
               "country",
@@ -3049,7 +3049,7 @@
         },
         "hussars_cost_modifier": {
           "card": "0..1",
-          "doc": "Modifies the cost of raising Hussars special units. NOTE: It uses green coloring for positive values and red values for negative ones, it also has no effecy by default as the CREATE_HUSSARS_MIL_COST define is 0 by default, and it also has no image.",
+          "doc": "Scale the cost of raising Hussars. Vanilla sets `CREATE_HUSSARS_MIL_COST = 0` per unit, so multiplying this base cannot reduce the military power price further.",
           "key_loc": "MODIFIER_HUSSARS_COST",
           "scope": {
             "in": [
@@ -3061,7 +3061,7 @@
         },
         "idea_claim_colonies": {
           "card": "0..1",
-          "doc": "Can fabricate claims on any overseas province, provided it is overseas for its owner",
+          "doc": "Allow claims on qualifying overseas provinces. The overseas check concerns the owner of the target province.",
           "key_loc": "MODIFIER_CLAIM_COLONIES",
           "scope": {
             "in": [
@@ -3084,7 +3084,7 @@
         },
         "ignore_coring_distance": {
           "card": "0..1",
-          "doc": "Ignores distance check for coring provinces",
+          "doc": "Waive the coring range restriction. Peace acquisitions also rely on coring distance. Test that AI countries can reach what they take and consider lowering the weight of the granting ability.",
           "scope": {
             "in": [
               "country",
@@ -3095,7 +3095,7 @@
         },
         "immortal": {
           "card": "0..1",
-          "doc": "Numeric immortality modifier. Ruler personalities use 1 to enable immortality.",
+          "doc": "The vanilla `immortal_personality` uses `1` as an icon marker. The loader also recognises that personality by name. A numeric modifier on an arbitrary trait is insufficient evidence of immunity to death. Verify mortality separately.",
           "value": "float"
         },
         "imperial_authority": {
@@ -3279,7 +3279,7 @@
         },
         "interest": {
           "card": "0..1",
-          "doc": "Adds to the base interest rate.",
+          "doc": "Change annual interest in percentage points. Review the base loan rate and loans with `fixed_interest` when testing the result.",
           "key_loc": "INTEREST",
           "scope": {
             "in": [
@@ -3327,7 +3327,7 @@
         },
         "land_forcelimit": {
           "card": "0..1",
-          "doc": "Adds to a country's force limit.",
+          "doc": "Flat change to the country’s land force limit, in regiments. See `land_forcelimit_modifier` for a proportional bonus.",
           "key_loc": "LAND_FORCELIMIT",
           "scope": {
             "in": [
@@ -3339,7 +3339,7 @@
         },
         "land_forcelimit_modifier": {
           "card": "0..1",
-          "doc": "Modifies a country's force limit.",
+          "doc": "Proportional change to the land force limit. A bonus of `0.1` represents 10% of the applicable base.",
           "key_loc": "LAND_FORCELIMIT_MODIFIER",
           "scope": {
             "in": [
@@ -3363,7 +3363,7 @@
         },
         "land_morale": {
           "card": "0..1",
-          "doc": "Modifies the land morale of land units.",
+          "doc": "Modifies land morale. The army panel weights morale by current regiment strength. An AI strength estimate also scales strength by morale relative to maximum morale. Understrength regiments can change those two readings differently.",
           "key_loc": "LAND_MORALE",
           "scope": {
             "in": [
@@ -3387,7 +3387,7 @@
         },
         "landing_penalty": {
           "card": "0..1",
-          "doc": "Modifies the Combat Penalty when landing",
+          "doc": "Adjust the combat penalty when troops make a naval landing.",
           "key_loc": "MODIFIER_FLAGSHIP_LANDING_PENALTY",
           "scope": {
             "in": [
@@ -3399,7 +3399,7 @@
         },
         "leader_cost": {
           "card": "0..1",
-          "doc": "Modifies the military power cost for hiring leaders.",
+          "doc": "Recruitment cost modifier for all four leader types. Generals and conquistadors spend MIL, admirals and explorers spend DIP. Each has its own `PS_BUY_*` base, 50 in vanilla. Generals and admirals also have dedicated modifiers.",
           "scope": {
             "in": [
               "country",
@@ -3494,7 +3494,7 @@
         },
         "legitimacy": {
           "card": "0..1",
-          "doc": "Adds to the yearly rate of legitimacy.Does not appear or have an effect if a country's government does not use legitimacy.",
+          "doc": "Change yearly legitimacy for a government that uses it. The static modifier of the same name uses the current level and scales by `(level − 50) ÷ 100`.",
           "key_loc": "YEARLY_LEGITIMACY",
           "scope": {
             "in": [
@@ -3517,7 +3517,7 @@
         },
         "liberty_desire": {
           "card": "0..1",
-          "doc": "Adds to subject liberty desire against their overlord.",
+          "doc": "Adds to subject liberty desire against their overlord. Check per-source limits before the total minimum and maximum. At the high threshold the subject is already disloyal.",
           "scope": {
             "in": [
               "country",
@@ -3528,7 +3528,7 @@
         },
         "liberty_desire_from_subject_development": {
           "card": "0..1",
-          "doc": "Modifies the subject liberty desire from development against their overlord (Note: Tooltip is bugged as of 1.29. A modifier of -0.2 shows as \"-0.20%\" when it reduces it by 20%).",
+          "doc": "Scale the contribution of development to subjects' liberty desire. A value of `-0.2` reduces that contribution by 20%. Check the development line separately from changes to total liberty desire.",
           "scope": {
             "in": [
               "country",
@@ -3605,7 +3605,7 @@
         },
         "local_amount_of_cawa": {
           "card": "0..1",
-          "doc": "Local amount of cawa",
+          "doc": "Province contribution to Cawa capacity. Check the province’s development, the country’s access to Cawa and the current special unit allowance.",
           "scope": {
             "in": [
               "province"
@@ -3635,7 +3635,7 @@
         },
         "local_assault_fort_cost_modifier": {
           "card": "0..1",
-          "doc": "Modifies the military cost to assault the fort of the province.",
+          "doc": "Military power cost of assaulting a fort. The displayed quote uses the actual province, while the eligibility check passes province 0. Verify the button, tooltip and amount charged independently. A breach, infantry, morale and siege leadership still matter.",
           "scope": {
             "in": [
               "province"
@@ -3655,7 +3655,7 @@
         },
         "local_autonomy": {
           "card": "0..1",
-          "doc": "Adds to the autonomy rate in a province.",
+          "doc": "Adds to the autonomy rate in a province. Effective autonomy is bounded by the current minimum and maximum. Compare the province view with the bounded result when checking stored changes.",
           "key_loc": "LOCAL_AUTONOMY_MOD",
           "scope": {
             "in": [
@@ -3813,7 +3813,7 @@
         },
         "local_fort_maintenance_modifier": {
           "card": "0..1",
-          "doc": "Modifies the fort maintenance of this province",
+          "doc": "Modifies the fort maintenance of this province. Forts can be active, locked active or mothballed. Locking reactivates a mothballed fort. Bulk toggles skip besieged forts, forts outside the country's control and locked forts.",
           "scope": {
             "in": [
               "province"
@@ -3853,7 +3853,7 @@
         },
         "local_gold_depletion_chance_modifier": {
           "card": "0..1",
-          "doc": "Province gold depletion chance modifier",
+          "doc": "Modify depletion risk in this gold-producing province. Use `gold_depletion_chance_modifier` for the national adjustment. This affects risk separately from gold income.",
           "scope": {
             "in": [
               "province"
@@ -3863,7 +3863,7 @@
         },
         "local_governing_cost": {
           "card": "0..1",
-          "doc": "Modifies the local governing capacity usage of the province.",
+          "doc": "Modifies the local governing capacity usage of the province. Start with 1, add national cost, the applicable trade company, state or territory term, the local term and the owner's area-wide contributions. Floor the multiplier at 0.01. Multiply by development and truncate to thousandths before adding the flat local increase. Province cost cannot fall below zero.",
           "scope": {
             "in": [
               "province"
@@ -3873,7 +3873,7 @@
         },
         "local_governing_cost_increase": {
           "card": "0..1",
-          "doc": "Local governing cost increase",
+          "doc": "Flat province cost added after development is multiplied by the effective cost factor and truncated to thousandths. The final province cost has a floor of zero.",
           "key_loc": "MODIFIER_LOCAL_GOVERNING_INCREASE_COST",
           "scope": {
             "in": [
@@ -3884,7 +3884,7 @@
         },
         "local_great_project_upgrade_cost": {
           "card": "0..1",
-          "doc": "Province great project upgrade cost",
+          "doc": "Scale the price of upgrading a great project in this province. The target tier and national modifiers also enter the cost.",
           "scope": {
             "in": [
               "province"
@@ -3894,7 +3894,7 @@
         },
         "local_great_project_upgrade_time": {
           "card": "0..1",
-          "doc": "Modifies the time needed to upgrade a great project in a province.",
+          "doc": "Modifies the time needed to upgrade a great project in a province. Both the displayed and actual upgrade duration truncate to whole days after applying conditional, country and province adjustments.",
           "scope": {
             "in": [
               "province"
@@ -4135,7 +4135,7 @@
         },
         "local_missionary_maintenance_cost": {
           "card": "0..1",
-          "doc": "Adds to the missionary maintenance cost for converting a province.",
+          "doc": "Adds to the missionary maintenance cost for converting a province. The dispatch tooltip multiplies the yearly cost by the country factor and divides by 12. A conversion already under construction stores a factor of its own. Compare the same sender and province.",
           "scope": {
             "in": [
               "province"
@@ -4145,7 +4145,7 @@
         },
         "local_missionary_strength": {
           "card": "0..1",
-          "doc": "Adds to the missionary strength in a province. 1 equals 100% strength.",
+          "doc": "Adds to the missionary strength in a province. 1 equals 100% strength. National, local and applicable religious terms feed monthly strength. Daily progress uses non-negative strength, percentage conversion, a 30-day month and a country multiplier. Completion occurs at 100. The UI estimates remaining whole days.",
           "key_loc": "LOCAL_MISSIONARY_STRENGTH",
           "scope": {
             "in": [
@@ -4198,7 +4198,7 @@
         },
         "local_prosperity_growth": {
           "card": "0..1",
-          "doc": "Local prosperity growth",
+          "doc": "Local contribution to prosperity growth. Check the enclosing state’s conditions and devastation alongside the national modifier.",
           "key_loc": "MODIFIER_LOCAL_PROPSPERITY_GROWTH",
           "scope": {
             "in": [
@@ -4219,7 +4219,7 @@
         },
         "local_religious_conversion_resistance": {
           "card": "0..1",
-          "doc": "Adds to conversion resistance from Centres of Reformation.",
+          "doc": "Adds to conversion resistance from Centres of Reformation. In target selection the score is scaled by `1 − local resistance − global resistance`. Only a positive final score can win.",
           "scope": {
             "in": [
               "province"
@@ -4229,7 +4229,7 @@
         },
         "local_religious_unity_contribution": {
           "card": "0..1",
-          "doc": "Adds to the religious unity contribution made by a province.",
+          "doc": "Weight the province's development by `max(0, 1 + this modifier)` in both the denominator and the tolerance-adjusted numerator. A bonus in a low-tolerance province can lower national unity. With equal development and contributions 1 and 0, doubling the latter's weight changes 50% to about 33.3%.",
           "scope": {
             "in": [
               "province"
@@ -4303,7 +4303,7 @@
         },
         "local_tolerance_of_heathens": {
           "card": "0..1",
-          "doc": "Adds to the base tolerance for heathens within the province.",
+          "doc": "Adds to the base tolerance for heathens within the province. National and local tolerance combine before applying the relevant heretic or heathen cap. True-faith tolerance follows a separate branch.",
           "scope": {
             "in": [
               "province"
@@ -4313,7 +4313,7 @@
         },
         "local_tolerance_of_heretics": {
           "card": "0..1",
-          "doc": "Adds to the base tolerance for heretics within the province.",
+          "doc": "Adds to the base tolerance for heretics within the province. National and local tolerance combine before applying the relevant heretic or heathen cap. True-faith tolerance follows a separate branch.",
           "scope": {
             "in": [
               "province"
@@ -4632,7 +4632,7 @@
         },
         "may_build_supply_depot": {
           "card": "0..1",
-          "doc": "May build a supply depot",
+          "doc": "Permit construction of a supply depot. Check the army and province requirements for using the action.",
           "scope": {
             "in": [
               "country",
@@ -4643,7 +4643,7 @@
         },
         "may_establish_frontier": {
           "card": "0..1",
-          "doc": "May establish frontier colonies like Siberian Frontier",
+          "doc": "Allow the country to establish frontier colonies such as a Siberian frontier.",
           "key_loc": "MODIFIER_MAY_SIBERIAN_FRONTIER",
           "scope": {
             "in": [
@@ -4655,7 +4655,7 @@
         },
         "may_explore": {
           "card": "0..1",
-          "doc": "May use explorers to explore provinces",
+          "doc": "Allows normal recruitment of explorers and conquistadors only if `can_not_build_colonies` is also off. Check fleet and mission requirements separately. Direct scripted leader creation follows its own path.",
           "scope": {
             "in": [
               "country",
@@ -4677,7 +4677,7 @@
         },
         "may_not_reduce_inflation": {
           "card": "0..1",
-          "doc": "May not reduce inflation",
+          "doc": "Disable manual inflation reduction. The negative name makes `yes` restrictive.",
           "scope": {
             "in": [
               "country",
@@ -4688,7 +4688,7 @@
         },
         "may_perform_slave_raid": {
           "card": "0..1",
-          "doc": "Allows ships to perform slave raids.",
+          "doc": "Permit coastal raids by eligible fleets. Raiding the same faith has a separate permission.",
           "scope": {
             "in": [
               "country",
@@ -4699,7 +4699,7 @@
         },
         "may_perform_slave_raid_on_same_religion": {
           "card": "0..1",
-          "doc": "Grants the abiliy to conduct slave raids against nations that share the same religion.",
+          "doc": "Permit raids against countries sharing the raider's faith.",
           "scope": {
             "in": [
               "country",
@@ -4710,7 +4710,7 @@
         },
         "may_recruit_female_generals": {
           "card": "0..1",
-          "doc": "Allows the recruitment of female generals.",
+          "doc": "Permit recruitment of female generals.",
           "scope": {
             "in": [
               "country",
@@ -4790,7 +4790,7 @@
         },
         "mercenary_cost": {
           "card": "0..1",
-          "doc": "Modifies the base cost for mercenary units.",
+          "doc": "Modifies the base cost for mercenary units. For companies, compare the sum of monthly regiment costs over `MERCENARY_COMPANY_HIRING_COST_MONTHS` with the adjusted price and its minimum.",
           "key_loc": "MERCENARY_COST",
           "scope": {
             "in": [
@@ -4802,7 +4802,7 @@
         },
         "mercenary_discipline": {
           "card": "0..1",
-          "doc": "Modifies the discipline of mercenary units.",
+          "doc": "Adds percentage points to eligible mercenary regiments' discipline for strength and morale damage. Combat combines the military country's discipline, the owner's mercenary bonus and local regiment effects. The battle panel shows representative country and leader values, so this bonus can work without changing that display.",
           "scope": {
             "in": [
               "country",
@@ -4836,7 +4836,7 @@
         },
         "meritocracy": {
           "card": "0..1",
-          "doc": "Adds to the yearly rate of meritocracy. Does not appear or have an effect if a country's government does not use meritocracy.",
+          "doc": "Change yearly meritocracy for governments that use it. The static bonus for the current level has a separate low-meritocracy branch.",
           "key_loc": "YEARLY_MERITOCRACY",
           "scope": {
             "in": [
@@ -4848,7 +4848,7 @@
         },
         "migration_cost": {
           "card": "0..1",
-          "doc": "native migration cost",
+          "doc": "Scale the cost of tribal migration. The costs of adding tribal land and settling are controlled separately.",
           "key_loc": "MIGRATION_COST",
           "scope": {
             "in": [
@@ -4893,7 +4893,7 @@
         },
         "min_autonomy": {
           "card": "0..1",
-          "doc": "Sets the minimum autonomy level allowed in all owned provinces.",
+          "doc": "Sets the minimum autonomy level allowed in all owned provinces. Effective autonomy is bounded by the current minimum and maximum. Compare the province view with the bounded result when checking stored changes.",
           "key_loc": "MINIMUM_GLOBAL_AUTONOMY",
           "scope": {
             "in": [
@@ -4905,7 +4905,7 @@
         },
         "min_autonomy_in_territories": {
           "card": "0..1",
-          "doc": "Modifies the minimum autonomy experienced in territories.",
+          "doc": "Modifies the minimum autonomy experienced in territories. Effective autonomy is bounded by the current minimum and maximum. Compare the province view with the bounded result when checking stored changes.",
           "scope": {
             "in": [
               "country",
@@ -4916,7 +4916,7 @@
         },
         "min_local_autonomy": {
           "card": "0..1",
-          "doc": "Adds or subtracts the base minimum autonomy a province has.",
+          "doc": "Adds or subtracts the base minimum autonomy a province has. Effective autonomy is bounded by the current minimum and maximum. Compare the province view with the bounded result when checking stored changes.",
           "key_loc": "MINIMUM_LOCAL_AUTONOMY",
           "scope": {
             "in": [
@@ -4939,7 +4939,7 @@
         },
         "missionary_maintenance_cost": {
           "card": "0..1",
-          "doc": "Modifies the cost of missionary maintenance while converting provinces.",
+          "doc": "Modifies the cost of missionary maintenance while converting provinces. The dispatch tooltip multiplies the yearly cost by the country factor and divides by 12. A conversion already under construction stores a factor of its own. Compare the same sender and province.",
           "scope": {
             "in": [
               "country",
@@ -4994,7 +4994,7 @@
         },
         "monarch_power_tribute": {
           "card": "0..1",
-          "doc": "Adds to the yearly monarch power tribute a tributary pays to its overlord.",
+          "doc": "Overlord bonus to annual monarch power tribute. Apply it after the subject's development-based term, round down and cap at `TRIBUTE_MAX_MONARCH_POWER`. Money and manpower follow different calculations.",
           "scope": {
             "in": [
               "country",
@@ -5016,7 +5016,7 @@
         },
         "monthly_favor_modifier": {
           "card": "0..1",
-          "doc": "Monthly favor modifier",
+          "doc": "Adjust monthly diplomatic favor gain. Check the partner and the diplomat’s mission when testing the change.",
           "scope": {
             "in": [
               "country",
@@ -5027,7 +5027,7 @@
         },
         "monthly_federation_favor_growth": {
           "card": "0..1",
-          "doc": "Monthly federation flavor growth",
+          "doc": "Change monthly favor growth in a federation. Check federation membership separately from ordinary bilateral favors.",
           "scope": {
             "in": [
               "country",
@@ -5049,7 +5049,7 @@
         },
         "monthly_gold_inflation_modifier": {
           "card": "0..1",
-          "doc": "Monthly gold inflation modifier",
+          "doc": "Adjust the inflation generated by gold income each month. Check the gold share of income and inflation reduction separately.",
           "scope": {
             "in": [
               "country",
@@ -5060,7 +5060,7 @@
         },
         "monthly_heir_claim_increase": {
           "card": "0..1",
-          "doc": "Monthly heir claim increase",
+          "doc": "Monthly increase in the current heir’s claim strength. Starting claim is set on the heir record itself.",
           "scope": {
             "in": [
               "country",
@@ -5126,7 +5126,7 @@
         },
         "monthly_reform_progress": {
           "card": "0..1",
-          "doc": "Monthly reform progress",
+          "doc": "Flat monthly reform progress added after `reform_progress_growth` and before the final `monthly_reform_progress_modifier` multiplier. Restrictions on gaining progress can still prevent the award.",
           "scope": {
             "in": [
               "country",
@@ -5137,7 +5137,7 @@
         },
         "monthly_reform_progress_building": {
           "card": "0..1",
-          "doc": "Monthly reform progress building",
+          "doc": "Flat monthly reform progress from a province. Sum these amounts across owned provinces without development weighting, then include them in the final `monthly_reform_progress_modifier` multiplier.",
           "scope": {
             "in": [
               "country",
@@ -5148,7 +5148,7 @@
         },
         "monthly_reform_progress_modifier": {
           "card": "0..1",
-          "doc": "monthly reform progress",
+          "doc": "Multiplies the whole monthly reform gain by one plus this value, including the growth-adjusted base and building contributions as well as flat monthly additions.",
           "scope": {
             "in": [
               "country",
@@ -5205,7 +5205,7 @@
         },
         "morale_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies the naval morale of the flagship's fleeet",
+          "doc": "Adjust the morale of the fleet containing the flagship.",
           "key_loc": "MODIFIER_NAVAL_MORALE_IN_FLEET",
           "scope": {
             "in": [
@@ -5217,7 +5217,7 @@
         },
         "move_capital_cost_modifier": {
           "card": "0..1",
-          "doc": "Move capital cost modifier",
+          "doc": "Scale the cost of moving the national capital. Eligibility checks such as `fixed_capital` are separate from the price calculation.",
           "scope": {
             "in": [
               "country",
@@ -5239,7 +5239,7 @@
         },
         "movement_speed_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Movement speed in fleet modifier",
+          "doc": "Adjust the sailing speed of the fleet containing the flagship.",
           "key_loc": "MODIFIER_MOVEMENT_SPEED_IN_FLEET",
           "scope": {
             "in": [
@@ -5251,7 +5251,7 @@
         },
         "movement_speed_onto_off_boat_modifier": {
           "card": "0..1",
-          "doc": "Modifies the speed at which troops disembark off ships into provinces",
+          "doc": "Adjust the speed at which troops disembark from the fleet into a province.",
           "key_loc": "MODIFIER_MOVEMENT_SPEED_ONTO_OFF_BOAT",
           "scope": {
             "in": [
@@ -5309,7 +5309,7 @@
         },
         "naval_attrition_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies naval attrition taken in the flagship's fleet",
+          "doc": "Adjust attrition in the flagship's fleet.",
           "key_loc": "MODIFIER_NAVAL_ATTRITION_IN_FLEET",
           "scope": {
             "in": [
@@ -5345,7 +5345,7 @@
         },
         "naval_maintenance_flagship_modifier": {
           "card": "0..1",
-          "doc": "Modifies the maintenance for the flagship",
+          "doc": "Adjust upkeep for the flagship itself. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade. Vanilla marks an attempted use of this key in custom nation ideas as ineffective. Test that context separately from flagship modifications.",
           "key_loc": "MODIFIER_NAVAL_MAINTENANCE_FLAGSHIP",
           "scope": {
             "in": [
@@ -5437,7 +5437,7 @@
         },
         "naval_tradition_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies amount of naval tradition gained from battles of the flagship's fleet",
+          "doc": "Adjust naval tradition earned by the fleet in battle.",
           "key_loc": "MODIFIER_FLAGSHIP_NAVAL_TRADITION",
           "scope": {
             "in": [
@@ -5484,7 +5484,7 @@
         },
         "no_cost_for_reinforcing": {
           "card": "0..1",
-          "doc": "Makes Reinforcement free. NOTE: has no effect, and no localisation.",
+          "doc": "Waive reinforcement costs. Vanilla uses this in conditional advisor bonuses and supplies `MODIFIER_NO_COST_FOR_REINFORCING`. Its disabled custom nation idea reports no effect. Check changes in actual reinforcement spending for the chosen source.",
           "scope": {
             "in": [
               "country",
@@ -5495,7 +5495,7 @@
         },
         "no_religion_penalty": {
           "card": "0..1",
-          "doc": "Heretic and Heathen provinces do not give any penalties",
+          "doc": "Remove province penalties for heretic and heathen religions.",
           "key_loc": "MODIFIER_MAY_NON_RELIGION",
           "scope": {
             "in": [
@@ -5553,7 +5553,7 @@
         },
         "number_of_cannons_flagship": {
           "card": "0..1",
-          "doc": "Modify number of cannons in a flagship. NOTE: has no apparent effect",
+          "doc": "Flat change to a flagship's cannon count. Vanilla marks a custom nation idea using this key as ineffective. Test that context separately from flagship upgrades and from the proportional modifier `number_of_cannons_flagship_modifier`.",
           "scope": {
             "in": [
               "country",
@@ -5564,7 +5564,7 @@
         },
         "number_of_cannons_flagship_modifier": {
           "card": "0..1",
-          "doc": "Modifies the number of cannons for the flagship",
+          "doc": "Scale the flagship's cannon count. The separate `number_of_cannons_flagship` is a flat entry of uncertain effect. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade. Vanilla marks an attempted use of this key in custom nation ideas as ineffective. Test that context separately from flagship modifications.",
           "scope": {
             "in": [
               "country",
@@ -5597,7 +5597,7 @@
         },
         "overlord_naval_forcelimit": {
           "card": "0..1",
-          "doc": "Overlord naval forcelimit",
+          "doc": "Flat contribution from the subject to its overlord’s naval force limit. Apply this on the subject side of the relationship.",
           "key_loc": "OVERLORD_NAVAL_FORCE_LIMIT",
           "scope": {
             "in": [
@@ -5743,7 +5743,7 @@
         },
         "possible_condottieri": {
           "card": "0..1",
-          "doc": "Modifies the base condottieri limit.",
+          "doc": "Adjust how many troops the country may rent out as condottieri. Check the diplomatic action’s other requirements separately.",
           "scope": {
             "in": [
               "country",
@@ -5822,7 +5822,7 @@
         },
         "prestige_from_battles_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies prestige gained from naval battles for the flagship's fleet",
+          "doc": "Adjust prestige earned by the fleet from naval battles.",
           "key_loc": "MODIFIER_PRESTIGE_FROM_BATTLES_IN_FLEET",
           "scope": {
             "in": [
@@ -5880,7 +5880,7 @@
         },
         "privateering_efficiency_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies Privateering Efficiency for the flagship's fleet",
+          "doc": "Adjust the fleet's efficiency on privateering missions.",
           "key_loc": "MODIFIER_PRIVATEERING_EFFICIENCY_IN_FLEET",
           "scope": {
             "in": [
@@ -6051,7 +6051,7 @@
         },
         "reduced_native_attacks": {
           "card": "0..1",
-          "doc": "Reduces native attacks.",
+          "doc": "Reduce native attacks on colonies. The local aggressiveness and ferocity settings affect the remaining risk and combat.",
           "scope": {
             "in": [
               "country",
@@ -6062,7 +6062,7 @@
         },
         "reduced_stab_impacts": {
           "card": "0..1",
-          "doc": "Reduces stability impact of certain actions",
+          "doc": "Reduce applicable stability costs or losses. Check the action's own stability conditions.",
           "scope": {
             "in": [
               "country",
@@ -6096,7 +6096,7 @@
         },
         "reform_progress_growth": {
           "card": "0..1",
-          "doc": "Changes the rate of government reform progress gain from autonomy.",
+          "doc": "Multiplies the autonomy-adjusted monthly base and the development-weighted building component by one plus this value. Flat monthly additions enter afterward. Fixed-point truncation can affect the result.",
           "scope": {
             "in": [
               "country",
@@ -6107,7 +6107,7 @@
         },
         "reform_progress_growth_building": {
           "card": "0..1",
-          "doc": "Unknown purpose",
+          "doc": "Provincial contribution to monthly reform progress, weighted by the province's share of national development. With 10 of 40 development, `0.20` contributes about `0.05` before growth multipliers. A direct country application is unconfirmed.",
           "scope": {
             "in": [
               "country",
@@ -6118,7 +6118,7 @@
         },
         "regiment_disembark_speed": {
           "card": "0..1",
-          "doc": "Changes speed in which units disembark. NOTE: only appears to work in special units",
+          "doc": "Adjust disembarkation speed. Vanilla uses this on marines, in reforms and in a naval doctrine. When testing a national bonus compare landing times for ordinary troops and marines separately.",
           "key_loc": "MODIFIER_DISEMBARK_SPEED",
           "scope": {
             "in": [
@@ -6130,7 +6130,7 @@
         },
         "regiment_manpower_usage": {
           "card": "0..1",
-          "doc": "Changes manpower usage by regiments. NOTE: only appears to work in special units",
+          "doc": "Change how much manpower regiments use. Vanilla supplies a large reduction on banners and smaller bonuses in ideas and temporary modifiers. Check recruitment and reinforcement separately.",
           "scope": {
             "in": [
               "country",
@@ -6175,7 +6175,7 @@
         },
         "relation_with_accepted_culture": {
           "card": "0..1",
-          "doc": "Modifies the opinion the scoped country has of other countries that have their primary culture one of the scoped country's accepted cultures. Does not work with cultures in the same culture group, use relation_with_same_culture_group.",
+          "doc": "Change the country's opinion of countries whose primary culture it accepts. For cultures in the same group check `relation_with_same_culture_group` separately.",
           "key_loc": "MODIFIER_RELATION_WITH_ACCEPED_CULTURE",
           "scope": {
             "in": [
@@ -6209,7 +6209,7 @@
         },
         "relation_with_other_culture": {
           "card": "0..1",
-          "doc": "Modifies the opinion the scoped country has of other countries that have their primary culture one of the scoped country's non-accepted cultures. NOTE: the culture does not be present in your country to count.",
+          "doc": "Change the country's opinion of countries whose primary culture it does not accept. That culture need not be present in the country's provinces.",
           "scope": {
             "in": [
               "country",
@@ -6253,7 +6253,7 @@
         },
         "religious_unity": {
           "card": "0..1",
-          "doc": "Adds to the base religious unity value for a country.",
+          "doc": "National addition to the development-weighted base. Exclude unfinished colonies and provinces actually in trade companies. Base unity is capped at 1 and defaults to 1 with no contributing weight. Full credit includes the state faith, a valid secondary faith and applicable harmonised faiths.",
           "scope": {
             "in": [
               "country",
@@ -6264,7 +6264,7 @@
         },
         "republican_tradition": {
           "card": "0..1",
-          "doc": "Adds to the yearly rate of republican tradition.Does not appear or have an effect if a country's government does not use republican tradition.",
+          "doc": "Change yearly republican tradition for governments that use it. The static modifiers for high and low tradition scale with the current level and its complement.",
           "key_loc": "YEARLY_REPUBLICAN_TRADITION",
           "scope": {
             "in": [
@@ -6389,7 +6389,7 @@
         },
         "sea_repair": {
           "card": "0..1",
-          "doc": "Ships can repair when in coastal zones",
+          "doc": "Permit ships to repair in coastal sea zones.",
           "key_loc": "MODIFIER_MAY_SEA_REPAIR",
           "scope": {
             "in": [
@@ -6401,7 +6401,7 @@
         },
         "settle_cost": {
           "card": "0..1",
-          "doc": "Settle cost",
+          "doc": "Adjust the cost of settling tribal land. See `migration_cost` for moving and `add_tribal_land_cost` for adding land.",
           "scope": {
             "in": [
               "country",
@@ -6467,7 +6467,7 @@
         },
         "shock_damage": {
           "card": "0..1",
-          "doc": "Modifies the shock damage done by land units.",
+          "doc": "Damage dealt during the corresponding phase. Add applicable bonuses on the dealing side before multiplying strength damage by `(1 + dealt) × (1 + received)`. The receiving side's total is floored at −0.95.",
           "scope": {
             "in": [
               "country",
@@ -6478,7 +6478,7 @@
         },
         "shock_damage_received": {
           "card": "0..1",
-          "doc": "Modifies the shock damage taken by land units.",
+          "doc": "Damage received in the corresponding phase. The total from applicable country, leader and regiment modifiers is floored at −0.95. Strength damage uses `(1 + received) × (1 + dealt)`. Daily losses are capped by remaining strength. This formula alone does not determine morale loss.",
           "key_loc": "MODIFIER_SHOCK_DAMAGE_RECIEVED",
           "scope": {
             "in": [
@@ -6591,7 +6591,7 @@
         },
         "state_governing_cost": {
           "card": "0..1",
-          "doc": "Modifies the governing capacity usage of states.",
+          "doc": "Modifies the governing capacity usage of states. Trade company, state and territory terms are alternatives for a province. Add the applicable term to the national, local and area adjustments before applying the 1% multiplier floor.",
           "key_loc": "MODIFIER_STATES_GOVERNING_COST",
           "scope": {
             "in": [
@@ -6603,7 +6603,7 @@
         },
         "state_governing_cost_increase": {
           "card": "0..1",
-          "doc": "State governing cost increase",
+          "doc": "Flat adjustment included in the owner's area total. The observed calculation takes the larger of the sum and one hundredth of it. This matters for negative totals. National used capacity may not refresh immediately.",
           "key_loc": "MODIFIER_STATE_GOVERNING_INCREASE_COST",
           "scope": {
             "in": [
@@ -6627,7 +6627,7 @@
         },
         "statewide_governing_cost": {
           "card": "0..1",
-          "doc": "Modifies the governing cost of the every province in the area",
+          "doc": "Add contributions from provinces of the same owner in the same area to the local cost multiplier. Foreign provinces do not contribute. The combined multiplier has a 1% floor.",
           "scope": {
             "in": [
               "province"
@@ -6648,7 +6648,7 @@
         },
         "supply_limit": {
           "card": "0..1",
-          "doc": "Adds to the base supply limit of a province.",
+          "doc": "Adds to the base supply limit of a province. Supply depends on the observing country. The province trigger evaluates the owner, while the map can use the country the player is viewing.",
           "key_loc": "SUPPLY_LIMIT",
           "scope": {
             "in": [
@@ -6692,7 +6692,7 @@
         },
         "territories_governing_cost": {
           "card": "0..1",
-          "doc": "Modifies the governing cost of territories",
+          "doc": "Modifies the governing cost of territories. Trade company, state and territory terms are alternatives for a province. Add the applicable term to the national, local and area adjustments before applying the 1% multiplier floor.",
           "key_loc": "MODIFIER_TERRITORY_GOVERNING_COST",
           "scope": {
             "in": [
@@ -6704,7 +6704,7 @@
         },
         "tolerance_heathen": {
           "card": "0..1",
-          "doc": "Adds to the base tolerance for heathens within a country.",
+          "doc": "Adds to the base tolerance for heathens within a country. National and local tolerance combine before applying the relevant heretic or heathen cap. True-faith tolerance follows a separate branch.",
           "scope": {
             "in": [
               "country",
@@ -6715,7 +6715,7 @@
         },
         "tolerance_heretic": {
           "card": "0..1",
-          "doc": "Adds to the base tolerance for heretics within a country.",
+          "doc": "Adds to the base tolerance for heretics within a country. National and local tolerance combine before applying the relevant heretic or heathen cap. True-faith tolerance follows a separate branch.",
           "scope": {
             "in": [
               "country",
@@ -6726,7 +6726,7 @@
         },
         "tolerance_of_heathens_capacity": {
           "card": "0..1",
-          "doc": "Tolerance of heathens capacity",
+          "doc": "Tolerance of heathens capacity. National and local tolerance combine before applying the relevant heretic or heathen cap. True-faith tolerance follows a separate branch.",
           "scope": {
             "in": [
               "country",
@@ -6737,7 +6737,7 @@
         },
         "tolerance_of_heretics_capacity": {
           "card": "0..1",
-          "doc": "Tolerance of heretics capacity",
+          "doc": "Tolerance of heretics capacity. National and local tolerance combine before applying the relevant heretic or heathen cap. True-faith tolerance follows a separate branch.",
           "scope": {
             "in": [
               "country",
@@ -6759,7 +6759,7 @@
         },
         "trade_company_governing_cost": {
           "card": "0..1",
-          "doc": "Modifies the governing capacity usage of trade companies.",
+          "doc": "Modifies the governing capacity usage of trade companies. Trade company, state and territory terms are alternatives for a province. Add the applicable term to the national, local and area adjustments before applying the 1% multiplier floor.",
           "scope": {
             "in": [
               "country",
@@ -6815,7 +6815,7 @@
         },
         "trade_power_in_fleet_modifier": {
           "card": "0..1",
-          "doc": "Modifies the trade power in the flagship's fleet",
+          "doc": "Adjust trade power supplied by the fleet containing the flagship. Vanilla comments report no useful effect in a custom idea. Verify that context separately from a flagship upgrade. Vanilla marks an attempted use of this key in custom nation ideas as ineffective. Test that context separately from flagship modifications.",
           "key_loc": "MODIFIER_TRADE_POWER_IN_FLEET",
           "scope": {
             "in": [
@@ -6827,7 +6827,7 @@
         },
         "trade_range_modifier": {
           "card": "0..1",
-          "doc": "Modifies the trade range used to determine if a country can place a merchant in a trade node.",
+          "doc": "Both trade range from technology and naval supply range from `NAVAL_SUPPLY_RANGE` are multiplied by `1 + trade_range_modifier`. Eligible supply ports have their own checks, including city, port, ownership, control and core requirements on the ordinary path.",
           "key_loc": "MODIFIER_TRADE_RANGE",
           "scope": {
             "in": [
@@ -6873,7 +6873,7 @@
         },
         "transfer_trade_power_reasons": {
           "card": "0..1",
-          "doc": "Gives reasons to transfer trade.",
+          "doc": "Add reasons to accept a trade power transfer in diplomacy. The amount transferred is controlled separately.",
           "scope": {
             "in": [
               "country",
@@ -6952,7 +6952,7 @@
         },
         "tribal_development_growth": {
           "card": "0..1",
-          "doc": "tribal development growth",
+          "doc": "Change the rate of tribal development growth. Tribal development is tracked separately from the settled development of each province.",
           "scope": {
             "in": [
               "country",
@@ -7075,7 +7075,7 @@
         },
         "war_taxes_cost_modifier": {
           "card": "0..1",
-          "doc": "Modifies the military power cost for raising war taxes.",
+          "doc": "Modifies the military power cost for raising war taxes. The ordinary active war taxes toggle charges military power monthly. Check ongoing cost separately from the maintenance benefit.",
           "scope": {
             "in": [
               "country",
@@ -7130,7 +7130,7 @@
         },
         "yearly_authority": {
           "card": "0..1",
-          "doc": "yearly_authority",
+          "doc": "Annual religious authority gain for religions using the authority system. Imperial authority and patriarch authority have separate modifiers.",
           "scope": {
             "in": [
               "country",
@@ -7152,7 +7152,7 @@
         },
         "yearly_doom_reduction": {
           "card": "0..1",
-          "doc": "Yearly doom reduction",
+          "doc": "Annual reduction of religious doom. A positive reduction offsets doom accumulation for a country using the mechanic.",
           "scope": {
             "in": [
               "country",
@@ -7255,15 +7255,17 @@
       "fields": {
         "expire_message_type": {
           "card": "0..1",
+          "doc": "Message or localisation identifier used for the expiry notice. For example, the religious schools use `RELIGIOUS_SCHOLAR_EXPIRY`.",
           "value": "loc"
         },
         "picture": {
           "card": "0..1",
+          "doc": "Icon identifier for the modifier. A valid icon can matter even when the entry contains no numeric effects.",
           "value": "scalar"
         },
         "religion_sub_modifier": {
           "card": "0..1",
-          "doc": "Will make icon placed next to religion modifier",
+          "doc": "Controls presentation next to the religion modifier. A vanilla note describes hiding an icon with `no`. Support directly inside a religious school is unconfirmed. Keep this property on compatible modifier definitions.",
           "value": "bool"
         }
       }
@@ -7272,6 +7274,7 @@
       "fields": {
         "religion": {
           "card": "0..1",
+          "doc": "Mark the modifier as religion-related. Icon placement and scholar status have separate metadata. Do not supply a faith ID in this boolean slot.",
           "value": "bool"
         },
         "secondary_religion": {
@@ -7339,12 +7342,12 @@
         },
         "is_imperial_modifier": {
           "card": "0..1",
-          "doc": "Is an imperial modifier",
+          "doc": "Mark this as an imperial modifier. Vanilla uses it on a province triggered modifier with separate `on_activation` effects referring to the emperor.",
           "value": "bool"
         },
         "is_janissary_modifier": {
           "card": "0..1",
-          "doc": "Selects janissary units. The engine uses the key alone, so even no selects this unit type. The last unit selector wins.",
+          "doc": "Selects janissary units. The engine uses the key alone, so even no selects this unit type. The last unit selector wins. A vanilla note warns that without Cradle of Civilization the selector may be ignored and bonuses may affect other troops. Compare ordinary and Janissary maintenance with the DLC disabled before relying on this behaviour.",
           "severity": "warning",
           "value": "'yes'"
         },
@@ -7436,7 +7439,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -7496,7 +7499,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -7508,6 +7511,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [

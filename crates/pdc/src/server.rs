@@ -39,7 +39,7 @@ use crate::protocol::{
     raw_diagnostics_notification, request_id_from_lsp, show_info_notification,
     show_warning_notification, typed_params,
 };
-use crate::requests::SnapshotRequestContext;
+use crate::requests::{CompletionPreferences, SnapshotRequestContext};
 use crate::text::{apply_text_change, changed_document_len, lsp_range_to_text_range};
 use crate::transport::{read_message, write_message};
 use crate::uri::FileUri;
@@ -372,7 +372,7 @@ pub(crate) struct PreparedInitialize {
     pub(crate) scan_pending: bool,
     pub(crate) watcher_registration: Option<Value>,
     pub(crate) client_work_done_progress: bool,
-    pub(crate) client_snippet_support: bool,
+    pub(crate) completion_preferences: CompletionPreferences,
     /// Optional quiet workspace re-scan cadence selected from editor initialization options.
     pub(crate) background_reindex_interval_minutes: u64,
     /// User-idle window required before a quiet workspace re-scan.
@@ -716,9 +716,8 @@ pub struct LspServer {
     /// Whether the client advertises `window.workDoneProgress`, so server-initiated background
     /// work can be surfaced as a progress bar instead of only start/end messages.
     client_work_done_progress: bool,
-    /// Whether the client advertises snippet support for completion items. When absent, snippet
-    /// placeholders are stripped so the inserted text stays valid plain text.
-    client_snippet_support: bool,
+    /// Negotiated snippet and documentation formats. Defaults to plain text.
+    completion_preferences: CompletionPreferences,
     /// Bounded semantic-token results used to answer `full/delta` requests without retaining
     /// unbounded per-document protocol state.
     pub(crate) semantic_tokens_cache: Arc<SemanticTokensCache>,
@@ -812,7 +811,7 @@ impl LspServer {
             watcher_registration: None,
             auto_vanilla: None,
             client_work_done_progress: false,
-            client_snippet_support: false,
+            completion_preferences: CompletionPreferences::default(),
             semantic_tokens_cache: Arc::new(SemanticTokensCache::new()),
             background_reindex_interval_minutes: 0,
             background_reindex_idle_seconds: 15,

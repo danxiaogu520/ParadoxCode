@@ -816,7 +816,7 @@ fn conversion_weights_keep_factor_separate_and_check_each_scalar() {
         max_distance = 1.25
         target_province_weights = {
             factor = 0.25 days = 4
-            modifier = { factor = 3 development = 1 FROM = { prestige = 2 } }
+            modifier = { factor = 3 development = 1 FROM = { owner = { prestige = 2 } } }
         }
     }";
     let id = open(&mut host, "common/religious_conversions/weight.txt", source);

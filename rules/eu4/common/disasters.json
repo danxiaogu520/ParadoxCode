@@ -48,6 +48,7 @@
         },
         "ended_by_country_breaking_to_rebels": {
           "card": "0..1",
+          "doc": "Use `no` to keep the disaster from ending automatically when the country breaks to rebels. Check `can_end` for the scripted exit path.",
           "value": "'no'"
         },
         "modifier": {
@@ -110,6 +111,7 @@
         },
         "stability_hit_on_war": {
           "card": "0..1",
+          "doc": "Size of the stability penalty for going to war during the disaster. The Jain estate disaster uses 1.",
           "value": "int[1..6]"
         }
       }
@@ -118,11 +120,13 @@
       "fields": {
         "events": {
           "body": "disaster_body__on_monthly__events",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "List of country event IDs to try on monthly updates while the disaster is active. Give each event an appropriate trigger to control repetition."
         },
         "random_events": {
           "body": "disaster_body__on_monthly__random_events",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Weighted monthly event pool while the disaster is active. Include a weighted `0` entry to allow a month with no selected event."
         }
       }
     },
@@ -133,6 +137,7 @@
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Use a weight as the key. The value is a country event ID or `0` for no event.",
           "key": "scalar",
           "value": "'0' | ref<event.country>"
         }

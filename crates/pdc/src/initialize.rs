@@ -13,6 +13,7 @@ use game::{GameInstallDescriptor, UserPaths};
 use ide::SemanticTokenType;
 
 use crate::protocol::{RpcError, parse_file_uri_str};
+use crate::requests::CompletionPreferences;
 use crate::server::PreparedInitialize;
 use crate::vanilla::{apply_user_vanilla_configuration, watched_files_registration};
 use crate::workspace::{VanillaMode, resolve_source_roots};
@@ -107,14 +108,7 @@ pub(crate) fn prepare_initialize_candidate(
         .as_ref()
         .and_then(|window| window.work_done_progress)
         .unwrap_or(false);
-    let client_snippet_support = params
-        .capabilities
-        .text_document
-        .as_ref()
-        .and_then(|text_document| text_document.completion.as_ref())
-        .and_then(|completion| completion.completion_item.as_ref())
-        .and_then(|item| item.snippet_support)
-        .unwrap_or(false);
+    let completion_preferences = CompletionPreferences::from_client(&params.capabilities);
     if let Some(stage) = callbacks.stage {
         stage("Loading workspace configuration…");
     }
@@ -370,7 +364,7 @@ pub(crate) fn prepare_initialize_candidate(
         scan_pending,
         watcher_registration,
         client_work_done_progress,
-        client_snippet_support,
+        completion_preferences,
         background_reindex_interval_minutes: resolved.background_reindex_interval_minutes,
         background_reindex_idle_seconds: resolved.background_reindex_idle_seconds,
         ignored_diagnostic_codes: resolved.ignored_diagnostic_codes,

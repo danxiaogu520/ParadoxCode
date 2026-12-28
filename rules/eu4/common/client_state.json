@@ -4,10 +4,12 @@
       "fields": {
         "name": {
           "body": "client_state_body__name",
-          "card": "1..*"
+          "card": "1..*",
+          "doc": "One possible name with a province condition and a localisation key. Repeat for different areas or governments."
         },
         "region": {
           "card": "1",
+          "doc": "Map region where this client state naming entry applies.",
           "value": "ref<region>"
         }
       }
@@ -16,12 +18,13 @@
       "fields": {
         "name": {
           "card": "1",
+          "doc": "Localisation key for the name used when its trigger passes.",
           "value": "loc"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Test the candidate province as `THIS` and `ROOT`. The country is available through `FROM` for conditions such as government type.",
           "scope": {
             "set": {
               "from": "country",

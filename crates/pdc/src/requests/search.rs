@@ -918,7 +918,7 @@ mod tests {
         SnapshotRequestContext::new(
             host.snapshot(),
             CancellationToken::new(),
-            false,
+            Default::default(),
             Arc::new(HashSet::new()),
             Arc::new(BTreeMap::new()),
             Arc::new(GlobIncludePatterns::default()),

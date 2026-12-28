@@ -4,30 +4,37 @@
       "fields": {
         "abilities": {
           "body": "game_age_body__abilities",
-          "card": "1"
+          "card": "1",
+          "doc": "Purchasable abilities for this age. Check list filtering, the ability's `allow` blocks and `SPLENDOR_ABILITY_COST` separately."
         },
         "absolutism": {
           "body": "game_age_body__absolutism",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Changes to absolutism from specific actions during this age. Values are signed. Check the resulting change for both voluntary and automatic actions."
         },
         "can_start": {
           "body": "trigger",
-          "card": "1"
+          "card": "1",
+          "doc": "Conditions for advancing to this age. Coordinate with the historical `start` year used when setting up a campaign."
         },
         "objectives": {
           "body": "game_age_objectives",
-          "card": "1"
+          "card": "1",
+          "doc": "Country objectives for this age. The ordinary Golden Era action needs three completed objectives and no previous activation."
         },
         "papacy": {
           "card": "0..1",
+          "doc": "Age-dependent scaling value for the Papacy. Vanilla increases it from 1 in Discovery to 2 in Revolutions.",
           "value": "float"
         },
         "religious_conflicts": {
           "card": "0..1",
+          "doc": "Enable age-dependent religious conflict mechanics, including the ordinary crusade period. A Golden Bull can extend crusades past the age limit.",
           "value": "'yes'"
         },
         "start": {
           "card": "1",
+          "doc": "Historical start year of the age. In a running game also check `can_start`.",
           "value": "int"
         }
       }
@@ -37,6 +44,7 @@
         {
           "body": "game_age_body__abilities__game_age_ability",
           "card": "1..*",
+          "doc": "Define an ability purchasable with splendour. The purchase check verifies that it is unowned, all applicable `allow` blocks pass and enough splendour is available. List filtering also matters for the current age.",
           "key": "def<game_age_ability>"
         }
       ]
@@ -46,7 +54,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base AI weight and conditional modifiers.",
+          "doc": "AI priority for this ability. Vanilla reduces the priority of unlimited coring distance for some countries because distant peace acquisitions can be unreachable.",
           "scope": {
             "set": {
               "root": "country",
@@ -57,7 +65,7 @@
         "allow": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
+          "doc": "Country requirements for purchasing this ability. All applicable checks must pass. The isolated purchase check does not establish which abilities the current age displays.",
           "scope": {
             "set": {
               "root": "country",
@@ -87,42 +95,52 @@
       "fields": {
         "automatic_seat_in_parliament": {
           "card": "1",
+          "doc": "Signed change to absolutism for automatically assigning a parliamentary seat during this age.",
           "value": "int"
         },
         "debase_currency": {
           "card": "1",
+          "doc": "Signed change to absolutism for debasing currency during this age.",
           "value": "int"
         },
         "decrease_autonomy_command": {
           "card": "1",
+          "doc": "Signed change to absolutism for manually reducing local autonomy during this age.",
           "value": "int"
         },
         "execute_rebel_acceptance_command": {
           "card": "1",
+          "doc": "Signed change to absolutism for accepting rebel demands during this age.",
           "value": "int"
         },
         "harsh_treatment": {
           "card": "1",
+          "doc": "Signed change to absolutism for using harsh treatment on a faction during this age.",
           "value": "int"
         },
         "increase_autonomy_command": {
           "card": "1",
+          "doc": "Signed change to absolutism for manually increasing local autonomy during this age.",
           "value": "int"
         },
         "manual_seat_in_parliament": {
           "card": "1",
+          "doc": "Signed change to absolutism for granting a seat manually during this age.",
           "value": "int"
         },
         "stability": {
           "card": "1",
+          "doc": "Signed change to absolutism for raising stability during this age.",
           "value": "int"
         },
         "strengthen_government": {
           "card": "1",
+          "doc": "Signed change to absolutism for strengthening the government during this age.",
           "value": "int"
         },
         "war_exhaustion": {
           "card": "1",
+          "doc": "Signed change to absolutism for buying down war exhaustion during this age.",
           "value": "int"
         }
       }
@@ -131,7 +149,8 @@
       "fields": {
         "allow": {
           "body": "trigger",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Country eligibility for this objective. Write the completion conditions alongside this block."
         }
       },
       "include": [
@@ -161,7 +180,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -258,12 +277,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -309,6 +330,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -327,6 +349,7 @@
         {
           "body": "game_age_objective_body",
           "card": "1..*",
+          "doc": "A country objective. Use `allow` to restrict eligibility, then supply the triggers that count it as completed.",
           "key": "def<game_age_objective>",
           "scope": {
             "set": {

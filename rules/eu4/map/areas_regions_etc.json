@@ -4,6 +4,7 @@
       "fields": {
         "color": {
           "card": "0..1",
+          "doc": "Optional area RGB color. Place province IDs directly in the surrounding block. Check membership across areas when transferring a province.",
           "list": "int[0..]",
           "override": true
         }
@@ -23,12 +24,14 @@
       "fields": {
         "equator_y_on_province_image": {
           "card": "1",
+          "doc": "Equator position along the province bitmap's vertical axis. Revisit this pixel value if the map is cropped or resized.",
           "value": "int[0..]"
         }
       },
       "patterns": [
         {
           "card": "0..1",
+          "doc": "Climate or winter classification with a list of province IDs. Verify each list against the province map after renumbering.",
           "key": "def<climate>",
           "list": "ref<province_id>"
         }
@@ -47,14 +50,17 @@
       "fields": {
         "height": {
           "card": "1",
+          "doc": "Vertical offsets aligned to the position pairs. Preserve the slot order and fractional values when moving map objects.",
           "list": "float"
         },
         "position": {
           "card": "1",
+          "doc": "Pairs in province-map pixels, right and up from the lower left. Stockholm starts at `3085 1723` on the vanilla 5,632 × 2,048 map. For a top-origin integer row use `height - 1 - y`. Preserve fractional offsets. Camera X and Z span this plane.",
           "list": "float"
         },
         "rotation": {
           "card": "1",
+          "doc": "Orientations in the same slot order as the position pairs. Keep zero entries for unused slots so later anchors retain their orientations.",
           "list": "float"
         }
       }
@@ -72,10 +78,12 @@
       "fields": {
         "areas": {
           "card": "0..1",
+          "doc": "Use area IDs. The combined province membership must be unique across regions. A region itself belongs to one superregion.",
           "list": "ref<area.used>"
         },
         "monsoon": {
           "card": "0..*",
+          "doc": "Seasonal interval specified by two dates, for example `00.06.01 00.09.30`. The region can have more than one interval.",
           "list": "scalar"
         }
       }

@@ -4,33 +4,40 @@
       "fields": {
         "army_professionalism": {
           "card": "1",
+          "doc": "Professionalism threshold expressed as a fraction. Use `0.2` for 20%.",
           "value": "float[0.0..1.0]"
         },
         "hidden": {
           "card": "0..1",
+          "doc": "Hide the professionalism tier in the interface. Vanilla uses this for the zero tier.",
           "value": "'yes'"
         },
         "marker_sprite": {
           "card": "1",
+          "doc": "Sprite ID for this tier's marker on the army professionalism bar.",
           "value": "ref<sprite>"
         },
         "may_build_supply_depot": {
           "card": "0..1",
+          "doc": "Unlock supply depots. Their lifetime and military power cost use `NMilitary.SUPPLY_DEPOT_DURATION_MONTHS` and `SUPPLY_DEPOT_MIL_COST`.",
           "override": true,
           "value": "'yes'"
         },
         "may_refill_garrison": {
           "card": "0..1",
+          "doc": "Enable the action that transfers manpower from the army to refill a fort garrison.",
           "override": true,
           "value": "'yes'"
         },
         "may_return_manpower_on_disband": {
           "card": "0..1",
+          "doc": "Allow manpower to return on disbanding regiments. Battle losses and stack wipes have their own rules.",
           "override": true,
           "value": "'yes'"
         },
         "reserves_organisation": {
           "card": "0..1",
+          "doc": "Adjust daily morale loss for reserves waiting to deploy in battle. Check `NMilitary.RESERVE_DAILY_MORALE_DAMAGE` separately from deployed troops.",
           "override": true,
           "value": "float"
         },
@@ -41,6 +48,7 @@
         },
         "unit_sprite_start": {
           "card": "1",
+          "doc": "Prefix used when looking up unit sprites for this tier. Keep any separator belonging to the prefix.",
           "value": "scalar"
         }
       },
@@ -50,7 +58,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -105,7 +113,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -116,6 +124,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [

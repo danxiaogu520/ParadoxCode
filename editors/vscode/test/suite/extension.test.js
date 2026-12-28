@@ -36,6 +36,18 @@ suite('ParadoxCode VS Code extension host', () => {
     assert.equal(localisation, true, 'localisation language contribution must be registered');
   });
 
+  test('opens the packaged modding guide without a workspace file', async () => {
+    const extension = vscode.extensions.getExtension('paradoxcode.paradoxcode-vscode');
+    await extension.activate();
+    const guide = vscode.Uri.from({ scheme: 'paradoxcode-guide', path: '/README.md' });
+    const contents = await vscode.workspace.openTextDocument(guide);
+    assert.equal(contents.languageId, 'markdown');
+    assert.match(contents.getText(), /EU4 模组开发指南/);
+    const first = await vscode.workspace.openTextDocument(guide.with({ path: '/01-defines.md' }));
+    assert.match(first.getText(), /MAX_CLIENT_STATES/);
+    assert.equal(first.isDirty, false);
+  });
+
   test('assigns nested localisation files to the Localisation language', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'paradoxcode-localisation-'));
     const file = path.join(root, 'localisation', 'nested', 'test.yml');
@@ -109,6 +121,7 @@ suite('ParadoxCode VS Code extension host', () => {
         'paradoxcode.openDependencySettings',
         'paradoxcode.updateIndexCaches',
         'paradoxcode.reloadServer',
+        'paradoxcode.openModdingGuide',
         'paradoxcode.openOutput',
         'paradoxcode.localisation.decodeFile',
         'paradoxcode.localisation.encodeFile',

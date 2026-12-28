@@ -20,7 +20,7 @@
         },
         "applies_to_war_target": {
           "card": "0..1",
-          "doc": "If set to \"yes\", the peace treaty option will only be to the target of the war, not the war leader",
+          "doc": "Restrict the term to the actual war target, which can differ from the defending war leader when an overlord joins.",
           "value": "bool"
         },
         "category": {
@@ -31,7 +31,7 @@
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "Defaults to empty effect (which makes error log entry but is safe)",
+          "doc": "Run on the taker, with the giver in `FROM`. Only these parties are native targets. Resolve any additional people or provinces explicitly within the effects. Vanilla reports an omitted effect in the error log.",
           "scope": {
             "set": {
               "from": "country",
@@ -43,7 +43,7 @@
         "is_allowed": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Defaults to equivalent of \"always = yes\"",
+          "doc": "Check whether the taker may demand this term from the giver in `FROM`. Defaults to true. Visibility and the CB option list also matter.",
           "scope": {
             "set": {
               "from": "country",
@@ -60,7 +60,7 @@
         "is_visible": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Defaults to equivalent of \"always = yes\"",
+          "doc": "Whether to show the term to the taker for this giver in `FROM`. Eligibility and CB restrictions are checked separately.",
           "scope": {
             "set": {
               "from": "country",
@@ -77,6 +77,7 @@
         "power_projection": [
           {
             "card": "1",
+            "doc": "Explicitly disable the rival power projection reward for this term.",
             "value": "'no'"
           },
           {
@@ -108,7 +109,7 @@
         "warscore_cost": {
           "body": "peace_treaty_body__warscore_cost",
           "card": "1",
-          "doc": "Which of the giver's provinces' war score costs are included and by how much. All entries default to 0. Any combination of entries can be used. Try negative values at your own risk."
+          "doc": "Combine contributions based on the giver's provinces. Entries default to zero. A per-province cost does not turn this bilateral term into a province selector."
         }
       }
     },
@@ -116,7 +117,8 @@
       "fields": {
         "export_to_variable": {
           "body": "peace_treaty_body__ai_weight__export_to_variable",
-          "card": "1"
+          "card": "1",
+          "doc": "Set the AI's weight variable, named `ai_value`. A failed `limit` forces the result to zero."
         },
         "limit": {
           "body": "trigger",
@@ -139,6 +141,7 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Integer weight assigned to `ai_value` for AI evaluation of this term.",
           "value": "int"
         },
         "variable_name": {

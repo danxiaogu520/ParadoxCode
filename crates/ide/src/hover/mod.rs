@@ -9,8 +9,7 @@ mod rules;
 mod symbol;
 mod template;
 
-use self::render::HoverModel;
-pub(crate) use self::render::code_span;
+pub(crate) use self::render::{HoverModel, code_span};
 use crate::resolution::{local_parameter_target, semantic_data};
 use crate::support::{contains, input_for_document, word_range};
 use crate::types::{CancellationToken, Cancelled, Hover, uncancelled};
@@ -40,6 +39,9 @@ pub fn hover_with_cancellation(
     cancellation: &CancellationToken,
 ) -> Result<Option<Hover>, Cancelled> {
     cancellation.checkpoint()?;
+    if let Some(lua) = crate::lua::document(snapshot, document) {
+        return lua.hover(position, cancellation);
+    }
     let Some(input) = input_for_document(snapshot, document) else {
         return Ok(None);
     };
@@ -107,14 +109,36 @@ pub fn hover_with_cancellation(
         let mut model = HoverModel::new(format!("### parameter {}", code_span(&definition.name)));
         model.coverage = coverage;
         model.push_section(section);
+        if let (Some(kind), Some(name)) = (owner_kind, owner_name)
+            && let Some(note) = snapshot
+                .ir()
+                .parameter_doc(kind, name, &definition.name, None)
+        {
+            model.push_documentation(note);
+        }
+        if let (Some(hir), Some(name)) = (input.hir.as_deref(), owner_name) {
+            rules::push_declaration_docs(
+                &mut model,
+                snapshot.ir(),
+                hir,
+                definition.owner_range.start(),
+                name,
+            );
+        }
         return Ok(Some(model.into_hover_with_range(reference.name_range)));
     }
-    let range = word_range(&input.source, position);
     if input.format == parser::FileFormat::Localisation
         && let Some(hover) = localisation::inline_hover(snapshot, &input, position, cancellation)?
     {
         return Ok(Some(hover));
     }
+    let documented = input
+        .hir
+        .as_deref()
+        .and_then(|hir| rules::documented_value_at(snapshot.ir(), hir, position));
+    let range = documented
+        .map(|(range, _)| range)
+        .unwrap_or_else(|| word_range(&input.source, position));
     let Some(word) = input
         .source_text(range)
         .map(|word| word.trim_matches('"').to_owned())
@@ -144,12 +168,14 @@ pub fn hover_with_cancellation(
             }),
             cancellation,
         )?;
-        if let Some(scope) = input
-            .hir
-            .as_deref()
-            .and_then(|hir| rules::scope_section(snapshot.ir(), hir, position))
-        {
-            model.push_section(scope);
+        if let Some(hir) = input.hir.as_deref() {
+            rules::push_declaration_docs(&mut model, snapshot.ir(), hir, position, &word);
+            if let Some((_, note)) = documented {
+                model.push_documentation(note);
+            }
+            if let Some(scope) = rules::scope_section(snapshot.ir(), hir, position) {
+                model.push_section(scope);
+            }
         }
         return Ok(Some(model.into_hover_with_range(range)));
     }
@@ -198,6 +224,10 @@ pub fn hover_with_cancellation(
                 }
             }
         }
+        if let Some((_, note)) = documented {
+            best.push_documentation(note);
+        }
+        template::push_argument_doc(&mut best, snapshot, &input, position);
         if let Some(source) =
             rules::query_source_hover(snapshot, &input, position, &word, cancellation)?
         {
@@ -212,9 +242,10 @@ pub fn hover_with_cancellation(
         return Ok(Some(best.into_hover_with_range(range)));
     }
     cancellation.checkpoint()?;
-    if let Some(model) =
+    if let Some(mut model) =
         rules::template_consumption_hover(snapshot, &input, position, &word, cancellation)?
     {
+        template::push_argument_doc(&mut model, snapshot, &input, position);
         return Ok(Some(model.into_hover_with_range(range)));
     }
     let parameter_hover =
@@ -230,6 +261,16 @@ pub fn hover_with_cancellation(
     if let Some(model) =
         rules::semantic_value_hover_at(snapshot, &input, position, &word, cancellation)?
     {
+        return Ok(Some(model.into_hover_with_range(range)));
+    }
+    if let Some((range, note)) = documented {
+        let mut model = HoverModel::new(format!("### {}", code_span(&word)));
+        model.push_documentation(note);
+        if let Some(hir) = input.hir.as_deref()
+            && let Some(scope) = rules::scope_section(snapshot.ir(), hir, position)
+        {
+            model.push_section(scope);
+        }
         return Ok(Some(model.into_hover_with_range(range)));
     }
 

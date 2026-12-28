@@ -28,7 +28,7 @@
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Implement payment in country scope. `FROM` is the seat province. After payment the game recounts support and can pass directly when `supporting seats × 150 ÷ total seats` reaches 100. This describes the post-bribe path.",
           "scope": {
             "set": {
               "from": "province",
@@ -39,16 +39,18 @@
         },
         "estate": {
           "card": "0..1",
+          "doc": "Estate associated with this bribe. Keep its conditions and payment effect consistent with the estate used.",
           "value": "ref<estate>"
         },
         "name": {
           "card": "0..1",
+          "doc": "Localisation key for the bribe displayed for a seat.",
           "value": "loc"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Test eligibility on the country, with the seat province in `FROM`. Check the resource consumed by the bribe's effect.",
           "scope": {
             "set": {
               "from": "province",
@@ -90,11 +92,13 @@
         },
         "category": {
           "card": "1",
+          "doc": "Groups issues for repeat selection. A vanilla template describes a 90% reduction in the chance of the same category recurring. The exact timing and formula are unconfirmed. Categories may repeat.",
           "value": "int"
         },
         "chance": {
           "body": "modifier_rule",
           "card": "0..*",
+          "doc": "Weight for this issue to be proposed among eligible issues. The chance that debate ends after its minimum duration is separate.",
           "scope": {
             "set": {
               "root": "country",
@@ -115,7 +119,7 @@
         "effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Country effects on passing the issue. Use `on_issue_taken` to act at debate selection instead.",
           "scope": {
             "set": {
               "root": "country",
@@ -130,7 +134,8 @@
         },
         "influence_scaled_modifier": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Modifier linked to the influence of the estate in `scale_estate_influence`. The separate vanilla scripted effect for influence scaling has its own thresholds and fallback."
         },
         "modifier": {
           "body": "static_modifier_body",
@@ -140,6 +145,7 @@
         "on_issue_taken": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Country effects when this issue is selected for debate, before its outcome is known.",
           "scope": {
             "set": {
               "root": "country",
@@ -149,6 +155,7 @@
         },
         "scale_estate_influence": {
           "card": "0..1",
+          "doc": "Which estate supplies the influence used by `influence_scaled_modifier`. Check what your content does when the estate is absent.",
           "value": "ref<estate>"
         }
       }

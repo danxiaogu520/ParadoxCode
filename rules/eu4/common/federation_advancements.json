@@ -16,6 +16,7 @@
         "can_pick": {
           "body": "trigger",
           "card": "1",
+          "doc": "Country conditions for selecting the advancement. Vanilla `federal_constitution` checks that the tribe has settled and seven advancements have already been taken.",
           "scope": {
             "set": {
               "root": "country",
@@ -26,7 +27,7 @@
         "effect": {
           "body": "federation_advancements_body__effect",
           "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "One-time effects on adoption. Check for an existing country tag and handle idea exchange when an advancement forms a new nation.",
           "scope": {
             "set": {
               "root": "country",
@@ -36,12 +37,13 @@
         },
         "gfx": {
           "card": "1",
+          "doc": "Sprite used by this advancement's button, for example `GFX_federal_constitution`.",
           "value": "ref<sprite>"
         },
         "modifier": {
           "body": "static_modifier_body",
           "card": "0..1",
-          "doc": "Block of modifiers applied while the containing entry is active.",
+          "doc": "Ongoing modifiers granted by the advancement. Put one-time actions in `effect`.",
           "scope": {
             "set": {
               "root": "country",
@@ -55,6 +57,7 @@
       "fields": {
         "custom_tooltip": {
           "card": "0..1",
+          "doc": "Display a localisation key in the adoption preview. Keep it in sync with any hidden effects.",
           "override": true,
           "value": "loc"
         },
@@ -163,13 +166,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Runs the named scripted effect without arguments. Use an argument block for parameters. Expansion adds load work. The resulting effects still run normally.",
           "key": "ref<scripted_effect>",
           "value": "'yes'"
         },
         {
           "body": "effect__scripted_effect",
           "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_effect>"
         },
         {
@@ -199,6 +203,7 @@
         {
           "body": "effect",
           "card": "0..*",
+          "doc": "Enter the named scope and run the nested effects there. Scope changes shift `PREV`. `ROOT` still denotes the original script root.",
           "key": "link"
         }
       ]

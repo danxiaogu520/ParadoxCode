@@ -16,7 +16,7 @@
         "allow": {
           "body": "trigger",
           "card": "1",
-          "doc": "Trigger conditions checked when using the entry.",
+          "doc": "Country conditions for this cult. The underlying selection command does not itself evaluate this block on the examined path. Check player visibility separately.",
           "scope": {
             "set": {
               "root": "country",
@@ -45,6 +45,7 @@
         "removed_effect": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Country effects to run when the cult is removed. Clean up flags or bonuses created on selection.",
           "scope": {
             "set": {
               "root": "country",
@@ -54,6 +55,7 @@
         },
         "sprite": {
           "card": "1",
+          "doc": "Numeric icon frame for this cult. Keep the frame aligned with the cult icon sheet.",
           "value": "int"
         }
       },
@@ -65,7 +67,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -120,7 +122,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -131,6 +133,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [

@@ -291,12 +291,47 @@ struct MissionPreviewParams {
     version: Option<i32>,
 }
 
+/// Presentation preferences shared by immediate and resolved completion items.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct CompletionPreferences {
+    snippets: bool,
+    markdown: bool,
+}
+
+impl CompletionPreferences {
+    pub(crate) fn from_client(capabilities: &lsp_types::ClientCapabilities) -> Self {
+        let item = capabilities
+            .text_document
+            .as_ref()
+            .and_then(|text| text.completion.as_ref())
+            .and_then(|completion| completion.completion_item.as_ref());
+        Self {
+            snippets: item.and_then(|item| item.snippet_support).unwrap_or(false),
+            // The LSP lists supported markup formats in order of preference.
+            markdown: item
+                .and_then(|item| item.documentation_format.as_ref())
+                .and_then(|formats| formats.first())
+                == Some(&MarkupKind::Markdown),
+        }
+    }
+
+    fn documentation(self, value: String) -> Documentation {
+        if self.markdown {
+            Documentation::MarkupContent(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value,
+            })
+        } else {
+            Documentation::String(value)
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct SnapshotRequestContext {
     snapshot: AnalysisSnapshot,
     cancellation: CancellationToken,
-    /// Whether the client advertises snippet support for completion items.
-    client_snippets: bool,
+    completion_preferences: CompletionPreferences,
     /// Diagnostic categories hidden by workspace configuration.
     ignored_diagnostic_codes: Arc<HashSet<String>>,
     /// Per-category severity remapping applied before diagnostic publication.
@@ -311,7 +346,7 @@ impl SnapshotRequestContext {
     pub(crate) fn new(
         snapshot: AnalysisSnapshot,
         cancellation: CancellationToken,
-        client_snippets: bool,
+        completion_preferences: CompletionPreferences,
         ignored_diagnostic_codes: Arc<HashSet<String>>,
         diagnostic_severity_overrides: Arc<BTreeMap<String, Option<ide::Severity>>>,
         transparent_script_globs: Arc<GlobIncludePatterns>,
@@ -320,7 +355,7 @@ impl SnapshotRequestContext {
         Self {
             snapshot,
             cancellation,
-            client_snippets,
+            completion_preferences,
             ignored_diagnostic_codes,
             diagnostic_severity_overrides,
             transparent_script_globs,
@@ -1414,7 +1449,7 @@ impl SnapshotRequestContext {
             .into_iter()
             .enumerate()
             .map(|(ordinal, item)| {
-                let snippet_supported = self.client_snippets;
+                let snippet_supported = self.completion_preferences.snippets;
                 let insert_text = if snippet_supported || !item.is_snippet {
                     item.insert_text
                 } else {
@@ -1428,7 +1463,7 @@ impl SnapshotRequestContext {
                     label: item.label,
                     kind: Some(completion_kind(item.kind)),
                     detail: Some(item.detail),
-                    documentation: item.documentation.map(Documentation::String),
+                    documentation: item.documentation.map(|doc| self.completion_preferences.documentation(doc)),
                     deprecated: Some(item.deprecated),
                     // `sort_score` is a packed lexicographic rank. The ordinal makes the
                     // fixed-width sort key unique within a response, so clients cannot replace
@@ -1507,7 +1542,7 @@ impl SnapshotRequestContext {
         let mut resolved = completion_resolve(&self.snapshot, &item);
         if let Some(documentation) = resolved.documentation.take() {
             let mut result = params;
-            result.documentation = Some(Documentation::String(documentation));
+            result.documentation = Some(self.completion_preferences.documentation(documentation));
             return typed_value(result, "completionItem/resolve response");
         }
         typed_value(params, "completionItem/resolve response")
@@ -2336,7 +2371,7 @@ mod pagination_tests {
         SnapshotRequestContext::new(
             host.snapshot(),
             CancellationToken::new(),
-            false,
+            Default::default(),
             Arc::new(HashSet::new()),
             Arc::new(BTreeMap::new()),
             Arc::new(GlobIncludePatterns::default()),

@@ -5,6 +5,7 @@
         "can_stop": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Conditions allowing an ongoing incident to stop early, for example if the country it concerns no longer exists.",
           "scope": {
             "set": {
               "root": "country",
@@ -14,10 +15,12 @@
         },
         "default_option": {
           "card": "1",
+          "doc": "Zero-based index into the associated event's options. The first choice is 0. Existing incidents store the ordinal, so reordering options can change what a recorded choice means.",
           "value": "int"
         },
         "event": {
           "card": "1",
+          "doc": "Country event supplying the options. Option triggers run on a copy of the saved incident scope. `ROOT` does not automatically become the voter.",
           "value": "ref<event.country>"
         }
       },
@@ -25,6 +28,7 @@
         {
           "body": "imperial_incident_option",
           "card": "0..3",
+          "doc": "Option number as a key, starting at 0. Keep the AI weight block aligned with the option order of the referenced event.",
           "key": "scalar"
         }
       ]

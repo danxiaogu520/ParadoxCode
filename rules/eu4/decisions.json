@@ -23,7 +23,7 @@
         "allow": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "Conditions for the decision to be enactable once visible; the green tick in the UI.",
+          "doc": "Enactment requirements for a visible decision. The diplomatic Great Britain decision repeats the AI integration target's size limit in `potential` so failure here does not indefinitely discourage integration.",
           "scope": {
             "set": {
               "root": "country",
@@ -43,13 +43,13 @@
         },
         "do_not_integrate": {
           "card": "0..*",
-          "doc": "The AI will not try to integrate this country if the decision is available, meant to prevent them from using diplomatic power integrating countries that will get annexed or changed.",
+          "doc": "Discourage the AI from integrating the specified country while the decision is available. Keep eligibility thresholds in `potential` and `allow` synchronized. Otherwise a visible but unusable formation decision may block ordinary diplomatic integration.",
           "value": "ref<country_tag>"
         },
         "effect": {
           "body": "effect",
           "card": "1..*",
-          "doc": "Effects executed immediately after the decision is enacted.",
+          "doc": "Runs when the country enacts the decision. Formation scripts should check the first reform tier with `has_reform_on_level = 0` and account for existing custom ideas before offering an idea swap.",
           "scope": {
             "set": {
               "root": "country",
@@ -67,7 +67,7 @@
         "potential": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "Conditions for the decision to be visible in the decisions panel; even the AI cannot use it when they are unmet.",
+          "doc": "Country conditions for displaying a decision and considering it for AI use. When using `do_not_integrate`, mirror relevant AI size limits here and in `allow`.",
           "scope": {
             "set": {
               "root": "country",
@@ -93,7 +93,7 @@
         "country_decisions": {
           "body": "decision_file__country_decisions",
           "card": "0..1",
-          "doc": "Wrapper block containing all country decision instances."
+          "doc": "Declare country decisions here. The Grand Crusade example in vanilla `Religion.txt` is commented out. Reintroducing it also needs its flags, scripted effects, war logic and localisation."
         }
       }
     },

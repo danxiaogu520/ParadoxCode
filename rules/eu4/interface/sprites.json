@@ -4,6 +4,7 @@
       "fields": {
         "severity": {
           "card": "0..1",
+          "doc": "Legacy rule entry accepting `warning`. No sprite rendering behavior has been established for this spelling in vanilla 1.37.5. Omit it from new sprite definitions.",
           "value": "'warning'"
         }
       }

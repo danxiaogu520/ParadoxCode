@@ -5,6 +5,7 @@
         "chance": {
           "body": "modifier_rule",
           "card": "1..*",
+          "doc": "Country weight for choosing an existing AI personality. Adding or renaming an ID here cannot add an AI strategy. Ruler traits and military leader traits use separate files.",
           "scope": {
             "set": {
               "root": "country",
@@ -14,6 +15,7 @@
         },
         "icon": {
           "card": "1",
+          "doc": "Select the personality icon frame (1–6). Keep the personality ID paired with its existing engine behaviour.",
           "value": "int[1..6]"
         }
       }

@@ -4,110 +4,137 @@
       "fields": {
         "adjacencies": {
           "card": "1",
+          "doc": "Connection table, normally `adjacencies.csv`. New edges are bidirectional. Existing edges update type and `Through`. `sea` means strait, `river` river crossing, `impassable` blocks passage and `canal` marks a canal. Unknown types fall back to ordinary adjacency. A strait with `Through = 0` skips naval blockade checks. The intervening sea zone affects passage without becoming a land waypoint.",
           "value": "scalar"
         },
         "ambient_object": {
           "card": "1",
+          "doc": "File placing animated or static objects such as eagles on the world map. Verify placement against the heightmap.",
           "value": "scalar"
         },
         "area": {
           "card": "1",
+          "doc": "Area membership file. Each province belongs to one area. Retain empty legacy IDs that scripts still reference and allow sea areas of different sizes.",
           "value": "scalar"
         },
         "canal_definition": {
           "body": "default_map_body__canal_definition",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Position the canal-specific river bitmap on the main map. Verify its name, coordinates and canal edge in `adjacencies.csv` together."
         },
         "climate": {
           "card": "1",
+          "doc": "Province climate groups and equator coordinate. Check winter and tropical classifications separately from terrain.",
           "value": "scalar"
         },
         "continent": {
           "card": "1",
+          "doc": "File assigning province IDs to continents. Recheck continent-based script conditions after moving a province.",
           "value": "scalar"
         },
         "definitions": {
           "card": "1",
+          "doc": "Province ID and RGB lookup, normally `definition.csv`. Use the same unique colors in the province bitmap. Separate this table from localisation and province history.",
           "value": "scalar"
         },
         "force_coastal": {
           "card": "1",
+          "doc": "Explicit coastal province IDs. Check coast-dependent buildings, ports and access separately when overriding a province's normal coastline classification.",
           "list": "ref<province_id>"
         },
         "height": {
           "card": "1",
+          "doc": "Vertical extent in province-map pixels, 2,048 in vanilla. A bottom-origin integer map coordinate maps to top-origin row `height - 1 - y`.",
           "value": "int"
         },
         "heightmap": {
           "card": "1",
+          "doc": "Elevation bitmap used for map relief. Check coastline alignment and map objects when changing terrain heights.",
           "value": "scalar"
         },
         "lakes": {
           "card": "1",
+          "doc": "Lake province IDs. Keep lake, sea and generated-world ranges consistent with the bitmap and definition table.",
           "list": "ref<province_id>"
         },
         "max_provinces": {
           "card": "1",
+          "doc": "Province ID bound. Vanilla uses 4,942 for IDs through 4,941. Check reserved sea, lake and Random New World ranges before assigning new IDs. The barrage achievement uses the fixed ID 50.",
           "value": "int"
         },
         "only_used_for_random": {
           "card": "1",
+          "doc": "Reserve these province IDs for a Random New World. Check scenario landmass requirements, tile restrictions and `map/random/tweaks.lua` before reallocating the range.",
           "list": "ref<province_id>"
         },
         "positions": {
           "card": "1",
+          "doc": "Object anchors, rotations and heights by province. The first coordinate grows right and the second grows up from the lower left of `provinces.bmp`. The camera calls these axes X and Z.",
           "value": "scalar"
         },
         "provincegroup": {
           "card": "1",
+          "doc": "Named province lists for script scopes. These provide another grouping alongside areas and regions. Check IDs after map changes.",
           "value": "scalar"
         },
         "provinces": {
           "card": "1",
+          "doc": "Province ID raster, normally `provinces.bmp`. The engine derives boundaries, shape, area and presence from it before building island data. Check the color mapping in `definition.csv` after editing.",
           "value": "scalar"
         },
         "region": {
           "card": "1",
+          "doc": "Region membership file. Keep the empty `random_new_world_region` entry first. A province should belong to only one region after all area lists are merged.",
           "value": "scalar"
         },
         "rivers": {
           "card": "1",
+          "doc": "River bitmap used while building adjacency and movement data. A land province needs at least five counted river pixels for the province flag. That flag alone cannot predict a crossing penalty on a particular border.",
           "value": "scalar"
         },
         "sea_starts": {
           "card": "1",
+          "doc": "Sea province IDs. Check strait `Through` IDs in `adjacencies.csv`. Control of both ends by the army's military country can bypass a blockade, as can relationship exceptions. Otherwise hostile fleets with ships outside retreat can block passage. An embarkation sea zone may itself be a waypoint.",
           "list": "ref<province_id>"
         },
         "seasons": {
           "card": "1",
+          "doc": "Season definitions file used for map presentation. Check transitions together with `climate` and the map color textures.",
           "value": "scalar"
         },
         "superregion": {
           "card": "1",
+          "doc": "Group regions into superregions. A region may occur in only one. Naval AI uses ocean superregions when assigning bases and fleets.",
           "value": "scalar"
         },
         "terrain": {
           "card": "1",
+          "doc": "Indexed terrain bitmap, normally `terrain.bmp`. Keep its palette aligned with the graphical terrain `color` lists in `terrain_definition`.",
           "value": "scalar"
         },
         "terrain_definition": {
           "card": "1",
+          "doc": "Terrain categories, graphical terrain and tree mappings, normally `terrain.txt`. The graphical and tree layers each use the palette of their own bitmap.",
           "value": "scalar"
         },
         "trade_winds": {
           "card": "1",
+          "doc": "Wind directions by sea province, in degrees counterclockwise from right. Vanilla suggests `reloadtradewinds` for iteration where the debug command is available.",
           "value": "scalar"
         },
         "tree": {
           "card": "1",
+          "doc": "Palette indices in `trees.bmp` that count as trees during automatic terrain assignment. Vanilla uses 3, 4, 7 and 10. These are separate from the full per-tree color mappings.",
           "list": "int[0..]"
         },
         "tree_definition": {
           "card": "1",
+          "doc": "Indexed tree layer, normally `trees.bmp`. Select the indices counted as trees by automatic terrain assignment in the separate `tree` list.",
           "value": "scalar"
         },
         "width": {
           "card": "1",
+          "doc": "Horizontal pixel extent of the province map, 5,632 in vanilla. Keep bitmap dimensions and the east-west coordinate system used by `positions.txt` aligned.",
           "value": "int"
         }
       }
@@ -116,14 +143,17 @@
       "fields": {
         "name": {
           "card": "1",
+          "doc": "Canal identifier used to find the matching river overlay. For `panama_canal` the bitmap is `panama_canal_river.bmp`.",
           "value": "scalar"
         },
         "x": {
           "card": "1",
+          "doc": "Horizontal placement of the canal river overlay. Check alignment with the main river bitmap.",
           "value": "int"
         },
         "y": {
           "card": "1",
+          "doc": "Vertical placement of the canal river overlay. Check the overlay origin against the destination bitmap.",
           "value": "int"
         }
       }

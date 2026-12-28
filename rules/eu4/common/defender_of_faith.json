@@ -5,34 +5,38 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base AI weight and conditional modifiers."
+          "doc": "Weight the AI's interest in claiming the title at this tier."
         },
         "level": {
           "card": "0..*",
           "default": "1",
+          "doc": "Tier number for this count range. The number of countries following the faith determines the active range.",
           "repeat": "last",
           "value": "int[-2147483648..2147483647]"
         },
         "modifier": {
           "body": "static_modifier_body",
           "card": "0..1",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Extra bonuses for the Defender. The Defender also receives `same_faith_modifier`, so overlapping bonuses can stack."
         },
         "range_from": {
           "card": "0..*",
           "default": "0",
+          "doc": "Inclusive minimum number of countries of the faith. A range from 5 to 10 includes 5.",
           "repeat": "last",
           "value": "int[-2147483648..2147483647]"
         },
         "range_to": {
           "card": "0..*",
           "default": "0",
+          "doc": "Exclusive upper country count. A range from 5 to 10 stops at 9.",
           "repeat": "last",
           "value": "int[-2147483648..2147483647]"
         },
         "same_faith_modifier": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Bonuses for all countries of the same religion, including the Defender itself."
         }
       }
     }

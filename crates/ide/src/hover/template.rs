@@ -2,9 +2,83 @@
 
 use super::render::{HoverModel, code_span};
 use crate::support::{ParsedInput, contains};
-use crate::types::{CancellationToken, Cancelled};
+use crate::types::{CancellationToken, Cancelled, Location};
 use engine::AnalysisSnapshot;
 use text::TextSize;
+
+/// A direct call argument may have its own semantic hover or be projected
+/// into the body of the active definition. Keep the argument's note in both.
+struct Argument<'a> {
+    property: &'a hir::HirProperty,
+    invocation: &'a hir::HirProperty,
+    reference: &'a hir::HirReference,
+}
+
+fn argument_at(hir: &hir::HirFile, position: TextSize) -> Option<Argument<'_>> {
+    let properties = hir.properties();
+    let end = properties.partition_point(|property| property.key_range.start() <= position);
+    let (property, previous) = properties[..end].split_last()?;
+    if !contains(property.key_range, position)
+        && !property
+            .scalar
+            .as_ref()
+            .is_some_and(|s| contains(s.range, position))
+    {
+        return None;
+    }
+    let invocation = previous.iter().rev().find(|p| {
+        p.range.end() >= property.range.end() && p.path.len() + 1 == property.path.len()
+    })?;
+    let reference = hir
+        .references()
+        .iter()
+        .find(|r| r.range == invocation.key_range)?;
+    Some(Argument {
+        property,
+        invocation,
+        reference,
+    })
+}
+
+impl Argument<'_> {
+    fn note<'ir>(&self, ir: &'ir rules::ir::RulesIr, position: TextSize) -> Option<&'ir str> {
+        let value = self
+            .property
+            .scalar
+            .as_ref()
+            .filter(|s| contains(s.range, position))
+            .map(|s| s.value.as_str());
+        ir.parameter_doc(
+            &self.reference.kind,
+            &self.reference.name,
+            &self.property.key,
+            value,
+        )
+    }
+}
+
+pub(super) fn push_argument_doc(
+    model: &mut HoverModel,
+    snapshot: &AnalysisSnapshot,
+    input: &ParsedInput,
+    position: TextSize,
+) {
+    if let Some(hir) = input.hir.as_deref()
+        && let Some(arg) = argument_at(hir, position)
+        && let Some(note) = arg.note(snapshot.ir(), position)
+        && let Some(summary) = crate::semantic::dynamic_definition_summary(
+            snapshot,
+            &arg.reference.kind,
+            &arg.reference.name,
+        )
+        && summary
+            .parameters
+            .iter()
+            .any(|p| p.name == arg.property.key)
+    {
+        model.push_documentation(note);
+    }
+}
 
 /// Template argument keys and scalar values share the call's binding-aware evidence.
 pub(crate) fn ir_invocation_parameter_hover(
@@ -17,34 +91,14 @@ pub(crate) fn ir_invocation_parameter_hover(
     let Some(hir) = input.hir.as_deref() else {
         return Ok(None);
     };
-    let Some(argument) = hir.properties().iter().find(|property| {
-        contains(property.key_range, position)
-            || property
-                .scalar
-                .as_ref()
-                .is_some_and(|scalar| contains(scalar.range, position))
-    }) else {
+    let Some(arg) = argument_at(hir, position) else {
         return Ok(None);
     };
-    let Some(invocation) = hir
-        .properties()
-        .iter()
-        .filter(|property| {
-            property.range.start() < argument.range.start()
-                && property.range.end() >= argument.range.end()
-                && property.path.len() + 1 == argument.path.len()
-        })
-        .min_by_key(|property| property.range.len())
-    else {
-        return Ok(None);
-    };
-    let Some(reference) = hir
-        .references()
-        .iter()
-        .find(|reference| reference.range == invocation.key_range)
-    else {
-        return Ok(None);
-    };
+    let Argument {
+        property: argument,
+        invocation,
+        reference,
+    } = arg;
     let Some(summary) =
         crate::semantic::dynamic_definition_summary(snapshot, &reference.kind, &reference.name)
     else {
@@ -62,6 +116,9 @@ pub(crate) fn ir_invocation_parameter_hover(
         code_span(&parameter.name),
         code_span(&summary.name)
     ));
+    if let Some(note) = arg.note(snapshot.ir(), position) {
+        model.push_documentation(note);
+    }
     let mut section = format!(
         "- Presence: `{}`",
         if crate::template_presence::parameter_effectively_required(snapshot, &summary, parameter) {
@@ -257,6 +314,101 @@ fn ir_parameter_value_label(ir: &rules::ir::RulesIr, id: rules::ir::MatcherId) -
             .join(" or "),
         _ => crate::ir_semantic::describe(ir, id),
     }
+}
+
+/// Show nearby author comments only from the resolved source in this snapshot.
+/// Cache-only definitions may have no text. A hover never reads files from disk.
+pub(super) fn definition_comment(
+    snapshot: &AnalysisSnapshot,
+    location: &Location,
+) -> Option<String> {
+    let source = if let Some(id) = &location.document {
+        snapshot.document(id)?.text()
+    } else {
+        snapshot.source_text(location.file?)?
+    };
+    let before = source.get(..location.range.start() as usize)?;
+    let after = source.get(location.range.end() as usize..)?;
+    let notes = preceding_notes(before).or_else(|| opening_notes(after))?;
+    // Indented code keeps arbitrary mod text, links and fences inert.
+    Some(format!(
+        "#### Definition comments\n\n    {}",
+        notes.join("\n    ")
+    ))
+}
+
+const MAX_COMMENT_BYTES: usize = 2048;
+const MAX_COMMENT_LINES: usize = 8;
+
+fn comment_line(line: &str) -> Option<&str> {
+    Some(
+        line.trim()
+            .strip_prefix('#')?
+            .trim_start_matches('#')
+            .trim(),
+    )
+}
+
+fn preceding_notes(before: &str) -> Option<Vec<&str>> {
+    // Bound the scan even for a huge single-line file. Drop any partial line
+    // at the beginning of the window instead of splitting a Unicode character.
+    let before = if before.len() > MAX_COMMENT_BYTES {
+        let start = before.len() - MAX_COMMENT_BYTES;
+        let newline = before.as_bytes()[start..]
+            .iter()
+            .position(|b| *b == b'\n')?;
+        &before[start + newline + 1..]
+    } else {
+        before.trim_start_matches('\u{feff}')
+    };
+    let mut lines = before.rsplit('\n');
+    if !lines.next()?.trim().is_empty() {
+        return None;
+    }
+    let mut notes = lines
+        .take(MAX_COMMENT_LINES)
+        .map_while(comment_line)
+        .filter(|comment| comment.chars().any(char::is_alphanumeric))
+        .collect::<Vec<_>>();
+    if notes.is_empty() {
+        return None;
+    }
+    notes.reverse();
+    Some(notes)
+}
+
+/// A script can put its parameter notes just inside the opening brace.
+/// Stop before blank lines, disabled script blocks and ordinary statements.
+fn opening_notes(after: &str) -> Option<Vec<&str>> {
+    let after = if after.len() > MAX_COMMENT_BYTES {
+        let end = after.as_bytes()[..MAX_COMMENT_BYTES]
+            .iter()
+            .rposition(|b| *b == b'\n')?;
+        &after[..end]
+    } else {
+        after
+    };
+    let body = after
+        .trim_start()
+        .strip_prefix('=')?
+        .trim_start()
+        .strip_prefix('{')?;
+    let body = body.trim_start_matches([' ', '\t', '\r']);
+    let notes: Vec<_> = body
+        .strip_prefix('\n')
+        .unwrap_or(body)
+        .lines()
+        .take(MAX_COMMENT_LINES)
+        .map_while(comment_line)
+        .take_while(|line| {
+            !line.split_once('=').is_some_and(|(_, rhs)| {
+                let rhs = rhs.trim();
+                rhs.starts_with('{') || matches!(rhs, "yes" | "no") || rhs.parse::<f64>().is_ok()
+            })
+        })
+        .filter(|comment| comment.chars().any(char::is_alphanumeric))
+        .collect();
+    (!notes.is_empty()).then_some(notes)
 }
 
 /// Renders the `#### Template signature` section for a dynamic definition symbol hover.

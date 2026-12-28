@@ -2,9 +2,9 @@
 use super::{HoverModel, code_span, symbol};
 use crate::localisation::scripted_localisation_names_cached_with_cancellation;
 use crate::localisation_text::{
-    Commands, colours, cursor, document_language, member, name_commands,
+    Commands, colour_doc, colours, cursor, document_language, entries_from, member, name_commands,
 };
-use crate::support::ParsedInput;
+use crate::support::{ParsedContent, ParsedInput, contains};
 use crate::types::{CancellationToken, Cancelled, Hover};
 use engine::AnalysisSnapshot;
 use hir::localisation::Vocabulary;
@@ -18,7 +18,7 @@ pub(super) fn inline_hover(
     cancellation: &CancellationToken,
 ) -> Result<Option<Hover>, Cancelled> {
     let Some(slot) = cursor(input, position) else {
-        return Ok(None);
+        return Ok(header_hover(snapshot, input, position));
     };
     let name = slot.part.text;
     if name.is_empty() {
@@ -55,6 +55,9 @@ pub(super) fn inline_hover(
         }
         Kind::Colour => {
             range = slot.fragment.range;
+            if let Some(note) = colour_doc(snapshot, name) {
+                model.push_documentation(note);
+            }
             model.title = format!("### {}", code_span(&format!("§{name}")));
             model.push_section(
                 if name == "!" {
@@ -127,6 +130,9 @@ pub(super) fn inline_hover(
                     }
                     model.push_section(format!("{} · {}", command.family, code_span(&command.key)));
                 } else if slot.previous.is_some() || name.starts_with("Get") {
+                    if let Some(note) = snapshot.ir().symbol_doc("defined_text", name) {
+                        model.push_documentation(note);
+                    }
                     model.push_section(
                         "No matching text command or visible `defined_text` in this context."
                             .to_owned(),
@@ -156,4 +162,37 @@ pub(super) fn inline_hover(
         }
     }
     Ok(Some(model.into_hover_with_range(range)))
+}
+
+/// The parser identifies a language header even when the editor has already
+/// removed the disk encoding marker. Show authoring guidance without inferring
+/// an encoding diagnostic from the contents of an open buffer.
+fn header_hover(
+    snapshot: &AnalysisSnapshot,
+    input: &ParsedInput,
+    position: TextSize,
+) -> Option<Hover> {
+    let ParsedContent::Text(parsed) = &input.parsed;
+    let entry = entries_from(parsed, position).next()?;
+    if entry.kind() != parser::CstKind::LanguageHeader {
+        return None;
+    }
+    let range = entry
+        .children()
+        .find(|child| child.kind() == parser::CstKind::LocalisationKey)?
+        .range();
+    if !contains(range, position) {
+        return None;
+    }
+    let ir = snapshot.ir();
+    let (_, file) = ir.file_rule(input.path.as_ref()?)?;
+    let rules::ir::RootRule::Schema(schema) = &file.root else {
+        return None;
+    };
+    let field = ir
+        .lookup_exact(*schema, "header", rules::ir::Shape::Scalar)
+        .next()?;
+    let mut model = HoverModel::new(format!("### {}", code_span(parsed.text(range)?)));
+    model.push_documentation(ir.strings().resolve(ir.field(field).doc?));
+    Some(model.into_hover_with_range(range))
 }

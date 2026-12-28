@@ -8,7 +8,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Register a line chart object. Configure the size and stroke width here and keep the name expected by the panel supplying the data."
         },
         "PieChartType": {
           "body": "object_body",
@@ -16,7 +17,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Register a pie chart with a pixel diameter. Native code supplies the chart values to the named object."
         },
         "animatedmaptext": {
           "body": "object_body",
@@ -24,7 +26,8 @@
           "def": {
             "name": "field:name",
             "type": "object"
-          }
+          },
+          "doc": "Moving text on the map. Configure the text block and scroll speed. Opacity can also depend on the target and camera distance."
         },
         "arrowType": {
           "body": "object_body",
@@ -32,7 +35,8 @@
           "def": {
             "name": "field:name",
             "type": "object"
-          }
+          },
+          "doc": "Map arrow rendering resources. Check diffuse, normal and specular textures together with the object effect."
         },
         "bitmapfont": {
           "body": "bitmap_font_body",
@@ -40,7 +44,8 @@
           "def": {
             "name": "field:name",
             "type": "bitmap_font"
-          }
+          },
+          "doc": "Register a bitmap font by name, file stem and palette. In 1.37.5 the high-resolution lookup starts at UI scale 1.1. Test both resources and keep the glyph metrics and atlas synchronized."
         },
         "corneredTileSpriteType": {
           "body": "sprite_body",
@@ -48,7 +53,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Scalable panel sprite with preserved corners. Keep the border widths consistent with the source texture and smallest target size."
         },
         "cursor_offset": {
           "card": "0..1",
@@ -61,7 +67,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Sprite animation over a frame strip. Check frame count, playback speed, looping and whether playback starts when shown."
         },
         "maskedShieldType": {
           "body": "sprite_body",
@@ -69,7 +76,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Masked coat of arms or flag sprite. Keep the alpha mask, overlay and frame grid dimensions synchronized."
         },
         "pdxmesh": {
           "body": "object_body",
@@ -77,7 +85,8 @@
           "def": {
             "name": "field:name",
             "type": "object"
-          }
+          },
+          "doc": "Mesh object registered for later entity and material binding. Check `.asset` references, submesh overrides, parent joints and numbered tree models before renaming it."
         },
         "pdxparticle": {
           "body": "object_body",
@@ -85,7 +94,8 @@
           "def": {
             "name": "field:name",
             "type": "object"
-          }
+          },
+          "doc": "Register a particle-system object. Verify the system name and any entity state event that spawns it."
         },
         "progressbartype": {
           "body": "sprite_body",
@@ -93,7 +103,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Register a progress bar sprite here and use an `iconType` with `spriteType` in the GUI. The runtime supplies integer progress from 0 to 100. A negative converted to unsigned 16-bit can clamp to full."
         },
         "quadTextureSprite": {
           "body": "sprite_body",
@@ -101,7 +112,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Textured quad for an interface element. Register its name and texture before referencing it in a GUI control."
         },
         "resizeableSpriteType": {
           "body": "sprite_body",
@@ -109,7 +121,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Sprite intended to be drawn at a variable size. Preserve this spelling and verify the image at the smallest and largest layouts."
         },
         "spriteType": {
           "body": "sprite_body",
@@ -117,7 +130,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Named interface sprite. Ordinary multi-frame strips run horizontally. Use `noOfFrames` here and a one-based `frame` in the GUI."
         },
         "textSpriteType": {
           "body": "sprite_body",
@@ -125,11 +139,13 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Sprite used together with a text label. In `DefaultPopup` the response buttons share `largefloaterbutton` and may cache caption and background in one texture."
         },
         "textcolors": {
           "body": "gfx_global_textcolors",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Global text color palette by case-sensitive character. Vanilla uses `G` for positive, `g` for unavailable, `R` for negative and `Y` for neutral text. Preserve any custom meanings in translated strings."
         },
         "tileSpriteType": {
           "body": "sprite_body",
@@ -137,7 +153,8 @@
           "def": {
             "name": "field:name",
             "type": "sprite"
-          }
+          },
+          "doc": "Repeated texture for filling an area. Check edge seams when the target size is larger than one tile."
         },
         "tradeRouteType": {
           "body": "object_body",
@@ -145,7 +162,8 @@
           "def": {
             "name": "field:name",
             "type": "object"
-          }
+          },
+          "doc": "Trade route rendering textures. Check all route arrow layers when changing the appearance of the route."
         }
       }
     }
@@ -155,10 +173,12 @@
       "fields": {
         "file": {
           "card": "1",
+          "doc": "Animation resource for this clip. Vanilla assets can use a local file name such as `eagle_idle.anim`. Verify the asset location and skeleton.",
           "value": "scalar"
         },
         "name": {
           "card": "1",
+          "doc": "Identifier for this clip. Keep references in model animation bindings and entity states synchronized.",
           "value": "scalar"
         }
       }
@@ -167,10 +187,12 @@
       "fields": {
         "chance": {
           "card": "0..1",
+          "doc": "Selection weight for this attachment variant. Compare it with alternatives within the same group.",
           "value": "int"
         },
         "name": {
           "card": "0..1",
+          "doc": "Attachment identifier. The node-to-entity mapping in this block selects what is drawn and where.",
           "value": "scalar"
         }
       },
@@ -180,66 +202,82 @@
       "fields": {
         "attach": {
           "body": "asset_attach",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Attach another entity at a mesh node. Vanilla infantry models attach weapons using node names such as `Right_hand_node`."
         },
         "clone": {
           "card": "0..1",
+          "doc": "Base entity from which this variant is derived. Check inherited mesh and attachment names as well as local overrides.",
           "value": "ref<asset_entity>"
         },
         "cull_radius": {
           "card": "0..1",
+          "doc": "Radius used for visibility culling. Check the widest animation pose and attached objects when changing the scale.",
           "value": "float"
         },
         "default_state": {
           "card": "0..1",
+          "doc": "Initial state name. Supply a matching `state` definition or verify that the clone source provides it.",
           "value": "scalar"
         },
         "game_data": {
           "body": "open_script_file",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Engine-specific data attached to the entity. Keep fields compatible with the system that instantiates it."
         },
         "get_state_from_parent": {
           "card": "0..1",
+          "doc": "Have this entity follow the parent's state. Check that the child supports the state names sent by its parent.",
           "value": "bool"
         },
         "group": {
           "body": "asset_group",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Named set of attachments under this entity. Verify node availability when reusing the group on another model."
         },
         "locator": {
           "body": "asset_locator",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Define a named transform for attachments and events. A `parent_joint` must still exist on the mesh when the model is replaced."
         },
         "meshsettings": {
           "body": "object_body__meshsettings",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Override material settings on a submesh of the resolved `pdxmesh`. Verify both name and index against the registered model. Changing only the entity file can leave stale bindings."
         },
         "name": {
           "card": "1",
+          "doc": "Entity name referenced by clones, attachments and model selections such as sprite pack tiers. Renaming a mesh and renaming its entity are separate operations.",
           "value": "scalar"
         },
         "pdxmesh": {
           "card": "0..1",
+          "doc": "Use the name of an already registered mesh from `.gfx`. Check submesh names, material overrides and joints before swapping models.",
           "value": "scalar"
         },
         "playback_rate": {
           "card": "0..1",
+          "doc": "Overall animation playback rate for this entity. Review per-state speeds and event timing after a change.",
           "value": "float"
         },
         "preload_textures": {
           "card": "0..1",
+          "doc": "Request texture loading in advance. Compare startup cost and first use when changing this for many models.",
           "value": "bool"
         },
         "scale": {
           "card": "0..1",
+          "doc": "Uniform scale applied to this entity. Check attached models, locators and culling after resizing.",
           "value": "float"
         },
         "state": {
           "body": "asset_state",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Named animation state with optional transitions and timed events. Check that `default_state` and `next_state` point to available states."
         },
         "version": {
           "card": "0..1",
+          "doc": "Version marker for the entity definition. Keep it compatible with the asset format used by the target build.",
           "value": "int"
         }
       }
@@ -248,10 +286,12 @@
       "fields": {
         "soundeffect": {
           "card": "0..1",
+          "doc": "Registered sound effect ID. Check the audio definition as well as the state event invoking it.",
           "value": "ref<asset_sound_effect>"
         },
         "stop_on_state_change": {
           "card": "0..1",
+          "doc": "Stop this event's sound when the entity changes state. Check long sounds and fast transitions.",
           "value": "bool"
         }
       }
@@ -260,10 +300,12 @@
       "fields": {
         "attach": {
           "body": "asset_attach",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Add an attachment to the named group. Match the node key to the base model and the value to the attached entity."
         },
         "name": {
           "card": "0..1",
+          "doc": "Name of this attachment group within the entity. Preserve any references when reorganizing the model.",
           "value": "scalar"
         }
       }
@@ -272,14 +314,17 @@
       "fields": {
         "animation": {
           "card": "0..1",
+          "doc": "Animation assigned to the light. Check the clip and state event timing together.",
           "value": "scalar"
         },
         "name": {
           "card": "0..1",
+          "doc": "Light identifier. Match the `light` entry in any event that activates it.",
           "value": "scalar"
         },
         "position": {
           "card": "0..1",
+          "doc": "Light position components relative to the placement context. Check the model origin when moving the light between entities.",
           "list": "float"
         }
       },
@@ -289,27 +334,33 @@
       "fields": {
         "name": {
           "card": "0..1",
+          "doc": "Locator identifier used for positioning attachments and effects. Check callers as well as the parent joint when changing it.",
           "value": "scalar"
         },
         "parent_joint": {
           "card": "0..1",
+          "doc": "Existing joint in the bound model. Entity registration resolves it using the mesh. Removing the joint can break placement even if the locator name is unchanged.",
           "value": "scalar"
         },
         "position": {
           "card": "0..1",
+          "doc": "Locator offset in its parent transform. Verify the joint and model scale before adjusting individual components.",
           "list": "float"
         },
         "rotation": {
           "card": "0..1",
+          "doc": "Rotation components in the locator's parent space. Check facing direction with the attached asset.",
           "list": "float"
         },
         "scale": [
           {
             "card": "0..1",
+            "doc": "Uniform scale for this locator's local transform. Check the parent entity scale as well.",
             "value": "float"
           },
           {
             "card": "0..1",
+            "doc": "Per-axis scale components for the locator. Preserve component order when mirroring or stretching an attachment.",
             "list": "float"
           }
         ]
@@ -319,63 +370,78 @@
       "fields": {
         "animation": {
           "card": "0..1",
+          "doc": "Clip to play in this state. Check mesh animation bindings and any inherited states.",
           "value": "scalar"
         },
         "animation_blend_time": {
           "card": "0..1",
+          "doc": "Time used to blend into the animation. Check short states for transitions that outlast the intended pose.",
           "value": "float"
         },
         "animation_speed": {
           "card": "0..1",
+          "doc": "Playback speed for this state. Verify the timing of events relative to the clip and the entity-wide playback rate.",
           "value": "float"
         },
         "chance": {
           "card": "0..1",
+          "doc": "Relative selection weight for alternative states. Compare the other candidates for the same action.",
           "value": "int"
         },
         "event": {
           "body": "asset_state_event",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Timed action during the state. Vanilla artillery spawns a particle at the cannon muzzle. Check its `time` and `node` together."
         },
         "game_data": {
           "body": "open_script_file",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "State-specific data interpreted by the owning game system. Entity-wide data belongs outside the state."
         },
         "loop_animation": {
           "card": "0..1",
+          "doc": "Request repeated playback of the animation clip during the state. Check state duration and transitions separately.",
           "value": "bool"
         },
         "loop_time": {
           "card": "0..1",
+          "doc": "Time parameter for repeating the state. Compare the duration of the underlying animation.",
           "value": "float"
         },
         "looping": {
           "card": "0..1",
+          "doc": "Loop setting for the state. Test whether timed events should repeat or use `trigger_once`.",
           "value": "bool"
         },
         "name": {
           "card": "0..1",
+          "doc": "State ID within the entity. Refer to it from `default_state` or another state's `next_state`.",
           "value": "scalar"
         },
         "next_state": {
           "card": "0..1",
+          "doc": "State to enter after this one. Keep the destination name consistent across clone variants.",
           "value": "scalar"
         },
         "propagate_state": {
           "body": "open_script_file",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Rules for passing the current state to attached entities. Check child state names and `get_state_from_parent`."
         },
         "state_time": {
           "card": "0..1",
+          "doc": "Duration of this state. Check whether a transition can occur before the last scheduled event.",
           "value": "float"
         },
         "time_offset": [
           {
             "card": "0..1",
+            "doc": "Initial time offset for this state. Compare the animation and event timeline at the chosen offset.",
             "value": "float"
           },
           {
             "card": "0..1",
+            "doc": "Time offset supplied as a list. Verify the value order with the target model when replacing a scalar offset.",
             "list": "float"
           }
         ]
@@ -385,46 +451,57 @@
       "fields": {
         "entity": {
           "card": "0..1",
+          "doc": "Name of the entity used by this event. Check whether it is available at the referenced node.",
           "value": "scalar"
         },
         "id": {
           "card": "0..1",
+          "doc": "Identifier for a timed event within this state. Keep any engine-side or asset-side references synchronized.",
           "value": "scalar"
         },
         "keep_particle": {
           "card": "0..1",
+          "doc": "Request that the particle effect persist beyond the immediate event. Check cleanup on state changes.",
           "value": "bool"
         },
         "life": {
           "card": "0..1",
+          "doc": "Lifetime parameter for the spawned effect. Check the state duration and particle persistence together.",
           "value": "float"
         },
         "light": {
           "card": "0..1",
+          "doc": "Name of a registered light used by this event.",
           "value": "scalar"
         },
         "node": {
           "card": "0..1",
+          "doc": "Mesh node or locator where the event places the effect. Check that the replacement mesh still provides it.",
           "value": "scalar"
         },
         "particle": {
           "card": "0..1",
+          "doc": "Name of a particle system to spawn, for example `artillery_cannon`. Use `node` and `time` to place it in the animation.",
           "value": "scalar"
         },
         "sound": {
           "body": "asset_event_sound",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Sound playback for this event. Reference the named sound effect and specify whether playback should stop on a state change."
         },
         "state": {
           "card": "0..1",
+          "doc": "State associated with the event target. Verify it against the target entity's own states.",
           "value": "scalar"
         },
         "time": {
           "card": "0..1",
+          "doc": "Point on the state's timeline at which to run this event. Recheck this when changing the animation or playback rate.",
           "value": "float"
         },
         "trigger_once": {
           "card": "0..1",
+          "doc": "Limit retriggering of this event during looping playback. Check state re-entry separately.",
           "value": "bool"
         }
       }
@@ -448,18 +525,18 @@
         },
         "name": {
           "card": "1",
-          "doc": "Font name referenced from .gui files via font = \"...\".",
+          "doc": "Internal font name for GUI controls. Keep the UI-scale variant available. Some message filter buttons append `_black` to the specified font name in code.",
           "value": "scalar"
         },
         "path": {
           "card": "0..1",
-          "doc": "Font file stem under gfx/fonts, without extension: path = \"gfx/fonts/vic_36\".",
+          "doc": "Font file stem without extension, for example `gfx/fonts/garamond_16`. The loader reads line height, baseline, glyphs and kerning from the `.fnt`. Vanilla's ordinary glyph table has 256 slots and a batch shares a texture page. Larger scripts need separate support.",
           "value": "path"
         },
         "textcolors": {
           "body": "bitmap_font_body__textcolors",
           "card": "0..1",
-          "doc": "Per-colour-code font variants: the G, R, Y (and optionally H, T) blocks override the font used for each localisation colour code."
+          "doc": "Font-specific color codes. Check the font variant or RGB table selected by each character. The global palette in `core.gfx` supplies common conventions."
         }
       }
     },
@@ -467,11 +544,13 @@
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Override one color code with a font-specific value. Preserve the case of the code and verify the resource alongside the base font.",
           "key": "scalar",
           "value": "scalar"
         },
         {
           "card": "0..*",
+          "doc": "Color override for this code using RGB channels from 0 through 255. Lowercase and uppercase codes may differ.",
           "key": "scalar",
           "list": "int[0..255]"
         }
@@ -481,7 +560,8 @@
       "fields": {
         "animation": {
           "body": "asset_animation",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Register an animation clip by name and file. Verify entity state references and the skeleton used by the clip."
         },
         "entity": {
           "body": "asset_entity_body",
@@ -489,15 +569,18 @@
           "def": {
             "name": "field:name",
             "type": "asset_entity"
-          }
+          },
+          "doc": "Register a renderable entity. Match its `pdxmesh` with a mesh already declared in `.gfx`, then check material overrides, animation states, attachments and parent joints."
         },
         "light": {
           "body": "asset_light",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Define a named light that can be used in an entity state event. Check its position and animation."
         },
         "particle": {
           "body": "open_script_file",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Particle system definition. Entity state events can place this system at a named node. Keep textures and animation curves together when moving it."
         }
       }
     },
@@ -515,7 +598,7 @@
         },
         "effect": {
           "card": "0..1",
-          "doc": "Object shader file. The loader replaces the first literal .lua with .shader before opening it.",
+          "doc": "Object shader file. The loader replaces the first literal .lua with .shader before opening it. Shader `Includes` resolve recursively from `gfx/FX/`. The DX9 cache key includes the expanded text. Restart after editing source when checking a change. Console reload behavior for parsed includes remains unverified.",
           "value": "path<shader>"
         },
         "file": {
@@ -531,11 +614,11 @@
         "meshsettings": {
           "body": "object_body__meshsettings",
           "card": "0..*",
-          "doc": "Per-mesh material overrides for a pdxmesh."
+          "doc": "Material overrides for a named submesh. The engine also uses the registered mesh to resolve entity overrides in `.asset`. Check names and indices before replacing the mesh."
         },
         "name": {
           "card": "1",
-          "doc": "Object name. pdxmesh names are referenced by map ambient objects via their type blocks.",
+          "doc": "Object identifier. A `pdxmesh` can be referenced by an entity's `pdxmesh` in `.asset`. Map trees also look up numbered `mapobject_N` models. Keep locator and joint bindings intact.",
           "value": "scalar"
         },
         "normal": {
@@ -573,7 +656,7 @@
         "textblock": {
           "body": "object_body__textblock",
           "card": "0..*",
-          "doc": "Rendered text of an animatedmaptext label: font, colour, and position settings."
+          "doc": "Font, color and placement of animated map text. The renderer also multiplies opacity by target opacity and distance fading. Test at multiple zoom levels."
         },
         "texture": {
           "card": "0..1",
@@ -711,12 +794,14 @@
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Named text rendering parameter for the animated map label. Check the selected font and any distance-based fading.",
           "key": "scalar",
           "value": "scalar"
         },
         {
           "body": "object_body__empty",
           "card": "0..*",
+          "doc": "Grouped text rendering parameters for this label. Check the surrounding map text shader when opacity differs from the configured color.",
           "key": "scalar"
         }
       ]
@@ -748,7 +833,7 @@
         },
         "alwaystransparent": {
           "card": "0..1",
-          "doc": "Marks the texture as fully transparent so the engine skips per-pixel transparency handling.",
+          "doc": "Treat the sprite as transparent for interaction. Verify pointer hits on underlying controls in the owning window. Check the texture's drawn alpha separately.",
           "override": true,
           "value": "bool"
         },
@@ -796,13 +881,13 @@
         },
         "horizontal": {
           "card": "0..1",
-          "doc": "Whether a progress bar fills horizontally instead of vertically.",
+          "doc": "Direction of a progress bar. Reference its sprite by `spriteType` on an `iconType`. Runtime progress is an integer from 0 to 100. Small negative values can appear full because conversion to an unsigned 16-bit value precedes the cap.",
           "override": true,
           "value": "bool"
         },
         "legacy_lazy_load": {
           "card": "0..1",
-          "doc": "Legacy flag restoring the pre-lazy-loading texture lifetime for the sprite.",
+          "doc": "Texture loading switch. Vanilla front-end DLC icons require `legacy_lazy_load = no`. Check the sprite, the DLC name and category entries in `dlc_metadata` together if an icon is missing.",
           "override": true,
           "value": "bool"
         },
@@ -820,13 +905,13 @@
         },
         "name": {
           "card": "1",
-          "doc": "Sprite name. All sprite kinds share one lookup namespace: GUI elements, mission icons, and event pictures reference this name regardless of the defining block kind.",
+          "doc": "Sprite identifier in the shared GUI sprite namespace. Keep the spelling used by `spriteType` and `quadTextureSprite`. In the HRE screen a reform button also looks for `GFX_` plus the reform name.",
           "override": true,
           "value": "scalar"
         },
         "noofframes": {
           "card": "0..1",
-          "doc": "Number of frames stacked vertically in the texture; the engine crops the sprite to one frame and advances on demand.",
+          "doc": "Number of frames. Ordinary strips run horizontally and the GUI selects frames starting at 1. Vanilla `GFX_alerticons` is 3,648 × 32 for 114 frames. `GFX_icon_age_s` is 148 × 37 for four. Check special atlases separately.",
           "override": true,
           "value": "int[1..]"
         },
@@ -862,6 +947,7 @@
         },
         "severity": {
           "card": "0..1",
+          "doc": "Legacy rule entry accepting `warning`. No sprite rendering behavior has been established for this spelling in vanilla 1.37.5. Omit it from new sprite definitions.",
           "value": "'warning'"
         },
         "size": {
@@ -872,7 +958,7 @@
         },
         "texturefile": {
           "card": "0..1",
-          "doc": "Path of the texture file, relative to the game or mod root. Forward and back slashes are both accepted; the file must exist (a .tga reference may fall back to a shipped .dds).",
+          "doc": "Path of the texture file, relative to the game or mod root. Forward and back slashes are both accepted; the file must exist (a .tga reference may fall back to a shipped .dds). Native controls such as `build_marketplace` and `regiment_bg` can replace the declared texture at runtime.",
           "override": true,
           "value": "path<gfx>"
         },
@@ -965,10 +1051,12 @@
       "fields": {
         "x": {
           "card": "1",
+          "doc": "Horizontal component of the texture scale or rotation origin, depending on the containing animation setting.",
           "value": "float"
         },
         "y": {
           "card": "1",
+          "doc": "Vertical component of the texture scale or rotation origin, depending on the containing animation setting.",
           "value": "float"
         }
       }
@@ -1011,12 +1099,13 @@
       "fields": {
         "2-bitmapfonts": {
           "body": "interface_file__2_bitmapfonts",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Alternate bitmap font declaration block. Check font names, file stems and texture pages at both normal and high UI scales."
         },
         "bitmapfonts": {
           "body": "interface_file__bitmapfonts",
           "card": "0..*",
-          "doc": "Wrapper block containing bitmap font definitions."
+          "doc": "Named bitmap fonts used by text and button controls. Check the high-resolution naming path when UI scale reaches 1.1."
         },
         "objectTypes": {
           "body": "interface_file__objectTypes",
@@ -1036,7 +1125,7 @@
         "bitmapfont": {
           "body": "wrapper_bitmap_font__empty",
           "card": "0..*",
-          "doc": "Bitmap font definition: name plus texture atlas path and colour tables."
+          "doc": "Register a bitmap font by name, file stem and palette. In 1.37.5 the high-resolution lookup starts at UI scale 1.1. Test both resources and keep the glyph metrics and atlas synchronized."
         }
       }
     },

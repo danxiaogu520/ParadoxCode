@@ -5,6 +5,7 @@
         {
           "body": "prices_body__trade_good",
           "card": "1..*",
+          "doc": "Set the price model for the good declared under the same ID in `common/tradegoods`. Keep both definitions in sync.",
           "key": "ref<trade_good>"
         }
       ]
@@ -13,18 +14,19 @@
       "fields": {
         "base_price": {
           "card": "1",
-          "doc": "base price in $. (default is 1.0 if not specified",
+          "doc": "Base price in ducats, default 1.0 when unspecified. Gold-type goods use mine value instead.",
           "override": true,
           "value": "float"
         },
         "goldtype": {
           "card": "0..1",
-          "doc": "This resource works like 'gold' if yes, using prices from mine-value in province instead of supply/demand and baseprice. Also creates gold-inflation",
+          "doc": "Use the province's mine value and apply gold inflation. The normal base price does not determine mine income.",
           "override": true,
           "value": "'yes'"
         },
         "is_latent": {
           "card": "0..1",
+          "doc": "Marks this price entry as latent. Match the latent good declared under the same ID.",
           "value": "'yes'"
         }
       }
@@ -33,15 +35,18 @@
       "fields": {
         "cost": {
           "card": "0..1",
+          "doc": "Base cost in ducats to upgrade to this level. Downgrading instead checks ownership and prestige. See `COT_DOWNGRADE_PRESTIGE_COST` even if a confirmation still displays 10.",
           "value": "int"
         },
         "development": {
           "card": "0..1",
+          "doc": "Minimum development of the centre's province for a manual upgrade to this level.",
           "value": "int"
         },
         "global_modifiers": {
           "body": "static_modifier_body",
           "card": "0..1",
+          "doc": "Country modifiers granted by this centre of trade to its owner.",
           "scope": {
             "set": {
               "root": "country",
@@ -51,11 +56,13 @@
         },
         "level": {
           "card": "1",
+          "doc": "Centre tier within the coastal or inland line. Vanilla progresses from 1 through 3.",
           "value": "int"
         },
         "province_modifiers": {
           "body": "static_modifier_body",
           "card": "0..1",
+          "doc": "Local bonuses in the province containing the centre.",
           "scope": {
             "set": {
               "root": "province",
@@ -66,6 +73,7 @@
         "state_modifiers": {
           "body": "static_modifier_body",
           "card": "0..1",
+          "doc": "Local bonuses across the centre's state, distinct from bonuses confined to the centre province.",
           "scope": {
             "set": {
               "root": "province",
@@ -75,6 +83,7 @@
         },
         "type": {
           "card": "1",
+          "doc": "Select the inland or coastal line for this tier.",
           "value": "enum<trade_center_types>"
         }
       }
@@ -83,14 +92,17 @@
       "fields": {
         "color": {
           "card": "1",
+          "doc": "Map colour of the company region as three RGB channels from 0 to 255.",
           "list": "int[0..255]"
         },
         "names": {
           "body": "trade_company_body__names",
-          "card": "1..*"
+          "card": "1..*",
+          "doc": "One possible company name. Repeat with country triggers and include a generic fallback."
         },
         "provinces": {
           "card": "1",
+          "doc": "Province IDs inside this trade company region. Being listed alone does not guarantee eligibility for membership.",
           "list": "ref<province_id>"
         }
       }
@@ -102,12 +114,13 @@
       "fields": {
         "name": {
           "card": "1",
+          "doc": "Localisation key for this company name. Dynamic localisation can refer to the country as `Root`.",
           "value": "loc"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Conditions on the country for this name to be available.",
           "scope": {
             "set": {
               "root": "country",
@@ -124,61 +137,73 @@
       "fields": {
         "ai_area_worth": {
           "body": "trade_company_investment_body__ai_area_worth",
-          "card": "1"
+          "card": "1",
+          "doc": "Weight the benefit to this area in the AI's investment evaluation."
         },
         "ai_global_worth": {
           "body": "trade_company_investment_body__ai_global_worth",
-          "card": "1"
+          "card": "1",
+          "doc": "Weight the country-wide benefit in the AI's investment evaluation."
         },
         "ai_region_worth": {
           "body": "trade_company_investment_body__ai_region_worth",
-          "card": "1"
+          "card": "1",
+          "doc": "Weight the benefit across this company region in the AI's investment evaluation."
         },
         "allow": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions checked when using the entry.",
+          "doc": "`ROOT` is the investing country. `THIS` is the first province in the area's list that it owns. The click location and the first province overall can differ from `THIS`. Behaviour without any owned province is unconfirmed.",
           "scope": {
             "set": {
-              "root": "province",
+              "root": "country",
               "this": "province"
             }
           }
         },
         "area_modifier": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Local effects across the investment's area. Use `company_province_area_modifier` for the company-province subset."
         },
         "category": {
           "card": "1",
+          "doc": "Groups alternatives and tiers in the investment UI. Use `upgrades_to` for an explicit upgrade link.",
           "value": "enum<trade_company_investment_types>"
         },
         "company_province_area_modifier": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Local effects on company provinces in this area, for example the local garrison's defensiveness bonus."
         },
         "company_region_modifier": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Effects spanning the trade company region instead of a single investment area."
         },
         "cost": {
           "card": "1",
+          "doc": "Base price in ducats. An upgrade in the same area credits the existing lower tier's price in this chain before applying country cost modifiers.",
           "value": "float"
         },
         "owner_company_region_modifier": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Region-wide effects restricted to the investor's side. Use `owner_modifier` for a direct national bonus."
         },
         "owner_modifier": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Country modifiers applied to the investor, such as an increased force limit."
         },
         "sprite": {
           "card": "1",
+          "doc": "Registered sprite name for the investment icon, for example `GFX_investment_local_quarter`.",
           "value": "ref<sprite>"
         },
         "upgrades_to": {
           "card": "0..1",
+          "doc": "Next investment ID in this chain. The lower tier's price counts toward the new tier in the same area. Price upgrades as total tier costs.",
           "value": "ref<trade_company_investment>"
         }
       }
@@ -215,6 +240,7 @@
         "chance": {
           "body": "modifier_rule",
           "card": "0..*",
+          "doc": "Relative weight for assigning this good in a province. Use conditional `modifier` blocks to favour terrain or exclude regions with a zero factor.",
           "override": true,
           "scope": {
             "set": {
@@ -225,22 +251,25 @@
         },
         "color": {
           "card": "1",
+          "doc": "Map colour for this good as three RGB fractions from 0 to 1.",
           "list": "float[0.0..1.0]",
           "override": true
         },
         "is_latent": {
           "card": "0..1",
+          "doc": "The deposit can initially be hidden behind another trade good. Coal is the vanilla example.",
           "value": "'yes'"
         },
         "is_valuable": {
           "card": "0..1",
+          "doc": "Mark the resource as valuable. Check any scripted lists such as `has_valuable_resource` separately when adding goods.",
           "override": true,
           "value": "'yes'"
         },
         "modifier": {
           "body": "modifier",
           "card": "0..1",
-          "doc": "Block of modifiers applied while the containing entry is active.",
+          "doc": "Country bonus for trading in this good. Use `province` for bonuses to each producing province.",
           "override": true,
           "scope": {
             "set": {
@@ -252,6 +281,7 @@
         "province": {
           "body": "modifier",
           "card": "0..1",
+          "doc": "Local modifiers granted in provinces producing the good.",
           "override": true,
           "scope": {
             "set": {
@@ -262,14 +292,14 @@
         },
         "rnw_latent_chance": {
           "card": "0..1",
-          "doc": "\"Kind of on average how many provinces we want to spawn with it.\"",
+          "doc": "Approximate target number of Random New World provinces with this latent deposit. Vanilla coal uses 7.",
           "override": true,
           "value": "int"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Province conditions for the good to become available, for example the checks that reveal coal.",
           "override": true,
           "scope": {
             "set": {
@@ -287,6 +317,7 @@
       "fields": {
         "is_latent": {
           "card": "0..1",
+          "doc": "The deposit can initially be hidden behind another trade good. Coal is the vanilla example.",
           "value": "'yes'"
         }
       }
@@ -295,18 +326,22 @@
       "fields": {
         "ai_will_propagate_through_trade": {
           "card": "0..1",
+          "doc": "Controls whether the AI considers religious propagation through trade in this node.",
           "value": "bool"
         },
         "color": {
           "card": "0..1",
+          "doc": "Map colour of the trade node. Supply the RGB channels together.",
           "list": "float[0..]"
         },
         "end": {
           "card": "0..1",
+          "doc": "Mark a terminal node with no downstream trade route.",
           "value": "bool"
         },
         "inland": {
           "card": "0..1",
+          "doc": "Treat the node as inland for rules such as caravan power.",
           "value": "bool"
         },
         "location": {
@@ -316,11 +351,13 @@
         },
         "members": {
           "card": "1",
+          "doc": "IDs of provinces contributing to this trade node. An outgoing path or a location by itself does not assign membership. Check province trade power separately from the country's share shown in the node window.",
           "list": "ref<province_id>"
         },
         "outgoing": {
           "body": "trade_node_body__outgoing",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "One downstream connection. Repeat for a branch and name the destination exactly as it is declared later."
         }
       }
     },
@@ -334,6 +371,7 @@
       "fields": {
         "control": {
           "card": "1",
+          "doc": "Curve control coordinates for drawing the outgoing route. Use `path` for province IDs.",
           "list": "float"
         },
         "name": {
@@ -358,11 +396,13 @@
       "fields": {
         "button_gfx": {
           "card": "1",
+          "doc": "Sprite displayed on the policy's selection button.",
           "value": "ref<sprite>"
         },
         "can_maintain": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Conditions to keep this policy active, tested on the country with the node province in `FROM`. When changing `propagate_religion` thresholds, update both selection and maintenance checks.",
           "scope": {
             "set": {
               "from": "province",
@@ -374,6 +414,7 @@
         "can_select": {
           "body": "trigger",
           "card": "1",
+          "doc": "Manual selection conditions. `ROOT` and `THIS` are the country, `FROM` is the node's location province. Check locks here. Actual changes require a merchant and also depend on cooldown and exclusivity. Put default eligibility in `potential`.",
           "scope": {
             "set": {
               "from": "province",
@@ -384,16 +425,18 @@
         },
         "center_of_reformation": {
           "card": "0..1",
+          "doc": "Use a religious propagation centre associated with the trade node. Avoid creating it on the active target of another centre. That overlap can leave stale conversion state in 1.37.5.",
           "value": "bool"
         },
         "cooldown": {
           "card": "0..1",
+          "doc": "The current policy controls the waiting period since the last change. `TRADING_POLICY_COOLDOWN_MONTHS` is 12 in vanilla. Reapplying the same policy does not refresh the date.",
           "value": "bool"
         },
         "countries_with_merchant_modifier": {
           "body": "static_modifier_body",
           "card": "0..1",
-          "doc": "Also applied versus countries with the node as their home node",
+          "doc": "Country effects in dealings with countries that have a merchant here or use this node as their home node.",
           "scope": {
             "set": {
               "root": "country",
@@ -404,6 +447,7 @@
         "node_province_modifier": {
           "body": "trading_policy_node_province_modifier",
           "card": "0..1",
+          "doc": "Applies the policy's local effects across the node's provinces, for example siege bonuses.",
           "scope": {
             "set": {
               "root": "province",
@@ -414,19 +458,21 @@
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility."
+          "doc": "Country eligibility and visibility. The first eligible policy in database order can become the default without a `can_select` check. Test disabled flags here. Check default selection, list visibility and node validation separately."
         },
         "show_alert": {
           "card": "0..1",
+          "doc": "Request a policy alert. Vanilla enables this for religious propagation.",
           "value": "'yes'"
         },
         "trade_power": {
           "body": "trading_policy_body__trade_power",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Named trade power bonus in the policy's node. Specify its duration, magnitude and display key together."
         },
         "unique": {
           "card": "0..1",
-          "doc": "Whether only one country may select the policy in a trade node.",
+          "doc": "Only one country can use this policy in a node at a time. The selection button checks for another holder there.",
           "value": "bool"
         }
       },
@@ -436,7 +482,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -491,7 +537,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -502,6 +548,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -516,15 +563,17 @@
       "fields": {
         "duration": {
           "card": "1",
-          "doc": "-1 = limitless",
+          "doc": "Duration of the trade power bonus. Use `-1` for an unlimited duration.",
           "value": "int"
         },
         "key": {
           "card": "1",
+          "doc": "Localisation key used to label the trade power bonus.",
           "value": "loc"
         },
         "power_modifier": {
           "card": "1",
+          "doc": "Proportional change to trade power here. Vanilla `maximize_profit` sets 0.05 for +5%.",
           "value": "float"
         }
       }
@@ -563,7 +612,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -618,7 +667,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -629,6 +678,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [

@@ -4,6 +4,7 @@
       "fields": {
         "color": {
           "card": "1..*",
+          "doc": "One RGB triplet in the palette used to distinguish dynasties. Add separate `color` entries for additional colours.",
           "list": "int[0..255]"
         }
       }

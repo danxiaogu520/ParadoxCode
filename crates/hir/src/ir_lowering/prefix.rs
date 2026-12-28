@@ -113,7 +113,8 @@ impl PrefixMemo {
         let mut exact = ir.lookup_exact(schema, &property.key, shape).peekable();
         if exact.peek().is_none() || exact.any(|id| {
             let field = ir.field(id);
-            matcher_contains_query(ir, field.key)
+            field.scope.as_ref().is_some_and(|scope|scope.set_by_bool.is_some())
+                || matcher_contains_query(ir, field.key)
                 || matches!(field.value, rules::ir::FieldValue::Scalar(m) if matcher_contains_query(ir,m))
         }) { return None; }
         Some(Capture {

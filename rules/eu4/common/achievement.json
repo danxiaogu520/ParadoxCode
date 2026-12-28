@@ -5,6 +5,7 @@
         "happened": {
           "body": "trigger",
           "card": "1",
+          "doc": "Daily completion test for an eligible country. Handle direct subjects, second-level subjects and tributary exceptions explicitly where required. Vanilla achievement 219 tests a flag set by barraging province ID 50, even after a map rename.",
           "scope": {
             "set": {
               "root": "country",
@@ -14,15 +15,18 @@
         },
         "id": {
           "card": "1",
+          "doc": "Numeric identity retained in saves. Keep it stable and unique. Vanilla ID 219 checks `have_berlin_wall`, tied to a barrage in province 50.",
           "value": "int"
         },
         "localization": {
           "card": "1",
+          "doc": "Base key used to find `_NAME` and `_DESC` at load time. Vanilla may prefer non-empty platform text over script localisation. Progress tooltips resolve separately. Test the actual runtime when using localisation extensions.",
           "value": "def<achievement_loc>"
         },
         "possible": {
           "body": "trigger",
           "card": "1",
+          "doc": "Country eligibility at a fresh start. Loading restores the saved candidate IDs. For fixed province or continent requirements consider excluding Random New World explicitly. Platform availability can affect eligibility.",
           "scope": {
             "set": {
               "root": "country",
@@ -33,6 +37,7 @@
         "provinces_to_highlight": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Map filter with `THIS` as the candidate province and `ROOT` as the country. Check map mode and ownership depth for fixed province goals.",
           "scope": {
             "set": {
               "root": "country",
@@ -43,6 +48,7 @@
         "visible": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Country conditions for showing the achievement. This is separate from campaign eligibility and the completion test.",
           "scope": {
             "set": {
               "root": "country",

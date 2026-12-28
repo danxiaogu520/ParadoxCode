@@ -9,7 +9,7 @@
         },
         "generic": {
           "card": "0..1",
-          "doc": "if a mission without generic = yes wants this slot then it overrides this.",
+          "doc": "A generic series can yield its slot to an eligible non-generic series. When two files appear to conflict, compare their eligibility and positions as well as their load order.",
           "value": "bool"
         },
         "has_country_shield": {
@@ -20,7 +20,7 @@
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "These are triggers for the entire series",
+          "doc": "Country conditions for using this series. Check competing series in the same column, including variants that require different DLC.",
           "scope": {
             "set": {
               "root": "country",
@@ -36,7 +36,7 @@
         "slot": {
           "card": "0..1",
           "default": "1",
-          "doc": "Mission column; by default columns 1 (leftmost) to 5 (rightmost), extendable via countrymissionsview.gui.",
+          "doc": "Column number from the left, starting at 1. The stock interface has five columns. Check the layout in `countrymissionsview.gui` before extending it. A file prefix such as `99_` only influences file order.",
           "repeat": "last",
           "value": "int"
         }
@@ -45,6 +45,7 @@
         {
           "body": "mission_series_body__mission",
           "card": "0..*",
+          "doc": "Declare a mission under its series. Declaration order matters for implicit rows. Use the actual mission ID for references and the localisation keys `<id>_title` and `<id>_desc`.",
           "key": "def<mission>"
         }
       ]
@@ -59,6 +60,7 @@
         "ai_weight": {
           "body": "modifier_rule",
           "card": "0..*",
+          "doc": "AI priority for pursuing this objective. The generic army mission uses `factor = 10` to describe a military budget allowance. Other missions use weights such as 0 or 500. Avoid interpreting every factor as a percentage.",
           "scope": {
             "set": {
               "root": "country",
@@ -68,12 +70,13 @@
         },
         "completed_by": {
           "card": "0..1",
+          "doc": "Historical completion date for later starts. Check a fresh start on either side of this date as well as the normal in-game trigger.",
           "value": "date"
         },
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "This is what you get after you finished your mission.",
+          "doc": "Reward applied on completion in country scope. Keep manual previews synchronized with hidden grants and delayed events. Coptic missions copy event bonuses, and `ARB_madrassa` uses a capital-scope preview before a hidden event.",
           "scope": {
             "set": {
               "root": "country",
@@ -88,15 +91,18 @@
         },
         "icon": {
           "card": "1",
+          "doc": "Sprite for the mission button. Use the sprite identifier registered by the interface, for example `mission_build_up_to_force_limit`.",
           "value": "ref<sprite>"
         },
         "position": {
           "card": "0..1",
+          "doc": "Explicit row within this column, counting from 1. Missions without an explicit position follow script order. Check `required_missions` separately for prerequisites.",
           "value": "int"
         },
         "provinces_to_highlight": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Select map highlights for this mission in province scope. `ROOT` is the country following the mission tree. Keep highlights consistent with ownership and subject clauses in the completion trigger.",
           "scope": {
             "set": {
               "root": "country",
@@ -106,13 +112,13 @@
         },
         "required_missions": {
           "card": "0..*",
-          "doc": "Prerequisite IDs from all lists are appended in source order.",
+          "doc": "Append prerequisite mission IDs across lists in declaration order. Positioning a mission below another does not by itself require the earlier mission to be completed.",
           "list": "ref<mission>"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "What you need to complete the mission, displayed for mission tooltip",
+          "doc": "Country conditions to complete the mission. The UI uses them for its requirements tooltip. Guard income-based calculations when the relevant source may have no income.",
           "scope": {
             "set": {
               "root": "country",

@@ -15,22 +15,23 @@
         },
         "cost": {
           "card": "1",
+          "doc": "Fervor charged on activation. The balance cannot fall below zero. Multiple foci can be active together.",
           "value": "int"
         },
         "effect": {
           "body": "modifier",
           "card": "1",
-          "doc": "Block of effects executed by the containing entry."
+          "doc": "Apply these modifiers while the focus is active, for example extra trade power. Write modifier keys here, not one-time script commands."
         },
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility."
+          "doc": "Filter inactive choices for the list. Active choices remain visible so they can be switched off. Do not assume a single evaluation at load time."
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply."
+          "doc": "Country requirements for activating this focus. `potential` separately controls visibility of inactive choices."
         }
       },
       "include": [
@@ -39,7 +40,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -94,7 +95,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -105,6 +106,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [

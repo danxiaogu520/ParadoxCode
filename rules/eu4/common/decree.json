@@ -17,7 +17,7 @@
         "cost": {
           "card": "1..*",
           "decimal_places": 3,
-          "doc": "Cost in meritocracy of enacting the decree",
+          "doc": "Cost in meritocracy of enacting this decree. Enacting a reform spends Mandate instead.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
@@ -49,7 +49,7 @@
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "If false you will not be able to take the decree"
+          "doc": "Country activation conditions checked alongside `potential`, Emperor status, existing decrees and available meritocracy."
         }
       }
     }

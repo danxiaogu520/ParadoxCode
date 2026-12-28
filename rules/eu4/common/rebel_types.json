@@ -4,16 +4,18 @@
       "fields": {
         "area": {
           "card": "1",
+          "doc": "Limit the rebel area of operations. `nation_rebel_tag` links movement to the provinces of the separatist tag. Keep it consistent with `defection` and `independence`.",
           "value": "enum<rebel_areas>"
         },
         "artillery": {
           "card": "1",
+          "doc": "Artillery fraction for this faction's army composition. Balance with infantry and cavalry.",
           "value": "float[0.0..1.0]"
         },
         "can_enforce_trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "root = country negotiating, from = rebels",
+          "doc": "Check whether the rebel side in `FROM` can enforce demands against the country in `ROOT`.",
           "scope": {
             "set": {
               "from": "country",
@@ -25,7 +27,7 @@
         "can_negotiate_trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "root = country negotiating, from = rebels",
+          "doc": "Check whether the country in `ROOT` can negotiate with the rebel side in `FROM`.",
           "scope": {
             "set": {
               "from": "country",
@@ -36,19 +38,22 @@
         },
         "cavalry": {
           "card": "1",
+          "doc": "Cavalry fraction for this faction's army composition. Balance with infantry and artillery.",
           "value": "float[0.0..1.0]"
         },
         "color": {
           "card": "1",
+          "doc": "Faction colour as three integer RGB channels.",
           "list": "int[0..]"
         },
         "defect_delay": {
           "card": "0..1",
-          "doc": "Held provinces will auto-defect after 18 months, regardless of accept/enforce demands.",
+          "doc": "Integer months. Independence uses the configured delay directly. For defection of a province overseas relative to its owner's capital, multiply by 1.5 and truncate to whole months. Thus 60 can mean 60 or 90 months. Occupation, rebel type and a valid target still matter. A delay alone cannot override `none`.",
           "value": "int"
         },
         "defection": {
           "card": "1",
+          "doc": "Choose eligible defection targets or the provinces sought by an independence faction. Use `nation_rebel_tag` with matching independence and movement settings for separatists.",
           "value": "enum<rebel_defection>"
         },
         "demands_description": {
@@ -59,7 +64,7 @@
         "demands_enforced_effect": {
           "body": "effect",
           "card": "1",
-          "doc": "root = country negotiating, from = rebels",
+          "doc": "Run effects against the country in `ROOT` once demands are enforced. `FROM` represents the rebel side. Siege effects have a different scope.",
           "scope": {
             "set": {
               "from": "country",
@@ -70,64 +75,78 @@
         },
         "disband_on_leader_death": {
           "card": "0..1",
+          "doc": "Whether the faction disbands when its leader dies. Vanilla pretenders disable this.",
           "value": "bool"
         },
         "dynasty": {
           "card": "0..1",
+          "doc": "Use a shared dynasty for the uprising, as in the pretender faction.",
           "value": "bool"
         },
         "general": {
           "card": "1",
+          "doc": "Allow rebel generals. In a pretender settlement, `define_ruler = { rebel = yes }` can install the rebel leader.",
           "value": "bool"
         },
         "gfx_type": {
           "card": "1",
+          "doc": "Choose whether the province's or the owner's culture supplies the unit graphics.",
           "value": "enum<rebel_gfx_type>"
         },
         "government": {
           "card": "0..1",
+          "doc": "Government preference of the faction. `any` leaves it indifferent.",
           "value": "enum<rebel_governments>"
         },
         "handle_action_build_core": {
           "card": "0..1",
+          "doc": "Whether the rebel management interface offers coring as a response to this faction.",
           "value": "bool"
         },
         "handle_action_change_culture": {
           "card": "0..1",
+          "doc": "Whether the rebel management interface offers culture conversion for this faction.",
           "value": "bool"
         },
         "handle_action_negotiate": {
           "card": "1",
+          "doc": "Whether negotiation is a response to this faction. Check `can_negotiate_trigger` for conditions.",
           "value": "bool"
         },
         "handle_action_send_missionary": {
           "card": "0..1",
+          "doc": "Whether the rebel management interface offers sending a missionary in response.",
           "value": "bool"
         },
         "handle_action_stability": {
           "card": "1",
+          "doc": "Whether raising stability is offered as a response to this faction.",
           "value": "bool"
         },
         "has_reform": {
           "card": "0..1",
+          "doc": "Government reform associated with this faction. Supply a reform ID here, outside a trigger block.",
           "value": "ref<government_reform>"
         },
         "independence": {
           "card": "1",
+          "doc": "Select the country to release. Vanilla separatists use `nation_rebel_tag` and cannot spawn if there is no suitable tag for the origin province's culture. `none` disables this goal.",
           "value": "enum<rebel_independence>"
         },
         "infantry": {
           "card": "1",
+          "doc": "Infantry fraction for this faction's army composition. A value of 0.5 targets half the force.",
           "value": "float[0.0..1.0]"
         },
         "morale": {
           "card": "1",
+          "doc": "Morale setting for armies of this faction. Reinforcement and survival on retreat are separate.",
           "value": "float"
         },
         "movement_evaluation": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "This is checked for EACH province in the Area of Operations",
+          "doc": "Weight each candidate province within the faction's `area`. The current province here can differ from the province of origin.",
           "scope": {
             "set": {
               "root": "province",
@@ -142,20 +161,23 @@
         },
         "religion": {
           "card": "0..1",
+          "doc": "Faith represented by this rebel type, such as `buddhism` for Theravada zealots.",
           "value": "ref<religion>"
         },
         "resilient": {
           "card": "1",
+          "doc": "Allow defeated units to retreat and survive. Transfer of allegiance after demands is a separate setting.",
           "value": "bool"
         },
         "revolutionary": {
           "card": "0..1",
+          "doc": "Designate this as a revolutionary faction. Specify the actual settlement in its demands.",
           "value": "bool"
         },
         "siege_won_effect": {
           "body": "effect",
           "card": "1",
-          "doc": "root = province, from = owner",
+          "doc": "On a qualifying victory run province effects in the captured province. `FROM` is the owner. Enter `FROM` for country effects.",
           "scope": {
             "set": {
               "from": "country",
@@ -167,7 +189,7 @@
         "siege_won_trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "root = province, from = owner",
+          "doc": "After a successful siege, test the captured province as `ROOT` and `THIS` with its owner in `FROM`.",
           "scope": {
             "set": {
               "from": "country",
@@ -184,7 +206,7 @@
         "spawn_chance": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "The rebel type with the highest modifier for this province gets picked",
+          "doc": "Compare relative weights in the origin province. The highest applicable weight wins the ordinary selection. A zero weight can deliberately reserve a faction for events.",
           "scope": {
             "set": {
               "root": "province",
@@ -194,6 +216,7 @@
         },
         "unit_transfer": {
           "card": "1",
+          "doc": "Switch rebel units to the successful side after demands are enforced. Use `resilient` for survival after defeat.",
           "value": "bool"
         },
         "will_relocate": {

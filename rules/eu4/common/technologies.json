@@ -4,34 +4,42 @@
       "fields": {
         "administrative_efficiency": {
           "card": "0..1",
+          "doc": "Administrative efficiency gained at this level. Use a fraction such as 0.10 for ten percentage points.",
           "value": "float"
         },
         "allow_client_states": {
           "card": "0..1",
+          "doc": "Unlock the ordinary client state mechanic. Country, province and client count checks still apply.",
           "value": "'yes'"
         },
         "allowed_idea_groups": {
           "card": "0..1",
+          "doc": "Increase the number of available idea group slots. Existing groups keep their slots even with no ideas acquired.",
           "value": "int"
         },
         "artillery_fire": {
           "card": "0..1",
+          "doc": "Change artillery's fire phase damage multiplier from technology.",
           "value": "float"
         },
         "artillery_shock": {
           "card": "0..1",
+          "doc": "Change artillery's shock phase damage multiplier from technology.",
           "value": "float"
         },
         "cavalry_fire": {
           "card": "0..1",
+          "doc": "Change cavalry's fire phase damage multiplier from technology.",
           "value": "float"
         },
         "cavalry_shock": {
           "card": "0..1",
+          "doc": "Change cavalry's shock phase damage multiplier from technology.",
           "value": "float"
         },
         "combat_width": {
           "card": "0..1",
+          "doc": "Change the number of positions in a land combat line. Naval battles use `naval_engagement_width`.",
           "value": "int"
         },
         "development_cost_modifier": {
@@ -41,157 +49,195 @@
         },
         "enable": {
           "card": "0..*",
+          "doc": "Unlock a named unit type for this technology. Repeat the key for each unit. Also check unit group restrictions.",
           "value": "ref<unit_type>"
         },
         "expects_institution": {
           "body": "technology_body__expects_institution",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Set the institutions expected at this level and the technology cost penalty for each missing one."
         },
         "global_colonial_growth": {
           "card": "0..1",
+          "doc": "Change the annual settler increase from technology. This is separate from range and settler chance.",
           "value": "int"
         },
         "governing_capacity": {
           "card": "0..1",
+          "doc": "Add national governing capacity. Province governing costs are calculated separately.",
           "value": "int"
         },
         "infantry_fire": {
           "card": "0..1",
+          "doc": "Change infantry's fire phase damage multiplier from technology.",
           "value": "float"
         },
         "infantry_shock": {
           "card": "0..1",
+          "doc": "Change infantry's shock phase damage multiplier from technology.",
           "value": "float"
         },
         "land_morale": {
           "card": "0..1",
+          "doc": "Base land morale gained at this technology level, before percentage modifiers.",
           "value": "float"
         },
         "maneuver_value": {
           "card": "0..1",
+          "doc": "Change the technology contribution to manoeuvre and flanking reach.",
           "value": "float"
         },
         "may_agitate_for_liberty": {
           "card": "0..1",
+          "doc": "Unlock the espionage action to increase a subject's liberty desire.",
           "value": "'yes'"
         },
         "may_build_flagships": {
           "card": "0..*",
+          "doc": "Unlock flagship construction. Other requirements such as fleet size, affordability and flagship limits still apply.",
           "value": "'yes'"
         },
         "may_corrupt_officials": {
           "card": "0..1",
+          "doc": "Unlock the spy network action to increase corruption in the target country.",
           "value": "'yes'"
         },
         "may_drill": {
           "card": "0..*",
+          "doc": "Unlock drilling eligible armies. Units, leadership and movement have separate restrictions.",
           "value": "'yes'"
         },
         "may_fabricate_claims": {
           "card": "0..1",
+          "doc": "Unlock the ordinary claim fabrication action. Check target eligibility and spy network cost separately.",
           "value": "'yes'"
         },
         "may_force_march": {
           "card": "0..1",
+          "doc": "Unlock forced march for armies. Movement costs and current unit state still matter.",
           "value": "'yes'"
         },
         "may_infiltrate_administration": {
           "card": "0..1",
+          "doc": "Unlock the espionage action that reveals information about the target's territory.",
           "value": "'yes'"
         },
         "may_sabotage_recruitment": {
           "card": "0..1",
+          "doc": "Unlock the espionage action targeting the recruitment of the other country's forces.",
           "value": "'yes'"
         },
         "may_sabotage_reputation": {
           "card": "0..1",
+          "doc": "Unlock diplomatic reputation sabotage through a spy network.",
           "value": "'yes'"
         },
         "may_slander_merchants": {
           "card": "0..1",
+          "doc": "Unlock the espionage action that penalises the target's merchants.",
           "value": "'yes'"
         },
         "may_sow_discontent": {
           "card": "0..1",
+          "doc": "Unlock sowing discontent in a foreign country through a spy network.",
           "value": "'yes'"
         },
         "may_steal_maps": {
           "card": "0..1",
+          "doc": "Unlock the spy network action for acquiring maps of a region.",
           "value": "'yes'"
         },
         "may_study_technology": {
           "card": "0..1",
+          "doc": "Unlock the technology discount from maintaining a spy network in a more advanced country.",
           "value": "'yes'"
         },
         "may_support_rebels": {
           "card": "0..1",
+          "doc": "Unlock support for eligible foreign rebel factions.",
           "value": "'yes'"
         },
         "merchants": {
           "card": "0..1",
+          "doc": "Enable merchant access at this level. Merchant range and node eligibility are separate.",
           "value": "'yes'"
         },
         "military_tactics": {
           "card": "0..1",
+          "doc": "Change base military tactics from technology. Check discipline separately when comparing combat outcomes.",
           "value": "float"
         },
         "naval_engagement_width": {
           "card": "0..*",
+          "doc": "Change naval combat engagement capacity. Ship classes can consume different amounts of width.",
           "value": "int"
         },
         "naval_maintenance": {
           "card": "0..1",
+          "doc": "Change naval maintenance at this technology level. Compare with ship and country maintenance modifiers.",
           "value": "float"
         },
         "naval_morale": {
           "card": "0..1",
+          "doc": "Base naval morale gained at this level before percentage modifiers.",
           "value": "float"
         },
         "num_accepted_cultures": {
           "card": "0..1",
+          "doc": "Add slots for promoting cultures. Automatic cultural acceptance follows separate rules.",
           "value": "int"
         },
         "production_efficiency": {
           "card": "0..1",
+          "doc": "Production efficiency change from technology. Use a fraction such as 0.05 for five percentage points.",
           "value": "float"
         },
         "range": {
           "card": "0..1",
+          "doc": "Change colonial range. The separate `trade_range` field affects merchant reach.",
           "value": "int"
         },
         "reduced_naval_attrition": {
           "card": "0..1",
+          "doc": "Enable the technology benefit that reduces naval attrition.",
           "value": "'yes'"
         },
         "sprite_level": {
           "card": "0..1",
+          "doc": "Select the visual tier of unit models associated with this technology. Keep model definitions in sync.",
           "value": "int"
         },
         "supply_limit": {
           "card": "0..1",
+          "doc": "Technology contribution to land supply. Province conditions evaluate the owner's army, while the map can show a different country's supply.",
           "value": "float"
         },
         "trade_efficiency": {
           "card": "0..1",
+          "doc": "Trade efficiency change from this level. Keep separate from the temporary `ahead_of_time` benefit.",
           "value": "float"
         },
         "trade_range": {
           "card": "0..1",
+          "doc": "Base merchant range from technology. `trade_range_modifier` scales this range and also scales the separate naval supply base `NAVAL_SUPPLY_RANGE`.",
           "value": "int"
         },
         "year": {
           "card": "1",
+          "doc": "Historical year used for technology timing. The ordinal within its power category determines the level, so changing the year alone does not renumber it.",
           "value": "int"
         }
       },
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Unlock the building named by the key at this technology level. Its own build and keep triggers still apply.",
           "key": "ref<building>",
           "value": "'yes'"
         },
         {
           "card": "0..*",
+          "doc": "Make the specified reform available through this technology. Also check the reform's own eligibility.",
           "key": "ref<government_reform>",
           "value": "'yes'"
         }
@@ -201,6 +247,7 @@
       "patterns": [
         {
           "card": "1..*",
+          "doc": "Technology cost penalty associated with lacking the institution named by this key. Check the value at each technology level.",
           "key": "ref<institution>",
           "value": "float"
         }

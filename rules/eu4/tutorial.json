@@ -16,10 +16,12 @@
       "fields": {
         "text": {
           "card": "0..*",
+          "doc": "Hint body text or localisation key. Verify wrapping against the active hint window and font.",
           "value": "ref<localisation> | scalar"
         },
         "title": {
           "card": "0..*",
+          "doc": "Hint heading. Use a localisation key so the same hint can be translated.",
           "value": "ref<localisation> | scalar"
         }
       },
@@ -31,6 +33,7 @@
         {
           "body": "hint_body",
           "card": "0..*",
+          "doc": "Define a named in-game hint, with a title and a body. Check the matching controls in `interface/hints.gui` when changing the hint window.",
           "key": "scalar"
         }
       ]
@@ -39,48 +42,446 @@
       "fields": {
         "buttonText": {
           "card": "0..1",
+          "doc": "Localised label for the chapter's launch button. Preserve this field spelling when following vanilla chapters.",
           "value": "loc"
+        },
+        "category": {
+          "card": "0..*",
+          "doc": "Group in the tutorial menu. Match the category and chapter ordering of neighboring entries.",
+          "value": "scalar"
+        },
+        "country": {
+          "card": "0..*",
+          "doc": "Country controlled by the learner. All vanilla chapters supply it. Older instructions warn that omission can crash the game. Keep the tag consistent with the loaded save.",
+          "value": "scalar"
         },
         "desc": {
           "card": "0..1",
+          "doc": "Localisation key describing the chapter in the tutorial menu.",
           "value": "loc"
+        },
+        "index": {
+          "card": "0..*",
+          "doc": "Chapter number used in the tutorial sequence. Check that each chapter has its own index.",
+          "value": "scalar"
+        },
+        "moveable": {
+          "card": "0..*",
+          "doc": "Whether the chapter window can be dragged. Legacy page settings can override this default.",
+          "value": "scalar"
         },
         "page": {
           "body": "tutorial_page",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Tutorial page. `effect` runs when it appears. A `trigger` can mark it complete and specify the destination page. Per-page placement and window options can override chapter defaults."
+        },
+        "save_game": {
+          "card": "0..*",
+          "doc": "Tutorial save to load. Use an EU4 save such as `eu4_tutorial_chapter1.eu4`. Older examples use a different extension. Verify that the country and units referenced by pages exist in the save.",
+          "value": "scalar"
         },
         "title": {
           "card": "0..1",
+          "doc": "Chapter heading in the tutorial menu. Individual pages have separate titles.",
           "value": "loc"
+        },
+        "window": {
+          "card": "0..*",
+          "doc": "Default GUI window for the chapter. Vanilla uses `hints_window` and expects controls named `tutorial_page_title` and `tutorial_page_text`.",
+          "value": "scalar"
         }
       },
-      "open": true
+      "open": true,
+      "unmatched_key_docs": {
+        "exclusive": "Legacy chapter default for exclusive display. A page could override it. Check the current GUI before relying on this option.",
+        "start_date": "Legacy chapter start date. The original notes leave interaction with `save_game` unverified."
+      }
+    },
+    "tutorial_effect": {
+      "fields": {
+        "ai": {
+          "card": "0..*",
+          "doc": "Enable or disable tutorial AI. Older instructions say the change takes effect after unpausing.",
+          "value": "scalar"
+        },
+        "allow_select_army": {
+          "card": "0..*",
+          "doc": "Allow the player to select armies on this page. Enable selection before requiring it in `trigger`.",
+          "value": "scalar"
+        },
+        "allow_select_navy": {
+          "card": "0..*",
+          "doc": "Allow fleet selection by the player. Check the unit names in the loaded tutorial save.",
+          "value": "scalar"
+        },
+        "allow_select_province": {
+          "card": "0..*",
+          "doc": "Allow the player to select provinces. Review this when a page waits for a particular province to be selected.",
+          "value": "scalar"
+        },
+        "clear_army_construction": {
+          "card": "0..*",
+          "doc": "Clear army recruitment in the given province or use `all` to clear all army recruitment queues.",
+          "value": "scalar"
+        },
+        "clear_building_construction": {
+          "card": "0..*",
+          "doc": "Clear the building queue for the given province. The legacy guide also accepts `all` for every province.",
+          "value": "scalar"
+        },
+        "clear_navy_construction": {
+          "card": "0..*",
+          "doc": "Clear naval construction for a province ID or use `all` to clear every naval queue.",
+          "value": "scalar"
+        },
+        "close_window": {
+          "card": "0..*",
+          "doc": "Close a named window or use `all`. Pair with `keep_window_closed` to enforce the state through this page.",
+          "value": "scalar"
+        },
+        "direction_pointer": {
+          "body": "tutorial_marker",
+          "card": "0..*",
+          "doc": "Guide the learner to a province. Turn it off in `leave_page_effect` when the target is no longer relevant."
+        },
+        "discover_province": {
+          "card": "0..*",
+          "doc": "A province ID toggles its visibility according to the legacy guide. `all` reveals the map and `none` hides it.",
+          "value": "scalar"
+        },
+        "goto": {
+          "card": "0..*",
+          "doc": "Center the camera on a province ID. Use `select_province` if the province must also be selected.",
+          "value": "scalar"
+        },
+        "instant_build": {
+          "card": "0..*",
+          "doc": "Tutorial shortcut for instant construction. Check for queue-based triggers that may no longer remain true.",
+          "value": "scalar"
+        },
+        "instant_colony": {
+          "card": "0..*",
+          "doc": "Tutorial shortcut used for colony setup. Test the colony state before waiting for the learner to interact with it.",
+          "value": "scalar"
+        },
+        "keep_window_closed": {
+          "card": "0..*",
+          "doc": "Keep windows named by `close_window` closed until the current page ends.",
+          "value": "scalar"
+        },
+        "keep_window_open": {
+          "card": "0..*",
+          "doc": "Keep the window named by `open_window` open until this page ends. Provide a completion route that remains accessible.",
+          "value": "scalar"
+        },
+        "mapmode": {
+          "card": "0..*",
+          "doc": "Activate a map mode for the page, for example `terrain`. Use a mode available in the target build.",
+          "value": "scalar"
+        },
+        "open_window": {
+          "card": "0..*",
+          "doc": "Open the specified GUI window. Check its internal name against the current layout and use `keep_window_open` for a page-long lock.",
+          "value": "scalar"
+        },
+        "pause": {
+          "card": "0..*",
+          "doc": "Set whether simulation time is paused. To prevent the player changing it on this page, use `pauseable = no`.",
+          "value": "scalar"
+        },
+        "pauseable": {
+          "card": "0..*",
+          "doc": "Allow the player to toggle pause. This controls permission, while `pause` controls the clock itself.",
+          "value": "scalar"
+        },
+        "province_highlight": {
+          "body": "tutorial_marker",
+          "card": "0..*",
+          "doc": "Highlight the target province. Clear the highlight when leaving this page."
+        },
+        "select_army": {
+          "card": "0..*",
+          "doc": "Select a named army from the tutorial save. Verify its name before changing the save or player tag.",
+          "value": "scalar"
+        },
+        "select_navy": {
+          "card": "0..*",
+          "doc": "Select a named fleet from the tutorial save. Use the in-game fleet name.",
+          "value": "scalar"
+        },
+        "select_province": {
+          "card": "0..*",
+          "doc": "Select this province ID for the player. The same key in a page trigger checks the current selection.",
+          "value": "scalar"
+        },
+        "speed": {
+          "card": "0..*",
+          "doc": "Set simulation speed. The authoring guide lists speeds from 1 through 5. Pause state and permission are separate.",
+          "value": "scalar"
+        },
+        "zoom": {
+          "card": "0..*",
+          "doc": "Requested camera zoom. Current chapters use this field, though the legacy notes marked it unimplemented. Check the result before making a zoom trigger mandatory.",
+          "value": "scalar"
+        }
+      },
+      "open": true,
+      "unmatched_key_docs": {
+        "army": "Legacy tutorial setup for a named army, its location, leader and subunits. Verify the current save before relying on this example.",
+        "disband_player_units": "Legacy tutorial command to disband the player's units. Check later page references to named armies and fleets.",
+        "lock_camera_to_box": "In the legacy camera lock, `min` and `max` are XYZ triples. X and Z span the heightmap. Y sets the zoom range. Use `reset_lock_box` to restore the default.",
+        "lock_zoom": "The legacy guide marked zoom locking unimplemented. Confirm support before restricting a required camera action.",
+        "max_speed": "The legacy guide caps speed on this page at a value from 1 through 5.",
+        "navy": "Legacy tutorial setup for a named fleet and its squadrons. Current chapters can select fleets already present in a save.",
+        "reset_lock_box": "Legacy command to restore the default camera bounds after `lock_camera_to_box`.",
+        "select_units": "Legacy command selecting every unit in the named province."
+      }
+    },
+    "tutorial_extra_window": {
+      "fields": {
+        "position": {
+          "body": "tutorial_position",
+          "card": "0..*",
+          "doc": "Offset used to align this helper with its target. Check the GUI's base position and orientation."
+        },
+        "sprite": {
+          "card": "0..*",
+          "doc": "Helper sprite, for example `GFX_uiarrow_up`. Check the asset and the position relative to the parent controls.",
+          "value": "scalar"
+        },
+        "window": {
+          "card": "0..*",
+          "doc": "GUI template for this helper. Vanilla uses anchored dummy windows for directional arrows.",
+          "value": "scalar"
+        }
+      },
+      "open": true,
+      "unmatched_key_docs": {
+        "hide_on_parent_hide": "The legacy guide says `no` keeps this helper visible after the parent hides, until the page ends.",
+        "text": "Legacy auxiliary text placeholder. Confirm that the chosen template contains a matching control."
+      }
     },
     "tutorial_file": {
       "fields": {
         "tutorial": {
           "body": "tutorial_chapter",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Define one chapter with a player country, a starting save and ordered pages. All ten vanilla chapters specify a country. The older authoring notes warn of a crash if it is omitted."
+        }
+      },
+      "open": true
+    },
+    "tutorial_marker": {
+      "fields": {
+        "enable": {
+          "card": "0..*",
+          "doc": "Enable this marker on entry or disable it on leaving the page.",
+          "value": "scalar"
+        },
+        "target": {
+          "card": "0..*",
+          "doc": "Province ID for the direction pointer or map highlight. Check the ID against the tutorial save.",
+          "value": "scalar"
+        }
+      },
+      "open": true
+    },
+    "tutorial_option": {
+      "fields": {
+        "action": {
+          "card": "0..*",
+          "doc": "Choose `close`, `continue` or `minimize` to close the tutorial, advance the page or minimize the window.",
+          "value": "scalar"
+        },
+        "button": {
+          "card": "0..*",
+          "doc": "Button template in the tutorial GUI. Vanilla uses `TutorialPageButtonOption`.",
+          "value": "scalar"
+        },
+        "name": {
+          "card": "0..*",
+          "doc": "Internal GUI control name. Keep references such as `hint_minimise` aligned with connected icons and the window template.",
+          "value": "scalar"
+        },
+        "position": {
+          "body": "tutorial_position",
+          "card": "0..*",
+          "doc": "Button offset within this tutorial layout. Check placement with translated button text."
+        },
+        "text": {
+          "card": "0..*",
+          "doc": "Localisation key for the button caption. Keep its meaning aligned with the action.",
+          "value": "scalar"
+        },
+        "tooltip": {
+          "card": "0..*",
+          "doc": "Button tooltip override. Current chapters supply it, although the legacy guide reported no visible tooltip. Verify the active window.",
+          "value": "scalar"
         }
       },
       "open": true
     },
     "tutorial_page": {
       "fields": {
+        "connected_icons": {
+          "card": "0..*",
+          "doc": "Names linking an extra tutorial marker to GUI controls. Keep the path aligned with the window hierarchy.",
+          "list": "scalar"
+        },
+        "disabled_gui_object": {
+          "card": "0..*",
+          "doc": "Disable a control by its path from parent to child. Supply the internal GUI names in order, for example `{ unitpanel disbandbutton }`.",
+          "list": "scalar"
+        },
+        "effect": {
+          "body": "tutorial_effect",
+          "card": "0..*",
+          "doc": "Runs when this page appears. Window locks last through the page. Use `pause` for the clock state, `pauseable` for permission to change it and `trigger` for completion."
+        },
+        "extra_window": {
+          "body": "tutorial_extra_window",
+          "card": "0..*",
+          "doc": "Auxiliary window for this page. Vanilla positions arrows and helper sprites here. Older instructions allow it to remain visible until the page ends even if the parent hides."
+        },
+        "leave_page_effect": {
+          "body": "tutorial_effect",
+          "card": "0..*",
+          "doc": "Runs on leaving this page. Vanilla turns off direction pointers and highlights here so they do not persist on subsequent pages."
+        },
+        "map_modes": {
+          "card": "0..*",
+          "doc": "Map mode entries for this page. Keep the modes available to the player consistent with any forced `mapmode`.",
+          "list": "scalar"
+        },
         "object": {
           "card": "0..1",
+          "doc": "Localised objectives for this page. Match the instructions to the conditions in `trigger` and the available controls.",
           "value": "loc"
+        },
+        "option": {
+          "body": "tutorial_option",
+          "card": "0..*",
+          "doc": "Add a tutorial button to close, minimize or advance the tutorial. Check its template and position in the active hint window."
+        },
+        "orientation": {
+          "card": "0..*",
+          "doc": "Page orientation relative to the GUI. The older guide warns that changing orientation can reset the original GUI position.",
+          "value": "scalar"
         },
         "text": {
           "card": "0..1",
+          "doc": "Page body localisation. The active hint layout expects `tutorial_page_text`. Check its dimensions after translating long instructions.",
           "value": "loc"
         },
         "title": {
           "card": "0..1",
+          "doc": "Page heading. In the current `hints.gui` keep the control named `tutorial_page_title`. The legacy example refers to an older name.",
           "value": "loc"
+        },
+        "trigger": {
+          "body": "tutorial_trigger",
+          "card": "0..*",
+          "doc": "Conditions for completing the page. Repeat this block for alternative branches and give each a destination with `page` when needed."
+        }
+      },
+      "open": true,
+      "unmatched_key_docs": {
+        "exclusive": "Legacy page override for the chapter's exclusive display setting.",
+        "index": "Legacy page identifier for directed tutorial branches. Compare the current chapter's page order and destination numbers.",
+        "moveable": "Legacy page override for the chapter's drag setting.",
+        "position": "The legacy guide adds this offset to the GUI position. An orientation change may discard the original position.",
+        "sprite": "Legacy inline image placeholder. Current chapters also put arrow sprites inside `extra_window`.",
+        "window": "Older examples let a page override the default chapter window."
+      }
+    },
+    "tutorial_position": {
+      "fields": {
+        "x": {
+          "card": "0..*",
+          "doc": "Horizontal offset in GUI coordinates. Verify the anchor and orientation before applying a second offset.",
+          "value": "scalar"
+        },
+        "y": {
+          "card": "0..*",
+          "doc": "Vertical offset in GUI coordinates. Negative values are common for arrows anchored to a lower corner.",
+          "value": "scalar"
         }
       },
       "open": true
+    },
+    "tutorial_trigger": {
+      "fields": {
+        "army_construction": {
+          "card": "0..*",
+          "doc": "Require army recruitment in the specified province or `any` province. Check that entry effects have left the player able to recruit.",
+          "value": "scalar"
+        },
+        "attached_army": {
+          "card": "0..*",
+          "doc": "Test the named army's attachment state. Check the target and army name in the starting save.",
+          "value": "scalar"
+        },
+        "building_construction": {
+          "card": "0..*",
+          "doc": "Require a building under construction in the given province or `any` province. Check whether instant construction can skip this state.",
+          "value": "scalar"
+        },
+        "embarked": {
+          "card": "0..*",
+          "doc": "For an army, require it to be loaded on a ship. For a navy, require it to be away from port. Use the unit's saved name.",
+          "value": "scalar"
+        },
+        "navy_construction": {
+          "card": "0..*",
+          "doc": "Require naval construction in the specified province or `any` province. Ensure a ship can be ordered there.",
+          "value": "scalar"
+        },
+        "open_window": {
+          "card": "0..*",
+          "doc": "Require this GUI window to be open. Review any forced closures or disabled buttons on the page.",
+          "value": "scalar"
+        },
+        "page": {
+          "card": "0..*",
+          "doc": "Destination page number when this completion branch succeeds. Multiple `trigger` blocks can route to different pages.",
+          "value": "scalar"
+        },
+        "pause": {
+          "card": "0..*",
+          "doc": "Tests the current pause state. Make sure the player is allowed to change it if this is a required action.",
+          "value": "scalar"
+        },
+        "select_army": {
+          "card": "0..*",
+          "doc": "Test selection of a named army or `any` army. Check the save and `allow_select_army`.",
+          "value": "scalar"
+        },
+        "select_navy": {
+          "card": "0..*",
+          "doc": "Test selection of a named fleet or `any` fleet. Check the save and `allow_select_navy`.",
+          "value": "scalar"
+        },
+        "select_province": {
+          "card": "0..*",
+          "doc": "Test selection of a province ID. The legacy guide also allows `any` to accept any selected province.",
+          "value": "scalar"
+        },
+        "zoom_in": {
+          "card": "0..*",
+          "doc": "Satisfied below the given zoom value according to the original authoring notes.",
+          "value": "scalar"
+        },
+        "zoom_out": {
+          "card": "0..*",
+          "doc": "Satisfied above the given zoom value according to the original authoring notes.",
+          "value": "scalar"
+        }
+      },
+      "open": true,
+      "unmatched_key_docs": {
+        "close_window": "Legacy condition requiring the named window to be closed.",
+        "unit_not_exist": "Legacy completion condition checking that the named unit is absent."
+      }
     }
   }
 }

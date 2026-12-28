@@ -1388,6 +1388,7 @@ fn signature_hover_groups_parameters_by_activation_scoping() {
     fs::create_dir_all(&effects).expect("scripted effects directory");
     let definitions_body = concat!(
         // `type` is runtime-branch-local only, yet effectively required.
+        "# The selected tier controls the development gain.\n",
         "tiered = { ",
         "if = { limit = { always = yes } add_base_tax = $type$ } ",
         "else = { add_base_production = $type$ } }\n",
@@ -1427,6 +1428,14 @@ fn signature_hover_groups_parameters_by_activation_scoping() {
     ] {
         let position = u32::try_from(text.find(name).expect("call site") + 1).expect("position");
         let hover = hover(&snapshot, &id, position).expect("signature hover");
+        assert_eq!(
+            hover
+                .contents
+                .contains("The selected tier controls the development gain."),
+            name == "tiered",
+            "{}",
+            hover.contents
+        );
         assert!(
             hover.contents.contains("#### Template signature")
                 && hover.contents.contains("named parameter block")

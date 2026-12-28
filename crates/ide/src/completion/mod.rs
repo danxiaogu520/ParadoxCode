@@ -53,6 +53,13 @@ fn complete_goal(
     protocol: bool,
 ) -> Result<CompletionResult, Cancelled> {
     cancellation.checkpoint()?;
+    if let Some(lua) = crate::lua::document(snapshot, document) {
+        return Ok(CompletionResult {
+            coverage: Default::default(),
+            revision: snapshot.revision(),
+            items: lua.complete(position, cancellation)?,
+        });
+    }
     let Some(input) = input_for_document(snapshot, document) else {
         return Ok(CompletionResult {
             coverage: Default::default(),
@@ -128,7 +135,10 @@ fn dynamic_parameter_completion(
             } else {
                 "dynamic parameter (key)".to_owned()
             },
-            documentation: None,
+            documentation: snapshot
+                .ir()
+                .parameter_doc(&owner.kind, &owner.name, &parameter.name, None)
+                .map(str::to_owned),
             replacement_range,
             insert_text: label,
             sort_score: 0,
@@ -176,21 +186,39 @@ pub fn completion(
     complete(snapshot, document, position)
 }
 
+/// Use the member note in preference to the general contract. Keep key and
+/// value positions distinct even if both sides of a rule accept the same text.
+fn field_documentation<'a>(
+    ir: &'a rules::ir::RulesIr,
+    field: &rules::ir::Field,
+    is_key: bool,
+    label: &str,
+) -> Option<&'a str> {
+    let member = if is_key {
+        ir.member_doc(field.key, label)
+    } else {
+        crate::ir_semantic::value_documentation(ir, field, label)
+    };
+    member.or_else(|| field.doc.map(|doc| ir.strings().resolve(doc)))
+}
+
 /// Resolves documentation from the active compiled field.
 #[must_use]
 pub fn completion_resolve(snapshot: &AnalysisSnapshot, item: &CompletionItem) -> CompletionItem {
     let mut resolved = item.clone();
-    if let Some(index) = item
+    if let Some((kind, token)) = item
         .resolve_data
         .as_deref()
-        .and_then(|token| token.strip_prefix("ir-field:"))
-        .and_then(|token| token.split_once(':'))
-        .filter(|(hash, _)| *hash == snapshot.ir_fingerprint())
-        .and_then(|(_, index)| index.parse::<usize>().ok())
+        .and_then(|data| data.split_once(':'))
+        && matches!(kind, "ir-field" | "ir-value")
+        && let Some((hash, index)) = token.split_once(':')
+        && hash == snapshot.ir_fingerprint()
+        && let Ok(index) = index.parse::<usize>()
         && let Some(field) = snapshot.ir().fields.get(index)
-        && let Some(doc) = field.doc
+        && let Some(doc) =
+            field_documentation(snapshot.ir(), field, kind == "ir-field", &item.label)
     {
-        resolved.documentation = Some(snapshot.ir().strings().resolve(doc).to_owned());
+        resolved.documentation = Some(doc.to_owned());
     }
     resolved
 }

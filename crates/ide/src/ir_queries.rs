@@ -272,12 +272,7 @@ impl SnapshotSymbolFacts<'_> {
         let snapshot = self.snapshot;
         let ir = snapshot.ir();
         let info = ir.type_info(type_id);
-        if info.open
-            || info
-                .builtin
-                .iter()
-                .any(|member| ir.strings.resolve(*member).eq_ignore_ascii_case(name))
-        {
+        if info.open || ir.is_builtin_member(type_id, name) {
             return true;
         }
         self.has_definition(type_id, name)

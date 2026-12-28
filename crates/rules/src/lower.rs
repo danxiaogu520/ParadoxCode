@@ -340,6 +340,7 @@ struct FieldKey {
     def: Option<DefSpec>,
     control: Option<Control>,
     doc: Option<Symbol>,
+    value_doc_type: Option<TypeId>,
     severity: Severity,
     deprecated: bool,
     deprecation_diagnostic: Option<bool>,
@@ -613,6 +614,29 @@ impl<'a> Lowering<'a> {
         }
     }
 
+    fn doc_key(&mut self, name: &str, exact: bool, numeric_id_max: Option<u32>) -> Symbol {
+        let name = TypeInfo::canonical_identifier(numeric_id_max, name);
+        if exact {
+            self.strings.intern_verbatim(&name)
+        } else {
+            self.strings.intern_folded(&name)
+        }
+    }
+
+    fn member_docs(
+        &mut self,
+        docs: &BTreeMap<String, String>,
+        exact: bool,
+        numeric_id_max: Option<u32>,
+    ) -> BTreeMap<Symbol, Symbol> {
+        docs.iter()
+            .map(|(name, text)| {
+                let key = self.doc_key(name, exact, numeric_id_max);
+                (key, self.strings.intern_verbatim(text))
+            })
+            .collect()
+    }
+
     fn enum_info(&mut self, name: Symbol, spec: &EnumSpec) -> EnumInfo {
         let localisation = match spec {
             EnumSpec::Members(_) => Box::default(),
@@ -637,6 +661,12 @@ impl<'a> Lowering<'a> {
             .collect::<Vec<_>>();
         EnumInfo {
             case_sensitive: matches!(spec, EnumSpec::Localised(spec) if spec.case_sensitive),
+            docs: match spec {
+                EnumSpec::Members(_) => BTreeMap::default(),
+                EnumSpec::Localised(spec) => {
+                    self.member_docs(&spec.docs, spec.case_sensitive, None)
+                }
+            },
             localisation,
             name,
             rows: rows.into_boxed_slice(),
@@ -659,6 +689,26 @@ impl<'a> Lowering<'a> {
                 for member in spec.builtin.iter().flatten() {
                     builtin.push(self.strings.intern_verbatim(member));
                 }
+                let docs = self.member_docs(&spec.docs, spec.case_sensitive, spec.numeric_id_max);
+                let definition_suggestions = if spec.suggest_documented_names {
+                    spec.docs
+                        .keys()
+                        .map(|name| self.strings.intern_verbatim(name))
+                        .collect()
+                } else {
+                    Box::default()
+                };
+                let mut prefixes: Vec<_> = spec.doc_prefixes.iter().collect();
+                prefixes.sort_by_key(|(key, _)| std::cmp::Reverse(key.len()));
+                let doc_prefixes = prefixes
+                    .into_iter()
+                    .map(|(prefix, doc)| {
+                        (
+                            self.strings.intern_verbatim(prefix),
+                            self.strings.intern_verbatim(doc),
+                        )
+                    })
+                    .collect();
                 self.types.push(TypeInfo {
                     name: symbol,
                     resolution: match spec.resolution {
@@ -673,6 +723,10 @@ impl<'a> Lowering<'a> {
                     track_callers: spec.track_callers,
                     open: spec.open.unwrap_or(false),
                     builtin: builtin.into_boxed_slice(),
+                    docs,
+                    parameter_docs: BTreeMap::new(),
+                    doc_prefixes,
+                    definition_suggestions,
                     trait_impls: Vec::new(),
                 });
             }
@@ -692,7 +746,24 @@ impl<'a> Lowering<'a> {
                 });
             }
             let trait_impls = self.lower_trait_impls(&spec.trait_impls);
+            let mut parameter_docs = BTreeMap::new();
+            for (script, notes) in &spec.parameter_docs {
+                let key = self.doc_key(script, spec.case_sensitive, spec.numeric_id_max);
+                let docs = match notes {
+                    crate::source::ParameterDocsSpec::Inline(notes) => {
+                        crate::ir::ParameterDocs::Inline(self.member_docs(notes, true, None))
+                    }
+                    crate::source::ParameterDocsSpec::Schema(body) => {
+                        let Some(id) = self.ensure_body(&FieldContext::closed(), body, None) else {
+                            continue;
+                        };
+                        crate::ir::ParameterDocs::Schema(id)
+                    }
+                };
+                parameter_docs.insert(key, docs);
+            }
             let info = &mut self.types[type_id.index()];
+            info.parameter_docs = parameter_docs;
             info.subtypes = subtypes;
             info.trait_impls = trait_impls;
         }
@@ -1056,7 +1127,21 @@ impl<'a> Lowering<'a> {
             }),
             SchemaSpec::List { .. } => None,
         };
+        let unmatched_key_docs = match source.spec {
+            SchemaSpec::Block(block) => block
+                .unmatched_key_docs
+                .iter()
+                .map(|(key, text)| {
+                    (
+                        self.strings.intern_verbatim(key),
+                        self.strings.intern_verbatim(text),
+                    )
+                })
+                .collect(),
+            SchemaSpec::List { .. } => Box::default(),
+        };
         let schema = &mut self.schemas[job.schema.index()];
+        schema.unmatched_key_docs = unmatched_key_docs;
         schema.reader = reader;
         schema.exact = exact;
         schema.patterns = patterns.into_boxed_slice();
@@ -1229,6 +1314,10 @@ impl<'a> Lowering<'a> {
             def,
             control,
             doc,
+            value_doc_type: spec.value_doc_type.as_deref().and_then(|name| {
+                let key = self.strings.intern_folded(name);
+                self.type_ids.get(&key).copied()
+            }),
             severity: spec.severity.unwrap_or(Severity::Error),
             deprecated: matches!(
                 spec.deprecated,
@@ -1259,6 +1348,7 @@ impl<'a> Lowering<'a> {
             def: field.def.clone(),
             control: field.control.clone(),
             doc: field.doc,
+            value_doc_type: field.value_doc_type,
             severity: field.severity,
             deprecated: field.deprecated,
             deprecation_diagnostic: field.deprecation_diagnostic,
@@ -1306,6 +1396,14 @@ impl<'a> Lowering<'a> {
                 .collect(),
             push,
             set: set.into_boxed_slice(),
+            set_by_bool: source.set_by_bool.as_ref().map(|choice| {
+                Box::new(crate::ir::ScopeByBool {
+                    field: self.strings.intern_folded(&choice.field),
+                    register: self.strings.intern_folded(&choice.register),
+                    yes: self.strings.intern_folded(&choice.yes),
+                    no: self.strings.intern_folded(&choice.no),
+                })
+            }),
         })
     }
 
@@ -2222,6 +2320,100 @@ mod tests {
     }
 
     #[test]
+    fn parameter_notes_survive_baking_without_creating_signature_or_symbol_entries() {
+        let source: RuleFile = serde_json::from_str(r#"{
+            "types":{"script":{"parameter_docs":{"direct":{"K":"Key."}, "linked":"fields"}}},
+            "enums":{"seasons":{"members":["summer"], "docs":{"summer":"Hot."}}},
+            "schemas":{"fields":{"fields":{"season":{"card":"1", "value":"enum<seasons>", "doc":"Time of year."}}}}
+        }"#).unwrap();
+        let ir = lower(&[("params.json".into(), source)], GameConfig::default()).unwrap();
+        let ir = RulesIr::from_baked(&serde_json::to_vec(&ir).unwrap()).unwrap();
+        assert_eq!(
+            ir.parameter_doc("script", "DIRECT", "K", None),
+            Some("Key.")
+        );
+        assert_eq!(ir.parameter_doc("script", "direct", "k", None), None);
+        assert_eq!(ir.parameter_doc("script", "linked", "SEASON", None), None);
+        assert_eq!(
+            ir.parameter_doc("script", "linked", "season", None),
+            Some("Time of year.")
+        );
+        assert_eq!(
+            ir.parameter_doc("script", "linked", "season", Some("summer")),
+            Some("Hot.")
+        );
+        assert_eq!(
+            ir.parameter_doc("script", "linked", "season", Some("other")),
+            Some("Time of year.")
+        );
+        let ty = ir.type_info(ir.type_by_name("script").unwrap());
+        assert!(ty.builtin.is_empty() && ty.definition_suggestions.is_empty());
+    }
+
+    #[test]
+    fn instance_docs_survive_baking_and_follow_name_identity() {
+        let source: RuleFile = serde_json::from_str(r#"{
+            "files": {"examples": {"path":"examples", "ext":"txt", "root":"root"}},
+            "types": {
+                "script": {"case_sensitive": true, "docs": {"DoThis": "Exact."}, "suggest_documented_names": true,
+                           "doc_prefixes": {"Do": "All actions.", "DoT": "Some actions."}},
+                "numbered": {"numeric_id_max": 1000, "builtin": ["test.01"], "docs": {"test.02": "Number two."}},
+                "exact": {"case_sensitive": true, "builtin": ["Fixed"]}
+            },
+            "enums": {
+                "hook": {"members": ["onStart", "onEnd"], "docs": {"onStart": "At startup."}},
+                "setting": {"case_sensitive": true, "members": ["Name"], "docs": {"Name": "Exact name."}}
+            },
+            "schemas": {"root": {"unmatched_key_docs": {"OldName": "No known reader."}, "patterns": [
+                {"key":"enum<hook> | enum<setting>", "card":"0..*", "value":"scalar"}
+            ]}}
+        }"#).unwrap();
+        let ir = lower(&[("data.json".into(), source)], GameConfig::default()).unwrap();
+        let original_hash = ir.rule_hash();
+        let ir = RulesIr::from_baked(&serde_json::to_vec(&ir).unwrap()).unwrap();
+        assert_eq!(ir.rule_hash(), original_hash);
+        assert_eq!(ir.symbol_doc("script", "DoThis"), Some("Exact."));
+        assert_eq!(ir.symbol_doc("script", "dothis"), None);
+        assert_eq!(ir.symbol_doc("script", "DoThat"), Some("Some actions."));
+        assert_eq!(ir.symbol_doc("script", "DoOther"), Some("All actions."));
+        assert_eq!(ir.symbol_doc("numbered", "TEST.+002"), Some("Number two."));
+        let suggested = &ir
+            .type_info(ir.type_by_name("script").unwrap())
+            .definition_suggestions;
+        assert_eq!(suggested.len(), 1);
+        assert_eq!(ir.strings().resolve(suggested[0]), "DoThis");
+        assert!(
+            ir.type_info(ir.type_by_name("numbered").unwrap())
+                .definition_suggestions
+                .is_empty()
+        );
+        assert!(
+            ir.type_info(ir.type_by_name("script").unwrap())
+                .builtin
+                .is_empty()
+        );
+        let numbered = ir.type_by_name("numbered").unwrap();
+        assert!(ir.is_builtin_member(numbered, "TEST.1"));
+        assert!(!ir.is_builtin_member(numbered, "test.2"));
+        let exact = ir.type_by_name("exact").unwrap();
+        assert!(ir.is_builtin_member(exact, "Fixed"));
+        assert!(!ir.is_builtin_member(exact, "fixed"));
+        assert!(!ir.is_builtin_member(ir.type_by_name("script").unwrap(), "DoThis"));
+        let root_id = ir.schema_by_name("root").unwrap();
+        assert_eq!(
+            ir.unmatched_key_doc(root_id, "OldName"),
+            Some("No known reader.")
+        );
+        assert_eq!(ir.unmatched_key_doc(root_id, "oldname"), None);
+        let root = ir.schema(root_id);
+        let key = ir.field(root.patterns[0]).key;
+        assert_eq!(ir.member_doc(key, "ONSTART"), Some("At startup."));
+        assert_eq!(ir.member_doc(key, "onEnd"), None);
+        assert_eq!(ir.member_doc(key, "name"), None);
+        assert_eq!(ir.member_doc(key, "Name"), Some("Exact name."));
+    }
+
+    #[test]
     fn def_positions_are_collected_with_provenance() {
         let ir = lower_sample();
         let event = ir.type_by_name("event").expect("the event type");
@@ -2518,6 +2710,11 @@ mod tests {
                     all_rows.insert(*member),
                     "on-action groups must be disjoint"
                 );
+                let name = ir.strings().resolve(*member);
+                assert!(
+                    ir.enum_doc(id, name).is_some(),
+                    "missing on-action note for {name}"
+                );
             }
             let FieldValue::Block(body) = field.value else {
                 panic!("a grouped pattern has a block body");
@@ -2539,13 +2736,19 @@ mod tests {
             let group = ir.strings().resolve(ir.enum_info(id).name);
             assert_eq!(
                 ir.strings().resolve(schema.arguments[0]),
-                if group == "on_actions_province" {
+                if matches!(group, "on_actions_province" | "on_actions_special_unit") {
                     "province"
                 } else {
                     "country"
                 }
             );
             assert_eq!(shared, group == "on_actions_country_self");
+            if group == "on_actions_special_unit" {
+                assert!(scope.set.iter().any(|(key, value)| {
+                    ir.strings().resolve(*key) == "from"
+                        && ir.strings().resolve(*value) == "country"
+                }));
+            }
             assert!(group_rows.insert(group, members.len()).is_none());
         }
         // Specific callbacks can set ROOT, THIS and FROM independently.
@@ -2581,9 +2784,10 @@ mod tests {
         assert_eq!(
             group_rows,
             std::collections::BTreeMap::from([
-                ("on_actions_country", 53),
+                ("on_actions_country", 52),
                 ("on_actions_country_self", 11),
-                ("on_actions_province", 33),
+                ("on_actions_province", 13),
+                ("on_actions_special_unit", 20),
             ]),
             "every on_actions row lands in exactly one group"
         );

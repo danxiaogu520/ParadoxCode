@@ -49,6 +49,7 @@ localisation or full text. Filter results by mod, dependency or base game to
 ## Scripts and localisation
 
 - **Check scripts as you type.** Hover a trigger to inspect its scope, follow a reference to its definition or review [diagnostics](../../crates/ide/DIAGNOSTICS.md) in the Problems panel.
+- **Look up game behaviour.** [Read notes in the editor](GUIDE.md#rule-documentation) on hooks, Lua settings, scripted helpers and UI names. Run **ParadoxCode: Search the EU4 Modding Guide (Chinese)** to find worked examples offline.
 - **Complete dynamic text.** Type `[Root.Monarch.` in a localisation value to see commands available for the ruler. Hover the segments of `[Root.Monarch.GetName]` to [inspect the command chain](GUIDE.md#localisation-text).
 - **Edit Chinese translations.** [Automatic encoding](GUIDE.md#transparent-localisation-chinese) displays readable Chinese in managed YML files and saves in EU4dll format.
 

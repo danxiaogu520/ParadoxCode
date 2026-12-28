@@ -4,30 +4,38 @@
       "fields": {
         "delayedTooltipText": {
           "card": "0..*",
+          "doc": "Text for the delayed part of a tooltip. Test the pointer's target and the immediate hint as well.",
           "value": "scalar | ''"
         },
         "hint_tag": {
           "card": "0..*",
+          "doc": "Hint identifier associated with this control. Check the entry under `hints` and its localised title and body.",
           "value": "scalar | ''"
         },
         "name": {
           "card": "0..*",
-          "value": "scalar | ''"
+          "doc": "Internal control name. Native lookups can be confined to the owning window. Moving a named child under another window can lose clicks or tooltips. Keep engine spellings such as `dicipline_value`. Top-level prototypes also collide across case differences.",
+          "value": "scalar | ''",
+          "value_doc_type": "gui_prototype"
         },
         "pdx_tooltip": {
           "card": "0..*",
+          "doc": "Immediate tooltip key used by the control. A named native handler can supply additional content.",
           "value": "scalar | ''"
         },
         "pdx_tooltip_delayed": {
           "card": "0..*",
+          "doc": "Additional tooltip text shown after a delay where the control supports it. Check `pdx_tooltip` for the first part.",
           "value": "scalar | ''"
         },
         "tooltip": {
           "card": "0..*",
+          "doc": "Control tooltip or text key. A window can route native tooltips by the child's name. Check the owning window and pointer hit target if the text never appears.",
           "value": "scalar | ''"
         },
         "tooltipText": {
           "card": "0..*",
+          "doc": "Control tooltip or text key. A window can route native tooltips by the child's name. Check the owning window and pointer hit target if the text never appears.",
           "value": "scalar | ''"
         }
       }
@@ -36,93 +44,155 @@
   "schemas": {
     "gui_button": {
       "fields": {
+        "alwaystransparent": {
+          "card": "0..*",
+          "doc": "Transparent control handling affects the pointer hit target. Test hover and click behavior over underlying controls as well as the image.",
+          "value": "scalar | ''"
+        },
         "borderSize": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Border dimensions used around the button's content. Check them against the texture and label at multiple scales."
         },
         "buttonFont": {
           "card": "0..*",
+          "doc": "Registered bitmap font for the button label. The message filter buttons append `_black` to a base name such as `vic_18` in code. Check both registered variants before renaming.",
           "value": "scalar | ''"
         },
         "buttonText": {
           "card": "0..*",
+          "doc": "Button label or localisation key. A native text sprite can cache the label together with the background. In `DefaultPopup` verify the shared `largefloaterbutton` texture if both disappear.",
           "value": "scalar | ''"
         },
         "clickSound": {
           "card": "0..*",
+          "doc": "Sound played for a button click. Check the file-level default and suppression settings.",
           "value": "scalar | ''"
         },
         "dissableSprite": {
           "card": "0..*",
+          "doc": "Sprite for a disabled button. Preserve this field's legacy spelling when referencing a declared sprite.",
           "value": "ref<sprite> | ''"
         },
         "downSound": {
           "card": "0..*",
+          "doc": "Sound for pressing the button, independent of its release sound.",
           "value": "scalar | ''"
         },
         "downSprite": {
           "card": "0..*",
+          "doc": "Pressed-state sprite. Check the texture dimensions against `upSprite` to avoid a visible jump.",
           "value": "ref<sprite> | ''"
+        },
+        "extra_shortcut": {
+          "card": "0..*",
+          "doc": "Additional key binding for this control. Test both shortcuts in the active modal window.",
+          "value": "scalar | ''"
         },
         "font": {
           "card": "0..*",
+          "doc": "Registered bitmap font for the button label. The message filter buttons append `_black` to a base name such as `vic_18` in code. Check both registered variants before renaming.",
+          "value": "scalar | ''"
+        },
+        "format": {
+          "card": "0..*",
+          "doc": "Alignment of the label within the button. Compare long translations with the border and text size.",
           "value": "scalar | ''"
         },
         "frame": {
           "card": "0..*",
+          "doc": "Ordinary sprite strips use one-based frames arranged horizontally. Check `noOfFrames` on the sprite. A four-frame 148 × 37 strip has 37-pixel cells. Runtime progress bars use a separate value.",
           "value": "int"
+        },
+        "if_resolution": {
+          "body": "gui_resolution",
+          "card": "0..*",
+          "doc": "Conditional button overrides for the selected resolution. Check caption, position and texture together."
+        },
+        "no_clicksound": {
+          "card": "0..*",
+          "doc": "Suppress the normal button click sound. Check the default and local click sound settings separately.",
+          "value": "scalar | ''"
         },
         "orientation": {
           "card": "0..*",
+          "doc": "Anchor relative to the parent. Verify `position` at both standard and high resolutions and review conditional overrides.",
           "value": "scalar | ''"
         },
         "origo": {
           "card": "0..*",
+          "doc": "Origin used for aligning the button. Check it together with orientation and position after resizing.",
           "value": "scalar | ''"
         },
         "overSound": {
           "card": "0..*",
+          "doc": "Sound played on pointer entry. Check overlapping controls if the sound never triggers.",
           "value": "scalar | ''"
         },
         "overSprite": {
           "card": "0..*",
+          "doc": "Sprite used when the pointer is over the button. Verify the same geometry across normal, hover and pressed states.",
           "value": "ref<sprite> | ''"
         },
         "parent": {
           "card": "0..*",
+          "doc": "Named GUI parent or template link. Preserve the lookup context and check whether the native owner still finds this control.",
           "value": "scalar | ''"
         },
         "position": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Offset from the current anchor. The parent layout, orientation and resolution-specific overrides may change the final location."
         },
         "quadTextureSprite": {
           "card": "0..*",
+          "doc": "Sprite used as a texture. Some controls are initialized with placeholders and reskinned by code. `build_marketplace` starts with a courthouse image. Keep a valid initialization sprite for `government_interaction_button`.",
           "value": "ref<sprite> | ''"
         },
         "scale": {
           "card": "0..*",
+          "doc": "Visual scale of the control. Recheck geometry, frame dimensions and pointer hits at the target UI scale.",
           "value": "float"
+        },
+        "scripted": {
+          "card": "0..*",
+          "doc": "Mark this button for `common/custom_gui` binding. Match its internal name to `custom_button` or `custom_shield` and keep it beneath a supported host. An ordinary intermediate window is allowed.",
+          "value": "scalar | ''"
+        },
+        "shortcut": {
+          "card": "0..*",
+          "doc": "Keyboard shortcut for this button. Check focus, modal state and competing controls when diagnosing which button receives the key.",
+          "value": "scalar | ''"
         },
         "size": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Width and height of the button. In `news_banner` match the button to the texture. An oversized rectangle can shift it even though code centers the banner."
         },
         "spriteType": {
           "card": "0..*",
+          "doc": "Button sprite name from `.gfx`. Native controls can replace the image after creation. Check the button's internal name and state sprites.",
           "value": "ref<sprite> | ''"
         },
         "text": {
           "card": "0..*",
+          "doc": "Button label or localisation key. A native text sprite can cache the label together with the background. In `DefaultPopup` verify the shared `largefloaterbutton` texture if both disappear.",
           "value": "scalar | ''"
         },
         "upSound": {
           "card": "0..*",
+          "doc": "Sound for releasing the button. Check the matching `downSound` if clicks play twice.",
           "value": "scalar | ''"
         },
         "upSprite": {
           "card": "0..*",
+          "doc": "Released-state sprite. Keep the clickable area aligned with the pressed and hover states.",
           "value": "ref<sprite> | ''"
+        },
+        "web_link": {
+          "card": "0..*",
+          "doc": "External link associated with this button. Verify the exact destination and availability of browser integration on the target platform.",
+          "value": "scalar | ''"
         }
       },
       "include": [
@@ -134,63 +204,300 @@
       "fields": {
         "x": {
           "card": "1",
+          "doc": "Window width, or `max_resolution` where supported. A zero-width helper can still carry a meaningful height or child layout.",
           "value": "int | 'max_resolution'"
         },
         "y": {
           "card": "1",
+          "doc": "Window height, or `max_resolution`. The `big` macro building map icon also uses this dimension as a vertical avoidance offset, 28 in vanilla.",
           "value": "int | 'max_resolution'"
         }
       }
+    },
+    "gui_edit": {
+      "fields": {
+        "borderSize": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Horizontal and vertical margins around the content. Compare the texture border with the usable text or list area."
+        },
+        "cursor": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Caret appearance for this input. Check visibility against the background and chosen font."
+        },
+        "font": {
+          "card": "0..*",
+          "doc": "Font for displayed input. Font glyph support is independent of the vanilla input path's character limits.",
+          "value": "scalar | ''"
+        },
+        "if_resolution": {
+          "body": "gui_resolution",
+          "card": "0..*",
+          "doc": "Resolution-specific overrides. Check the base layout and both sides of the height threshold."
+        },
+        "ignore_tab_navigation": {
+          "card": "0..*",
+          "doc": "Exclude this control from keyboard Tab navigation. Some front-end forms deliberately declare eligible boxes in reverse order to obtain the desired focus sequence.",
+          "value": "scalar | ''"
+        },
+        "instantTextBoxType": {
+          "card": "0..*",
+          "doc": "Edit box option for its text representation. Vanilla can supply a scalar such as `no` here, while a child text box in a window uses a block.",
+          "value": "scalar | ''"
+        },
+        "orientation": {
+          "card": "0..*",
+          "doc": "Anchor for placing this control relative to its parent. Keep the offset valid across resolutions.",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Offset from the parent anchor. Check it against the current orientation and any resolution-specific override."
+        },
+        "size": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Layout width and height. Verify that contents fit at the target UI scale. Parent dimensions alone cannot guarantee clipping."
+        },
+        "text": {
+          "card": "0..*",
+          "doc": "Initial text for the edit control. Test typed characters separately from displayed or preloaded text.",
+          "value": "scalar | ''"
+        },
+        "textureFile": {
+          "card": "0..*",
+          "doc": "Texture for the input background. Match it to the edit box dimensions and border.",
+          "value": "scalar | ''"
+        },
+        "use_special_chars": {
+          "card": "0..*",
+          "doc": "Special-character setting for the field. It cannot guarantee multibyte input. Test actual keystrokes and composition on the target build.",
+          "value": "scalar | ''"
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
     },
     "gui_file": {
       "fields": {
         "default_clicksound": {
           "card": "0..*",
+          "doc": "Default sound for accepting a button click. Check per-button `clickSound` and any muted click setting.",
           "value": "scalar | ''"
         },
         "default_downsound": {
           "card": "0..*",
+          "doc": "Default sound when a button is pressed. Release sounds have their own setting.",
           "value": "scalar | ''"
         },
         "default_oversound": {
           "card": "0..*",
+          "doc": "Default sound when the pointer moves over a control. Use `overSound` for a local override.",
           "value": "scalar | ''"
         },
         "default_upsound": {
           "card": "0..*",
+          "doc": "Default sound for releasing a control. Check press and click sounds for unintended overlap.",
           "value": "scalar | ''"
         },
         "guiTypes": {
           "body": "gui_types",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "GUI prototype library. Names are compared without case. If replacement is disabled, a duplicate reports `Already Defined` and the earlier prototype survives. With replacement enabled the later prototype can replace it. A child window has its own element table."
         }
       }
     },
+    "gui_grid": {
+      "fields": {
+        "format": {
+          "card": "0..*",
+          "doc": "Alignment of the grid within its bounds. Match the anchor and dimensions to the parent window.",
+          "value": "scalar | ''"
+        },
+        "max_slots_horizontal": {
+          "card": "0..*",
+          "doc": "Maximum horizontal slot count. A full grid can reject new entries.",
+          "value": "scalar | ''"
+        },
+        "max_slots_vertical": {
+          "card": "0..*",
+          "doc": "Maximum vertical slot count. Compare with slot height before enlarging the list of objects.",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Offset from the parent anchor. Check it against the current orientation and any resolution-specific override."
+        },
+        "size": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Layout width and height. Verify that contents fit at the target UI scale. Parent dimensions alone cannot guarantee clipping."
+        },
+        "slotsize": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Width and height of each slot. Check total grid dimensions and the maximum row and column counts."
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
     "gui_icon": {
       "fields": {
+        "alwaystransparent": {
+          "card": "0..*",
+          "doc": "Controls transparency for interaction. Check which control receives the pointer when the icon overlays a button.",
+          "value": "scalar | ''"
+        },
+        "buttonmesh": {
+          "card": "0..*",
+          "doc": "Mesh or sprite resource used to draw this icon. Verify the matching definition in the interface assets.",
+          "value": "scalar | ''"
+        },
         "frame": {
           "card": "0..*",
+          "doc": "Ordinary sprite strips use one-based frames arranged horizontally. Check `noOfFrames` on the sprite. A four-frame 148 × 37 strip has 37-pixel cells. Runtime progress bars use a separate value.",
           "value": "int"
+        },
+        "if_resolution": {
+          "body": "gui_resolution",
+          "card": "0..*",
+          "doc": "Sprite, position or scale overrides for the active screen-height band."
         },
         "orientation": {
           "card": "0..*",
+          "doc": "Anchor relative to the parent. Verify `position` at both standard and high resolutions and review conditional overrides.",
           "value": "scalar | ''"
         },
         "position": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Offset from the current anchor. The parent layout, orientation and resolution-specific overrides may change the final location."
         },
         "quadTextureSprite": {
           "card": "0..*",
+          "doc": "Sprite used as a texture. Some controls are initialized with placeholders and reskinned by code. `build_marketplace` starts with a courthouse image. Keep a valid initialization sprite for `government_interaction_button`.",
           "value": "ref<sprite> | ''"
+        },
+        "rotation": {
+          "card": "0..*",
+          "doc": "Rotation of the icon. Vanilla uses approximately 1.5708 radians for a quarter turn. Check the anchor after rotation.",
+          "value": "scalar | ''"
         },
         "scale": {
           "card": "0..*",
+          "doc": "Visual scale of the control. Recheck geometry, frame dimensions and pointer hits at the target UI scale.",
           "value": "float"
+        },
+        "scripted": {
+          "card": "0..*",
+          "doc": "Enable custom icon binding. The name must match `custom_icon` and the icon must be under a supported host.",
+          "value": "scalar | ''"
         },
         "spriteType": {
           "card": "0..*",
+          "doc": "Name of a sprite in `.gfx`. An `iconType` can also refer to a `progressbartype`. The engine writes integer progress from 0 to 100, separately from ordinary frame numbering.",
           "value": "ref<sprite> | ''"
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
+    "gui_layout_pair": {
+      "fields": {
+        "x": {
+          "card": "0..*",
+          "doc": "Horizontal component. In a size block this is the width, and in a position block it is the horizontal offset.",
+          "value": "scalar | ''"
+        },
+        "y": {
+          "card": "0..*",
+          "doc": "Vertical component. In a size block this is the height, and in a position block it is the vertical offset.",
+          "value": "scalar | ''"
+        }
+      },
+      "open": true
+    },
+    "gui_list": {
+      "fields": {
+        "alwaystransparent": {
+          "card": "0..*",
+          "doc": "Transparent input behavior for the container. Check row hits and the scrollbar before overlaying another control.",
+          "value": "scalar | ''"
+        },
+        "background": {
+          "card": "0..*",
+          "doc": "Background element or texture for this list. Keep the row templates visible above it.",
+          "value": "scalar | ''"
+        },
+        "borderSize": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Horizontal and vertical margins around the content. Compare the texture border with the usable text or list area."
+        },
+        "horizontal": {
+          "card": "0..*",
+          "doc": "Horizontal list setting. Check the row dimensions and scroll direction after changing orientation.",
+          "value": "scalar | ''"
+        },
+        "if_resolution": {
+          "body": "gui_resolution",
+          "card": "0..*",
+          "doc": "Resolution-specific overrides. Check the base layout and both sides of the height threshold."
+        },
+        "offset": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Offset for the contents inside the list. Check the first and last row at both scroll limits."
+        },
+        "orientation": {
+          "card": "0..*",
+          "doc": "Anchor for placing this control relative to its parent. Keep the offset valid across resolutions.",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Offset from the parent anchor. Check it against the current orientation and any resolution-specific override."
+        },
+        "priority": {
+          "card": "0..*",
+          "doc": "List stacking priority. Verify row selection and the scrollbar with neighboring modal controls.",
+          "value": "scalar | ''"
+        },
+        "scrollbarType": {
+          "card": "0..*",
+          "doc": "Scrollbar template used by the list. Check the visible area and number of rows with the populated list.",
+          "value": "scalar | ''"
+        },
+        "scrollbar_side": {
+          "card": "0..*",
+          "doc": "Side of the list on which the scrollbar is placed. Check overlap with wide translated labels.",
+          "value": "scalar | ''"
+        },
+        "size": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Layout width and height. Verify that contents fit at the target UI scale. Parent dimensions alone cannot guarantee clipping."
+        },
+        "spacing": {
+          "card": "0..*",
+          "doc": "Space between list entries. Include the row template's height when estimating visible rows.",
+          "value": "scalar | ''"
+        },
+        "step": {
+          "card": "0..*",
+          "doc": "Scrolling step used by this list. Compare it with row size and any per-entry spacing.",
+          "value": "scalar | ''"
         }
       },
       "include": [
@@ -202,7 +509,171 @@
       "fields": {
         "position": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "A named pair of parameters. Check the consumer before treating it as pixels. For country-panel scaling X is minimum screen height and Y the expansion. `build_merc_max_slots` uses Y only. Banner durations use X in milliseconds."
+        }
+      },
+      "include": [
+        "gui_common"
+      ],
+      "open": true
+    },
+    "gui_resolution": {
+      "fields": {
+        "buttonText": {
+          "card": "0..*",
+          "doc": "Button caption override. Keep the action clear when a smaller resolution needs a shorter label.",
+          "value": "scalar | ''"
+        },
+        "font": {
+          "card": "0..*",
+          "doc": "Font override for this layout. Check the high-resolution font path when UI scale reaches 1.1.",
+          "value": "scalar | ''"
+        },
+        "hide_position": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Override the hidden endpoint in this screen-height range. Check transitions at the threshold."
+        },
+        "maxHeight": {
+          "card": "0..*",
+          "doc": "Maximum text height at this resolution. Check wrapped lines and any scrollbar.",
+          "value": "scalar | ''"
+        },
+        "maxWidth": {
+          "card": "0..*",
+          "doc": "Maximum text width at this resolution. Check truncation with long strings in each language.",
+          "value": "scalar | ''"
+        },
+        "max_height": {
+          "card": "0..*",
+          "doc": "Upper screen-height bound for these overrides. Check the next larger resolution as well.",
+          "value": "scalar | ''"
+        },
+        "min_height": {
+          "card": "0..*",
+          "doc": "Lower screen-height bound for these overrides. Test the layout immediately below and at the threshold.",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Position of the control in this resolution band. Compare the base position and orientation of the owning control."
+        },
+        "quadTextureSprite": {
+          "card": "0..*",
+          "doc": "Replace the base texture sprite in this resolution band. Check its natural dimensions.",
+          "value": "scalar | ''"
+        },
+        "scale": {
+          "card": "0..*",
+          "doc": "Visual scale override. Check the clickable rectangle after changing it.",
+          "value": "scalar | ''"
+        },
+        "show_position": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Override the visible endpoint of the window animation in this screen-height range."
+        },
+        "size": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Dimensions at this resolution. Check the parent layout and scroll range if a list changes size."
+        },
+        "spriteType": {
+          "card": "0..*",
+          "doc": "Change the referenced sprite in this resolution band. Keep the selected frame valid in both strips.",
+          "value": "scalar | ''"
+        }
+      },
+      "open": true
+    },
+    "gui_text": {
+      "fields": {
+        "alwaystransparent": {
+          "card": "0..*",
+          "doc": "Check whether pointer hits pass to controls below the text. An ellipsis alone does not guarantee a tooltip with the complete string.",
+          "value": "scalar | ''"
+        },
+        "borderSize": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Horizontal and vertical margins around the content. Compare the texture border with the usable text or list area."
+        },
+        "fixedsize": {
+          "card": "0..*",
+          "doc": "Constrain the rendered text to the box. The full string can be retained while the display ends in an ellipsis. Supply an explicit tooltip if the full wording must be accessible.",
+          "value": "scalar | ''"
+        },
+        "font": {
+          "card": "0..*",
+          "doc": "Bitmap font name. Check both ordinary and high-resolution resources. In vanilla the font lookup changes at scale 1.1.",
+          "value": "scalar | ''"
+        },
+        "format": {
+          "card": "0..*",
+          "doc": "Horizontal text alignment. Check margins with both single-line labels and wrapped translations.",
+          "value": "scalar | ''"
+        },
+        "if_resolution": {
+          "body": "gui_resolution",
+          "card": "0..*",
+          "doc": "Resolution-specific overrides. Check the base layout and both sides of the height threshold."
+        },
+        "maxHeight": {
+          "card": "0..*",
+          "doc": "Height available for text lines. Check the font line height, wrapping and any scrollbar after changing the language.",
+          "value": "scalar | ''"
+        },
+        "maxWidth": {
+          "card": "0..*",
+          "doc": "Width limit for text layout. With `fixedsize` a long translation can be truncated even when the full string remains available internally.",
+          "value": "scalar | ''"
+        },
+        "orientation": {
+          "card": "0..*",
+          "doc": "Anchor for placing this control relative to its parent. Keep the offset valid across resolutions.",
+          "value": "scalar | ''"
+        },
+        "position": {
+          "body": "gui_layout_pair",
+          "card": "0..*",
+          "doc": "Offset from the parent anchor. Check it against the current orientation and any resolution-specific override."
+        },
+        "scripted": {
+          "card": "0..*",
+          "doc": "For an `instantTextBoxType` bound to `custom_text_box`, set this to `yes` and use the same control name and localisation key.",
+          "value": "scalar | ''"
+        },
+        "scrollbarType": {
+          "card": "0..*",
+          "doc": "Scrollbar template for long text. Scrolling can create a second sibling subtree. Recheck ordering and pointer hits after moving the text box.",
+          "value": "scalar | ''"
+        },
+        "text": {
+          "card": "0..*",
+          "doc": "Text or localisation key. Preserve intentional blank labels such as the spaces in `culture_modifier_background`. A named control can receive new text from code.",
+          "value": "scalar | ''"
+        },
+        "text_color_code": {
+          "card": "0..*",
+          "doc": "Default text color code for this box. Check the active font's palette as well as global text colors.",
+          "value": "scalar | ''"
+        },
+        "textureFile": {
+          "card": "0..*",
+          "doc": "Texture path for the text background. Empty strings are used for untextured boxes.",
+          "value": "scalar | ''"
+        },
+        "truncate": {
+          "card": "0..*",
+          "doc": "Controls clipping of long text where supported. Test width and height limits, ellipsis and the actual tooltip separately.",
+          "value": "scalar | ''"
+        },
+        "vertical_alignment": {
+          "card": "0..*",
+          "doc": "Align text vertically within its layout box. Check the font baseline and line height when changing this setting.",
+          "value": "scalar | ''"
         }
       },
       "include": [
@@ -218,7 +689,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Embedded browser control. Preserve its owner, size and visibility when moving the surrounding panel."
         },
         "containerWindowType": {
           "body": "gui_widget",
@@ -226,7 +698,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Reusable container prototype. Check the parent window and child names when moving controls into the container."
         },
         "curveGraphType": {
           "body": "gui_widget",
@@ -234,7 +707,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Graph control for data supplied by its host. Resizing the control changes the plotting region. The data source depends on the owning screen."
         },
         "dropdownBoxType": {
           "body": "gui_widget",
@@ -242,7 +716,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Drop-down selector. Check the menu and row templates and make sure the expanded options remain clickable."
         },
         "dropdownMenuType": {
           "body": "gui_widget",
@@ -250,15 +725,17 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Menu prototype for a drop-down control. Preserve the names and sizes used by the selector."
         },
         "editBoxType": {
-          "body": "gui_widget",
+          "body": "gui_edit",
           "card": "0..*",
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Editable text. In the inspected vanilla SDL path only the first character is considered, two-byte input is narrowed, longer sequences and composition events are skipped. Font coverage alone cannot enable IME input. The front end uses reverse declaration order for some Tab stops."
         },
         "eu3dialogtype": {
           "body": "gui_window",
@@ -266,7 +743,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Native dialog prototype. Message text sprites can share a cached texture for label and background. Centering and country-shield actions require live message data and callbacks."
         },
         "extendedScrollbarType": {
           "body": "gui_widget",
@@ -274,7 +752,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Extended scrollbar template. Keep track, slider and button names consistent with the list or text box that uses it."
         },
         "guiButtonType": {
           "body": "gui_button",
@@ -282,7 +761,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Button definition. For `common/custom_gui`, match the name and set `scripted = yes` on the button. Native button handlers may require a direct child of a specific named window."
         },
         "iconType": {
           "body": "gui_icon",
@@ -290,15 +770,17 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Icon or progress indicator. Use `spriteType` to reference a sprite or progress bar from `.gfx`. Scripted icons also need a matching `custom_icon` and `scripted = yes`."
         },
         "instantTextBoxType": {
-          "body": "gui_widget",
+          "body": "gui_text",
           "card": "0..*",
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Text control. A fixed box can draw an ellipsis while keeping the full string, without adding a tooltip. Verify font, width and click-through behavior. Use `scripted = yes` on a matching `custom_text_box`."
         },
         "layout": {
           "body": "gui_widget",
@@ -306,15 +788,17 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Named layout prototype. Check positioning and size constraints with the parent that instantiates it."
         },
         "listBoxType": {
-          "body": "gui_widget",
+          "body": "gui_list",
           "card": "0..*",
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "List container. Native code can instantiate rows by a separate top-level window name, for example `hre_previous_incident`. Verify row template, list dimensions and scrollbar together."
         },
         "overlappingElementsBoxType": {
           "body": "gui_widget",
@@ -322,7 +806,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Container for overlapping entries. Check spacing and the order of the topmost element when tooltips or clicks reach an adjacent entry."
         },
         "positionType": {
           "body": "gui_position",
@@ -330,7 +815,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Named pair of numbers. A native consumer can use it for thresholds, item counts or durations. Check the internal name to determine the units before changing X or Y."
         },
         "radioButtonGroupType": {
           "body": "gui_widget",
@@ -338,7 +824,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Group of mutually exclusive controls. Preserve the button names expected by the screen that selects a member."
         },
         "scrollbarGroupType": {
           "body": "gui_widget",
@@ -346,7 +833,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Named group of scrolling controls. Verify the member names when replacing the scrollbar skin."
         },
         "scrollbarType": {
           "body": "gui_widget",
@@ -354,15 +842,17 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Scrollbar template or child control. Match the slider, track and arrow button names and check the scrolling range with the active list."
         },
         "textBoxType": {
-          "body": "gui_widget",
+          "body": "gui_text",
           "card": "0..*",
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Text box with layout and font settings. A scrollable box can create a second sibling subtree for scrolling. Check both when changing layering or input."
         },
         "windowType": {
           "body": "gui_window",
@@ -370,7 +860,8 @@
           "def": {
             "name": "field:name",
             "type": "gui_prototype"
-          }
+          },
+          "doc": "Register a named window prototype. Names collide without regard to case. Preserve child names and their owning windows when reorganizing it. Check duplicate handling in the active override mode."
         }
       }
     },
@@ -384,159 +875,208 @@
       "fields": {
         "animation_time": {
           "card": "0..*",
+          "doc": "Duration for the window transition. Compare `show_position` and `hide_position` before changing the animation.",
           "value": "int"
         },
         "animation_type": {
           "card": "0..*",
+          "doc": "Transition used when opening or closing this window. Verify positions at both ends of the animation.",
           "value": "scalar | ''"
         },
         "background": {
           "card": "0..*",
+          "doc": "Window background element. Check its order and transparency against labels and buttons. In state view `states_view_bg` also hides underlying province text.",
           "value": "scalar | ''"
         },
         "browserType": {
           "body": "gui_widget",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Embedded browser control. Preserve its owner, size and visibility when moving the surrounding panel."
         },
         "checkboxType": {
           "body": "gui_button",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Toggle button. Preserve both state sprites and the control name expected by its owning window."
         },
         "click_to_front": {
           "card": "0..*",
+          "doc": "Request promotion of the window when clicked. Check modal windows and covering controls if the click never reaches it.",
           "value": "bool"
         },
         "curveGraphType": {
           "body": "gui_widget",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Graph control for data supplied by its host. Resizing the control changes the plotting region. The data source depends on the owning screen."
+        },
+        "dontrender": {
+          "card": "0..*",
+          "doc": "Named window part omitted from rendering, for example the border. Check interaction separately because visibility and pointer handling have distinct conditions.",
+          "value": "scalar | ''"
         },
         "downSound": {
           "card": "0..*",
+          "doc": "Sound associated with the window transition. Check the opposite transition and empty values when replacing the window.",
           "value": "scalar | ''"
         },
         "dragButtonType": {
           "body": "gui_button",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Draggable button or handle. Check the host window's movement settings and the handle's hit area."
         },
         "dropdownBoxType": {
           "body": "gui_widget",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Drop-down selector. Check the menu and row templates and make sure the expanded options remain clickable."
         },
         "editBoxType": {
-          "body": "gui_widget",
-          "card": "0..*"
+          "body": "gui_edit",
+          "card": "0..*",
+          "doc": "Editable text. In the inspected vanilla SDL path only the first character is considered, two-byte input is narrowed, longer sequences and composition events are skipped. Font coverage alone cannot enable IME input. The front end uses reverse declaration order for some Tab stops."
         },
         "fullscreen": {
           "card": "0..*",
+          "doc": "Whether the window uses full-screen layout. Test the hit area of transparent regions and modal children.",
           "value": "bool"
         },
         "gridBoxType": {
-          "body": "gui_widget",
-          "card": "0..*"
+          "body": "gui_grid",
+          "card": "0..*",
+          "doc": "Grid of slots. A full grid or an attempt to add the same item twice can reject an insertion. Check slot size and horizontal and vertical capacity."
         },
         "guiButtonType": {
           "body": "gui_button",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Button definition. For `common/custom_gui`, match the name and set `scripted = yes` on the button. Native button handlers may require a direct child of a specific named window."
         },
         "hide_position": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Target position for the hidden state of an animated window. Check it against the active resolution and orientation."
         },
         "horizontalBorder": {
           "card": "0..*",
+          "doc": "Horizontal window border resource or an empty string to leave the layer unset.",
           "value": "scalar | ''"
         },
         "horizontalScrollbar": {
           "card": "0..*",
+          "doc": "Name of the horizontal scrolling control or template. Keep the referenced control available to the owning window.",
           "value": "scalar | ''"
         },
         "iconType": {
           "body": "gui_icon",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Icon or progress indicator. Use `spriteType` to reference a sprite or progress bar from `.gfx`. Scripted icons also need a matching `custom_icon` and `scripted = yes`."
+        },
+        "if_resolution": {
+          "body": "gui_resolution",
+          "card": "0..*",
+          "doc": "Conditional window overrides. Check size, position and animation endpoints at both sides of each screen-height threshold."
         },
         "instantTextBoxType": {
-          "body": "gui_widget",
-          "card": "0..*"
+          "body": "gui_text",
+          "card": "0..*",
+          "doc": "Text control. A fixed box can draw an ellipsis while keeping the full string, without adding a tooltip. Verify font, width and click-through behavior. Use `scripted = yes` on a matching `custom_text_box`."
         },
         "listBoxType": {
-          "body": "gui_widget",
-          "card": "0..*"
+          "body": "gui_list",
+          "card": "0..*",
+          "doc": "List container. Native code can instantiate rows by a separate top-level window name, for example `hre_previous_incident`. Verify row template, list dimensions and scrollbar together."
         },
         "movable": {
           "card": "0..*",
+          "doc": "Numeric drag setting for this window. Vanilla files use both spellings, commonly 0 or 1. Check interaction with the drag handle.",
           "value": "int"
         },
         "moveable": {
           "card": "0..*",
+          "doc": "Numeric drag setting for this window. Vanilla files use both spellings, commonly 0 or 1. Check interaction with the drag handle.",
           "value": "int"
         },
         "multiSpriteButtonType": {
           "body": "gui_button",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Button with multiple visual states. Keep sprite references and the one-based frame selection aligned with the asset strip."
         },
         "orientation": {
           "card": "0..*",
+          "doc": "Anchor relative to the parent. Verify `position` at both standard and high resolutions and review conditional overrides.",
           "value": "scalar | ''"
         },
         "overlappingElementsBoxType": {
           "body": "gui_widget",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Container for overlapping entries. Check spacing and the order of the topmost element when tooltips or clicks reach an adjacent entry."
         },
         "parent": {
           "card": "0..*",
+          "doc": "Name of the parent window or template. A control can depend on the parent's native bindings as well as its layout.",
           "value": "scalar | ''"
         },
         "position": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Window placement relative to its anchor. Native code positions some windows such as `naval_explore_window` and can overwrite these values."
         },
         "positionType": {
           "body": "gui_position",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Named pair of numbers. A native consumer can use it for thresholds, item counts or durations. Check the internal name to determine the units before changing X or Y."
         },
         "priority": {
           "card": "0..*",
+          "doc": "Priority used in window ordering. Check rendering, pointer hits, shortcuts and modal handling separately. A high priority alone cannot force an ancestor to be visible.",
           "value": "float"
         },
         "scripted": {
           "card": "0..*",
+          "doc": "Connect the named window to a `custom_window` definition. Ordinary child windows may sit between a supported host and a scripted control. Put `scripted = yes` on the bound control itself.",
           "value": "bool"
         },
         "scrollbarType": {
           "body": "gui_widget",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Scrollbar template or child control. Match the slider, track and arrow button names and check the scrolling range with the active list."
         },
         "show_position": {
           "body": "gui_xy",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Visible endpoint of a window animation. Check overrides for other resolutions before adjusting the initial position."
         },
         "size": {
           "body": "gui_dimensions",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Window dimensions. An `Illegal object boundaries` log entry alone does not imply clipping. A child's own rectangle and optional clipping determine hit behavior. Shrinking the parent can leave children visible."
         },
         "smoothListBoxType": {
           "body": "gui_widget",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Scrollable list with smooth movement. Preserve the row template and scrollbar names used by its host."
         },
         "textBoxType": {
-          "body": "gui_widget",
-          "card": "0..*"
+          "body": "gui_text",
+          "card": "0..*",
+          "doc": "Text box with layout and font settings. A scrollable box can create a second sibling subtree for scrolling. Check both when changing layering or input."
         },
         "upSound": {
           "card": "0..*",
+          "doc": "Sound associated with the window transition. Check the opposite transition and empty values when replacing the window.",
           "value": "scalar | ''"
         },
         "verticalBorder": {
           "card": "0..*",
+          "doc": "Vertical border resource. Check seams with the horizontal border and the background.",
           "value": "scalar | ''"
         },
         "verticalScrollbar": {
           "card": "0..*",
+          "doc": "Vertical scrolling control for the window. Verify the list height and scrollbar template together.",
           "value": "scalar | ''"
         },
         "windowType": {
           "body": "self",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Create a child window with its own control table. A moved button may no longer receive its parent's native callbacks. Sibling order follows declaration order across control types. Visibility also depends on the ancestor chain."
         }
       },
       "include": [
@@ -548,10 +1088,12 @@
       "fields": {
         "x": {
           "card": "1",
+          "doc": "Horizontal coordinate or first named parameter. In some `positionType` controls this stores a screen-height threshold or a duration in milliseconds.",
           "value": "int"
         },
         "y": {
           "card": "1",
+          "doc": "Vertical coordinate or second named parameter. For `build_merc_max_slots` it is the slot count. For country scaling it gives the list growth and button shift.",
           "value": "int"
         }
       }

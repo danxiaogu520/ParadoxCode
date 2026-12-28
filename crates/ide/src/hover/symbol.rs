@@ -1,7 +1,7 @@
 //! Symbol hovers: definition links and localisation previews.
 
 use super::render::{HoverModel, code_span};
-use super::template::template_signature_hover;
+use super::template::{definition_comment, template_signature_hover};
 use crate::localisation::{
     localisation_previews_for_name, preview_rows, symbol_localisation_preview,
 };
@@ -41,6 +41,10 @@ pub(super) fn hover_for_symbol_in_language(
     cancellation: &CancellationToken,
 ) -> Result<HoverModel, Cancelled> {
     let mut model = HoverModel::new(format!("### {} {}", kind, code_span(name)));
+    // Describing an engine name does not imply that this workspace declares it.
+    if let Some(note) = snapshot.ir().symbol_doc(kind, name) {
+        model.push_documentation(note);
+    }
     if kind == "localisation" {
         let previews = localisation_previews_for_name(snapshot, name, cancellation)?;
         let rows = preview_rows(None, name, &previews, true);
@@ -69,7 +73,15 @@ pub(super) fn hover_for_symbol_in_language(
         }
     };
     let Some(definition) = definition else {
-        model.push_section(format!("#### unresolved {kind} symbol"));
+        let ir = snapshot.ir();
+        if ir
+            .type_by_name(kind)
+            .is_some_and(|id| ir.is_builtin_member(id, name))
+        {
+            model.push_section("Built-in name in the game rules.".to_owned());
+        } else {
+            model.push_section(format!("#### unresolved {kind} symbol"));
+        }
         return Ok(model);
     };
 
@@ -112,6 +124,9 @@ pub(super) fn hover_for_symbol_in_language(
             signature.push_str(&constraint);
         }
         model.push_section(signature);
+        if let Some(comment) = definition_comment(snapshot, &location) {
+            model.push_section(comment);
+        }
     }
     set_definition(&mut model, location);
     Ok(model)
