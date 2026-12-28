@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
 ### Added
 
 - EU4 hovers and completion details explain individual script parameters,
@@ -27,9 +29,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   operators and overlong script tokens, with quick fixes for missing `=` signs.
 - VS Code now uses four-column tabs for EU4 scripts and one space per indentation
   level for localisation files, with automatic indentation detection disabled by default.
-- Removed TXT selection conversion from VS Code. TXT files stay in their native editors.
-  A single unsupported-encoding warning advises against editing or saving the affected
-  file in VS Code. The warning does not block Auto Save.
+- **TXT encoding change.** VS Code no longer converts selected TXT text. If you see an
+  unsupported-encoding warning, avoid editing or saving the file in VS Code. The warning
+  does not block Auto Save.
 - Document and workspace formatting skip TXT files with game escape markers or
   replacement characters. Localisation YML encoding modes are unchanged.
 
@@ -73,6 +75,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   including event IDs in the monthly effects of disasters.
 - Automatic localisation editing now reads EDG escape variants, highlights damaged
   markers in context and preserves existing encoding exceptions when saving other edits.
+- Decoded localisation files retain their scroll position when reopened or restored
+  after a VS Code restart. Opening a search result still takes you to the match.
 - EU4 and localisation files now respect your VS Code preferences for accepting
   suggestions with Enter and inserting or replacing text during completion.
 
@@ -1680,7 +1684,8 @@ Initial alpha release of the game-neutral `pdx-lsp` engine with an EU4-first pro
 - Fuzz targets for script/localisation parsing, incremental edits, typed CST walks, HIR lowering,
   formatting, line indexing, and first-party rule parsing.
 
-[Unreleased]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/danxiaogu520/ParadoxCode/compare/v0.6.0...v0.6.1

@@ -45,7 +45,7 @@ See [setup and troubleshooting](editors/vscode/GUIDE.md#setup) for VSIX installa
 - **Find text by what players see.** Search for a translated phrase, open its localisation key and follow references back to the script.
 - **Explore mission trees.** Hover a prerequisite in `required_missions` and choose **Locate in Mission Tree** to centre the tree on that mission.
 
-> **[New in 0.7.0](CHANGELOG.md)** · This release adds a unified preview for GUI files, missions and events, scope-aware localisation completions and platform-specific VSIX packages with a bundled server for offline use.
+> **[New in 0.8.0](CHANGELOG.md)** · Hover over EU4 script parameters to see how they work, check scope errors across scripted calls and search the new offline EU4 modding guide in Chinese.
 
 ## Documentation
 
