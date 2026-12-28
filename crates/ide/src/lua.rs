@@ -1,13 +1,14 @@
-//! Literal-only checks for rules using the Lua table parser. The rule's enum
+//! Literal-only queries for rules using the Lua table parser. The rule's enum
 //! spellings preserve Lua's case sensitivity even though script enums are folded.
-use crate::support::logical_path;
+use crate::hover::{HoverModel, code_span};
+use crate::support::{contains, logical_path, starts_with_ignore_ascii_case};
 use crate::types::*;
 use engine::{AnalysisSnapshot, DocumentId, SourceFileId};
 use hir::Scope;
 use parser::lua::{Key, Value};
 use rules::ir::{DocumentParser, Field, FieldValue, Matcher, RootRule, RulesIr, SchemaId};
 use std::collections::{HashMap, HashSet};
-use text::{LogicalPath, TextRange};
+use text::{LogicalPath, TextRange, TextSize};
 
 pub(crate) enum Input<'a> {
     Document(&'a DocumentId),
@@ -83,8 +84,167 @@ fn schema(ir: &RulesIr, path: &LogicalPath) -> Option<SchemaId> {
     }
 }
 
+pub(crate) struct Document<'a> {
+    source: &'a str,
+    ir: &'a RulesIr,
+    schema: SchemaId,
+}
+
+pub(crate) fn document<'a>(
+    snapshot: &'a AnalysisSnapshot,
+    id: &DocumentId,
+) -> Option<Document<'a>> {
+    let doc = snapshot.document(id)?;
+    let path = doc
+        .path()
+        .and_then(|p| logical_path(snapshot, p))
+        .or_else(|| snapshot.rules().logical_path_for_uri(id.as_str()))?;
+    let ir = snapshot.ir();
+    Some(Document {
+        source: doc.text(),
+        ir,
+        schema: schema(ir, &path)?,
+    })
+}
+
+/// Stop at the first matching assignment, using exactly the same static path
+/// rules as diagnostics. A literal subscript containing a dot is one key.
+fn assignment_at(
+    source: &str,
+    position: TextSize,
+    cancel: &CancellationToken,
+) -> Result<Option<(String, TextRange)>, Cancelled> {
+    let mut result = None;
+    let _ = parser::lua::visit_assignments(source, |keys, _, _| {
+        if cancel.checkpoint().is_err() {
+            return Err(());
+        }
+        if let Some(leaf) = keys.last() {
+            if leaf.range.start() > position {
+                return Err(());
+            }
+            if contains(leaf.range, position) && keys.iter().all(|k| !k.name.contains('.')) {
+                let path = keys.iter().map(|k| k.name).collect::<Vec<_>>().join(".");
+                result = Some((path, leaf.range));
+                return Err(());
+            }
+        }
+        Ok(())
+    });
+    cancel.checkpoint()?;
+    Ok(result)
+}
+
+impl Document<'_> {
+    fn documentation(&self, field: &Field, path: &str) -> Option<String> {
+        let member = self.ir.member_doc(field.key, path);
+        let general = field.doc.map(|s| self.ir.strings().resolve(s));
+        match (member, general) {
+            (Some(a), Some(b)) if a != b => Some(format!("{a}\n\n{b}")),
+            _ => member.or(general).map(str::to_owned),
+        }
+    }
+
+    pub(crate) fn hover(
+        &self,
+        position: TextSize,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Hover>, Cancelled> {
+        let Some((path, range)) = assignment_at(self.source, position, cancel)? else {
+            return Ok(None);
+        };
+        let catalog = Catalog::new(self.ir, self.schema);
+        let mut model = HoverModel::new(format!("### {}", code_span(&path)));
+        let Some(field) = catalog.fields.get(path.as_str()) else {
+            return Ok(self.ir.unmatched_key_doc(self.schema, &path).map(|doc| {
+                model.push_documentation(doc);
+                model.into_hover_with_range(range)
+            }));
+        };
+        if let FieldValue::Scalar(matcher) = field.value {
+            model.push_section(code_span(&crate::ir_semantic::describe(self.ir, matcher)));
+        }
+        if let Some(text) = self.documentation(field, &path) {
+            model.push_documentation(&text);
+        }
+        Ok(Some(model.into_hover_with_range(range)))
+    }
+
+    pub(crate) fn complete(
+        &self,
+        position: TextSize,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<CompletionItem>, Cancelled> {
+        let offset = position as usize;
+        let Some(before) = self.source.get(..offset) else {
+            return Ok(Vec::new());
+        };
+        let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let start = before.trim_end_matches(ident).len();
+        let end = self.source.len() - self.source[offset..].trim_start_matches(ident).len();
+        let Some(replacement_range) = TextRange::new(start as u32, end as u32) else {
+            return Ok(Vec::new());
+        };
+        // Complete just the open token into a valid assignment for the scanner.
+        // This also rejects requests inside comments, strings and dynamic tables.
+        let mut probe = before[..start].to_owned();
+        let quoted = probe
+            .strip_suffix(['\'', '"'])
+            .is_some_and(|s| s.trim_end().ends_with('['));
+        let quote = probe.as_bytes().last().copied();
+        probe.push('_');
+        if quoted {
+            probe.push(quote.unwrap() as char);
+            probe.push(']');
+        }
+        probe.push_str(" = 0");
+        let Some((path, _)) = assignment_at(&probe, start as u32, cancel)? else {
+            return Ok(Vec::new());
+        };
+        let Some(parent) = path.strip_suffix('_') else {
+            return Ok(Vec::new());
+        };
+        let catalog = Catalog::new(self.ir, self.schema);
+        let mut items = Vec::new();
+        for (name, field) in catalog
+            .tables
+            .iter()
+            .map(|&t| (t, None))
+            .chain(catalog.fields.iter().map(|(&k, &v)| (k, Some(v))))
+        {
+            let Some(label) = name.strip_prefix(parent) else {
+                continue;
+            };
+            if label.contains('.') || !starts_with_ignore_ascii_case(label, &before[start..]) {
+                continue;
+            }
+            cancel.checkpoint()?;
+            items.push(CompletionItem {
+                label: label.to_owned(),
+                kind: CompletionKind::Key,
+                detail: if field.is_some() {
+                    name.to_owned()
+                } else {
+                    format!("{name} (table)")
+                },
+                documentation: field.and_then(|f| self.documentation(f, name)),
+                insert_text: label.to_owned(),
+                replacement_range,
+                sort_score: 0,
+                deprecated: field.is_some_and(|f| f.deprecated),
+                is_snippet: false,
+                template_evidence: None,
+                resolve_data: None,
+            });
+        }
+        items.sort_unstable_by(|a, b| a.label.cmp(&b.label));
+        Ok(items)
+    }
+}
+
 struct Catalog<'a> {
     ir: &'a RulesIr,
+    open: bool,
     fields: HashMap<&'a str, &'a Field>,
     tables: HashSet<&'a str>,
     roots: HashSet<&'a str>,
@@ -94,6 +254,7 @@ impl<'a> Catalog<'a> {
     fn new(ir: &'a RulesIr, schema: SchemaId) -> Self {
         let mut result = Self {
             ir,
+            open: ir.schema(schema).open,
             fields: HashMap::new(),
             tables: HashSet::new(),
             roots: HashSet::new(),
@@ -161,6 +322,11 @@ impl<'a> Catalog<'a> {
                 let (severity, reason) =
                     check_value(self.ir.matcher(id), field.decimal_places, value)?;
                 return Some(invalid(&path, range, severity, reason));
+            }
+            // An open catalog only describes known paths. Its sources may have
+            // additional keys that are valid for the game.
+            if self.open {
+                return None;
             }
             // A misspelled table in a constructor already has a diagnostic
             // on its own assignment. Report it only once for all descendants.

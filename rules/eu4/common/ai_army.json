@@ -5,7 +5,7 @@
         "active": {
           "body": "trigger",
           "card": "1",
-          "doc": "The \"active\" trigger (I.e. the trigger that decides what attitude is currently active) is evaluated when any of the following happens: * A war begins or ends. * A country gains or loses a province. * A year without wars or province changes passes.",
+          "doc": "Country trigger for enabling a plan. The first daily AI update after a change of war opponents, a province gain or loss, a new year, game start or loading a save re-evaluates it. Use `ai_army_tick` to request an update while testing.",
           "scope": {
             "set": {
               "root": "country",
@@ -18,7 +18,7 @@
         {
           "body": "ai_army_body__enum_ai_army_eval",
           "card": "1..*",
-          "doc": "Modifies the province score by adding or multiplying it with the factor. The factor is modified further by optional modifier blocks, which modify multiplicatively.",
+          "doc": "Evaluate in the candidate province. The lowest resulting score is preferred. Select an army with `mapmode armyeval` to compare scores.",
           "key": "enum<ai_army_eval>",
           "scope": {
             "set": {
@@ -33,13 +33,13 @@
       "fields": {
         "factor": {
           "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
+          "doc": "Base amount for `eval_add` or multiplier for `eval_multiply`. Matching conditional factors multiply this value. A base of zero stays zero even with a large multiplier.",
           "value": "float"
         },
         "modifier": {
           "body": "ai_army_body__enum_ai_army_eval__modifier",
           "card": "0..*",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Multiply this rule's factor when its province conditions hold. In an additive evaluation a larger positive contribution makes a province less attractive."
         }
       }
     },
@@ -92,7 +92,7 @@
         },
         "factor": {
           "card": "1",
-          "doc": "Base weight multiplier in the enclosing weight/AI block.",
+          "doc": "Multiply the enclosing adjustment when the accompanying province conditions hold. Use a nonzero base when scaling a bonus or penalty.",
           "override": true,
           "value": "float"
         },
@@ -136,7 +136,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -233,12 +233,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -284,6 +286,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {

@@ -5,16 +5,16 @@
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "The code that runs when the button is clicked"
+          "doc": "Click effects. `FROM` is the clicking country. Check the host for `ROOT` before changing a target. A human-only branching mission button needs an equivalent AI event or other scripted path."
         },
         "frame": {
           "body": "custom_button_body__frame",
           "card": "0..*",
-          "doc": "Which frame file to use"
+          "doc": "Repeat for conditional frames. The first passing block wins, so put an unconditional fallback last. Check `number` against the sprite sheet."
         },
         "name": {
           "card": "1",
-          "doc": "Must match a scripted guiButtonType in a .gui file",
+          "doc": "Match a `guiButtonType` with `scripted = yes` in the GUI. It can sit below several ordinary windows within a supported host. Use `countrydiplomacyview` and `countrydecisionsview.gui` when following older examples with typos.",
           "value": "scalar"
         },
         "potential": {
@@ -23,14 +23,14 @@
             "entry_guard"
           ],
           "card": "1",
-          "doc": "If true, the button will be shown in the interface"
+          "doc": "Visibility conditions. `FROM` is the acting country. `ROOT` is the clicked province in `province_window`, `buildings_window` or `state_window`, the selected country in diplomacy and missions, and the node's trade capital province in `TradeNodeInterface`. Many country panels use `ROOT = FROM`."
         },
         "tooltip": {
           "card": "1",
           "control": {
             "kind": "display_only"
           },
-          "doc": "Tooltip to display while hovering this button. Not required, but highly recommended.",
+          "doc": "Localisation key shown on hover. It may call dynamic text. Supply a button hint even when the control's click effect seems self-explanatory.",
           "severity": "warning",
           "value": "ref<localisation> | scalar"
         },
@@ -40,7 +40,7 @@
             "entry_guard"
           ],
           "card": "1",
-          "doc": "If true, the button will be clickable"
+          "doc": "Click eligibility after visibility passes. Check `FROM` for the clicking country. `ROOT` depends on the host and can represent the clicked province or the country being viewed."
         }
       }
     },
@@ -48,13 +48,13 @@
       "fields": {
         "number": {
           "card": "1",
-          "doc": "Which frame of the frame file to use",
+          "doc": "Frame selected when this block wins. Ordinary horizontal strips use frames starting at 1. Check the sprite's `noOfFrames`.",
           "value": "int"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "When to use the specified frame"
+          "doc": "Conditions for this frame. Later frame blocks are ignored once a match is found."
         }
       }
     },
@@ -63,29 +63,29 @@
         "frame": {
           "body": "custom_icon_body__frame",
           "card": "0..*",
-          "doc": "Which frame file to use"
+          "doc": "Repeat for conditional frames. The first passing block wins, so put an unconditional fallback last. Check `number` against the sprite sheet."
         },
         "frame_variable": {
           "card": "0..1",
-          "doc": "Use the value of a variable to determine the icon frame",
+          "doc": "Use the named variable's value as the icon frame. Precedence when this is combined with conditional `frame` blocks is unverified. Test both paths before combining them.",
           "value": "scalar"
         },
         "name": {
           "card": "1",
-          "doc": "Must match a scripted iconType in a .gui file",
+          "doc": "Match the internal name of an `iconType` marked `scripted = yes`. A supported host can contain ordinary subwindows between itself and the icon.",
           "value": "scalar"
         },
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "If true, the icon will be shown in the interface"
+          "doc": "Visibility conditions. `FROM` is the acting country. `ROOT` is the clicked province in `province_window`, `buildings_window` or `state_window`, the selected country in diplomacy and missions, and the node's trade capital province in `TradeNodeInterface`. Many country panels use `ROOT = FROM`."
         },
         "tooltip": {
           "card": "0..1",
           "control": {
             "kind": "display_only"
           },
-          "doc": "Tooltip to display while hovering this icon. Optional.",
+          "doc": "Localisation key shown on hover. It may call dynamic text. Supply a button hint even when the control's click effect seems self-explanatory.",
           "value": "loc"
         }
       }
@@ -94,13 +94,13 @@
       "fields": {
         "number": {
           "card": "1",
-          "doc": "Which frame of the frame file to use",
+          "doc": "Frame selected when this block wins. Ordinary horizontal strips use frames starting at 1. Check the sprite's `noOfFrames`.",
           "value": "int"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "When to use the specified frame"
+          "doc": "Conditions for this frame. Later frame blocks are ignored once a match is found."
         }
       }
     },
@@ -109,40 +109,40 @@
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "The code that runs when clicked"
+          "doc": "Click effects. `FROM` is the clicking country. Check the host for `ROOT` before changing a target. A human-only branching mission button needs an equivalent AI event or other scripted path."
         },
         "global_event_target": {
           "card": "1",
-          "doc": "Global event target name",
+          "doc": "Global event target holding the country represented by the shield. Check for an expired or unset target before showing the shield.",
           "value": "ref<global_event_target>"
         },
         "name": {
           "card": "1",
-          "doc": "Must match a scripted guiButtonType in a .gui file",
+          "doc": "Match a `guiButtonType` with `scripted = yes` in the GUI. It can sit below several ordinary windows within a supported host. Use `countrydiplomacyview` and `countrydecisionsview.gui` when following older examples with typos.",
           "value": "scalar"
         },
         "open_country": {
           "card": "1",
-          "doc": "If clicking opens the country view",
+          "doc": "Whether clicking opens the represented country's view. Configure scripted click effects separately.",
           "value": "bool"
         },
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "If true, the shield will be visible"
+          "doc": "Visibility conditions. `FROM` is the acting country. `ROOT` is the clicked province in `province_window`, `buildings_window` or `state_window`, the selected country in diplomacy and missions, and the node's trade capital province in `TradeNodeInterface`. Many country panels use `ROOT = FROM`."
         },
         "tooltip": {
           "card": "0..1",
           "control": {
             "kind": "display_only"
           },
-          "doc": "Tooltip to display while hovering this shield. Optional.",
+          "doc": "Localisation key shown on hover. It may call dynamic text. Supply a button hint even when the control's click effect seems self-explanatory.",
           "value": "loc"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "If true, the shield is clickable"
+          "doc": "Click eligibility after visibility passes. Check `FROM` for the clicking country. `ROOT` depends on the host and can represent the clicked province or the country being viewed."
         }
       }
     },
@@ -150,20 +150,20 @@
       "fields": {
         "name": {
           "card": "1",
-          "doc": "Matches a scripted instantTextBoxType in a .gui file and supplies the localisation key for the text box content.",
+          "doc": "Name of the `instantTextBoxType` with `scripted = yes`. Also use this name as the localisation key for the text. The localised string can call dynamic text commands.",
           "value": "scalar"
         },
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "If true, the text box will be shown"
+          "doc": "Visibility conditions. `FROM` is the acting country. `ROOT` is the clicked province in `province_window`, `buildings_window` or `state_window`, the selected country in diplomacy and missions, and the node's trade capital province in `TradeNodeInterface`. Many country panels use `ROOT = FROM`."
         },
         "tooltip": {
           "card": "0..1",
           "control": {
             "kind": "display_only"
           },
-          "doc": "Tooltip to display while hovering this text. Optional.",
+          "doc": "Localisation key shown on hover. It may call dynamic text. Supply a button hint even when the control's click effect seems self-explanatory.",
           "value": "loc"
         }
       }
@@ -172,13 +172,13 @@
       "fields": {
         "name": {
           "card": "1",
-          "doc": "Must match a scripted windowType in a .gui file",
+          "doc": "Match the name of a scripted `windowType` in the GUI. Preserve its ancestry under a supported host when reorganizing panels.",
           "value": "scalar"
         },
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "Determines when the window is visible, and will affect every other gui object inside it, not running their potentials if the window isn't visible."
+          "doc": "Gates this window and all its descendants. When the window is hidden, the game can skip children's visibility checks entirely."
         }
       }
     }

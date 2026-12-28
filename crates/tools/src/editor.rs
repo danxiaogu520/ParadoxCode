@@ -195,6 +195,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         "selectServer",
         "selectGameDirectory",
         "reloadServer",
+        "openModdingGuide",
         "openOutput",
         "exportDiagnostics",
         "openMissionIconPicker",
@@ -392,6 +393,11 @@ fn compile(root: &Path) -> Result<(), String> {
         process::command("node")
             .arg(ext.join("node_modules/typescript/bin/tsc"))
             .args(["-p", "."])
+            .current_dir(&ext),
+    )?;
+    process::run(
+        process::command("node")
+            .arg("bundle-guide.mjs")
             .current_dir(ext),
     )
 }
@@ -412,6 +418,7 @@ fn package_contract(root: &Path) -> Result<(), String> {
         "node_modules/vscode-languageclient/lib/node/main.js",
         "node_modules/vscode-jsonrpc/lib/node/main.js",
         "node_modules/vscode-languageserver-protocol/lib/common/api.js",
+        "out/eu4-guide.json",
         "l10n/bundle.l10n.json",
         "l10n/bundle.l10n.zh-cn.json",
         "media/preview-shell.js",
@@ -525,6 +532,7 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
                 for name in [
                     "assets.mjs",
                     "loaded-files.mjs",
+                    "modding-guide.mjs",
                     "localisation-grammar.mjs",
                     "localisation-sync.mjs",
                     "preview.mjs",

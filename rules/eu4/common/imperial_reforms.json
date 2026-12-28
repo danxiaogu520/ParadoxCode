@@ -4,17 +4,20 @@
       "fields": {
         "ai_acceptance_centralize": {
           "card": "0..1",
+          "doc": "Use the centralisation branch of Imperial reform acceptance. Support must be positive to count as a yes vote.",
           "override": true,
           "value": "'yes'"
         },
         "ai_acceptance_decentralize": {
           "card": "0..1",
+          "doc": "Use the decentralisation branch of Imperial reform acceptance. Zero support does not count as approval.",
           "override": true,
           "value": "'yes'"
         },
         "all": {
           "body": "static_modifier_body",
           "card": "0..1",
+          "doc": "Shared country modifiers for the Empire. Use the member, elector and Emperor blocks for narrower targets.",
           "override": true,
           "scope": {
             "push": "country"
@@ -22,51 +25,62 @@
         },
         "disabled_by": {
           "card": "0..1",
+          "doc": "An already passed reform that blocks this one. Keep mutually exclusive paths consistent with `required_reform` and the UI branch.",
           "override": true,
           "value": "ref<imperial_reform>"
         },
         "disables_hre_badboy_points": {
           "card": "0..1",
+          "doc": "Switch off the HRE-specific aggressive expansion point mechanic for this reform. Separate warscore and treaty effects still need consideration.",
           "override": true,
           "value": "'yes'"
         },
         "discounted_from_foreign_overlord_check": {
           "card": "0..1",
+          "doc": "Exclude the reform from the foreign-overlord check where the game consults this flag.",
           "override": true,
           "value": "bool"
         },
         "elector": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Bonuses to electors while this reform is in effect. Use `elector_per_prince` for a benefit scaling with prince count."
         },
         "elector_per_prince": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Elector bonuses scaled by the number of Imperial princes. This is separate from the flat `elector` block."
         },
         "emperor": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Country modifiers for the Emperor while the reform applies."
         },
         "emperor_per_prince": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Emperor bonuses scaled by the number of princes, in addition to the ordinary `emperor` block."
         },
         "empire": {
           "card": "1",
+          "doc": "Choose `hre` or `celestial_empire`. The applicable resource, voting and enactment checks differ.",
           "value": "'hre' | 'celestial_empire'"
         },
         "gui_container": {
           "card": "0..1",
+          "doc": "Choose the UI lane, such as `mainline` or a side branch. Vanilla uses `nodlc` for the alternate layout. Prerequisites still need explicit entries.",
           "override": true,
           "value": "'mainline' | 'left_branch' | 'right_branch' | 'nodlc'"
         },
         "member": {
           "body": "static_modifier_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Country bonuses for Imperial members under this reform."
         },
         "off_effect": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Effects when the reform is revoked. Ordinary Imperial revocation removes the last passed reform, spends authority and records use during this reign.",
           "override": true,
           "scope": {
             "set": {
@@ -78,6 +92,7 @@
         "on_effect": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Country effects on passage. Pair irreversible switches with an explicit `off_effect` if normal revocation should reverse them.",
           "override": true,
           "scope": {
             "set": {
@@ -89,25 +104,27 @@
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Eligibility to appear for this empire and DLC configuration. The Celestial reform action checks `potential` and `trigger` separately, along with its Mandate and stability requirements.",
           "override": true
         },
         "province": {
           "body": "static_modifier_body",
           "card": "0..1",
+          "doc": "Effects on eligible Imperial provinces. Supply local modifiers here and country modifiers in the relevant country block.",
           "scope": {
             "push": "province"
           }
         },
         "required_reform": {
           "card": "0..1",
+          "doc": "Prerequisite Imperial reform ID. Also check exclusions, authority, Emperor status, peace, religious league conflict and support.",
           "override": true,
           "value": "ref<imperial_reform>"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Whether the reform can be enacted",
+          "doc": "Conditions for enactment. HRE support counts strictly positive votes plus the Emperor, with fewer yes than no votes failing. For China, 80 Mandate is required in vanilla but 70 is spent. The stability charge cannot take stability below −3.",
           "override": true
         },
         "war": {
@@ -122,30 +139,37 @@
       "fields": {
         "elector": {
           "card": "0..1",
+          "doc": "Bonuses to electors while this reform is in effect. Use `elector_per_prince` for a benefit scaling with prince count.",
           "value": "scalar"
         },
         "elector_per_prince": {
           "card": "0..1",
+          "doc": "Elector bonuses scaled by the number of Imperial princes. This is separate from the flat `elector` block.",
           "value": "scalar"
         },
         "emperor": {
           "card": "0..1",
+          "doc": "Country modifiers for the Emperor while the reform applies.",
           "value": "scalar"
         },
         "emperor_per_prince": {
           "card": "0..1",
+          "doc": "Emperor bonuses scaled by the number of princes, in addition to the ordinary `emperor` block.",
           "value": "scalar"
         },
         "empire": {
           "card": "1",
+          "doc": "Choose `hre` or `celestial_empire`. The applicable resource, voting and enactment checks differ.",
           "value": "'hre' | 'celestial_empire'"
         },
         "member": {
           "card": "0..1",
+          "doc": "Country bonuses for Imperial members under this reform.",
           "value": "scalar"
         },
         "province": {
           "card": "0..1",
+          "doc": "Effects on eligible Imperial provinces. Supply local modifiers here and country modifiers in the relevant country block.",
           "value": "scalar"
         }
       }

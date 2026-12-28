@@ -13,7 +13,7 @@
         "build_trigger": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "can we build it?",
+          "doc": "Check construction eligibility in the project province with the builder in `FROM`. Use `can_upgrade_trigger` for upgrading an existing project.",
           "override": true,
           "scope": {
             "set": {
@@ -25,14 +25,14 @@
         },
         "can_be_moved": {
           "card": "1",
-          "doc": "can we move it?",
+          "doc": "Whether relocation is allowed. A valid path is still required. Movement cost depends on distance, travel days per distance unit and the daily price.",
           "override": true,
           "value": "bool"
         },
         "can_upgrade_trigger": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "can our country upgrade it?",
+          "doc": "Project province in `ROOT` and `THIS`, acting country in `FROM`. Manual upgrading also checks existence, tier below 3, ownership or a qualifying direct subject, control, ongoing work, siege, colony status, next tier conditions and funds.",
           "override": true,
           "scope": {
             "set": {
@@ -45,7 +45,7 @@
         "can_use_modifiers_trigger": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "can our country use it?",
+          "doc": "Check access to the project's bonuses in province scope, with the relevant country in `FROM`. Losing benefits and losing the project are separate outcomes.",
           "override": true,
           "scope": {
             "set": {
@@ -57,7 +57,7 @@
         },
         "date": {
           "card": "1",
-          "doc": "Historical date of construction.",
+          "doc": "Historical construction date affects whether the project already exists in a later start. Check the starting province and tier together.",
           "override": true,
           "repeat": "last",
           "value": "date"
@@ -65,7 +65,7 @@
         "keep_trigger": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "can our country keep it or is it destroyed when we get hold of it?",
+          "doc": "Conditions for retaining the project, including after a change of owner. Check `can_use_modifiers_trigger` for benefits separately.",
           "override": true,
           "scope": {
             "set": {
@@ -79,7 +79,7 @@
           "card": "0..1",
           "decimal_places": 3,
           "default": "1",
-          "doc": "Days needed to move the project one unit of distance.",
+          "doc": "Days per distance unit along a valid relocation path. See `GREAT_PROJECT_MOVE_COST_PER_DAY` for pricing. The action fails if no route exists.",
           "override": true,
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
@@ -87,7 +87,7 @@
         "on_built": {
           "body": "great_project_body__on_built",
           "card": "0..*",
-          "doc": "what to do when it's built",
+          "doc": "Completion effects in the project province with the builder in `FROM`. Activate the map connection and graphics here for canals.",
           "override": true,
           "scope": {
             "set": {
@@ -100,7 +100,7 @@
         "on_destroyed": {
           "body": "great_project_body__on_destroyed",
           "card": "0..*",
-          "doc": "what to do when it's destroyed",
+          "doc": "Destruction effects in the project province. Undo persistent changes from `on_built`, including map connections and ambient objects.",
           "override": true,
           "scope": {
             "set": {
@@ -112,13 +112,13 @@
         },
         "start": {
           "card": "1",
-          "doc": "province it starts in",
+          "doc": "Province ID where this project begins. Coordinate the map location with any canal and ambient object effects.",
           "override": true,
           "value": "int"
         },
         "starting_tier": {
           "card": "1",
-          "doc": "Initial project tier, from 0 to 3.",
+          "doc": "Initial level, also used when the project is first built during play. Check 0 through 3. Vanilla canals can start at tier 3.",
           "override": true,
           "repeat": "last",
           "value": "int[0..3]"
@@ -150,12 +150,12 @@
         "time": {
           "body": "base_time",
           "card": "1..*",
-          "doc": "Base construction time in days before conditional modifiers.",
+          "doc": "Base build duration in days. Cancellation checks the builder. Separate money and manpower defines control the price and days advanced by construction boosts.",
           "override": true
         },
         "type": {
           "card": "1",
-          "doc": "project type",
+          "doc": "Choose `canal` or `monument`. Canal map connections require the matching build and removal effects.",
           "value": "'monument' | 'canal'"
         }
       }
@@ -164,6 +164,7 @@
       "fields": {
         "add_canal": {
           "card": "0..1",
+          "doc": "Open the canal connection identified by the project ID. Pair with `remove_canal` on destruction.",
           "override": true,
           "value": "ref<great_project>"
         },
@@ -187,6 +188,7 @@
         },
         "show_ambient_object": {
           "card": "0..2",
+          "doc": "Display the associated map object when construction finishes. Pair it with `hide_ambient_object`.",
           "override": true,
           "value": "ref<great_project> | ref<ambient_object>"
         },
@@ -277,13 +279,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Runs the named scripted effect without arguments. Use an argument block for parameters. Expansion adds load work. The resulting effects still run normally.",
           "key": "ref<scripted_effect>",
           "value": "'yes'"
         },
         {
           "body": "effect__scripted_effect",
           "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_effect>"
         },
         {
@@ -313,6 +316,7 @@
         {
           "body": "effect",
           "card": "0..*",
+          "doc": "Enter the named scope and run the nested effects there. Scope changes shift `PREV`. `ROOT` still denotes the original script root.",
           "key": "link"
         }
       ]
@@ -339,11 +343,13 @@
         },
         "hide_ambient_object": {
           "card": "0..2",
+          "doc": "Hide the project's ambient map object on destruction. Removing the canal connection is a separate operation.",
           "override": true,
           "value": "ref<great_project> | ref<ambient_object>"
         },
         "remove_canal": {
           "card": "0..1",
+          "doc": "Remove the canal connection for this project ID when the project is destroyed.",
           "override": true,
           "value": "ref<great_project>"
         },
@@ -434,13 +440,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Runs the named scripted effect without arguments. Use an argument block for parameters. Expansion adds load work. The resulting effects still run normally.",
           "key": "ref<scripted_effect>",
           "value": "'yes'"
         },
         {
           "body": "effect__scripted_effect",
           "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_effect>"
         },
         {
@@ -470,6 +477,7 @@
         {
           "body": "effect",
           "card": "0..*",
+          "doc": "Enter the named scope and run the nested effects there. Scope changes shift `PREV`. `ROOT` still denotes the original script root.",
           "key": "link"
         }
       ]
@@ -519,7 +527,7 @@
         "cost_to_upgrade": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base cost in ducats for this tier. Conditions run in the project province with the paying country in FROM.",
+          "doc": "Base upgrade cost in ducats. Evaluate conditions in the project province, with the paying country in `FROM`. Check national and local cost modifiers and the resulting treasury requirement.",
           "scope": {
             "set": {
               "from": "country",
@@ -564,6 +572,7 @@
         "region_modifier": {
           "body": "modifier_with_properties_body",
           "card": "0..1",
+          "doc": "Local bonuses across the map region containing the project. Use `area_modifier` for the smaller map area.",
           "scope": {
             "set": {
               "root": "province",
@@ -574,7 +583,7 @@
         "upgrade_time": {
           "body": "base_time",
           "card": "1..*",
-          "doc": "Base duration in days for this tier. Conditions run in the project province with the paying country in FROM.",
+          "doc": "Base days to reach this tier. `FROM` is the paying country. Conditional factors and national and local time modifiers apply before both display and start truncate to whole days. Money or manpower boosts advance whole days, with at most five repetitions per batch and checks for funds and completion.",
           "scope": {
             "set": {
               "from": "country",

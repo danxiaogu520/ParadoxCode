@@ -28,6 +28,19 @@ exports.run = async function () {
     const info = await withTimeout(client.sendRequest('pdc/analyzerInfo'), 30_000, 'Analyzer startup');
     assert.equal(info.version, version);
     assert.ok(info.schemaCount > 0, 'Bundled rules did not load');
+    const guide = await vscode.workspace.openTextDocument(
+        vscode.Uri.from({ scheme: 'paradoxcode-guide', path: '/01-defines.md' }));
+    assert.match(guide.getText(), /MAX_CLIENT_STATES/);
+    const uri = vscode.Uri.file(join(root, 'workspace', 'common', 'defines', 'guide.lua')).toString();
+    const text = 'NDefines.NGame.MAX_CLIENT_STATES = 100';
+    await client.sendNotification('textDocument/didOpen', {
+        textDocument: { uri, languageId: 'lua', version: 1, text },
+    });
+    const hover = await withTimeout(client.sendRequest('textDocument/hover', {
+        textDocument: { uri }, position: { line: 0, character: text.indexOf('CLIENT') },
+    }), 30_000, 'Bundled rule documentation');
+    assert.match(hover.contents.value, /Global pool of client state tags/);
+    await client.sendNotification('textDocument/didClose', { textDocument: { uri } });
     const [report] = await withTimeout(client.sendRequest('pdc/textDiagnostics', {
         files: [{
             path: 'events/owned.txt',

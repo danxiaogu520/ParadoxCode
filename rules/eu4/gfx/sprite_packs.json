@@ -4,15 +4,18 @@
       "fields": {
         "available_for_custom_nation": {
           "card": "0..1",
+          "doc": "Offer this pack to custom nations. Check the model tiers in the designer as well as on the campaign map.",
           "value": "bool"
         },
         "continents": {
           "card": "0..1",
+          "doc": "Continent IDs used for geographic selection of the pack. Check country and graphical culture filters separately.",
           "list": "ref<continent>"
         },
         "country_trigger": {
           "body": "trigger",
           "card": "1",
+          "doc": "Country filter evaluated against tags for this pack. Use the order file to prioritize more specific variants. Base graphical packs can use `always = no` here.",
           "scope": {
             "set": {
               "root": "country",
@@ -22,19 +25,23 @@
         },
         "graphical_cultures": {
           "card": "0..1",
+          "doc": "Graphical culture IDs associated with this pack, such as `africangfx`. Check the fallback pack before raising its priority.",
           "list": "enum<graphical_cultures>"
         },
         "sprite_artillery": {
           "body": "sprite_pack_body__sprite_artillery",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Artillery models indexed by visual tier 0 through 3. The asset suffixes in base packs commonly run from 1 to 4."
         },
         "sprite_cavalry": {
           "body": "sprite_pack_body__sprite_cavalry",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Cavalry models for visual tiers 0 through 3. Check the corresponding infantry and artillery keys when replacing an entire pack."
         },
         "sprite_infantry": {
           "body": "sprite_pack_body__sprite_infantry",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Infantry models indexed by visual tier 0 through 3. Verify each entity name against the installed graphics assets."
         }
       }
     },
@@ -48,18 +55,22 @@
       "fields": {
         "0": {
           "card": "0..1",
+          "doc": "Artillery model for tier 0. Base packs commonly reference an entity ending in `_1` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "1": {
           "card": "0..1",
+          "doc": "Artillery model for tier 1. Base packs commonly reference an entity ending in `_2` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "2": {
           "card": "0..1",
+          "doc": "Artillery model for tier 2. Base packs commonly reference an entity ending in `_3` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "3": {
           "card": "0..1",
+          "doc": "Artillery model for tier 3. Base packs commonly reference an entity ending in `_4` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         }
       }
@@ -68,18 +79,22 @@
       "fields": {
         "0": {
           "card": "0..1",
+          "doc": "Cavalry model for tier 0. Base packs commonly reference an entity ending in `_1` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "1": {
           "card": "0..1",
+          "doc": "Cavalry model for tier 1. Base packs commonly reference an entity ending in `_2` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "2": {
           "card": "0..1",
+          "doc": "Cavalry model for tier 2. Base packs commonly reference an entity ending in `_3` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "3": {
           "card": "0..1",
+          "doc": "Cavalry model for tier 3. Base packs commonly reference an entity ending in `_4` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         }
       }
@@ -88,18 +103,22 @@
       "fields": {
         "0": {
           "card": "0..1",
+          "doc": "Infantry model for tier 0. Base packs commonly reference an entity ending in `_1` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "1": {
           "card": "0..1",
+          "doc": "Infantry model for tier 1. Base packs commonly reference an entity ending in `_2` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "2": {
           "card": "0..1",
+          "doc": "Infantry model for tier 2. Base packs commonly reference an entity ending in `_3` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         },
         "3": {
           "card": "0..1",
+          "doc": "Infantry model for tier 3. Base packs commonly reference an entity ending in `_4` here. Confirm the asset name and DLC availability.",
           "value": "scalar | enum<builtin_dlc>"
         }
       }

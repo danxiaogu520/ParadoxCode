@@ -2013,9 +2013,8 @@ fn duplicate_localisation_keys_do_not_produce_ambiguous_diagnostics() {
 fn closed_flag_kinds_require_a_reachable_write_or_engine_seed() {
     let mut host = eu4_host(game::eu4::runtime_rules().expect("first-party rules"));
     let id = DocumentId::new("file:///tmp/events/closed-flags.txt");
-    // `la_pleiade` is an engine-set global flag (whitelisted);
-    // `akkodha` is an engine-set consort flag; `never_set_anywhere` is a
-    // country flag with no write site, overlay write, or engine seed.
+    // The rules list `la_pleiade` and `akkodha` as built-ins. The country
+    // flag `never_set_anywhere` has no write site, overlay write or built-in.
     let text = concat!(
         "country_event = { id = closed.1 ",
         "trigger = { has_global_flag = la_pleiade ",

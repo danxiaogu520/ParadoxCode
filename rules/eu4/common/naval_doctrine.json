@@ -4,11 +4,13 @@
       "fields": {
         "button_gfx": {
           "card": "1",
+          "doc": "Numeric frame for the doctrine selection button. Check the associated sprite sheet.",
           "value": "int"
         },
         "can_select": {
           "body": "trigger",
           "card": "1",
+          "doc": "Country selection conditions. The force limit threshold and affordability are checked separately. A full treasury alone is insufficient.",
           "scope": {
             "set": {
               "from": "country",
@@ -19,12 +21,13 @@
         },
         "cost": {
           "card": "0..1",
-          "doc": "money cost per each sailor employed in the whole navy",
+          "doc": "Ducats per required sailor. Sum the normal sailor requirements of ships in the fleet and multiply by this value. Understrength crews do not directly set the price.",
           "value": "float"
         },
         "country_modifier": {
           "body": "modifier",
-          "card": "1"
+          "card": "1",
+          "doc": "Ongoing national bonuses while this doctrine is active. One-time selection and removal effects have their own blocks."
         },
         "effect": {
           "body": "effect",
@@ -33,7 +36,8 @@
         },
         "removed_effect": {
           "body": "effect",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Effects on losing the doctrine. Undo any permanent state introduced by the selection effect where necessary."
         }
       }
     }

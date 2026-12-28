@@ -4,22 +4,27 @@
       "fields": {
         "decay": {
           "card": "0..1",
+          "doc": "Set `no` to keep a custom permanent contribution from decaying. Check source bounds as well.",
           "value": "bool"
         },
         "max": {
           "card": "0..1",
+          "doc": "Ceiling for the contribution of this source, including accumulated gains.",
           "value": "float"
         },
         "min": {
           "card": "0..1",
+          "doc": "Lower limit for this source, such as the penalty for missing rivals. Permanent examples can set both bounds to the same value.",
           "value": "float"
         },
         "power": {
           "card": "0..1",
+          "doc": "Signed base amount for this source. The game can weight it by income share, economic impact, privateering or development. Inspect the source ID before predicting the displayed amount.",
           "value": "float"
         },
         "yearly_decay": {
           "card": "0..1",
+          "doc": "Annual reduction of a temporary source toward zero. The ordinary mission reward uses 1 per year.",
           "value": "float"
         }
       },
@@ -29,7 +34,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -84,7 +89,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -95,6 +100,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [

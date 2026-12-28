@@ -16,7 +16,7 @@
         "allow": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "Trigger conditions checked when using the entry.",
+          "doc": "Activation conditions for the country. The UI checks these separately from already active status and category limits. A true condition alone cannot guarantee a free slot.",
           "scope": {
             "set": {
               "root": "country",
@@ -37,12 +37,13 @@
         },
         "monarch_power": {
           "card": "1",
+          "doc": "ADM, DIP or MIL category for the policy. The category determines which pool of active policies and limits applies.",
           "value": "enum<power_categories>"
         },
         "potential": {
           "body": "trigger",
           "card": "1..*",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Filter policies for the country. Enactment separately checks `allow`, active status and limits for the power category.",
           "scope": {
             "set": {
               "root": "country",
@@ -53,6 +54,7 @@
         "removed_effect": {
           "body": "effect",
           "card": "0..*",
+          "doc": "Country effects when the policy is removed. Undo any persistent state established by its activation effect.",
           "scope": {
             "set": {
               "root": "country",
@@ -70,7 +72,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -125,7 +127,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -136,6 +138,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [

@@ -4,59 +4,73 @@
       "fields": {
         "Advisor": {
           "body": "scopes_body__advisor",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `advisor`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Consort": {
           "body": "scopes_body__consort",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `consort`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Country": {
           "body": "scopes_body__country",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `country`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Culture": {
           "body": "scopes_body__culture",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `culture`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Heir": {
           "body": "scopes_body__heir",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `heir`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Leader": {
           "body": "scopes_body__leader",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `leader`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Mercenary Company": {
           "body": "scopes_body__mercenary_company",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `mercenary_company`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Monarch": {
           "body": "scopes_body__monarch",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `monarch`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Province": {
           "body": "scopes_body__province",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `province`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Rebel Faction": {
           "body": "scopes_body__rebel_faction",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `rebel_faction`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Religion": {
           "body": "scopes_body__religion",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `religion`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Trade Company": {
           "body": "scopes_body__trade_company",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `trade_company`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Trade Node": {
           "body": "scopes_body__trade_node",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `trade_node`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         },
         "Unit": {
           "body": "scopes_body__unit",
-          "card": "1"
+          "card": "1",
+          "doc": "Scope catalogue entry for `unit`. Its aliases describe accepted spellings. An entry alone cannot add a new game scope."
         }
       }
     },
@@ -64,6 +78,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `advisor` scope. Write `advisor` as a bare list entry.",
           "list": "'advisor'"
         }
       }
@@ -75,6 +90,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `consort` scope. Write `consort` as a bare list entry.",
           "list": "'consort'"
         }
       }
@@ -86,6 +102,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `country` scope. Write `country` as a bare list entry.",
           "list": "'country'"
         }
       }
@@ -97,6 +114,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `culture` scope. Write `culture` as a bare list entry.",
           "list": "'culture'"
         }
       }
@@ -108,6 +126,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `heir` scope. Write `heir` as a bare list entry.",
           "list": "'heir'"
         }
       }
@@ -119,6 +138,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `leader` scope. Write `leader` as a bare list entry.",
           "list": "'leader'"
         }
       }
@@ -130,6 +150,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `mercenary_company` scope. Write `mercenary_company` as a bare list entry.",
           "list": "'mercenary_company'"
         }
       }
@@ -141,6 +162,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `monarch` scope. Write `monarch` as a bare list entry.",
           "list": "'monarch'"
         }
       }
@@ -152,6 +174,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `province` scope. Write `province` as a bare list entry.",
           "list": "'province'"
         }
       }
@@ -163,7 +186,8 @@
       "fields": {
         "aliases": {
           "body": "scopes_body__rebel_faction__aliases",
-          "card": "1"
+          "card": "1",
+          "doc": "Alias spelling for the `rebel_faction` scope. Map `rebel_faction` to `rebelfaction`."
         }
       }
     },
@@ -171,6 +195,7 @@
       "fields": {
         "rebel_faction": {
           "card": "1",
+          "doc": "Alias pair for this scope. Assign `rebelfaction` to `rebel_faction`.",
           "value": "'rebelfaction'"
         }
       }
@@ -179,6 +204,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `religion` scope. Write `religion` as a bare list entry.",
           "list": "'religion'"
         }
       }
@@ -190,6 +216,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `trade_company` scope. Write `trade_company` as a bare list entry.",
           "list": "'trade_company'"
         }
       }
@@ -201,10 +228,12 @@
       "fields": {
         "aliases": {
           "body": "scopes_body__trade_node__aliases",
-          "card": "1"
+          "card": "1",
+          "doc": "Alias spelling for the `trade_node` scope. Map `trade_node` to `tradenode`."
         },
         "is_subscope_of": {
           "card": "1",
+          "doc": "Declare the trade node scope as a subscope of `province` in this scope catalogue.",
           "list": "'province'"
         }
       }
@@ -213,6 +242,7 @@
       "fields": {
         "trade_node": {
           "card": "1",
+          "doc": "Alias pair for this scope. Assign `tradenode` to `trade_node`.",
           "value": "'tradenode'"
         }
       }
@@ -224,6 +254,7 @@
       "fields": {
         "aliases": {
           "card": "1",
+          "doc": "Alias spelling for the `unit` scope. Write `unit` as a bare list entry.",
           "list": "'unit'"
         }
       }

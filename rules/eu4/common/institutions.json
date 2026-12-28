@@ -5,7 +5,7 @@
         "ai_will_do": {
           "body": "zero_base_weight",
           "card": "1..*",
-          "doc": "AI weight for embracing an institution, evaluated for the country considering the cost.",
+          "doc": "AI willingness to pay. Vanilla compares cost with a factor times last month's regular income and allows for borrowing or long-term goals. Manual eligibility separately requires an existing institution, at least 10% development coverage and sufficient treasury when costs are checked.",
           "scope": {
             "set": {
               "root": "country",
@@ -15,11 +15,13 @@
         },
         "bonus": {
           "body": "static_modifier_body",
-          "card": "1"
+          "card": "1",
+          "doc": "National modifiers from embracing this institution. One-time effects belong in `effect`."
         },
         "can_embrace": {
           "body": "trigger",
           "card": "1..*",
+          "doc": "Province conditions for receiving the institution. The country-level embrace action measures the share of development with it, not the number of provinces.",
           "scope": {
             "set": {
               "root": "province",
@@ -30,6 +32,7 @@
         "can_start": {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Province eligibility for the institution's initial appearance. `start_chance` is applied after these conditions pass.",
           "scope": {
             "set": {
               "root": "province",
@@ -51,7 +54,7 @@
         "embracement_speed": {
           "body": "zero_base_weight",
           "card": "1..*",
-          "doc": "Base spread in a province, with conditional contributions from modifier blocks. Scaled contributions also depend on province development.",
+          "doc": "Base spread in a province, with conditional contributions from modifier blocks. Scaled contributions also depend on province development. `any_friendly_coast_border_province` can include neighbours one sea zone away. Use `force_potential = yes` to hide an inapplicable contribution. Preserve spacing and `£yes` or `£no` markers in custom condition lines, because the detail view splits them again.",
           "scope": {
             "set": {
               "root": "province",
@@ -61,15 +64,18 @@
         },
         "historical_start_date": {
           "card": "0..1",
+          "doc": "Date associated with the historical origin. Coordinate it with `historical_start_province` and historical presence conditions.",
           "value": "date"
         },
         "historical_start_province": {
           "card": "0..1",
+          "doc": "Province ID of the historical origin, used with the historical start date.",
           "value": "ref<province_id>"
         },
         "history": {
           "body": "trigger",
           "card": "1..*",
+          "doc": "Province conditions for initial presence when loading a historical start. Changes can change the value of Nation Designer technology groups. Review their costs too.",
           "scope": {
             "set": {
               "root": "province",
@@ -79,11 +85,13 @@
         },
         "on_start": {
           "card": "0..1",
+          "doc": "ID of a country event associated with the appearance of the institution. The national embrace effect is a separate hook.",
           "value": "ref<event.country>"
         },
         "start_chance": {
           "card": "0..1",
           "default": "100",
+          "doc": "Percentage chance of starting in a qualifying province after `can_start`. A value of 5 means five in a hundred.",
           "repeat": "last",
           "value": "int[0..100]"
         },
@@ -91,6 +99,7 @@
           "card": "0..1",
           "decimal_places": 3,
           "default": "0",
+          "doc": "Trade company efficiency value associated with this institution. Vanilla sets a progression across successive institutions.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         }

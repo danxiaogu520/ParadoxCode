@@ -104,6 +104,69 @@ pub(crate) fn template_consumption_hover(
     Ok(Some(model))
 }
 
+/// Resolve the whole scalar before splitting the cursor into words. Display
+/// names can contain spaces and script selectors can contain several colons.
+/// This also preserves value notes if a symbol supplies the main hover.
+pub(super) fn documented_value_at<'a>(
+    ir: &'a RulesIr,
+    hir: &hir::HirFile,
+    position: TextSize,
+) -> Option<(text::TextRange, &'a str)> {
+    let properties = hir.properties();
+    let end = properties.partition_point(|p| p.key_range.start() <= position);
+    if let Some(property) = properties[..end].last()
+        && let Some(scalar) = property.scalar.as_ref()
+        && contains(scalar.range, position)
+    {
+        let fact = hir.field_fact_at(property.key_range)?;
+        return fact.fields.iter().find_map(|id| {
+            crate::ir_semantic::value_documentation(ir, ir.field(*id), &scalar.value)
+                .map(|doc| (scalar.range, doc))
+        });
+    }
+
+    // List entries have no property of their own. The enclosing schema may
+    // also contain unknown child blocks, which must not inherit its item type.
+    let values = hir.bare_values();
+    let end = values.partition_point(|v| v.range.start() <= position);
+    let scalar = values[..end]
+        .last()
+        .filter(|v| contains(v.range, position))?;
+    let block = hir.schema_at(position)?;
+    let matcher = ir.schema(block.schema).items?;
+    let doc = ir.member_doc(matcher, &scalar.value)?;
+    hir::query::PropertyQueryIndex::new(properties)
+        .is_direct_item(block.range, scalar.range)
+        .then_some((scalar.range, doc))
+}
+
+/// Keep the symbol's title, preview and navigation. Only use a matched key
+/// at the cursor, never the surrounding block of an ID or a name value.
+pub(super) fn push_declaration_docs(
+    model: &mut HoverModel,
+    ir: &RulesIr,
+    hir: &hir::HirFile,
+    position: TextSize,
+    word: &str,
+) {
+    let Some(fact) = hir
+        .field_facts()
+        .iter()
+        .find(|fact| contains(fact.range, position))
+    else {
+        return;
+    };
+    for id in &fact.fields {
+        let field = ir.field(*id);
+        if let Some(doc) = ir.member_doc(field.key, word) {
+            model.push_documentation(doc);
+        }
+        if let Some(doc) = field.doc {
+            model.push_documentation(ir.strings().resolve(doc));
+        }
+    }
+}
+
 pub(crate) fn semantic_rule_hover_at(
     snapshot: &AnalysisSnapshot,
     input: &ParsedInput,
@@ -249,13 +312,22 @@ fn ir_field_hover(
             })
             .and_then(|property| hir.field_fact_at(property.key_range))
     };
-    let Some(fact) = fact else {
+    let ir = snapshot.ir();
+    let Some(fact) = fact.filter(|f| !f.fields.is_empty()) else {
+        if key
+            && let Some(context) = hir.schema_at(position)
+            && let Some(doc) = ir.unmatched_key_doc(context.schema, word)
+            && hir
+                .properties()
+                .iter()
+                .any(|p| contains(p.key_range, position) && p.key == word)
+        {
+            let mut model = HoverModel::new(format!("### {}", code_span(word)));
+            model.push_documentation(doc);
+            return Ok(Some(model));
+        }
         return Ok(None);
     };
-    let ir = snapshot.ir();
-    if fact.fields.is_empty() {
-        return Ok(None);
-    }
     let property_key = if key {
         word
     } else {
@@ -338,7 +410,7 @@ fn ir_field_hover(
         let field = ir.field(*id);
         display_keys.extend(ir.field_localisation_keys(*id, key, word));
         if let Some(doc) = field.doc {
-            documents.push(ir.strings.resolve(doc).to_owned());
+            documents.push(ir.strings.resolve(doc));
         }
         if field.deprecated {
             model.push_section("Deprecated".to_owned());
@@ -448,9 +520,17 @@ fn ir_field_hover(
             }) {
                 let source_field = ir.field(source);
                 if let Some(doc) = source_field.doc {
-                    documents.push(ir.strings.resolve(doc).to_owned());
+                    documents.push(ir.strings.resolve(doc));
                 }
             }
+        }
+        let member = if key {
+            ir.member_doc(field.key, word)
+        } else {
+            crate::ir_semantic::value_documentation(ir, field, word)
+        };
+        if let Some(doc) = member {
+            model.push_documentation(doc);
         }
         if !key
             && let FieldValue::Scalar(matcher) = field.value
@@ -563,8 +643,7 @@ fn ir_field_hover(
     documents.sort();
     documents.dedup();
     for document in documents {
-        let document = document.lines().collect::<Vec<_>>().join("  \n");
-        model.push_section(format!("#### Documentation\n\n{document}"));
+        model.push_documentation(document);
     }
     if let Some(scope) = scope_section(ir, hir, position) {
         model.push_section(scope);

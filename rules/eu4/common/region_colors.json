@@ -4,6 +4,7 @@
       "fields": {
         "color": {
           "card": "1..*",
+          "doc": "Append an RGB triplet to the region color palette. Each channel is an integer from 0 to 255.",
           "list": "int[0..255]"
         }
       }

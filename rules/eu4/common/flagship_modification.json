@@ -5,6 +5,7 @@
         "ai_trade_score": {
           "body": "modifier_rule",
           "card": "0..*",
+          "doc": "Country weight for choosing this modification for trade duties. War priorities are scored separately.",
           "scope": {
             "set": {
               "root": "country",
@@ -15,6 +16,7 @@
         "ai_war_score": {
           "body": "modifier_rule",
           "card": "0..*",
+          "doc": "Country weight for selecting this modification for combat. Trade priorities are scored separately.",
           "scope": {
             "set": {
               "root": "country",
@@ -25,13 +27,14 @@
         "base_modification": {
           "card": "0..*",
           "default": "no",
+          "doc": "Mark this as the base flagship package. Vanilla uses it for the initial durability, cannons and morale bonuses.",
           "repeat": "last",
           "value": "bool"
         },
         "modifier": {
           "body": "flagship_modifier",
           "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Bonuses for a flagship and its fleet. The vanilla custom idea examples exclude several ship-only or flat bonuses. Test any reuse outside the flagship system independently."
         },
         "trigger": {
           "body": "trigger",

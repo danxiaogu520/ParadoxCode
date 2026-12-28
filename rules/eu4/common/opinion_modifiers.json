@@ -4,40 +4,48 @@
       "fields": {
         "max": {
           "card": "0..1",
+          "doc": "Upper bound for this source. Other opinion sources still contribute to the combined relation.",
           "override": true,
           "value": "int"
         },
         "max_in_other_direction": {
           "card": "0..1",
+          "doc": "Cap used for the reciprocal direction of a relationship such as improved relations. The two countries can have different values.",
           "override": true,
           "value": "int"
         },
         "max_vassal": {
           "card": "0..1",
+          "doc": "Alternative cap for the vassal relationship, for example the higher improve-relations ceiling.",
           "override": true,
           "value": "int"
         },
         "min": {
           "card": "0..1",
+          "doc": "Lower bound for this source, independent of the final limit on total opinion.",
           "override": true,
           "value": "int"
         },
         "months": {
           "card": "0..1",
+          "doc": "Lifetime of a timed opinion entry in months. Check annual decay separately. Vanilla also uses zero on entries governed by decay.",
           "override": true,
           "value": "int"
         },
         "opinion": {
           "card": "1",
+          "doc": "Signed opinion change for the country holding the modifier toward the other country. Ordinary combined opinion is bounded between −200 and 200. Self-opinion is 100. Cached values and recalculated tooltip totals can differ.",
           "value": "int"
         },
         "yearly_decay": {
           "card": "0..1",
+          "doc": "Annual reduction in the magnitude of this entry. Track the signed starting value, bounds and expiry independently when debugging totals.",
           "override": true,
           "value": "float"
         },
         "years": {
           "card": "0..1",
+          "doc": "Lifetime of a timed opinion entry in years. The applying effect can also specify duration.",
           "override": true,
           "value": "int"
         }
@@ -47,6 +55,7 @@
       "fields": {
         "opinion": {
           "card": "1",
+          "doc": "Signed opinion change for the country holding the modifier toward the other country. Ordinary combined opinion is bounded between −200 and 200. Self-opinion is 100. Cached values and recalculated tooltip totals can differ.",
           "value": "int[-9999..-1] | int[0..9999]"
         }
       }

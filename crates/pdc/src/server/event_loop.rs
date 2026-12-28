@@ -616,7 +616,7 @@ impl LspServer {
                                     self.watcher_registration = prepared.watcher_registration;
                                     self.client_work_done_progress =
                                         prepared.client_work_done_progress;
-                                    self.client_snippet_support = prepared.client_snippet_support;
+                                    self.completion_preferences = prepared.completion_preferences;
                                     self.background_reindex_interval_minutes =
                                         prepared.background_reindex_interval_minutes;
                                     self.background_reindex_idle_seconds =

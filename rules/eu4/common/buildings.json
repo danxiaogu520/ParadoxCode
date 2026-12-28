@@ -5,7 +5,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "0..*",
-          "doc": "Building AI is now mainly hard-coded. The AI will estimate how much it gains yearly from each building, convert the value to ducats, and take the building with biggest yearly return as a percentage of the build cost. If lower than 1%, the AI will not consider the yearly return worth it. It will also require higher yearly return if the economy in not in prime shape. Forts' value also get converted to a yearly return based on terrain and strategic position, as well as available budget for fort maintenance. AI can still be modded though; it will multiply the yearly return with the value of ai_will_do. If you don't want the AI to build a building at all, make ai_will_do become 0. AI will consider each building to be worth 0.01 ducats per year as a base, so making ai_will_do above cost will have them build it at some point. It will still check whether it can afford a building before doing so though, but may save up to it.",
+          "doc": "Multiplier on AI value relative to cost. Zero rules out building it. Finances, strategic value and maintenance also matter. Vanilla uses 1.5 for the three trade building tiers to account for overlooked rival losses. The notes disagree on whether a 0.01 base is monthly or yearly. In the 1.37.5 path decisions recur roughly every 28 days. UI sorting can use absolute or per-cost gain.",
           "override": true,
           "scope": {
             "set": {
@@ -17,6 +17,7 @@
         },
         "allow_in_gold_provinces": {
           "card": "0..1",
+          "doc": "Set `no` to exclude provinces with gold-type production.",
           "override": true,
           "value": "'no'"
         },
@@ -29,12 +30,13 @@
         "bonus_modifier": {
           "body": "modifier",
           "card": "0..1",
+          "doc": "Additional local bonuses for the goods listed in `bonus_manufactory`. For example, Soldier's Households can give extra manpower on food goods.",
           "override": true
         },
         "build_trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "An and trigger that needs to be fullfilled to build the building",
+          "doc": "Conditions to begin construction in the province. Set `keep_trigger` separately. The old combined `trigger` example is not a substitute for these two blocks.",
           "override": true,
           "scope": {
             "set": {
@@ -46,28 +48,31 @@
         },
         "cost": {
           "card": "0..1",
-          "doc": "cost in $ to build (subject to other modifiers)",
+          "doc": "Base price in ducats. The final price can have thousandths after modifiers. Treasury is checked separately from construction eligibility.",
           "value": "int"
         },
         "government_specific": {
           "card": "0..1",
+          "doc": "Mark a building as government-specific. Check eligibility in the associated government and building conditions.",
           "override": true,
           "value": "'yes'"
         },
         "indestructible": {
           "card": "0..1",
+          "doc": "Mark the building as protected against ordinary destruction. Review bankruptcy and scripted removal independently. `BANKRUPTCY_BUILDING_DESTRUCTION_THRESHOLD` defaults to 5 recent years and zero disables that bankruptcy mechanism.",
           "override": true,
           "value": "'yes'"
         },
         "influencing_fort": {
           "card": "0..1",
+          "doc": "Designate a fort that can exert influence beyond its own province. Check `has_influencing_fort` separately from raw fort level.",
           "override": true,
           "value": "'yes'"
         },
         "keep_trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "An and trigger that needs to be fullfilled to keep the building",
+          "doc": "Conditions a province must continue to satisfy to retain this building. Check them after ownership or government changes.",
           "override": true,
           "scope": {
             "set": {
@@ -79,12 +84,13 @@
         },
         "make_obsolete": {
           "card": "0..1",
+          "doc": "Older building replaced on completion. The game can walk the chain and clear several earlier levels. Use `on_obsolete` for replacements and `on_destroyed` for destruction. The old template's `previous` is unconfirmed here.",
           "override": true,
           "value": "ref<building>"
         },
         "manufactory": {
           "card": "0..1",
-          "doc": "List of trade goods that get a production bonus",
+          "doc": "Goods receiving this manufactory's bonus. Generic lookup takes the first matching entry without `show_separate`. Synchronise `has_manufactory_trigger`, `has_manufactory_no_custom_tooltip_trigger`, `has_no_manufactory_trigger` and `root_can_build_manufactory_here_trigger`. Some lists intentionally omit newer factories.",
           "list": "ref<trade_good> | 'all'",
           "override": true
         },
@@ -97,7 +103,7 @@
         "on_built": {
           "body": "effect",
           "card": "0..1",
-          "doc": "THIS = Province, FROM = Builder(not nessecairly owner, can be overlord)",
+          "doc": "Province completion effects. `FROM` is the builder and can differ from the owner. Vanilla development rewards check the builder's `improve_development_on_buildings_built` flag and a province `built_dev_<building>` marker. Check upgrades, removals and the aggregate lists together.",
           "override": true,
           "scope": {
             "set": {
@@ -110,7 +116,7 @@
         "on_construction_canceled": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Fires when you cancel the construction, ROOT - Province FROM - Country that canceled",
+          "doc": "Province effects on cancellation. `ROOT` is the province, `FROM` the cancelling country. Cancelling a specific construction also checks the recorded builder's tag.",
           "override": true,
           "scope": {
             "set": {
@@ -136,7 +142,7 @@
         "on_destroyed": {
           "body": "effect",
           "card": "0..1",
-          "doc": "THIS = Province, FROM = Destroyer, Will not be called on buildings made obsolete!",
+          "doc": "Run on demolition in the province, with the destroying country in `FROM`. Replacement by a higher tier uses `on_obsolete`.",
           "override": true,
           "scope": {
             "set": {
@@ -149,7 +155,7 @@
         "on_obsolete": {
           "body": "effect",
           "card": "0..1",
-          "doc": "THIS = Province, FROM = Destroyer, Will not be called on buildings destroyed!",
+          "doc": "Run on replacement by a newer tier. `THIS` is the province and `FROM` the replacing country. Ordinary demolition uses `on_destroyed`.",
           "override": true,
           "scope": {
             "set": {
@@ -174,7 +180,7 @@
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Conditions for including the building among candidates. The availability alert can scan buildings and provinces repeatedly. Check `build_trigger` and the final price separately.",
           "override": true,
           "scope": {
             "set": {
@@ -186,13 +192,13 @@
         },
         "show_separate": {
           "card": "0..1",
-          "doc": "Means as a manufactory it will be shown according to the old way",
+          "doc": "`yes` excludes this building from generic trade-good manufactory lookup. The first remaining match wins, with a zero placeholder on no match. Vanilla sets this for the coal furnace.",
           "override": true,
           "value": "'yes'"
         },
         "time": {
           "card": "0..1",
-          "doc": "Time in months to build",
+          "doc": "Base construction time in months. Province and country construction modifiers can change the completion date.",
           "override": true,
           "value": "int"
         }
@@ -202,6 +208,7 @@
       "fields": {
         "cost": {
           "card": "0..1",
+          "doc": "Base price in ducats. The final price can have thousandths after modifiers. Treasury is checked separately from construction eligibility.",
           "value": "int"
         }
       }

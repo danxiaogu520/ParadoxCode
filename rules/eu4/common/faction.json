@@ -9,6 +9,7 @@
         },
         "always": {
           "card": "1",
+          "doc": "Persistent faction flag used in vanilla definitions. Also check `allow`. Even the inactive export helper `pronoia_amount_check` sets this flag.",
           "value": "'yes'"
         },
         "modifier": {
@@ -18,11 +19,13 @@
         },
         "monarch_power": {
           "card": "1",
+          "doc": "Monarch power category associated with promoting this faction.",
           "value": "enum<power_categories>"
         },
         "triggered_faction_name": {
           "body": "faction_body__triggered_faction_name",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Conditional display name for the faction. Test the country conditions before using this localisation variant."
         }
       }
     },
@@ -30,6 +33,7 @@
       "fields": {
         "name": {
           "card": "1",
+          "doc": "Localisation key displayed when the sibling country trigger passes.",
           "value": "loc"
         },
         "trigger": {

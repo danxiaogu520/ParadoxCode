@@ -21,6 +21,7 @@
 //! keeps.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use rustc_hash::FxHashMap;
@@ -393,6 +394,9 @@ pub struct Schema {
     pub arguments: Box<[Symbol]>,
     /// Folded exact key → its shape overloads, in written order.
     pub exact: FxHashMap<Symbol, Box<[FieldId]>>,
+    /// Exact spelling and note for unknown keys. Not part of field dispatch.
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    pub unmatched_key_docs: Box<[(Symbol, Symbol)]>,
     /// Non-exact keys, tried in written order.
     pub patterns: Box<[FieldId]>,
     /// The element matcher for bare values in a list block.
@@ -742,6 +746,9 @@ pub struct Field {
     pub control: Option<Control>,
     /// Documentation text.
     pub doc: Option<Symbol>,
+    /// Optional type whose name notes also describe this scalar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_doc_type: Option<TypeId>,
     /// Diagnostic severity for violations of this field.
     pub severity: Severity,
     /// Whether the field is deprecated.
@@ -804,6 +811,45 @@ pub struct ScopeEffect {
     pub push: Option<Symbol>,
     /// Registers replaced on entry, sorted by register name.
     pub set: Box<[(Symbol, Symbol)]>,
+    /// Register selected by a sibling boolean, if any.
+    #[serde(default)]
+    pub set_by_bool: Option<Box<ScopeByBool>>,
+}
+
+/// Conditional register write. The field belongs to the parent schema.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+pub struct ScopeByBool {
+    pub field: Symbol,
+    pub register: Symbol,
+    pub yes: Symbol,
+    pub no: Symbol,
+}
+
+impl ScopeByBool {
+    /// Omitted fields use their declared defaults. Invalid or deferred input
+    /// leaves both possible scopes available to the caller.
+    pub fn select(
+        &self,
+        ir: &RulesIr,
+        schema: SchemaId,
+        context: &impl crate::query::QueryContext,
+    ) -> Option<Symbol> {
+        let field = ir
+            .lookup_exact(schema, ir.strings().resolve(self.field), Shape::Scalar)
+            .next()?;
+        let crate::query::SiblingValue::Scalar(value) =
+            ir.read_scalar(field, context, &NoSymbolFacts).value
+        else {
+            return None;
+        };
+        if value.eq_ignore_ascii_case("yes") {
+            Some(self.yes)
+        } else if value.eq_ignore_ascii_case("no") {
+            Some(self.no)
+        } else {
+            None
+        }
+    }
 }
 
 /// A symbol instance definition.
@@ -943,6 +989,15 @@ pub enum RefTarget {
     },
 }
 
+/// Display-only documentation for one script's arguments.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum ParameterDocs {
+    /// Exact parameter name to note.
+    Inline(BTreeMap<Symbol, Symbol>),
+    /// Exact fields can also supply enum and symbol notes.
+    Schema(SchemaId),
+}
+
 /// One symbol namespace.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TypeInfo {
@@ -966,8 +1021,21 @@ pub struct TypeInfo {
     pub subtypes: Vec<SubtypeInfo>,
     /// Open world: any name may exist.
     pub open: bool,
-    /// Engine-provided members.
+    /// Names the rules accept without a workspace declaration.
     pub builtin: Box<[Symbol]>,
+    /// Notes for known names. These never participate in name resolution.
+    /// Ordered for a stable rule fingerprint across bake and reload.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub docs: BTreeMap<Symbol, Symbol>,
+    /// Per-script notes. These do not create parameters or constrain arguments.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parameter_docs: BTreeMap<Symbol, ParameterDocs>,
+    /// Literal prefixes and fallback notes, longest first.
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    pub doc_prefixes: Box<[(Symbol, Symbol)]>,
+    /// Original spellings offered only for new definitions. These are never builtins.
+    #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
+    pub definition_suggestions: Box<[Symbol]>,
     /// Traits implemented for every instance of this type.
     pub trait_impls: Vec<TraitImpl>,
 }
@@ -989,8 +1057,15 @@ impl TypeInfo {
 
     /// Preserve source ranges separately. Only the lookup identity loses leading zeroes.
     pub fn identifier<'a>(&self, spelling: &'a str) -> std::borrow::Cow<'a, str> {
+        Self::canonical_identifier(self.numeric_id_max, spelling)
+    }
+
+    pub(crate) fn canonical_identifier(
+        numeric_id_max: Option<u32>,
+        spelling: &str,
+    ) -> std::borrow::Cow<'_, str> {
         use std::borrow::Cow;
-        if self.numeric_id_max.is_none() {
+        if numeric_id_max.is_none() {
             return Cow::Borrowed(spelling);
         }
         let (namespace, number) = spelling
@@ -1138,6 +1213,9 @@ pub struct EnumInfo {
     /// Match enum values using the exact spelling supplied by the rule.
     #[serde(default)]
     pub case_sensitive: bool,
+    /// Documentation for specific enum members, under the enum's comparison policy.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub docs: BTreeMap<Symbol, Symbol>,
     /// Label and localisation-key template pairs for member previews.
     #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
     pub localisation: Box<[(Symbol, Symbol)]>,
@@ -1624,7 +1702,8 @@ impl RulesIr {
                     schema.items.is_some_and(|matcher|ir.matcher_uses_query(matcher))
                         || schema.exact.values().flatten().chain(schema.patterns.iter()).any(|id| {
                             let field=ir.field(*id);
-                            ir.matcher_uses_query(field.key) || matches!(field.value,FieldValue::Scalar(matcher) if ir.matcher_uses_query(matcher))
+                            field.scope.as_ref().is_some_and(|scope| scope.set_by_bool.is_some())
+                                || ir.matcher_uses_query(field.key) || matches!(field.value,FieldValue::Scalar(matcher) if ir.matcher_uses_query(matcher))
                         })
                 }).collect(),
                 groups,
@@ -1735,6 +1814,9 @@ impl RulesIr {
                 .collect::<Vec<_>>();
             exact.sort_by(|left, right| left.0.cmp(right.0));
             hash_debug(&mut hasher, &exact);
+            if !schema.unmatched_key_docs.is_empty() {
+                hash_debug(&mut hasher, &schema.unmatched_key_docs);
+            }
             hash_debug(&mut hasher, &schema.patterns);
             hash_debug(&mut hasher, &schema.items);
             hash_debug(&mut hasher, &schema.forms);
@@ -2273,6 +2355,141 @@ impl RulesIr {
                 .any(|row| row.name == symbol && self.strings.resolve(row.spelling) == value)
         } else {
             info.row(symbol).is_some()
+        }
+    }
+
+    /// Only explicit built-ins resolve without a definition in a closed type.
+    /// Authored examples and prefix notes are deliberately absent from this check.
+    pub fn is_builtin_member(&self, id: TypeId, spelling: &str) -> bool {
+        let info = self.type_info(id);
+        if info.builtin.is_empty() {
+            return false;
+        }
+        let name = info.identifier(spelling);
+        info.builtin
+            .iter()
+            .any(|&symbol| info.same_name(&info.identifier(self.strings.resolve(symbol)), &name))
+    }
+
+    /// Look up a note for a known instance without treating the note as a declaration.
+    pub fn symbol_doc(&self, kind: &str, name: &str) -> Option<&str> {
+        self.type_doc(self.type_by_name(kind)?, name)
+    }
+
+    /// Looks up a known spelling without consulting workspace definitions.
+    pub fn type_doc(&self, id: TypeId, name: &str) -> Option<&str> {
+        let info = self.type_info(id);
+        if info.docs.is_empty() && info.doc_prefixes.is_empty() {
+            return None;
+        }
+        let name = info.identifier(name);
+        self.lookup_doc(&info.docs, info.case_sensitive, &name)
+            .or_else(|| {
+                info.doc_prefixes.iter().find_map(|&(prefix, doc)| {
+                    let prefix = self.strings.resolve(prefix);
+                    info.same_name(name.get(..prefix.len())?, prefix)
+                        .then(|| self.strings.resolve(doc))
+                })
+            })
+    }
+
+    /// Look up a parameter of an already identified script. The script follows
+    /// its namespace's policy, while parameter substitutions match exact case.
+    pub fn parameter_doc(
+        &self,
+        kind: &str,
+        script: &str,
+        parameter: &str,
+        value: Option<&str>,
+    ) -> Option<&str> {
+        let info = self.type_info(self.type_by_name(kind)?);
+        if info.parameter_docs.is_empty() {
+            return None;
+        }
+        let key = self.doc_key(info.case_sensitive, &info.identifier(script))?;
+        match info.parameter_docs.get(&key)? {
+            ParameterDocs::Inline(notes) => self.lookup_doc(notes, true, parameter),
+            ParameterDocs::Schema(schema) => {
+                let fields = self
+                    .schema(*schema)
+                    .exact
+                    .get(&self.strings.lookup_folded(parameter)?)?;
+                fields.iter().find_map(|&id| {
+                    let field = self.field(id);
+                    if !matches!(self.matcher(field.key), Matcher::Literal(name)
+                        if self.strings.resolve(*name) == parameter)
+                    {
+                        return None;
+                    }
+                    if let (Some(value), FieldValue::Scalar(matcher)) = (value, field.value)
+                        && let Some(note) = self.member_doc(matcher, value)
+                    {
+                        return Some(note);
+                    }
+                    field.doc.map(|text| self.strings.resolve(text))
+                })
+            }
+        }
+    }
+
+    fn doc_key(&self, exact: bool, name: &str) -> Option<Symbol> {
+        if exact {
+            self.strings.lookup_verbatim(name)
+        } else {
+            self.strings.lookup_folded(name)
+        }
+    }
+
+    fn lookup_doc(&self, docs: &BTreeMap<Symbol, Symbol>, exact: bool, name: &str) -> Option<&str> {
+        if docs.is_empty() {
+            return None;
+        }
+        let key = self.doc_key(exact, name)?;
+        docs.get(&key).map(|text| self.strings.resolve(*text))
+    }
+
+    /// A hover hint for a spelling that did not match any field in this block.
+    pub fn unmatched_key_doc(&self, schema: SchemaId, spelling: &str) -> Option<&str> {
+        self.schema(schema)
+            .unmatched_key_docs
+            .iter()
+            .find_map(|&(key, doc)| {
+                (self.strings.resolve(key) == spelling).then(|| self.strings.resolve(doc))
+            })
+    }
+
+    /// Returns the note for this member, preserving the enum's case policy.
+    pub fn enum_doc(&self, id: EnumId, spelling: &str) -> Option<&str> {
+        let info = self.enum_info(id);
+        self.lookup_doc(&info.docs, info.case_sensitive, spelling)
+    }
+
+    /// A spelling-specific note for a matched key or value. When a union has
+    /// multiple applicable notes, keep the first in the rule's written order.
+    pub fn member_doc(&self, matcher: MatcherId, spelling: &str) -> Option<&str> {
+        match self.matcher(matcher) {
+            Matcher::Enum { id } | Matcher::ScopedEnum { id, .. } => self.enum_doc(*id, spelling),
+            Matcher::Def { type_id, .. } => self.type_doc(*type_id, spelling),
+            Matcher::Ref(RefTarget::Type {
+                type_id,
+                strip_prefix,
+                ..
+            }) => {
+                if let Some(prefix) = strip_prefix {
+                    let info = self.type_info(*type_id);
+                    if info.docs.is_empty() && info.doc_prefixes.is_empty() {
+                        return None;
+                    }
+                    self.type_doc(
+                        *type_id,
+                        &format!("{}{spelling}", self.strings.resolve(*prefix)),
+                    )
+                } else {
+                    self.type_doc(*type_id, spelling)
+                }
+            }
+            Matcher::Union(items) => items.iter().find_map(|id| self.member_doc(*id, spelling)),
+            _ => None,
         }
     }
 

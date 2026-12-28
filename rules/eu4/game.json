@@ -226,7 +226,8 @@
       "lua"
     ],
     "map": [
-      "map"
+      "map",
+      "lua"
     ]
   },
   "scan_root_files": {
@@ -251,6 +252,7 @@
       "random/RandomLakeNames.txt",
       "random/RandomLandNames.txt",
       "random/RandomSeaNames.txt",
+      "random/tweaks.lua",
       "region.txt",
       "seasons.txt",
       "superregion.txt",

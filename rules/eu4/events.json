@@ -1,108 +1,225 @@
 {
   "enums": {
-    "on_actions_country": [
-      "consort_on_shipwreck",
-      "heir_on_shipwreck",
-      "on_become_free_city",
-      "on_bi_yearly_pulse",
-      "on_bi_yearly_pulse_2",
-      "on_bi_yearly_pulse_3",
-      "on_bi_yearly_pulse_4",
-      "on_bi_yearly_pulse_5",
-      "on_buy_religious_reform",
-      "on_change_hre_religion",
-      "on_circumnavigation",
-      "on_country_creation",
-      "on_death_has_harem",
-      "on_defender_of_faith_claim",
-      "on_embrace_revolution",
-      "on_estate_led_regency",
-      "on_estate_led_regency_surpassed",
-      "on_estate_removed",
-      "on_extended_regency",
-      "on_federation_leader_change",
-      "on_fetishist_cult_change",
-      "on_five_year_pulse",
-      "on_five_year_pulse_3",
-      "on_five_year_pulse_4",
-      "on_four_year_pulse",
-      "on_four_year_pulse_2",
-      "on_four_year_pulse_3",
-      "on_four_year_pulse_4",
-      "on_heir_disinherited",
-      "on_hre_dismantled",
-      "on_hre_reform_passed",
-      "on_hre_religion_white_peace",
-      "on_institution_embracement",
-      "on_lock_hre_religion",
-      "on_mandate_reform_passed",
-      "on_national_focus_change",
-      "on_new_age",
-      "on_new_consort",
-      "on_overextension_pulse",
-      "on_reform_changed",
-      "on_reform_enacted",
-      "on_remove_free_city",
-      "on_select_heir_from_harem",
-      "on_slacken_start",
-      "on_slacken_stop",
-      "on_thri_yearly_pulse_2",
-      "on_thri_yearly_pulse_3",
-      "on_thri_yearly_pulse_4",
-      "on_yearly_pulse",
-      "on_yearly_pulse_2",
-      "on_yearly_pulse_3",
-      "on_yearly_pulse_4",
-      "on_yearly_pulse_5"
-    ],
-    "on_actions_country_self": [
-      "on_culture_demoted",
-      "on_culture_promoted",
-      "on_harmonized_christian",
-      "on_harmonized_dharmic",
-      "on_harmonized_jewish_group",
-      "on_harmonized_mahayana",
-      "on_harmonized_muslim",
-      "on_harmonized_shinto",
-      "on_harmonized_vajrayana",
-      "on_harmonized_zoroastrian_group",
-      "on_primary_culture_changed"
-    ],
-    "on_actions_province": [
-      "on_banner_raised",
-      "on_caravel_raised",
-      "on_carolean_raised",
-      "on_cawa_raised",
-      "on_center_of_trade_downgrade",
-      "on_center_of_trade_upgrade",
-      "on_colonial_pulse",
-      "on_concentrate_development",
-      "on_cossack_raised",
-      "on_dip_exploited",
-      "on_expanded_infrastructure_removed",
-      "on_galleass_raised",
-      "on_galleon_raised",
-      "on_geobukseon_raised",
-      "on_grant_estate_land",
-      "on_hussars_raised",
-      "on_mamluks_raised",
-      "on_man_of_war_raised",
-      "on_marine_raised",
-      "on_mil_exploited",
-      "on_musketeer_raised",
-      "on_qizilbash_raised",
-      "on_rajput_raised",
-      "on_raze",
-      "on_revoke_estate_land",
-      "on_revoke_estate_land_ai_post",
-      "on_revoke_estate_land_post",
-      "on_revolutionary_guard_raised",
-      "on_samurai_raised",
-      "on_siberian_pulse",
-      "on_streltsy_raised",
-      "on_tercio_raised",
-      "on_voc_indiamen_raised"
-    ]
+    "on_actions_country": {
+      "case_sensitive": false,
+      "docs": {
+        "consort_on_shipwreck": "Country hook for a consort involved in a shipwreck. The ruler and heir have separate paths. Vanilla leaves this empty. Check survival and the timing of any death separately.",
+        "heir_on_shipwreck": "Country hook for an heir involved in a shipwreck. The ruler and consort have separate paths. Vanilla leaves this empty. Check survival and the timing of any death separately.",
+        "on_become_free_city": "Runs on gaining Free City status. Vanilla submits `free_cities.1` through `events`.",
+        "on_bi_yearly_pulse": "In even years, this country pulse is due on zero-based day of year `(country tag index + year + 69) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_bi_yearly_pulse_2": "In even years, this country pulse is due on zero-based day of year `(country tag index + year + 99) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_bi_yearly_pulse_3": "In even years, this country pulse is due on zero-based day of year `(country tag index + year + 129) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_bi_yearly_pulse_4": "In even years, this country pulse is due on zero-based day of year `(country tag index + year + 159) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_bi_yearly_pulse_5": "In even years, this country pulse is due on zero-based day of year `(country tag index + year + 189) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_buy_religious_reform": "Runs for a country buying a religious reform. Vanilla supplies three `religious_reforms` entries through the ordinary `events` list.",
+        "on_change_hre_religion": "Handles a change of imperial religion. Vanilla submits `religious_leagues.2` and `religious_leagues.3` here. Locking the religion has its own event list.",
+        "on_circumnavigation": "Country hook for circumnavigation. Vanilla submits two exploration events. Look at their triggers for conditions such as being first.",
+        "on_country_creation": "Country creation entry used by vanilla to repair the Papal State's religion, government and reforms. The name is registered. Coverage of all creation paths is unconfirmed.",
+        "on_death_has_harem": "Death during harem succession. Vanilla calls `harem_events.2` if the country still lacks an heir. Selection itself uses `on_select_heir_from_harem`.",
+        "on_defender_of_faith_claim": "Runs for the country claiming Defender of the Faith. Vanilla delegates to `on_defender_of_faith_claim_effect`. Losing the title has a separate hook.",
+        "on_embrace_revolution": "Runs when the country embraces the revolution. Vanilla also clears subject-related modifiers and can switch to a republic. Check ordering when adding another government change.",
+        "on_estate_led_regency": "Country hook for an estate regency. In the succession path checked, `on_regent` runs first and estate conditions then determine whether this hook runs.",
+        "on_estate_led_regency_surpassed": "Handles a rival estate challenging the current regency. Vanilla also checks personal unions, the number of powerful estates and regent influence. Verify the relevant branch before assuming a specific threshold.",
+        "on_estate_removed": "Runs for a country losing an estate. Vanilla rechecks which estates are gone and cleans up their lingering country modifiers.",
+        "on_extended_regency": "Country entry for extending a regency. The vanilla pool gives three events weight 100 each and no event weight 300. Registration is confirmed, but the complete dispatch path is unverified.",
+        "on_fetishist_cult_change": "Country hook on changing cult. Vanilla schedules two burial events after 10 days and can clear lost-land flags based on the current cult.",
+        "on_five_year_pulse": "In years matching the country tag index modulo 5, this country pulse is due on zero-based day of year `(country tag index + year + 167) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_five_year_pulse_3": "In years matching the country tag index modulo 5, this country pulse is due on zero-based day of year `(country tag index + year + 227) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_five_year_pulse_4": "In years matching the country tag index modulo 5, this country pulse is due on zero-based day of year `(country tag index + year + 257) mod 365`. Events from all due country pulses are collected before any of their inline effects run. Vanilla clears leftover `advisor_events_adm`, `advisor_events_dip` and `advisor_events_mil` flags at least 720 days old here. This is a periodic cleanup, so expiry need not occur on day 720.",
+        "on_four_year_pulse": "In years matching the country tag index modulo 4, this country pulse is due on zero-based day of year `(country tag index + year + 130) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_four_year_pulse_2": "In years matching the country tag index modulo 4, this country pulse is due on zero-based day of year `(country tag index + year + 160) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_four_year_pulse_3": "In years matching the country tag index modulo 4, this country pulse is due on zero-based day of year `(country tag index + year + 190) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_four_year_pulse_4": "In years matching the country tag index modulo 4, this country pulse is due on zero-based day of year `(country tag index + year + 220) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_heir_disinherited": "Country hook for disinheriting an heir. Vanilla shares `on_heir_disinherited_or_death_effect` with the heir death path.",
+        "on_hre_dismantled": "Country hook for dismantling the HRE. Vanilla submits `hre_event.15` and can replace missions according to French flags.",
+        "on_hre_reform_passed": "Country hook for an imperial reform passing. The engine dispatches it even though vanilla supplies an empty block. For the Emperor of China see `on_mandate_reform_passed`.",
+        "on_hre_religion_white_peace": "Country hook on the religious league war's white peace branch. Vanilla attaches `religious_leagues.4`. Check the league war settlement before assuming this fires.",
+        "on_institution_embracement": "Runs when a country embraces an institution. In vanilla a government property can grant 100 of each monarch power here.",
+        "on_lock_hre_religion": "Runs when the imperial religion is locked. Vanilla candidates are `religious_leagues.1` and `religious_leagues.8`. Changing the religion uses a different hook.",
+        "on_mandate_reform_passed": "Runs on passing a Celestial Empire reform. Vanilla checks flags for estate loyalty and provincial autonomy. The Qing flag named `reduces_autonomy_everywhere_by_5` actually leads to an adjustment of −10 in 1.37.5.",
+        "on_national_focus_change": "Country hook for changing national focus. The engine has a caller even though the vanilla block is empty.",
+        "on_new_age": "Runs per country on entering an age. Vanilla dispatches age events, clears age-limited modifiers and sets global age flags. Guard any one-time global reward against repeated execution.",
+        "on_new_consort": "Runs for the country gaining a consort. Vanilla dispatches a consort event and clears the ruler's marriage anniversary marker.",
+        "on_overextension_pulse": "Requires overextension strictly above `OVEREXTENSION_THRESHOLD`. Excess over the threshold and `OVEREXTENSTION_POLL_CHANGE` and `OVEREXTENSTION_POLL_BASE` set a staggered interval clamped to 30–365 days. At the vanilla defaults, 200% gives 346 days. Preserve the extra T in both POLL keys.",
+        "on_reform_changed": "Country hook for changing an existing government reform. Enactment has its own caller, `on_reform_enacted`. Do not assume both run for the same action.",
+        "on_reform_enacted": "Country hook for enacting a government reform. Changing an existing reform uses a distinct call to `on_reform_changed`. Both vanilla blocks are empty.",
+        "on_remove_free_city": "Runs on losing Free City status. Vanilla submits `free_cities.2` through `events`.",
+        "on_select_heir_from_harem": "Country hook for choosing a harem heir. The empty vanilla block has its own caller separate from the death hook.",
+        "on_slacken_start": "Runs in country scope when slackening recruitment starts. Vanilla adds `slackening_modifier` with duration `-1` and removes it in `on_slacken_stop`.",
+        "on_slacken_stop": "Runs in country scope when slackening recruitment stops. Vanilla removes `slackening_modifier` here. Test automatic stops at the relevant threshold separately.",
+        "on_thri_yearly_pulse_2": "In years divisible by 3, this country pulse is due on zero-based day of year `(country tag index + year + 124) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_thri_yearly_pulse_3": "In years divisible by 3, this country pulse is due on zero-based day of year `(country tag index + year + 154) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_thri_yearly_pulse_4": "In years divisible by 3, this country pulse is due on zero-based day of year `(country tag index + year + 184) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_yearly_pulse": "Every year, this country pulse is due on zero-based day of year `(country tag index + year) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_yearly_pulse_2": "Every year, this country pulse is due on zero-based day of year `(country tag index + year + 30) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_yearly_pulse_3": "Every year, this country pulse is due on zero-based day of year `(country tag index + year + 60) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_yearly_pulse_4": "Every year, this country pulse is due on zero-based day of year `(country tag index + year + 90) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
+        "on_yearly_pulse_5": "Every year, this country pulse is due on zero-based day of year `(country tag index + year + 120) mod 365`. Events from all due country pulses are collected before any of their inline effects run."
+      },
+      "members": [
+        "consort_on_shipwreck",
+        "heir_on_shipwreck",
+        "on_become_free_city",
+        "on_bi_yearly_pulse",
+        "on_bi_yearly_pulse_2",
+        "on_bi_yearly_pulse_3",
+        "on_bi_yearly_pulse_4",
+        "on_bi_yearly_pulse_5",
+        "on_buy_religious_reform",
+        "on_change_hre_religion",
+        "on_circumnavigation",
+        "on_country_creation",
+        "on_death_has_harem",
+        "on_defender_of_faith_claim",
+        "on_embrace_revolution",
+        "on_estate_led_regency",
+        "on_estate_led_regency_surpassed",
+        "on_estate_removed",
+        "on_extended_regency",
+        "on_fetishist_cult_change",
+        "on_five_year_pulse",
+        "on_five_year_pulse_3",
+        "on_five_year_pulse_4",
+        "on_four_year_pulse",
+        "on_four_year_pulse_2",
+        "on_four_year_pulse_3",
+        "on_four_year_pulse_4",
+        "on_heir_disinherited",
+        "on_hre_dismantled",
+        "on_hre_reform_passed",
+        "on_hre_religion_white_peace",
+        "on_institution_embracement",
+        "on_lock_hre_religion",
+        "on_mandate_reform_passed",
+        "on_national_focus_change",
+        "on_new_age",
+        "on_new_consort",
+        "on_overextension_pulse",
+        "on_reform_changed",
+        "on_reform_enacted",
+        "on_remove_free_city",
+        "on_select_heir_from_harem",
+        "on_slacken_start",
+        "on_slacken_stop",
+        "on_thri_yearly_pulse_2",
+        "on_thri_yearly_pulse_3",
+        "on_thri_yearly_pulse_4",
+        "on_yearly_pulse",
+        "on_yearly_pulse_2",
+        "on_yearly_pulse_3",
+        "on_yearly_pulse_4",
+        "on_yearly_pulse_5"
+      ]
+    },
+    "on_actions_country_self": {
+      "case_sensitive": false,
+      "docs": {
+        "on_culture_demoted": "Runs for the country demoting a previously accepted culture. `FROM` and initial `PREV` also refer to that country.",
+        "on_culture_promoted": "Runs for the country promoting a culture. `FROM` and initial `PREV` also refer to that country.",
+        "on_harmonized_christian": "Runs for the harmonizing country when monthly progress completes for the religion group `christian`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_harmonized_dharmic": "Runs for the harmonizing country when monthly progress completes for the religion group `dharmic`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_harmonized_jewish_group": "Runs for the harmonizing country when monthly progress completes for the religion group `jewish_group`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_harmonized_mahayana": "Runs for the harmonizing country when monthly progress completes for the religion `mahayana`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_harmonized_muslim": "Runs for the harmonizing country when monthly progress completes for the religion group `muslim`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_harmonized_shinto": "Runs for the harmonizing country when monthly progress completes for the religion `shinto`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_harmonized_vajrayana": "Runs for the harmonizing country when monthly progress completes for the religion `vajrayana`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_harmonized_zoroastrian_group": "Runs for the harmonizing country when monthly progress completes for the religion group `zoroastrian_group`. Use the religion within the same group and the group ID otherwise. Test successive targets in both orders, as 1.37.5 may reuse the first hook name.",
+        "on_primary_culture_changed": "Runs for the country changing its primary culture. `FROM` and initial `PREV` refer to that country."
+      },
+      "members": [
+        "on_culture_demoted",
+        "on_culture_promoted",
+        "on_harmonized_christian",
+        "on_harmonized_dharmic",
+        "on_harmonized_jewish_group",
+        "on_harmonized_mahayana",
+        "on_harmonized_muslim",
+        "on_harmonized_shinto",
+        "on_harmonized_vajrayana",
+        "on_harmonized_zoroastrian_group",
+        "on_primary_culture_changed"
+      ]
+    },
+    "on_actions_province": {
+      "case_sensitive": false,
+      "docs": {
+        "on_center_of_trade_downgrade": "Runs in the downgraded province. Vanilla checks the current owner's flag and modifier independently for production losses. Ownership or eligibility may have changed since the upgrade.",
+        "on_center_of_trade_upgrade": "Runs in the upgraded province. Vanilla checks an owner flag and an owner modifier independently. Both production increases can apply to the same upgrade.",
+        "on_colonial_pulse": "For a settled colony that has yet to become a city. Uses zero-based day of year `(year + province ID) mod 365`. The special frontier object selects `on_siberian_pulse` instead. Only one branch runs per check.",
+        "on_concentrate_development": "Runs in a province affected by concentrating development. Vanilla checks an owner modifier before reducing local separatism.",
+        "on_dip_exploited": "Runs in the province whose diplomatic development was exploited. Use `owner` for national resources. Vanilla checks the owner's government mechanic here.",
+        "on_expanded_infrastructure_removed": "Runs in the province losing expanded infrastructure. The engine has a caller even though the vanilla block is empty.",
+        "on_grant_estate_land": "Legacy estate land grant. Vanilla removes `revoked_estate_modifier` from the province. Registration alone does not establish a caller in the current crownland system.",
+        "on_mil_exploited": "Runs in the province whose military development was exploited. Use `owner` for national resources. Vanilla checks the owner's government mechanic here.",
+        "on_raze": "Runs in the razed province. Vanilla adds a 7300-day modifier that survives owner changes and increments a counter on the owner.",
+        "on_revoke_estate_land": "Legacy province hook. Vanilla applies a 5475-day modifier and checks estate identity and loyalty. A current caller is unconfirmed. Test separately from seizing crownland.",
+        "on_revoke_estate_land_ai_post": "Legacy follow-up to AI estate land revocation. Vanilla adds 25 autonomy in province scope. The current crownland mechanic may never call this hook.",
+        "on_revoke_estate_land_post": "Legacy follow-up to estate land revocation. Vanilla adds 25 provincial autonomy. A current caller is unconfirmed. Test separately from seizing crownland.",
+        "on_siberian_pulse": "Frontier counterpart of `on_colonial_pulse`, even though the vanilla block is empty. The settled, non-city province is checked on zero-based day `(year + province ID) mod 365`. A province object of internal type 9 selects this branch."
+      },
+      "members": [
+        "on_center_of_trade_downgrade",
+        "on_center_of_trade_upgrade",
+        "on_colonial_pulse",
+        "on_concentrate_development",
+        "on_dip_exploited",
+        "on_expanded_infrastructure_removed",
+        "on_grant_estate_land",
+        "on_mil_exploited",
+        "on_raze",
+        "on_revoke_estate_land",
+        "on_revoke_estate_land_ai_post",
+        "on_revoke_estate_land_post",
+        "on_siberian_pulse"
+      ]
+    },
+    "on_actions_special_unit": {
+      "case_sensitive": false,
+      "docs": {
+        "on_banner_raised": "Banner recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_caravel_raised": "Caravel recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_carolean_raised": "Carolean recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_cawa_raised": "Cawa recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_cossack_raised": "Cossack recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_galleass_raised": "Galleass recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_galleon_raised": "Galleon recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_geobukseon_raised": "Geobukseon recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_hussars_raised": "Hussars recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_mamluks_raised": "Mamluks recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_man_of_war_raised": "Man of War recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_marine_raised": "Marine recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_musketeer_raised": "Musketeer recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_qizilbash_raised": "Qizilbash recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_rajput_raised": "Rajput recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_revolutionary_guard_raised": "Revolutionary Guard recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_samurai_raised": "Samurai recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_streltsy_raised": "Streltsy recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_tercio_raised": "Tercio recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
+        "on_voc_indiamen_raised": "VOC Indiamen recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ."
+      },
+      "members": [
+        "on_banner_raised",
+        "on_caravel_raised",
+        "on_carolean_raised",
+        "on_cawa_raised",
+        "on_cossack_raised",
+        "on_galleass_raised",
+        "on_galleon_raised",
+        "on_geobukseon_raised",
+        "on_hussars_raised",
+        "on_mamluks_raised",
+        "on_man_of_war_raised",
+        "on_marine_raised",
+        "on_musketeer_raised",
+        "on_qizilbash_raised",
+        "on_rajput_raised",
+        "on_revolutionary_guard_raised",
+        "on_samurai_raised",
+        "on_streltsy_raised",
+        "on_tercio_raised",
+        "on_voc_indiamen_raised"
+      ]
+    }
   },
   "files": {
     "on_actions": {
@@ -131,14 +248,14 @@
         "desc": [
           {
             "card": "0..*",
-            "doc": "Localisation key or trigger-conditional desc block for the event description.",
+            "doc": "Event description key or conditional description. Delayed events can arrive after succession, a regency or a government change. Provide a fallback and recheck any advisor the text tries to name.",
             "override": true,
             "value": "scalar | loc"
           },
           {
             "body": "event_body__desc",
             "card": "0..*",
-            "doc": "Localisation key or trigger-conditional desc block for the event description.",
+            "doc": "Event description key or conditional description. Delayed events can arrive after succession, a regency or a government change. Provide a fallback and recheck any advisor the text tries to name.",
             "override": true
           }
         ],
@@ -183,13 +300,14 @@
             "capture_prelude"
           ],
           "card": "0..*",
-          "doc": "Effects executed immediately on the event firing, before any option is chosen.",
+          "doc": "Execute on firing, before a player chooses an option. Use this for state that must be committed even if the window remains open. `war_of_the_roses.14` advances the disaster before players can defeat the initial rebels.",
           "override": true
         },
         "is_mtth_scaled_to_size": {
           "card": "0..*",
           "decimal_places": 3,
           "default": "0",
+          "doc": "Numeric size-scaling setting for mean time to happen. Defaults to 0. Vanilla often uses 1. The last assignment wins. Treat the exact size formula as unverified.",
           "override": true,
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
@@ -200,14 +318,14 @@
           ],
           "card": "0..*",
           "default": "no",
-          "doc": "If yes, the event has no MTTH and only occurs when triggered from another source (an event or an on_action pulse).",
+          "doc": "Wait for a caller such as another event or an on_action instead of regular MTTH polling. An event with `always = no` in its trigger can still fail when called. Check old disabled examples before reusing them.",
           "repeat": "last",
           "value": "bool"
         },
         "major": {
           "card": "0..*",
           "default": "no",
-          "doc": "If yes, every country will be notified which options are selected.",
+          "doc": "Notify other countries about the chosen option. Use `major_trigger` to filter who receives the notification.",
           "override": true,
           "repeat": "last",
           "value": "bool"
@@ -215,7 +333,7 @@
         "major_trigger": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Only countries that satisfy this trigger receive the notification.",
+          "doc": "Filters recipients of a major notification. For a country event such as `granada_civil_war.1`, `THIS` is the country seeing the popup and `FROM` is the original event scope. Here `capital_scope` tests the viewer's capital. Province-event scope behavior needs separate verification.",
           "override": true
         },
         "mean_time_to_happen": {
@@ -229,20 +347,20 @@
             "capture_receiver"
           ],
           "card": "0..*",
-          "doc": "A selectable choice with its text, effects, trigger and AI weight. A visible event requires at least one option.",
+          "doc": "A choice with text, effects, eligibility and AI weight. A visible event needs an option. In single player, event auto-pause lasts for the window's lifetime. Manual pause or another open window can still hold time after a choice.",
           "override": true
         },
         "picture": [
           {
             "card": "0..*",
-            "doc": "Event picture name, defined in interface/eventpictures.gfx.",
+            "doc": "Event picture sprite ID. Look in `interface/eventpictures.gfx` and the enabled packs’ interface files. Check tag and graphical culture variants, and provide a fallback when the picture depends on optional content.",
             "override": true,
             "value": "ref<sprite> | enum<dlc_event_pictures> | 'none'"
           },
           {
             "body": "event_body__picture",
             "card": "0..*",
-            "doc": "Event picture name, defined in interface/eventpictures.gfx.",
+            "doc": "Conditional picture candidate. Supply a `picture` sprite ID and a `trigger`. Include a fallback for recipients who do not match a conditional picture or lack the required content.",
             "override": true
           }
         ],
@@ -255,7 +373,7 @@
         "trigger": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Conditions that must all be true for the event (or, inside an option, for that option) to be available.",
+          "doc": "Conditions for the event to fire. Narrow the candidates before nested searches over rivals or known countries, or move expensive scans to a suitable pulse. Recheck shared flags when several events can pick the same target.",
           "override": true
         }
       },
@@ -344,6 +462,7 @@
         ],
         "required_personality": {
           "card": "0..*",
+          "doc": "Ruler personality associated with this option. Use a registered personality ID. Check the option's explicit `trigger` separately when defining eligibility.",
           "override": true,
           "value": "ref<ruler_personality>"
         },
@@ -443,13 +562,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Runs the named scripted effect without arguments. Use an argument block for parameters. Expansion adds load work. The resulting effects still run normally.",
           "key": "ref<scripted_effect>",
           "value": "'yes'"
         },
         {
           "body": "effect__scripted_effect",
           "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_effect>"
         },
         {
@@ -479,6 +599,7 @@
         {
           "body": "effect",
           "card": "0..*",
+          "doc": "Enter the named scope and run the nested effects there. Scope changes shift `PREV`. `ROOT` still denotes the original script root.",
           "key": "link"
         }
       ]
@@ -487,13 +608,13 @@
       "fields": {
         "picture": {
           "card": "1",
-          "doc": "Event picture name, defined in interface/eventpictures.gfx.",
+          "doc": "Event picture sprite ID. Look in `interface/eventpictures.gfx` and the enabled packs’ interface files. Check tag and graphical culture variants, and provide a fallback when the picture depends on optional content.",
           "value": "ref<sprite> | enum<dlc_event_pictures> | 'none'"
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Conditions that must all be true for the event (or, inside an option, for that option) to be available."
+          "doc": "Conditions on this picture candidate. Test DLC availability here if the selected sprite comes from optional content."
         }
       }
     },
@@ -506,6 +627,7 @@
             "name": "field:id",
             "type": "event.country"
           },
+          "doc": "Defines an event with a country as `ROOT`. A direct call establishes a caller in `FROM`. Use a terminating condition in event chains. Repeated cross-calls can keep extending the saved scope chain.",
           "scope": {
             "set": {
               "root": "country",
@@ -530,6 +652,7 @@
             "name": "field:id",
             "type": "event.province"
           },
+          "doc": "Defines a province event received by the province owner. Check ownership again when delaying delivery. Use flags and a pulse to re-enter repeating logic without growing a chain of saved callers.",
           "scope": {
             "set": {
               "root": "province",
@@ -552,7 +675,7 @@
         },
         "events": {
           "card": "0..*",
-          "doc": "The first definition keeps repeated event IDs, including across lists. Later definitions append only IDs absent from the accumulated list. Events are submitted before the embedded effects run.",
+          "doc": "The first definition keeps repeated event IDs, including across lists. Later definitions append only IDs absent from the accumulated list. Events are submitted before the embedded effects run. A player may choose an option later. Adding a new hook name alone supplies no dispatch point.",
           "list": "ref<event.$S>"
         },
         "hidden_effect": {
@@ -567,7 +690,7 @@
         "random_events": {
           "body": "random_events<$S>",
           "card": "0..*",
-          "doc": "Every weighted entry is appended, including repeated weights and event IDs. A zero ID is a no-event entry."
+          "doc": "Every weighted entry is appended, including repeated weights and event IDs. A zero ID is a no-event entry. Selected events are submitted before inline effects. A pending player choice may resolve later."
         },
         "this": {
           "body": "effect",
@@ -656,13 +779,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Runs the named scripted effect without arguments. Use an argument block for parameters. Expansion adds load work. The resulting effects still run normally.",
           "key": "ref<scripted_effect>",
           "value": "'yes'"
         },
         {
           "body": "effect__scripted_effect",
           "card": "0..*",
-          "doc": "The scripted effect will draw the value of the right clause via $left_clause$.",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_effect>"
         },
         {
@@ -692,6 +816,7 @@
         {
           "body": "effect",
           "card": "0..*",
+          "doc": "Enter the named scope and run the nested effects there. Scope changes shift `PREV`. `ROOT` still denotes the original script root.",
           "key": "link"
         }
       ]
@@ -835,7 +960,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country recruiting the admiral.",
+          "doc": "ROOT is the country recruiting the admiral. The recruitment command dispatches `on_leader_recruited` first. Check for duplicate rewards across the two hooks.",
           "scope": {
             "set": {
               "root": "country",
@@ -923,7 +1048,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country performing the barrage; FROM is the province being barraged.",
+          "doc": "ROOT is the country performing the barrage; FROM is the province being barraged. The barrage code can set `have_berlin_wall` for a siege on province ID 50. Changing the map or achievement text leaves this ID check in place.",
           "scope": {
             "set": {
               "from": "province",
@@ -1250,6 +1375,7 @@
           "def": {
             "type": "on_action"
           },
+          "doc": "`THIS` and `ROOT` are the army's province. `FROM` is the army's country. Selected when the province lacks a valid owner tag, regardless of native population. The vanilla event pool gives no event weight 2000.",
           "scope": {
             "set": {
               "from": "country",
@@ -1264,6 +1390,7 @@
           "def": {
             "type": "on_action"
           },
+          "doc": "`THIS` and `ROOT` are the army's province. `FROM` is the army's country. Selected when the province has a valid owner tag, regardless of native population. The vanilla event pool gives no event weight 250.",
           "scope": {
             "set": {
               "from": "country",
@@ -1278,7 +1405,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country recruiting the conquistador.",
+          "doc": "ROOT is the country recruiting the conquistador. The recruitment command dispatches `on_leader_recruited` first. Check for duplicate rewards across the two hooks.",
           "scope": {
             "set": {
               "root": "country",
@@ -1588,7 +1715,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country recruiting the explorer.",
+          "doc": "ROOT is the country recruiting the explorer. The recruitment command dispatches `on_leader_recruited` first. Check for duplicate rewards across the two hooks.",
           "scope": {
             "set": {
               "root": "country",
@@ -1610,13 +1737,28 @@
             }
           }
         },
+        "on_federation_leader_change": {
+          "body": "on_action_body<country>",
+          "card": "0..*",
+          "def": {
+            "type": "on_action"
+          },
+          "doc": "After a monthly cohesion update at or below zero, `THIS` and `ROOT` are the leadership candidate and `FROM` the old leader. The first highest positive maximum manpower wins ties. With no positive candidate the old leader remains. Vanilla compares the countries before changing leadership or dissolving the federation.",
+          "scope": {
+            "set": {
+              "from": "country",
+              "root": "country",
+              "this": "country"
+            }
+          }
+        },
         "on_five_year_pulse_2": {
           "body": "on_action_body<country>",
           "card": "0..*",
           "def": {
             "type": "on_action"
           },
-          "doc": "This is the estates pulse.",
+          "doc": "In years matching the country tag index modulo 5, this country pulse is due on zero-based day of year `(country tag index + year + 197) mod 365`. Events from all due country pulses are collected before any of their inline effects run. Vanilla uses this slot for estates.",
           "scope": {
             "set": {
               "root": "country",
@@ -1689,7 +1831,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country recruiting the general.",
+          "doc": "ROOT is the country recruiting the general. The recruitment command dispatches `on_leader_recruited` first. Check for duplicate rewards across the two hooks.",
           "scope": {
             "set": {
               "root": "country",
@@ -1965,9 +2107,10 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "THIS/ROOT is the province where the Janissaries are raised.",
+          "doc": "Janissaries recruitment. `THIS` and `ROOT` are the recruitment province. `FROM` is the country supplied by the creation path. Check that country directly when the province owner may differ.",
           "scope": {
             "set": {
+              "from": "country",
               "root": "province",
               "this": "province"
             }
@@ -1979,7 +2122,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country recruiting the leader.",
+          "doc": "`ROOT` recruits the leader. The recruitment command dispatches this generic hook before the matching general, admiral, conquistador or explorer hook. Granting the same reward in both can duplicate it.",
           "scope": {
             "set": {
               "root": "country",
@@ -2173,7 +2316,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "This is the country-scoped monthly random-events pulse.",
+          "doc": "Country pulse on zero-based day of month `country tag index mod days in month`. The engine collects and submits events for all due country pulses before running their inline effects. A first-of-month check can miss most countries.",
           "scope": {
             "set": {
               "root": "country",
@@ -2201,7 +2344,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country performing the naval barrage; FROM is the province being barraged.",
+          "doc": "ROOT is the country performing the naval barrage; FROM is the province being barraged. Normal eligibility includes an adjacent owned fleet with at least 100 cannons per fort level.",
           "scope": {
             "set": {
               "from": "province",
@@ -2260,7 +2403,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the winner; FROM is the loser when a stack is wiped out.",
+          "doc": "ROOT is the winner; FROM is the loser when a stack is wiped out. The regular overrun check compares total strength, with additional checks before and after combat. A defeated army can also disappear for lack of a retreat route. Next-day absence alone does not prove an overrun.",
           "scope": {
             "set": {
               "from": "country",
@@ -2625,7 +2768,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "THIS/ROOT is the recruiting province; FROM is the recruiting country.",
+          "doc": "THIS/ROOT is the recruiting province; FROM is the recruiting country. The province UI checks siege status and the owner's core. Costs can already be paid when recruitment enters the queue, even while paused. Avoid charging for the same order again at completion.",
           "scope": {
             "set": {
               "from": "country",
@@ -2713,7 +2856,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the province involved in the AI estate-land revocation; gradual revocation and rebel handling are not reliable here.",
+          "doc": "Legacy province hook for AI estate revocation. Vanilla simplifies the 5475-day penalty and rebel handling. A current caller is unconfirmed. Avoid relying on this for crownland seizures.",
           "scope": {
             "set": {
               "root": "province",
@@ -2772,7 +2915,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "ROOT is the country whose secondary religion changed.",
+          "doc": "The normal UI switch first applies `NReligion.CHANGE_SECONDARY_PRESTIGE_HIT`, then dispatches this country hook, then stores the new secondary religion. Avoid charging twice or assuming the new value is visible to inline effects. A deferred event may see different state.",
           "scope": {
             "set": {
               "root": "country",
@@ -2919,7 +3062,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "This is the country-scoped three-year random-events pulse.",
+          "doc": "In years divisible by 3, this country pulse is due on zero-based day of year `(country tag index + year + 94) mod 365`. Events from all due country pulses are collected before any of their inline effects run.",
           "scope": {
             "set": {
               "root": "country",
@@ -3039,6 +3182,7 @@
           "def": {
             "type": "on_action"
           },
+          "doc": "Defining an on_action does not create a caller. The engine submits selected events before running inline effects in this scope. Player choices can occur later.",
           "key": "enum<on_actions_country>",
           "scope": {
             "set": {
@@ -3053,7 +3197,7 @@
           "def": {
             "type": "on_action"
           },
-          "doc": "FROM and the initial PREV refer to the country whose culture or religious harmony changed.",
+          "doc": "FROM and the initial PREV refer to the country whose culture or religious harmony changed. For `on_harmonized_` append the religion ID within the same group, otherwise the religion group ID. In 1.37.5 successive harmonizations may reuse the first name. Test both orders in one session.",
           "key": "enum<on_actions_country_self> | 'on_harmonized_{scalar}'",
           "scope": {
             "set": {
@@ -3070,9 +3214,26 @@
           "def": {
             "type": "on_action"
           },
+          "doc": "Defining an on_action does not create a caller. The engine submits selected events before running inline effects in this scope. Player choices can occur later.",
           "key": "enum<on_actions_province>",
           "scope": {
             "set": {
+              "root": "province",
+              "this": "province"
+            }
+          }
+        },
+        {
+          "body": "on_action_body<province>",
+          "card": "0..*",
+          "def": {
+            "type": "on_action"
+          },
+          "doc": "The current province and the country in `FROM` come from the recruitment path. The same dispatch selects the ordinary regiment or a special unit hook.",
+          "key": "enum<on_actions_special_unit>",
+          "scope": {
+            "set": {
+              "from": "country",
               "root": "province",
               "this": "province"
             }
@@ -3084,6 +3245,7 @@
       "patterns": [
         {
           "card": "0..*",
+          "doc": "The integer key is the relative weight. Supply an event ID of the hook’s scope or `0` for a chance to do nothing. Repeated entries add weight.",
           "key": "int",
           "value": "ref<event.$S> | '0'"
         }

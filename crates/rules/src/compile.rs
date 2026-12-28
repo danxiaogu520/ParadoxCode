@@ -1143,6 +1143,56 @@ impl<'a> Checker<'a> {
             for builtin in spec.builtin.iter().flatten() {
                 self.forbid_params(&at.child("builtin"), builtin, "a builtin member");
             }
+            self.check_member_docs(
+                &at.child("docs"),
+                &spec.docs,
+                spec.case_sensitive,
+                spec.numeric_id_max,
+            );
+            self.check_member_docs(
+                &at.child("doc_prefixes"),
+                &spec.doc_prefixes,
+                spec.case_sensitive,
+                None,
+            );
+            let params = at.child("parameter_docs");
+            self.check_doc_keys(
+                &params,
+                spec.parameter_docs.iter().map(|(name, docs)| {
+                    let empty = match docs {
+                        crate::source::ParameterDocsSpec::Inline(notes) => notes.is_empty(),
+                        crate::source::ParameterDocsSpec::Schema(schema) => {
+                            schema.trim().is_empty()
+                        }
+                    };
+                    (name, empty)
+                }),
+                spec.case_sensitive,
+                spec.numeric_id_max,
+            );
+            for (name, docs) in &spec.parameter_docs {
+                let at = params.child(name);
+                match docs {
+                    crate::source::ParameterDocsSpec::Inline(notes) => {
+                        self.check_member_docs(&at, notes, true, None);
+                    }
+                    crate::source::ParameterDocsSpec::Schema(schema) => {
+                        if parse_schema_ref(schema)
+                            .is_ok_and(|referenced| referenced.name == "self")
+                        {
+                            report(
+                                &mut self.diagnostics,
+                                &at,
+                                DiagnosticCode::Parse,
+                                Severity::Error,
+                                "parameter documentation must name a schema".to_owned(),
+                            );
+                        } else {
+                            self.collect_body_ref(&at, schema, &ParamCtx::closed(), None);
+                        }
+                    }
+                }
+            }
             self.collect_trait_impls(&at, &spec.trait_impls);
             for subtype_name in spec.subtypes.keys() {
                 self.forbid_params(
@@ -1178,6 +1228,59 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn check_member_docs(
+        &mut self,
+        at: &At,
+        docs: &BTreeMap<String, String>,
+        exact: bool,
+        numeric_id_max: Option<u32>,
+    ) {
+        self.check_doc_keys(
+            at,
+            docs.iter()
+                .map(|(name, text)| (name, text.trim().is_empty())),
+            exact,
+            numeric_id_max,
+        );
+    }
+
+    fn check_doc_keys<'d>(
+        &mut self,
+        at: &At,
+        docs: impl Iterator<Item = (&'d String, bool)>,
+        exact: bool,
+        numeric_id_max: Option<u32>,
+    ) {
+        let mut names = BTreeSet::new();
+        for (name, empty) in docs {
+            let at = at.child(name);
+            if name.trim().is_empty() || empty {
+                report(
+                    &mut self.diagnostics,
+                    &at,
+                    DiagnosticCode::Parse,
+                    Severity::Error,
+                    "documentation requires a non-empty name and text".to_owned(),
+                );
+            }
+            let member = crate::ir::TypeInfo::canonical_identifier(numeric_id_max, name);
+            let key = if exact {
+                member.into_owned()
+            } else {
+                member.to_ascii_lowercase()
+            };
+            if !names.insert(key) {
+                report(
+                    &mut self.diagnostics,
+                    &at,
+                    DiagnosticCode::DuplicateName,
+                    Severity::Error,
+                    format!("duplicate documentation for `{name}`"),
+                );
+            }
+        }
+    }
+
     fn collect_enums(&mut self, file_name: &str, file: &'a RuleFile) {
         for (name, spec) in &file.enums {
             let at = At {
@@ -1204,6 +1307,25 @@ impl<'a> Checker<'a> {
             for (index, member) in spec.members().iter().enumerate() {
                 self.forbid_params(&at.index(index), member, "an enum member");
             }
+            if let EnumSpec::Localised(spec) = spec
+                && !spec.docs.is_empty()
+            {
+                self.check_member_docs(&at.child("docs"), &spec.docs, spec.case_sensitive, None);
+                let members = spec.members.iter().collect::<BTreeSet<_>>();
+                for member in spec.docs.keys() {
+                    if !members.contains(member) {
+                        report(
+                            &mut self.diagnostics,
+                            &at.child("docs").child(member),
+                            DiagnosticCode::UndefinedReference,
+                            Severity::Error,
+                            format!(
+                                "documentation names unknown member `{member}` of enum `{name}`"
+                            ),
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -1223,6 +1345,12 @@ impl<'a> Checker<'a> {
     }
 
     fn check_block(&mut self, at: &At, block: &crate::source::BlockSchema) {
+        self.check_member_docs(
+            &at.child("unmatched_key_docs"),
+            &block.unmatched_key_docs,
+            true,
+            None,
+        );
         // The schema's own declaration takes precedence over an included field.
         let lookup = |key: &str| {
             block
@@ -2032,6 +2160,25 @@ impl<'a> Checker<'a> {
                 );
             }
         }
+        if let Some(name) = &field.value_doc_type {
+            let note = at.child("value_doc_type");
+            if field.value.is_none() {
+                report(
+                    &mut self.diagnostics,
+                    &note,
+                    DiagnosticCode::Parse,
+                    Severity::Error,
+                    "value_doc_type requires a scalar field".to_owned(),
+                );
+            }
+            self.references.push(Reference {
+                kind: RefKind::Type,
+                name: name.clone(),
+                subtype: None,
+                owner: None,
+                at: note,
+            });
+        }
         if let Some(def) = &field.def {
             let def_at = at.child("def");
             self.forbid_params(&def_at.child("type"), &def.type_name, "a def type");
@@ -2380,7 +2527,7 @@ impl<'a> Checker<'a> {
                         file: file_name.clone(),
                         pointer: join_pointer("/files", entry_name),
                     };
-                    self.check_scope_effect(&at.child("root"), field, &scope_names);
+                    self.check_scope_effect(&at.child("root"), field, &scope_names, None);
                 }
             }
             for (key, spec) in &file.schemas {
@@ -2461,11 +2608,21 @@ impl<'a> Checker<'a> {
                 FieldOverloads::Many(fields) => fields.as_slice(),
             };
             for field in list {
-                self.check_scope_effect(&at.child("fields").child(key), field, scope_names);
+                self.check_scope_effect(
+                    &at.child("fields").child(key),
+                    field,
+                    scope_names,
+                    Some(fields),
+                );
             }
         }
         for (index, pattern) in patterns.iter().enumerate() {
-            self.check_scope_effect(&at.child("patterns").index(index), pattern, scope_names);
+            self.check_scope_effect(
+                &at.child("patterns").index(index),
+                pattern,
+                scope_names,
+                Some(fields),
+            );
         }
     }
 
@@ -2474,6 +2631,7 @@ impl<'a> Checker<'a> {
         at: &At,
         field: &FieldSpec,
         scope_names: &impl Fn(&str) -> bool,
+        siblings: Option<&BTreeMap<String, FieldOverloads>>,
     ) {
         let Some(scope) = &field.scope else {
             return;
@@ -2506,6 +2664,54 @@ impl<'a> Checker<'a> {
                 Severity::Error,
                 format!("`scope.push` names undeclared scope `{push}`"),
             );
+        }
+        if let Some(choice) = &scope.set_by_bool {
+            let choice_at = scope_at.child("set_by_bool");
+            let selector = match siblings.and_then(|fields| fields.get(&choice.field)) {
+                Some(FieldOverloads::One(field)) => Some(field.as_ref()),
+                Some(FieldOverloads::Many(fields)) if fields.len() == 1 => fields.first(),
+                _ => None,
+            };
+            if field.body.is_none() || selector.and_then(|f| f.value.as_deref()) != Some("bool") {
+                report(
+                    &mut self.diagnostics,
+                    &choice_at.child("field"),
+                    DiagnosticCode::ScopeReferenceError,
+                    Severity::Error,
+                    "`scope.set_by_bool` requires a block and one direct, non-overloaded boolean sibling".to_owned(),
+                );
+            }
+            if !self.registers.contains(&choice.register)
+                || scope
+                    .set
+                    .iter()
+                    .flatten()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(&choice.register))
+            {
+                report(
+                    &mut self.diagnostics,
+                    &choice_at.child("register"),
+                    DiagnosticCode::ScopeReferenceError,
+                    Severity::Error,
+                    format!(
+                        "`scope.set_by_bool` requires a declared register not already assigned by `scope.set`, got `{}`",
+                        choice.register
+                    ),
+                );
+            }
+            for (key, target) in [("yes", &choice.yes), ("no", &choice.no)] {
+                if target == "any" || !scope_names(target) {
+                    report(
+                        &mut self.diagnostics,
+                        &choice_at.child(key),
+                        DiagnosticCode::ScopeReferenceError,
+                        Severity::Error,
+                        format!(
+                            "`scope.set_by_bool.{key}` requires a concrete declared scope, got `{target}`"
+                        ),
+                    );
+                }
+            }
         }
         for (register, target) in scope.set.iter().flatten() {
             if first_param(register).is_some() || first_param(target).is_some() {
@@ -3341,6 +3547,85 @@ mod tests {
             })
             .collect::<Vec<_>>();
         check(&parsed)
+    }
+
+    #[test]
+    fn reject_unknown_empty_and_ambiguous_member_docs() {
+        let ds = run(&[(
+            "notes.json",
+            r#"{
+            "enums": {"season": {"members": ["spring"], "docs": {"Spring":"Bad spelling.", "spring":" "}}},
+            "types": {"event": {"numeric_id_max": 1000, "docs": {"x.01":"First.", "X.1":"Second."}}},
+            "schemas": {"root": {"unmatched_key_docs": {"unused":" "}}}
+        }"#,
+        )]);
+        assert!(
+            ds.iter()
+                .any(|d| d.code == DiagnosticCode::UndefinedReference
+                    && d.pointer == "/enums/season/docs/Spring"),
+            "{ds:#?}"
+        );
+        assert!(
+            ds.iter().any(
+                |d| d.code == DiagnosticCode::Parse && d.pointer == "/enums/season/docs/spring"
+            )
+        );
+        assert!(ds.iter().any(|d| d.code == DiagnosticCode::DuplicateName
+            && d.pointer.starts_with("/types/event/docs/")));
+        assert!(ds.iter().any(|d| d.code == DiagnosticCode::Parse
+            && d.pointer == "/schemas/root/unmatched_key_docs/unused"));
+    }
+
+    #[test]
+    fn parameter_notes_check_script_identity_names_and_schema_links() {
+        let ds = run(&[(
+            "parameters.json",
+            r#"{"types":{"script":{"parameter_docs":{
+                "foo":{"Name":"Valid."}, "FOO":{"kind":"Also a note."},
+                "empty":{}, "blank":{"arg":" "}, "broken":"missing", "invalid":"self"
+            }}}}"#,
+        )]);
+        for (name, code) in [
+            ("foo", DiagnosticCode::DuplicateName),
+            ("empty", DiagnosticCode::Parse),
+            ("blank/arg", DiagnosticCode::Parse),
+            ("broken", DiagnosticCode::UndefinedReference),
+            ("invalid", DiagnosticCode::Parse),
+        ] {
+            assert!(
+                ds.iter().any(|d| d.code == code
+                    && d.pointer == format!("/types/script/parameter_docs/{name}")),
+                "{ds:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn value_doc_type_only_accepts_declared_types_on_scalar_fields() {
+        let ds = run(&[(
+            "names.json",
+            r#"{
+            "types": {"widget": {"docs": {"name1": "Example."}}},
+            "schemas": {"parent": {"fields": {
+                "name": {"value": "scalar", "value_doc_type": "widget"},
+                "typo": {"value": "scalar", "value_doc_type": "missing"},
+                "block": {"body": "parent", "value_doc_type": "widget"}
+            }}}
+        }"#,
+        )]);
+        assert!(
+            ds.iter()
+                .any(|d| d.code == DiagnosticCode::UndefinedReference
+                    && d.pointer.ends_with("/typo/value_doc_type")),
+            "{ds:#?}"
+        );
+        assert!(
+            ds.iter()
+                .any(|d| d.code == DiagnosticCode::Parse
+                    && d.pointer.ends_with("/block/value_doc_type")),
+            "{ds:#?}"
+        );
+        assert!(!ds.iter().any(|d| d.pointer.contains("/name/")), "{ds:#?}");
     }
 
     /// Fixtures predate the D14 mandatory `card`, so the corpus-neutral
@@ -4192,6 +4477,32 @@ mod tests {
         );
         let diagnostics = run(&[("core.json", &source)]);
         assert!(errors(&diagnostics).is_empty(), "{diagnostics:?}");
+    }
+
+    #[test]
+    fn conditional_scope_requires_a_boolean_sibling_and_a_distinct_valid_register() {
+        let messages = run(&[(
+            "core.json",
+            r#"{
+          "scopes":{"types":["a"],"registers":{"origin":{"role":"root"}}},
+          "schemas":{"s":{"fields":{
+            "mode":{"value":"int","card":"0..1"},
+            "weights":{"body":"self","card":"0..1","scope":{
+              "set":{"origin":"a"},
+              "set_by_bool":{"field":"mode","register":"origin","yes":"a","no":"b"}
+            }}
+          }}}
+        }"#,
+        )]);
+        for suffix in ["field", "register", "no"] {
+            assert!(
+                messages
+                    .iter()
+                    .any(|d| d.code == DiagnosticCode::ScopeReferenceError
+                        && d.pointer.ends_with(&format!("set_by_bool/{suffix}"))),
+                "{messages:?}"
+            );
+        }
     }
 
     #[test]

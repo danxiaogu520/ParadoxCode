@@ -16,22 +16,27 @@
       "fields": {
         "height_scale": {
           "card": "0..1",
+          "doc": "Scale of the vertical distance contribution. Test the same source with the camera at different heights.",
           "value": "float"
         },
         "max_distance": {
           "card": "0..1",
+          "doc": "Outer distance for the attenuation curve. Check it against the listener's usual camera distance.",
           "value": "float"
         },
         "min_distance": {
           "card": "0..1",
+          "doc": "Inner distance for the attenuation curve. Check volume close to the source and at both distance boundaries.",
           "value": "float"
         },
         "name": {
           "card": "1",
+          "doc": "Attenuation curve ID referenced by `soundeffect.falloff`.",
           "value": "scalar"
         },
         "type": {
           "card": "0..1",
+          "doc": "Use `linear` for linear attenuation or `logarithmic` for a logarithmic curve between the configured distances.",
           "value": "'linear' | 'logarithmic'"
         }
       }
@@ -40,26 +45,32 @@
       "fields": {
         "always_load": {
           "card": "0..1",
+          "doc": "Request persistent availability of this source sound. Consider loading and memory costs for large sets of clips.",
           "value": "bool"
         },
         "file": {
           "card": "0..1",
+          "doc": "Source audio file for this named sound. Check the asset's path when moving the declaration.",
           "value": "scalar"
         },
         "name": {
           "card": "1",
+          "doc": "Source sound ID used by `sounds` or `weighted_sound` in a sound effect.",
           "value": "scalar"
         },
         "pan": {
           "card": "0..1",
+          "doc": "Base stereo placement of this sound. Check channel balance separately from spatial attenuation.",
           "value": "float"
         },
         "priority": {
           "card": "0..1",
+          "doc": "Playback priority when multiple sounds compete. Check the sound effect's separate simultaneous-instance limit.",
           "value": "float"
         },
         "volume": {
           "card": "0..1",
+          "doc": "Clip-level volume. Also check the enclosing effect's volume and variation before adjusting the source.",
           "value": "float"
         }
       }
@@ -69,60 +80,74 @@
         "delay_random_offset": [
           {
             "card": "0..1",
+            "doc": "Random delay parameter before playback. Account for it when timing sounds to animation events.",
             "value": "float"
           },
           {
             "card": "0..1",
+            "doc": "Random playback delay supplied as a range. Use two values to express the lower and upper offsets.",
             "list": "float"
           }
         ],
         "fade_in": {
           "card": "0..1",
+          "doc": "Fade-in duration at the beginning of playback. Short clips may finish before a long fade reaches full level.",
           "value": "float"
         },
         "fade_out": {
           "card": "0..1",
+          "doc": "Fade-out duration when playback ends. Check transitions between looping sounds and state changes.",
           "value": "float"
         },
         "falloff": {
           "card": "0..1",
+          "doc": "Reference a registered attenuation curve for this effect. Check `is3d` and the camera height when testing it.",
           "value": "ref<asset_falloff>"
         },
         "is3d": {
           "card": "0..1",
+          "doc": "Enable positional playback. Pair it with an appropriate falloff curve and an event that supplies a location.",
           "value": "bool"
         },
         "loop": {
           "card": "0..1",
+          "doc": "Repeat this effect. Verify the stop condition and how the triggering state releases it.",
           "value": "bool"
         },
         "max_audible": {
           "card": "0..1",
+          "doc": "Maximum simultaneous audible instances of this effect. Set `max_audible_behaviour` for additional requests.",
           "value": "int"
         },
         "max_audible_behaviour": {
           "card": "0..1",
+          "doc": "Choose `fail` or `silent` for a playback request above the simultaneous sound limit. Test retriggering after an active instance ends.",
           "value": "'fail' | 'silent'"
         },
         "name": {
           "card": "1",
+          "doc": "Playable effect identifier used by state events and other consumers. The source clips are named separately in `sounds`.",
           "value": "scalar"
         },
         "sounds": {
           "body": "asset_sounds",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Pool of source clips. List named sounds directly or use `weighted_sound` for relative selection weights."
         },
         "volume": {
           "card": "0..1",
+          "doc": "Base volume of this effect. Check each clip's own level and `volume_random_offset` when balancing variants.",
           "value": "float"
         },
         "volume_random_offset": [
           {
             "card": "0..1",
+            "doc": "Volume variation around the effect's base level. Keep the loudest variation within the intended range.",
             "value": "float"
           },
           {
             "card": "0..1",
+            "doc": "Range of offsets applied to the effect volume. Check the extremes with the loudest and quietest source clips.",
             "list": "float"
           }
         ]
@@ -132,11 +157,13 @@
       "fields": {
         "sound": {
           "card": "0..*",
+          "doc": "One named sound in the selection pool. Use the source ID declared by `sound.name`.",
           "value": "ref<asset_sound>"
         },
         "weighted_sound": {
           "body": "asset_weighted_sound",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Pair a sound ID with its relative weight among the available clips."
         }
       }
     },
@@ -144,10 +171,12 @@
       "fields": {
         "sound": {
           "card": "0..1",
+          "doc": "Registered source clip whose selection frequency is controlled by the sibling `weight`.",
           "value": "ref<asset_sound>"
         },
         "weight": {
           "card": "0..1",
+          "doc": "Relative weight of this clip within the sound effect's candidate pool.",
           "value": "int"
         }
       }
@@ -160,7 +189,8 @@
           "def": {
             "name": "field:name",
             "type": "asset_falloff"
-          }
+          },
+          "doc": "Name a distance attenuation curve. Refer to it from a spatial sound effect."
         },
         "music": {
           "body": "music_track_body",
@@ -168,7 +198,8 @@
           "def": {
             "name": "field:name",
             "type": "music_track"
-          }
+          },
+          "doc": "Register a music track by name in a `.asset` file. Refer to that name from the playlist's `song` entries."
         },
         "sound": {
           "body": "asset_sound_body",
@@ -176,7 +207,8 @@
           "def": {
             "name": "field:name",
             "type": "asset_sound"
-          }
+          },
+          "doc": "Name a source clip and set its base playback properties. A `soundeffect` can combine several of these named clips."
         },
         "soundeffect": {
           "body": "asset_sound_effect_body",
@@ -184,15 +216,42 @@
           "def": {
             "name": "field:name",
             "type": "asset_sound_effect"
-          }
+          },
+          "doc": "Define a playable effect from registered sounds. Configure selection, looping, volume variation, distance falloff and concurrency on the effect."
         }
       }
     },
     "music_song_body": {
       "fields": {
+        "chance": {
+          "body": "music_song_chance",
+          "card": "0..*",
+          "doc": "Conditional weight for this track. Vanilla playlists use modifier blocks to vary selection according to campaign conditions."
+        },
         "name": {
           "card": "1",
+          "doc": "Track name from a `music` declaration in an asset file. The track's `file` field supplies the audio path.",
           "value": "ref<music_track>"
+        }
+      },
+      "open": true
+    },
+    "music_song_chance": {
+      "fields": {
+        "modifier": {
+          "body": "music_song_modifier",
+          "card": "0..*",
+          "doc": "One conditional adjustment to song selection. Keep the factor with the conditions that enable it."
+        }
+      },
+      "open": true
+    },
+    "music_song_modifier": {
+      "fields": {
+        "factor": {
+          "card": "0..*",
+          "doc": "Factor applied by the conditional playlist modifier. Check other eligible songs and modifiers when comparing selection frequency.",
+          "value": "scalar"
         }
       },
       "open": true
@@ -201,7 +260,8 @@
       "fields": {
         "song": {
           "body": "music_song_body",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Add a registered track to a playlist. Use `name` to identify the track and `chance` for conditional selection weights."
         }
       },
       "open": true
@@ -210,14 +270,17 @@
       "fields": {
         "file": {
           "card": "0..1",
+          "doc": "Audio file for this track. Check that it ships at the expected path and that the playlist uses the registered name.",
           "value": "scalar"
         },
         "name": {
           "card": "1",
+          "doc": "Track identifier used by `song.name` in playlist files. Keep it stable when replacing the audio file.",
           "value": "scalar"
         },
         "volume": {
           "card": "0..1",
+          "doc": "Base playback level for this track. Compare neighboring tracks at the same in-game music setting.",
           "value": "float"
         }
       },

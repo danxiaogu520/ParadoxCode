@@ -5,7 +5,7 @@
         "revolution_province_modifiers": {
           "body": "modifier",
           "card": "1",
-          "doc": "Values at 100 Absolutism",
+          "doc": "Province modifier values at 100 absolutism. Check lower absolutism separately when testing the spread of the revolution.",
           "scope": {
             "push": "province"
           }
@@ -25,7 +25,7 @@
         "zeal_modifiers": {
           "body": "modifier",
           "card": "1",
-          "doc": "Values at 100 Revolutionary Zeal",
+          "doc": "Modifier values at 100 revolutionary zeal. Test the country’s actual zeal when comparing the in-game totals.",
           "scope": {
             "push": "country"
           }

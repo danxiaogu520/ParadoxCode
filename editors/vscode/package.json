@@ -172,6 +172,7 @@
     "workspaceContains:**/map/random/RandomLakeNames.txt",
     "workspaceContains:**/map/random/RandomLandNames.txt",
     "workspaceContains:**/map/random/RandomSeaNames.txt",
+    "workspaceContains:**/map/random/tweaks.lua",
     "workspaceContains:**/map/region.txt",
     "workspaceContains:**/map/seasons.txt",
     "workspaceContains:**/map/superregion.txt",
@@ -681,6 +682,11 @@
         "category": "ParadoxCode"
       },
       {
+        "command": "paradoxcode.openModdingGuide",
+        "title": "%commands.openModdingGuide.title%",
+        "category": "ParadoxCode"
+      },
+      {
         "command": "paradoxcode.openOutput",
         "title": "%commands.openOutput.title%",
         "category": "ParadoxCode"
@@ -1164,8 +1170,8 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./",
+    "compile": "tsc -p ./ && node bundle-guide.mjs",
+    "watch": "node bundle-guide.mjs && tsc -watch -p ./",
     "check": "cargo run --locked --manifest-path ../../Cargo.toml -p tools -- editor test unit",
     "test:ci": "cargo run --locked --manifest-path ../../Cargo.toml -p tools -- editor test ci",
     "vscode:prepublish": "npm run compile",

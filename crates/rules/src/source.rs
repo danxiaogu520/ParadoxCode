@@ -197,6 +197,10 @@ pub enum SchemaSpec {
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BlockSchema {
+    /// Hover notes for unrecognised keys, keyed by exact spelling (full path for Lua).
+    /// These never declare a field, suppress a diagnostic or offer a completion.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unmatched_key_docs: BTreeMap<String, String>,
     /// Optional localisation template for its own exact keys. `$` preserves the spelling and `${upper}` uppercases it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_key_loc: Option<String>,
@@ -317,6 +321,10 @@ pub struct FieldSpec {
     /// Documentation text.
     #[serde(default)]
     pub doc: Option<String>,
+    /// Look up a scalar's spelling in this type's documentation. Does not
+    /// introduce a reference, restrict accepted names or add completion items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_doc_type: Option<String>,
     /// Diagnostic severity for violations of this field.
     #[serde(default)]
     pub severity: Option<Severity>,
@@ -371,6 +379,23 @@ pub struct ScopeEffect {
     /// Registers replaced on entry: register name → scope type.
     #[serde(default)]
     pub set: Option<BTreeMap<String, String>>,
+    /// Assign a register from the effective value of a sibling boolean.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_by_bool: Option<Box<ScopeByBool>>,
+}
+
+/// Conditional register assignment for a nested block.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScopeByBool {
+    /// Direct boolean field in the enclosing schema.
+    pub field: String,
+    /// Register to set on entering the block.
+    pub register: String,
+    /// Scope for a true value.
+    pub yes: String,
+    /// Scope for a false value.
+    pub no: String,
 }
 
 /// Defines a symbol instance at the field's position.
@@ -483,6 +508,16 @@ impl std::fmt::Display for Severity {
     }
 }
 
+/// Documentation for the named parameters of one script.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum ParameterDocsSpec {
+    /// Exact parameter names mapped to author notes.
+    Inline(BTreeMap<String, String>),
+    /// Reuse a schema's exact fields and their value notes for display only.
+    Schema(String),
+}
+
 /// One symbol namespace.
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -509,9 +544,21 @@ pub struct TypeSpec {
     /// Open world: any name may exist; `ref` never reports undefined names.
     #[serde(default)]
     pub open: Option<bool>,
-    /// Engine-provided members.
+    /// Names the rules accept without a workspace declaration.
     #[serde(default)]
     pub builtin: Option<Vec<String>>,
+    /// Documentation keyed by instance name. This does not declare instances.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub docs: BTreeMap<String, String>,
+    /// Script name to parameter notes or a schema name. The active definition determines the signature.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parameter_docs: BTreeMap<String, ParameterDocsSpec>,
+    /// Offer the exact names in `docs` at definition sites even in an empty workspace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suggest_documented_names: bool,
+    /// Fallback documentation for families of names. The longest prefix wins.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub doc_prefixes: BTreeMap<String, String>,
     /// Traits implemented by this type and their arguments.
     #[serde(default, rename = "impl")]
     pub trait_impls: BTreeMap<String, ImplSpec>,
@@ -618,6 +665,9 @@ pub struct LocalisedEnumSpec {
     pub case_sensitive: bool,
     /// The accepted member spellings.
     pub members: Vec<String>,
+    /// Documentation for individual members, keyed by their authored spelling.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub docs: BTreeMap<String, String>,
     /// Display labels mapped to localisation-key templates.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub localisation: BTreeMap<String, String>,
@@ -921,6 +971,7 @@ mod tests {
 
                 control: None,
                 doc: None,
+                value_doc_type: None,
                 severity: None,
                 deprecated: None,
                 override_field: None,

@@ -5,13 +5,13 @@
         "ai_acceptance": {
           "body": "new_diplomatic_action_body__ai_acceptance",
           "card": "0..1",
-          "doc": "Each eligible add_entry evaluates exports and arithmetic and reads the result from ai_value. Put conditions in limit.",
+          "doc": "Combine eligible `add_entry` contributions. A normal AI response accepts at a score of at least 1 and rejects zero. This is separate from whether an AI initiates the action.",
           "override": true
         },
         "ai_will_do": {
           "body": "trigger",
           "card": "1",
-          "doc": "Trigger evaluated to determine whether the AI will take the action.",
+          "doc": "A trigger for the initiating AI, not a numeric acceptance weight. In the inspected 1.37.5 path diplomacy is reconsidered roughly every 10–24 days. The presence of this block alone cannot prove that a particular action will or will not be sent.",
           "override": true,
           "scope": {
             "set": {
@@ -23,22 +23,26 @@
         },
         "alert_index": {
           "card": "0..1",
+          "doc": "Frame in `messageicons.dds`. Review hardcoded uses before assigning gaps. `callaction` uses 10, `requestpeace` can override its index and use 18 or 23–26, and a coalition leader path of `enforce_peace` uses 27.",
           "override": true,
           "value": "int"
         },
         "alert_tooltip": {
           "card": "0..1",
+          "doc": "Localisation key for the incoming alert. Some built-in actions, including `sharemap`, have special tooltip handling. Forced actions need no acceptance alert.",
           "override": true,
           "value": "loc"
         },
         "category": {
           "card": "0..*",
+          "doc": "Diplomacy menu category in which to display the action. Match the identifiers used by the menu.",
           "override": true,
           "value": "scalar | enum<diplomatic_actions_new>"
         },
         "is_allowed": {
           "body": "trigger",
           "card": "1",
+          "doc": "Check dispatch conditions for the actor toward `FROM`. Visibility and acceptance are separate. A valid script condition does not guarantee an available diplomat or successful execution.",
           "override": true,
           "scope": {
             "set": {
@@ -51,6 +55,7 @@
         "is_visible": {
           "body": "trigger",
           "card": "1",
+          "doc": "Whether the action is shown to the actor. `FROM` is the recipient. Use `is_allowed` for button availability.",
           "override": true,
           "scope": {
             "set": {
@@ -63,6 +68,7 @@
         "on_accept": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Run on acceptance or execution for the initiating country, with the recipient in `FROM`. Put changes to the recipient inside `FROM = { … }`.",
           "override": true,
           "scope": {
             "set": {
@@ -75,6 +81,7 @@
         "on_decline": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Effects for a refused offer. `THIS` and `ROOT` remain the initiating country and `FROM` is the recipient. Check that the action actually requires acceptance.",
           "override": true,
           "scope": {
             "set": {
@@ -86,7 +93,7 @@
         },
         "require_acceptance": {
           "card": "0..1",
-          "doc": "Can the other side decline? defaults to no",
+          "doc": "Defaults to `no`, so a forced action need not wait for a recipient alert. For an ordinary offer a player gets a dated pending copy and usually has two months. Do not infer expiry from icon flashing or event timeouts.",
           "value": "bool"
         }
       }
@@ -96,6 +103,7 @@
         "add_entry": {
           "body": "new_diplomatic_action_body__ai_acceptance__add_entry",
           "card": "1..*",
+          "doc": "Test `limit` first. Skip the entire contribution on failure. Otherwise export values, evaluate arithmetic and use the final `ai_value` as this entry's contribution.",
           "scope": {
             "set": {
               "from": "country",
@@ -110,15 +118,18 @@
       "fields": {
         "change_variable": {
           "body": "effect__change_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Add a number or another variable to the named variable. A single variable-name key is shorthand for which and a numeric value. Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         },
         "divide_variable": {
           "body": "effect__divide_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Divides the first `which` variable by a number in `value` or another variable in a second `which`. Guard against zero, including an unset divisor. In 1.37.5 division by zero logs an error and proceeds with `0.001`. Within range, `2` becomes `2000`. Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         },
         "export_to_variable": {
           "body": "effect__export_to_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Writes to a variable in the calling scope. `who` and `with` select inputs only for computed values. A numeric constant ignores both. Use only supported `trigger_value:` and `modifier:` sources. Changing `who` does not redirect the write. Exports run before the other operations in this block. The final `ai_value` supplies this acceptance entry."
         },
         "limit": {
           "body": "trigger",
@@ -126,6 +137,7 @@
           "control": {
             "kind": "guard"
           },
+          "doc": "Filter this acceptance entry before exports or arithmetic. A failed limit skips the whole entry.",
           "scope": {
             "set": {
               "from": "country",
@@ -136,31 +148,38 @@
         },
         "modulo_variable": {
           "body": "effect__modulo_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Sets a variable to the remainder of dividing it by `value` (or a second `which = <var>`). Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         },
         "multiply_variable": {
           "body": "effect__multiply_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Multiplies the first `which` variable by a number in `value` or a variable in a second `which`. Example `multiply_variable = { which = score which = weight }`. The fixed-point product is truncated toward zero to three decimal places. Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         },
         "name": {
           "card": "1",
+          "doc": "Localisation key identifying this entry in the AI acceptance breakdown.",
           "value": "loc"
         },
         "round_variable": {
           "body": "effect__round_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Rounds a variable in place. The optional operand selects the mode. Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         },
         "set_variable": {
           "body": "effect__set_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Writes to the first `which` variable. Supply a number in `value` or copy another variable with a second `which`. Example `set_variable = { which = score which = other }`. A variable name in `value` is invalid. Values use signed thousandths. The engine looks for a country container, then a province, then a saved scope. An absent name in an existing container reads as zero. Use a flag to distinguish unset from an explicit zero. Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         },
         "sqrt_variable": {
           "body": "effect__sqrt_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Replaces a variable with its square root. Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         },
         "subtract_variable": {
           "body": "effect__subtract_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Subtracts a number in `value` or a variable in a second `which` from the first `which` variable. For example, `subtract_variable = { which = balance which = cost }` changes `balance`. Run after exports in source order. The final `ai_value` supplies this acceptance entry."
         }
       }
     }

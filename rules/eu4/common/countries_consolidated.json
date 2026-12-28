@@ -5,6 +5,7 @@
         {
           "body": "country_color_file_body__enum_country_tags",
           "card": "0..*",
+          "doc": "Supply the country's unit colour channels for the named tag. The political map colour is set in the country definition.",
           "key": "ref<country_tag>"
         }
       ]
@@ -13,17 +14,17 @@
       "fields": {
         "color1": {
           "card": "1",
-          "doc": "60% of character",
+          "doc": "Main unit colour as an RGB triplet. The vanilla template budgets about 60% of the unit model for this colour.",
           "list": "int[0..255]"
         },
         "color2": {
           "card": "1",
-          "doc": "30% of character",
+          "doc": "Secondary unit colour as an RGB triplet, intended for about 30% of the model.",
           "list": "int[0..255]"
         },
         "color3": {
           "card": "1",
-          "doc": "Up to 10% -> try map color here",
+          "doc": "Accent RGB colour for up to about 10% of the unit model. Vanilla suggests trying the country’s map colour here.",
           "list": "int[0..255]"
         }
       }
@@ -46,64 +47,79 @@
         },
         "army_names": {
           "card": "0..1",
+          "doc": "Pool of names for generated armies. Quote multiword entries and preserve any numbering placeholders.",
           "list": "scalar"
         },
         "cannot_form_from_collapse_nation": {
           "card": "0..1",
+          "doc": "Exclude this tag from country formation through nation collapse. Other scripted formation routes have separate conditions.",
           "value": "'yes'"
         },
         "colonial_parent": {
           "card": "0..1",
+          "doc": "Country tag associated with the colonial parent. Check actual subject relations in history too.",
           "value": "ref<country_tag>"
         },
         "color": {
           "card": "1",
+          "doc": "Political map colour of this country. Supply RGB channel values in order.",
           "list": "int[0..]"
         },
         "fleet_names": {
           "card": "0..1",
+          "doc": "Pool used for fleet names. Use `ship_names` for individual vessels.",
           "list": "scalar"
         },
         "graphical_culture": {
           "card": "1",
+          "doc": "Country graphics family used to resolve visual assets. Keep it distinct from the country's primary culture.",
           "value": "enum<graphical_cultures>"
         },
         "historical_council": {
           "card": "0..1",
+          "doc": "Historical Council of Trent stance for this country. Match the registered position spelling.",
           "value": "enum<council_positions>"
         },
         "historical_idea_groups": {
           "card": "0..1",
+          "doc": "Ordered historical idea group choices. Review `AI_USES_HISTORICAL_IDEA_GROUPS` and AI weights. A final zero weight can exclude an idea group even in historical selection.",
           "list": "ref<idea_group>",
           "severity": "warning"
         },
         "historical_score": {
           "card": "0..1",
+          "doc": "Historical score setting for this country. This is separate from the active campaign's accumulated score.",
           "value": "int"
         },
         "historical_units": {
           "card": "0..1",
+          "doc": "Ordered historical unit choices. Keep the referenced unit IDs and technology unlocks aligned.",
           "list": "ref<unit_type>",
           "severity": "warning"
         },
         "leader_names": {
           "card": "1",
+          "doc": "Name pool for generated leaders. Keep it separate from weighted ruler names and culture dynasty lists.",
           "list": "scalar"
         },
         "monarch_names": {
           "body": "country_file_body__monarch_names",
-          "card": "1"
+          "card": "1",
+          "doc": "Weighted name pool. When an heir's sex is undecided, the vanilla mixed draw uses `1 + female_advisor_chance` for female weight. Signed overflow before the remainder can heavily favour the first name and its sex. Test by swapping the first entry. A preselected sex follows another path."
         },
         "preferred_religion": {
           "card": "0..1",
+          "doc": "Preferred faith associated with the tag. The starting state religion is also set through history.",
           "value": "ref<religion>"
         },
         "random_nation_chance": {
           "card": "0..1",
+          "doc": "Chance setting from 0 to 100 for inclusion in random nation generation.",
           "value": "int[0..100]"
         },
         "revolutionary_colors": {
           "card": "0..1",
+          "doc": "Palette indices for the revolutionary tricolour. These are colour references, not raw RGB channels.",
           "list": "int[0..16]"
         },
         "right_to_bear_arms": {
@@ -113,11 +129,13 @@
         },
         "ship_names": {
           "card": "0..1",
+          "doc": "Names for individual ships, separate from the fleet name pool.",
           "list": "scalar",
           "severity": "warning"
         },
         "special_unit_culture": {
           "card": "0..1",
+          "doc": "Special unit graphics override. Use the supported culture token, separate from ordinary `graphical_culture`.",
           "value": "'south_east_asian_special'"
         }
       }
@@ -144,6 +162,7 @@
       "patterns": [
         {
           "card": "1..*",
+          "doc": "Name and signed weight. Keep zero-weight and negative entries intentional. The mixed pool can over-select its first entry in 1.37.5, so equal weights alone do not guarantee equal frequencies.",
           "key": "scalar",
           "value": "int"
         }
@@ -159,20 +178,23 @@
       "fields": {
         "color": {
           "card": "1..*",
+          "doc": "One selectable RGB colour for a custom country. The flag palette uses separate `flag_color` entries.",
           "list": "int[0..]"
         },
         "flag_color": {
           "card": "1..*",
+          "doc": "Flag colour table. Engine indices start at zero, while the handwritten numbers in the vanilla example start at one. Account for the offset when copying a palette.",
           "list": "int[0..]"
         },
         "num_symbols": {
           "card": "1",
+          "doc": "Number of emblem symbols exposed by the custom country editor. Match the available symbol sheet.",
           "value": "int"
         },
         "textures": {
           "body": "custom_country_colors_body__textures",
           "card": "1..*",
-          "doc": "WHEN ADDING NEW, ALWAYS ADD AT THE END"
+          "doc": "Append flag textures after the existing list. Inserting one shifts the meaning of later numeric texture indices."
         }
       }
     },
@@ -186,7 +208,8 @@
       "fields": {
         "texture": {
           "body": "custom_country_colors_body__textures__texture",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "One flag pattern atlas. Append after existing atlases to preserve the earlier pattern indices."
         }
       }
     },
@@ -194,19 +217,23 @@
       "fields": {
         "color": {
           "card": "1",
+          "doc": "Number of colour channels used by this set of flag patterns. Vanilla includes two- and three-colour sheets.",
           "value": "int"
         },
         "file": {
           "card": "1",
+          "doc": "Game-relative image path for the flag pattern atlas.",
           "value": "scalar"
         },
         "noOfFrames": {
           "card": "1",
+          "doc": "Usable pattern count. Unused cells can remain in the grid. Vanilla's 10 × 4 sheet exposes 34 frames.",
           "value": "int"
         },
         "size": {
           "body": "custom_country_colors_body__textures__texture__size",
-          "card": "1"
+          "card": "1",
+          "doc": "Grid dimensions in pattern cells. Set the usable count separately in `noOfFrames`."
         }
       }
     },
@@ -214,10 +241,12 @@
       "fields": {
         "x": {
           "card": "1",
+          "doc": "Columns of flag patterns in the texture grid.",
           "value": "int"
         },
         "y": {
           "card": "1",
+          "doc": "Rows of flag patterns in the texture grid.",
           "value": "int"
         }
       }

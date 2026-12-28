@@ -4,38 +4,47 @@
       "fields": {
         "adm_tech": {
           "card": "0..1",
+          "doc": "Path to the administrative technology table, relative to `common`. Use `technologies/adm.txt` for the vanilla table. Declare technology groups before the table paths.",
           "value": "scalar"
         },
         "dip_tech": {
           "card": "0..1",
+          "doc": "Path to the diplomatic technology table, relative to `common`. Use `technologies/dip.txt` for the vanilla table. Declare technology groups before the table paths.",
           "value": "scalar"
         },
         "is_primitive": {
           "card": "0..1",
+          "doc": "Mark this technology group as primitive. Check country and religion conditions separately when testing interactions.",
           "value": "'yes'"
         },
         "mil_tech": {
           "card": "0..1",
+          "doc": "Path to the military technology table, relative to `common`. Use `technologies/mil.txt` for the vanilla table. Declare technology groups before the table paths.",
           "value": "scalar"
         },
         "nation_designer_cost": {
           "body": "technology_group_body__nation_designer_cost",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Conditional point cost of the group in the Nation Designer. Review initial institutions, particularly `feudalism.history`, when changing the capital or group conditions."
         },
         "nation_designer_trigger": {
           "body": "trigger",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Country conditions for choosing this group in the Nation Designer. Vanilla can test the capital's continent here."
         },
         "nation_designer_unit_type": {
           "card": "0..1",
+          "doc": "Technology group supplying the Nation Designer's unit set. Reference the group ID even if it matches this group.",
           "value": "ref<technology_group>"
         },
         "start_cost_modifier": {
           "card": "0..1",
+          "doc": "Initial technology cost adjustment for countries in this group.",
           "value": "float"
         },
         "start_level": {
           "card": "0..1",
+          "doc": "Starting level in the technology tables. Confirm the referenced ordinal exists in all applicable power categories.",
           "value": "int"
         }
       }
@@ -55,6 +64,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Designer points charged when the enclosing group's cost condition holds. Check the expected starting institution advantage.",
           "value": "int"
         }
       }

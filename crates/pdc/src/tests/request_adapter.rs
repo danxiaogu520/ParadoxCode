@@ -1525,6 +1525,70 @@ fn memory_transport_negotiates_completion_snippet_support() {
 }
 
 #[test]
+fn completion_and_resolve_use_the_preferred_documentation_format() {
+    let (root, root_uri) = temp_workspace_dir();
+    let hooks = root.join("common/on_actions");
+    fs::create_dir_all(&hooks).unwrap();
+    let path = hooks.join("notes.txt");
+    fs::write(&path, "on_cawa").unwrap();
+    let uri = canonical_uri(&path);
+    let request = |formats: Value, method: &str, params: Value| {
+        let input = frames([
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "workspaceFolders":[{"uri":root_uri,"name":"test"}],
+                "capabilities":{"textDocument":{"completion":{"completionItem":{"documentationFormat":formats}}}}
+            }}),
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{
+                "uri":uri,"languageId":"eu4","version":1,"text":"on_cawa"
+            }}}),
+            json!({"jsonrpc":"2.0","id":2,"method":method,"params":params}),
+            json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}),
+            json!({"jsonrpc":"2.0","method":"exit"}),
+        ]);
+        let mut output = Vec::new();
+        let mut server = eu4_server(InitializeOptions).unwrap();
+        server
+            .run_transport(Cursor::new(input), &mut output)
+            .unwrap();
+        decode_frames(&output)
+            .into_iter()
+            .find(|r| r["id"] == 2)
+            .unwrap()["result"]
+            .clone()
+    };
+    let params = json!({"textDocument":{"uri":uri},"position":{"line":0,"character":7}});
+    for (formats, markdown) in [
+        (json!(["markdown", "plaintext"]), true),
+        (json!(["plaintext", "markdown"]), false),
+    ] {
+        let result = request(formats.clone(), "textDocument/completion", params.clone());
+        let mut item = result["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["label"] == "on_cawa_raised")
+            .unwrap()
+            .clone();
+        let doc = item
+            .as_object_mut()
+            .unwrap()
+            .remove("documentation")
+            .unwrap();
+        let text = if markdown {
+            assert_eq!(doc["kind"], "markdown");
+            &doc["value"]
+        } else {
+            &doc
+        };
+        assert!(text.as_str().unwrap().contains("recruitment province"));
+        let resolved = request(formats, "completionItem/resolve", item);
+        assert_eq!(resolved["documentation"], doc);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn memory_transport_resolves_completion_items_by_data() {
     let (root_dir, root_uri) = temp_workspace_dir();
     let events_dir = root_dir.join("events");

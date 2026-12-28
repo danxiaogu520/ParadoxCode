@@ -2,6 +2,23 @@
   "enums": {
     "localisation_colours": {
       "case_sensitive": true,
+      "docs": {
+        "!": "End the current color span. Check nesting when substituting translated text.",
+        "B": "Vanilla convention. Blue in the default text palette.",
+        "G": "Vanilla convention. Green for beneficial effects.",
+        "J": "Vanilla convention. Jade for mercenaries that cost no army professionalism.",
+        "M": "Vanilla convention. Marine blue for the shogunate and tutorial text.",
+        "O": "Vanilla convention. Orange for branching missions.",
+        "P": "Vanilla convention. Purple for Byzantium.",
+        "R": "Vanilla convention. Red for penalties and negative outcomes.",
+        "T": "Vanilla convention. Turquoise in the default palette.",
+        "V": "Vanilla convention. Violet for debug text.",
+        "W": "Vanilla convention. White, the usual default text color.",
+        "Y": "Vanilla convention. Yellow for neutral information.",
+        "b": "Vanilla convention. Black. The uppercase `B` selects blue.",
+        "g": "Vanilla convention. Gray for unavailable actions. Uppercase `G` signals a positive result.",
+        "l": "Vanilla convention. Lime for multiplayer. The code is lowercase L."
+      },
       "members": [
         "B",
         "G",
@@ -41,14 +58,17 @@
         },
         "GetAreaName": {
           "card": "0..1",
+          "doc": "Name of the selected province's area. Check `map/area.txt` membership and the area's localisation.",
           "value": "'province'"
         },
         "GetArmyName": {
           "card": "0..1",
+          "doc": "Name used for the rebel faction's army. Select the faction before resolving this command.",
           "value": "'rebel_faction'"
         },
         "GetCachedAgendasFlavorText": {
           "card": "0..1",
+          "doc": "Cached agenda flavor text for the selected country. Check that the calling screen or event has supplied agenda data.",
           "value": "'country'"
         },
         "GetCapitalName": {
@@ -58,40 +78,47 @@
         },
         "GetColonialRegionName": {
           "card": "0..1",
+          "doc": "Colonial region name of the selected province. Check region membership when used outside the colonial map.",
           "value": "'province'"
         },
         "GetContinentName": {
           "card": "0..1",
+          "doc": "Continent name from the selected province's continent assignment.",
           "value": "'province'"
         },
         "GetCountryModifiers": {
           "card": "0..1",
+          "doc": "Country modifiers supplied by the selected religion. This command takes the religion as its receiver.",
           "value": "'religion'"
         },
         "GetCult": {
           "card": "0..1",
+          "doc": "Name of the country's selected cult. Supply a fallback for countries without an active cult.",
           "value": "'country'"
         },
         "GetCultureGroupName": {
           "card": "0..1",
+          "doc": "Treat the variable as a culture group identifier and display its localised name. Check how the calling script populated the variable.",
           "value": "'variable'"
         },
         "GetCultureName": {
           "card": "0..1",
+          "doc": "Resolve the culture represented by the variable to its localised name. Use `GetCultureGroupName` for a group.",
           "value": "'variable'"
         },
         "GetDate": {
           "card": "0..1",
-          "doc": "Displays the current date.",
+          "doc": "Current date using the short `EU3_DATE_STRING` template. The longer `GetDateText` and fixed-format controls take separate paths. Keep script and save dates machine-readable.",
           "value": "'any'"
         },
         "GetDateText": {
           "card": "0..1",
-          "doc": "Displays the current date as text.",
+          "doc": "Long date using `LONG_EU3_DATE_STRING`. Check long and abbreviated month keys separately. Some displays, including parts of the top bar, fix the field order in code.",
           "value": "'any'"
         },
         "GetDaughterSon": {
           "card": "0..1",
+          "doc": "Character-dependent word for daughter or son. Use the scope of the child being described.",
           "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetDip": {
@@ -101,6 +128,7 @@
         },
         "GetFlagshipName": {
           "card": "0..1",
+          "doc": "Name of the selected country's flagship. Check that a flagship exists in the calling context.",
           "value": "'country'"
         },
         "GetGroupName": {
@@ -150,10 +178,12 @@
         },
         "GetLeaderName": {
           "card": "0..1",
+          "doc": "Name of the rebel faction's leader. Use the faction as the receiver.",
           "value": "'rebel_faction'"
         },
         "GetLostFlagshipName": {
           "card": "0..1",
+          "doc": "Name of the lost flagship in the country's loss context. For an existing flagship use `GetFlagshipName`.",
           "value": "'country'"
         },
         "GetMil": {
@@ -168,6 +198,7 @@
         },
         "GetMotherFather": {
           "card": "0..1",
+          "doc": "Character-dependent word for mother or father. Select the parent being described.",
           "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetName": {
@@ -177,14 +208,17 @@
         },
         "GetParliamentName": {
           "card": "0..1",
+          "doc": "Country-specific parliament name. Vanilla scripted text can supply a fallback for countries without a parliament.",
           "value": "'country'"
         },
         "GetProvinceModifiers": {
           "card": "0..1",
+          "doc": "Province effects of the selected religion. Use `GetCountryModifiers` for its country effects.",
           "value": "'religion'"
         },
         "GetRandomShipName": {
           "card": "0..1",
+          "doc": "Pick a ship name from the country's naming context. Use a specific ship or flagship name when a stable identity is required.",
           "value": "'country'"
         },
         "GetRegion": {
@@ -194,36 +228,42 @@
         },
         "GetRegionName": {
           "card": "0..1",
+          "doc": "Name of the region containing the selected province. Check the region's `areas` list if a map change gives the wrong name.",
           "value": "'province'"
         },
         "GetReligionGroupName": {
           "card": "0..1",
+          "doc": "Display the religion group represented by a variable. For an individual faith use `GetReligionName`.",
           "value": "'variable'"
         },
         "GetReligionName": {
           "card": "0..1",
+          "doc": "Display the faith represented by a variable. A province or country can also use the `Religion` link in an expression.",
           "value": "'variable'"
         },
         "GetReligiousSchool": {
           "card": "0..1",
+          "doc": "Name of the selected country's religious school. Check school availability when writing a shared description.",
           "value": "'country'"
         },
         "GetReligiousSchoolCountryModifiers": {
           "card": "0..1",
+          "doc": "Country effects from the selected country's religious school. Verify that the country has one when the text is evaluated.",
           "value": "'country'"
         },
         "GetSheHe": {
           "card": "0..1",
-          "doc": "Subject pronoun for this character (she or he).",
+          "doc": "Subject pronoun for this character (she or he). Use the current character's scope in personality descriptions. Avoid hardcoding a ruler's gender or title.",
           "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetSheHeCap": {
           "card": "0..1",
-          "doc": "Capitalised form of GetSheHe.",
+          "doc": "Capitalised form of GetSheHe. Use the current character's scope in personality descriptions. Avoid hardcoding a ruler's gender or title.",
           "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetSisterBrother": {
           "card": "0..1",
+          "doc": "Character-dependent term for a sibling. Select the sibling as the receiver.",
           "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetStats": {
@@ -233,6 +273,7 @@
         },
         "GetSuperRegionName": {
           "card": "0..1",
+          "doc": "Name of the superregion containing this province's region. Check `map/superregion.txt` when moving regions.",
           "value": "'province'"
         },
         "GetTag": {
@@ -242,7 +283,7 @@
         },
         "GetTitle": {
           "card": "0..1",
-          "doc": "Displays the character's title.",
+          "doc": "Displays the character's title. Use the current character's scope in personality descriptions. Avoid hardcoding a ruler's gender or title.",
           "value": "'monarch' | 'heir' | 'consort' | 'advisor'"
         },
         "GetTradeGoodsName": {
@@ -252,6 +293,7 @@
         },
         "GetTradeNodeName": {
           "card": "0..1",
+          "doc": "Name of the selected province's trade node. Use the province as the receiver.",
           "value": "'province'"
         },
         "GetValue": {
@@ -261,10 +303,12 @@
         },
         "GetWifeHusband": {
           "card": "0..1",
+          "doc": "Character-dependent word for wife or husband. Use the scope of the spouse being described.",
           "value": "'consort' | 'advisor' | 'monarch' | 'heir'"
         },
         "GetWomanMan": {
           "card": "0..1",
+          "doc": "Character-dependent word for woman or man. Check the surrounding grammar in each translation.",
           "value": "'consort' | 'advisor' | 'monarch' | 'heir' | 'leader'"
         },
         "GetYear": {
@@ -283,62 +327,77 @@
       "fields": {
         "estate_brahmins": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetBrahminsName` in this spelling. Check the active translation before copying the command.",
           "value": "'Brahmins'"
         },
         "estate_burghers": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetBurghersName` in this spelling. Check the active translation before copying the command.",
           "value": "'Burghers'"
         },
         "estate_church": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetClergyName` in this spelling. Check the active translation before copying the command.",
           "value": "'Clergy'"
         },
         "estate_cossacks": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetCossacksName` in this spelling. Check the active translation before copying the command.",
           "value": "'Cossacks'"
         },
         "estate_dhimmi": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetDhimmiName` in this spelling. Check the active translation before copying the command.",
           "value": "'Dhimmi'"
         },
         "estate_eunuchs": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetEunuchsName` in this spelling. Check the active translation before copying the command.",
           "value": "'Eunuchs'"
         },
         "estate_ghulams": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetGhilmanName` in this spelling. Check the active translation before copying the command.",
           "value": "'Ghilman'"
         },
         "estate_jains": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetJainsName` in this spelling. Check the active translation before copying the command.",
           "value": "'Jains'"
         },
         "estate_janissaries": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetJanissariesName` in this spelling. Check the active translation before copying the command.",
           "value": "'Janissaries'"
         },
         "estate_maratha": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetMarathasName` in this spelling. Check the active translation before copying the command.",
           "value": "'Marathas'"
         },
         "estate_nobles": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetNobilityName` in this spelling. Check the active translation before copying the command.",
           "value": "'Nobility'"
         },
         "estate_nomadic_tribes": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetTribesName` in this spelling. Check the active translation before copying the command.",
           "value": "'Tribes'"
         },
         "estate_qizilbash": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetQizilbashName` in this spelling. Check the active translation before copying the command.",
           "value": "'Qizilbash'"
         },
         "estate_rajput": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetRajputsName` in this spelling. Check the active translation before copying the command.",
           "value": "'Rajputs'"
         },
         "estate_vaisyas": {
           "card": "0..1",
+          "doc": "English fallback for this estate. The name command is `GetVaishyasName` in this spelling. Check the active translation before copying the command.",
           "value": "'Vaishyas'"
         }
       }
@@ -356,7 +415,7 @@
       "fields": {
         "Adm_Advisor": {
           "card": "0..1",
-          "doc": "Administrative advisor.",
+          "doc": "Administrative advisor. Check that the advisor is still employed. Vanilla `GetEventAdvisorName` and its related commands also read the corresponding `advisor_events_*` country flag, which the event chain should clear.",
           "scope": {
             "in": [
               "country"
@@ -422,7 +481,7 @@
         },
         "Dip_Advisor": {
           "card": "0..1",
-          "doc": "Diplomatic advisor.",
+          "doc": "Diplomatic advisor. Check that the advisor is still employed. Vanilla `GetEventAdvisorName` and its related commands also read the corresponding `advisor_events_*` country flag, which the event chain should clear.",
           "scope": {
             "in": [
               "country"
@@ -497,7 +556,7 @@
         },
         "Mil_Advisor": {
           "card": "0..1",
-          "doc": "Military advisor.",
+          "doc": "Military advisor. Check that the advisor is still employed. Vanilla `GetEventAdvisorName` and its related commands also read the corresponding `advisor_events_*` country flag, which the event chain should clear.",
           "scope": {
             "in": [
               "country"
@@ -603,23 +662,33 @@
       "fields": {
         "colour": {
           "card": "0..*",
+          "doc": "A case-sensitive formatting code. Vanilla uses `G` for good outcomes, `R` for bad, `Y` for neutral and `g` for unavailable choices. End a colored span with the reset marker.",
           "value": "enum<localisation_colours>"
         },
         "commands": {
           "body": "localisation_commands_body",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Terminal text commands in bracketed localisation. After a chain of scope links choose a command accepted by the last object."
         },
         "english_estate_names": {
           "body": "localisation_english_estate_names",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "English fallback names for constructing estate name commands. The active language's name can change which command spelling is available."
+        },
+        "header": {
+          "card": "0..*",
+          "doc": "Save EU4 localisation files as UTF-8 with a BOM (`EF BB BF`) at the very start. The game can skip a file without it even if the editor shows the keys. Ordinary localisation loads before `localisation/replace`. A startup reload can repeat the same duplicate-key warning. Check both directories and the language header before counting copies.",
+          "value": "scalar"
         },
         "name_commands": {
           "body": "localisation_name_commands",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Commands derived from translated object names. Verify the current language and receiver, and handle countries lacking the estate."
         },
         "scopes": {
           "body": "localisation_scopes",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Links for navigating objects inside a dynamic text expression. Check which scope the caller supplies before chaining links."
         }
       }
     }

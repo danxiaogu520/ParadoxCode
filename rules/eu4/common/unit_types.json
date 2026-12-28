@@ -4,84 +4,98 @@
       "fields": {
         "base_cannons": {
           "card": "0..1",
+          "doc": "Base guns on a ship of this model. Naval barrage eligibility checks the nearby fleet's cannons against 100 times the fort level.",
           "override": true,
           "value": "int"
         },
         "blockade": {
           "card": "0..1",
+          "doc": "Contribution of this ship type to blockade strength. Check this separately from its cannon count for barrages.",
           "override": true,
           "value": "int"
         },
         "defensive_fire": {
           "card": "0..1",
+          "doc": "Defensive fire pips for opposing fire-phase attacks. Enter a pip count for the unit model.",
           "override": true,
           "value": "int"
         },
         "defensive_morale": {
           "card": "0..1",
+          "doc": "Defensive morale pips used in combat. Maximum morale is a separate statistic.",
           "override": true,
           "value": "int"
         },
         "defensive_shock": {
           "card": "0..1",
+          "doc": "Defensive shock pips used against shock-phase attacks.",
           "override": true,
           "value": "int"
         },
         "hull_size": {
           "card": "0..1",
+          "doc": "Base hull strength of this ship type. Set the crew requirement separately in `sailors`.",
           "override": true,
           "value": "int"
         },
         "maneuver": {
           "card": "0..1",
+          "doc": "Land unit maneuver rating used for flanking. The commanding general has a separate maneuver skill.",
           "override": true,
           "value": "int"
         },
         "manpower": {
           "card": "0..1",
-          "doc": "Changes the manpower cost to recruit, 1 is 1000 manpower",
+          "doc": "Manpower cost for recruiting the unit, in thousands. A regular full regiment has strength 1 for 1,000 soldiers. Costs can be charged when an order enters the queue, before the recruitment hook fires.",
           "override": true,
           "value": "float"
         },
         "offensive_fire": {
           "card": "0..1",
+          "doc": "Fire pips used by this model when attacking in the fire phase.",
           "override": true,
           "value": "int"
         },
         "offensive_morale": {
           "card": "0..1",
+          "doc": "Offensive pips used to inflict morale damage. Set defensive morale pips independently.",
           "override": true,
           "value": "int"
         },
         "offensive_shock": {
           "card": "0..1",
+          "doc": "Shock pips used by this model when attacking in the shock phase.",
           "override": true,
           "value": "int"
         },
         "sail_speed": {
           "card": "0..1",
+          "doc": "Base sailing speed of this ship model. Check movement with mixed fleets when changing the speed of one type.",
           "override": true,
           "value": "float"
         },
         "sailors": {
           "card": "0..1",
+          "doc": "Crew requirement in sailors for one ship of this model.",
           "override": true,
           "value": "int"
         },
         "sprite_level": {
           "card": "0..1",
+          "doc": "Visual model tier. Keep it in sync with the available sprites for the unit's graphical culture.",
           "override": true,
           "value": "int"
         },
         "trade_power": {
           "card": "0..1",
+          "doc": "Base trade power contributed by this ship type when protecting trade.",
           "override": true,
           "value": "float"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country conditions for this model. Ordinary province recruitment also checks for a siege and the province owner's core. Resources may already be deducted when the order is queued.",
           "override": true,
           "scope": {
             "set": {
@@ -92,10 +106,12 @@
         },
         "type": {
           "card": "1",
+          "doc": "Unit class, for example `infantry` or `heavy_ship`. The model ID comes from the file name. A land model's technology group belongs in `unit_type`.",
           "value": "enum<unit_types>"
         },
         "unit_type": {
           "card": "0..1",
+          "doc": "Technology group for this land unit, for example `western`. Set the troop class in `type`.",
           "override": true,
           "value": "ref<technology_group>"
         }
@@ -105,6 +121,7 @@
       "fields": {
         "type": {
           "card": "1",
+          "doc": "Unit class, for example `infantry` or `heavy_ship`. The model ID comes from the file name. A land model's technology group belongs in `unit_type`.",
           "value": "enum<land_unit_types> | enum<naval_unit_types>"
         }
       }

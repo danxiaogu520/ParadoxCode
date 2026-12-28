@@ -4,10 +4,12 @@
       "fields": {
         "allow_settlement_growth": {
           "card": "0..1",
+          "doc": "Restore permission for the subject to use settlement growth after a restriction. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "allows_taking_land_without_independence": {
           "card": "0..1",
+          "doc": "Allow taking provinces in a peace settlement without first securing independence.",
           "value": "bool"
         },
         "annex_cost_per_development": {
@@ -17,21 +19,23 @@
         },
         "base_liberty_desire": {
           "card": "0..1",
+          "doc": "Baseline liberty desire. Individual contributions are bounded by `MIN_LIBERTY_DESIRE_INFLUENCE` and `MAX_LIBERTY_DESIRE_INFLUENCE`. The sum is bounded separately. Reaching `HIGH_LIBERTY_DESIRE` counts as disloyal.",
           "value": "float"
         },
         "bestow_gifts": {
           "card": "0..1",
+          "doc": "Allow the overlord to send gifts to a tributary through the subject interaction. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "block_settlement_growth": {
           "card": "0..1",
-          "doc": "Subject Interactions: (immediate)",
+          "doc": "Prevent the subject from using settlement growth until it is allowed again. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "can_ally": {
           "body": "subject_type_body__can_ally",
           "card": "0..1",
-          "doc": "Root = subject, from = overlord.",
+          "doc": "Which countries this subject can ally with. Here `ROOT` is the subject and `FROM` the overlord.",
           "scope": {
             "set": {
               "from": "country",
@@ -42,7 +46,7 @@
         },
         "can_be_annexed": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Allow diplomatic annexation by the overlord. Integration and its restrictions have separate settings.",
           "value": "bool"
         },
         "can_be_co_belligerented": {
@@ -52,16 +56,18 @@
         },
         "can_be_integrated": {
           "card": "0..1",
+          "doc": "Allow integration by the overlord. Also check `integration_requires_same_religion_group` and the applicable time and diplomatic requirements.",
           "value": "bool"
         },
         "can_concentrate_development": {
           "card": "0..1",
+          "doc": "Permit concentration of development through this subject relationship, subject to the normal action checks.",
           "value": "bool"
         },
         "can_fight": {
           "body": "subject_type_body__can_fight",
           "card": "0..1",
-          "doc": "Root = subject, from = overlord.",
+          "doc": "Which countries this subject can fight. Here `ROOT` is the subject and `FROM` the overlord.",
           "scope": {
             "set": {
               "from": "country",
@@ -72,7 +78,7 @@
         },
         "can_fight_independence_war": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Permit the subject to seek independence through war. Voluntary departure is configured separately.",
           "value": "bool"
         },
         "can_gain_favors": {
@@ -82,16 +88,18 @@
         },
         "can_have_great_projects_moved_by_overlord": {
           "card": "0..1",
+          "doc": "Permit the overlord to move qualifying projects from the subject. The project's movement flag and a valid path are still required.",
           "value": "bool"
         },
         "can_have_subjects_of_other_types": {
           "card": "0..1",
+          "doc": "Allow the subject to retain dependencies of other subject types. Compare with transfer rules on establishment.",
           "value": "bool"
         },
         "can_marry": {
           "body": "subject_type_body__can_marry",
           "card": "0..1",
-          "doc": "Root = subject, from = overlord.",
+          "doc": "Which countries this subject can arrange a royal marriage with. Here `ROOT` is the subject and `FROM` the overlord.",
           "scope": {
             "set": {
               "from": "country",
@@ -107,12 +115,13 @@
         },
         "can_release_in_peace": {
           "card": "0..1",
+          "doc": "Permit release of this subject through a peace agreement. Transfer and voluntary release use separate settings.",
           "value": "bool"
         },
         "can_rival": {
           "body": "subject_type_body__can_rival",
           "card": "0..1",
-          "doc": "Root = subject, from = overlord.",
+          "doc": "Which countries this subject can rival. Here `ROOT` is the subject and `FROM` the overlord.",
           "scope": {
             "set": {
               "from": "country",
@@ -128,10 +137,12 @@
         },
         "can_send_tribute": {
           "card": "0..1",
+          "doc": "Use the Mandate of Heaven tribute mechanism. Choices are fixed to none, money, ADM, DIP, MIL or manpower. The UI checks a one-month cooldown and a positive yield for non-empty choices. Money starts from monthly income × 12. Power scales with development, an overlord modifier and a cap. Review the two free-or-tributary helper triggers separately.",
           "value": "bool"
         },
         "can_set_mil_focus": {
           "card": "0..1",
+          "doc": "Permit setting the subject's military focus through the subject interface. Check `uses_military_focus` too.",
           "value": "bool"
         },
         "can_transfer_in_peace": {
@@ -151,6 +162,7 @@
         },
         "change_colonial_type": {
           "card": "0..1",
+          "doc": "Change a colonial subject to another eligible colonial type. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "cities_required_for_bonuses": {
@@ -160,25 +172,27 @@
         },
         "conscript_general": {
           "card": "0..1",
+          "doc": "Conscript a general from an eligible subject into the overlord's service. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "contribute_to_capital": {
           "card": "0..1",
-          "doc": "(enable)",
+          "doc": "Require the subject to contribute development to the overlord's capital. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "copy_from": {
           "card": "0..1",
-          "doc": "copy_from copies everything except count and is_potential_overlord",
+          "doc": "Put this first. Copied settings can overwrite earlier lines. `count` and `is_potential_overlord` are not copied. Later modifier blocks append, so write `modifier_subject = clear` or `modifier_overlord = clear` before replacing an inherited list.",
           "value": "ref<subject_type>"
         },
         "count": {
           "card": "0..1",
-          "doc": "count = x means it \"counts as\" x in some triggers.",
+          "doc": "Treat this subject as another type for selected checks. This setting is not inherited. Legacy colonial and union triggers still inspect attributes such as `has_colonial_parent` and `has_overlords_ruler`.",
           "value": "ref<subject_type>"
         },
         "counts_as_overlord_holding": {
           "card": "0..1",
+          "doc": "Count the subject as an overlord holding for checks that consult this property. Other subject filters can have different rules.",
           "value": "bool"
         },
         "counts_for_borders": {
@@ -188,24 +202,27 @@
         },
         "created_by_overlord": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Mark this as a type created by its overlord. Historical creation is configured separately.",
           "value": "bool"
         },
         "customize_subject": {
           "card": "0..1",
-          "doc": "Subject Interactions:",
+          "doc": "Permit customisation of the subject through the subject interface. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "decrease_tariffs": {
           "card": "0..1",
+          "doc": "Reduce tariffs on the subject. Check that the subject type uses tariffs. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "demand_additional_tribute": {
           "card": "0..1",
+          "doc": "Request extra tribute in addition to the scheduled annual payment. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "demand_artifacts": {
           "card": "0..1",
+          "doc": "Permit demanding artefacts from an eligible tributary. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "diplomacy_overlord_sprite": {
@@ -230,10 +247,12 @@
         },
         "divert_trade": {
           "card": "0..1",
+          "doc": "Divert the subject's trade. Once DLC and type checks pass, the 1.37.5 action has no separate loyalty or cooldown gate, but activation affects liberty desire. Check `DIVERT_TRADE_LIBERTY`. This enables a built-in toggle. Starting or stopping it also checks the current state.",
           "value": "bool"
         },
         "does_overlord_size_count_for_warscore_cost": {
           "card": "0..1",
+          "doc": "Include the size of the overlord when evaluating applicable warscore costs.",
           "value": "bool"
         },
         "dynamically_created_during_history": {
@@ -248,24 +267,27 @@
         },
         "embargo_rivals": {
           "card": "0..1",
-          "doc": "Subject Interactions: (continuous)",
+          "doc": "Have the subject embargo the overlord's rivals. This enables a built-in toggle. Starting or stopping it also checks the current state.",
           "value": "bool"
         },
         "enforce_culture": {
           "card": "0..1",
+          "doc": "Impose the overlord's culture on an eligible subject. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "enforce_religion": {
           "card": "0..1",
-          "doc": "Subject Interactions: (immediate)",
+          "doc": "Force the subject to adopt the overlord's religion, subject to eligibility and liberty desire costs. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "expel_ronin": {
           "card": "0..1",
+          "doc": "Enable the special daimyo action for expelling ronin.",
           "value": "bool"
         },
         "extend_trading_range": {
           "card": "0..1",
+          "doc": "Include this subject's qualifying core cities in the overlord's trade range calculation. The shorter of path and direct distance is used, with the trading city boost where applicable. Truncated distance equal to the range limit qualifies. Naval supply has separate port eligibility checks.",
           "value": "bool"
         },
         "favors_cost_to_join_defensive_wars": {
@@ -280,11 +302,12 @@
         },
         "force_isolation": {
           "card": "0..1",
+          "doc": "Enforce an isolationism change on an eligible daimyo. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "force_seppuku": {
           "card": "0..1",
-          "doc": "(enable)",
+          "doc": "Permit enforcing seppuku on the ruler of an eligible daimyo. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "forcelimit_to_overlord": {
@@ -294,10 +317,12 @@
         },
         "forms_trade_companies": {
           "card": "0..1",
+          "doc": "Allow this subject to form trade companies, subject to province and region eligibility.",
           "value": "bool"
         },
         "fortify_march": {
           "card": "0..1",
+          "doc": "Build fortifications for the subject. This action takes a province ID. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "gets_help_with_rebels": {
@@ -307,56 +332,63 @@
         },
         "gives_daimyo_bonuses": {
           "card": "0..1",
+          "doc": "Enable daimyo-related benefits of this relationship. Also check the Shogunate's applicable modifiers.",
           "value": "bool"
         },
         "grant_administrative_autonomy": {
           "card": "0..1",
-          "doc": "Grants -10% Liberty Desire at the cost of -20 Reform Progress",
+          "doc": "Trade reform progress for lower liberty desire. The vanilla example spends 20 progress to reduce desire by 10. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "grant_core_claim": {
           "card": "0..1",
+          "doc": "Give the subject rights to the selected province. The action takes a province ID. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "grant_province": {
           "card": "0..1",
+          "doc": "Cede the selected province to this subject. The action takes a province ID. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "has_colonial_parent": {
           "card": "0..1",
-          "doc": "Regulates most rules that should hold only for colonies",
+          "doc": "Enable the colonial parent relationship. Legacy `is_colonial_nation` and `is_former_colonial_nation` checks depend on this property. A renamed or copied type needs the correct attribute.",
           "value": "bool"
         },
         "has_overlords_ruler": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Share the overlord's ruler. Legacy checks include `is_lesser_in_union`, `junior_union_with`, `senior_union_with` and `years_in_union_under`. A junior under a monarchy can also read its senior's legitimacy.",
           "value": "bool"
         },
         "has_power_projection": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Allow this subject to participate in power projection mechanics.",
           "value": "bool"
         },
         "increase_tariffs": {
           "card": "0..1",
+          "doc": "Raise tariffs on the subject. Check that the subject type uses tariffs. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "integration_requires_same_religion_group": {
           "card": "0..1",
+          "doc": "Require subject and overlord to be in the same religion group for integration.",
           "value": "bool"
         },
         "is_colony_subtype": {
           "card": "0..1",
+          "doc": "Mark a specialised colonial type, such as a crown colony. Check `has_colonial_parent` separately for older colonial triggers.",
           "value": "bool"
         },
         "is_march": {
           "card": "0..1",
+          "doc": "Identify a march for mechanics that read the march property. Interactions such as `fortify_march` have their own flags.",
           "value": "bool"
         },
         "is_potential_overlord": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "This part is not copied in copy_from. Actual default is equivalent to always = yes. In overlord scope.",
+          "doc": "Conditions on the prospective overlord alone. There is no particular subject here. Supply this after `copy_from` because it is excluded from the copy. Omission acts like `always = yes`.",
           "scope": {
             "set": {
               "root": "country",
@@ -371,22 +403,27 @@
         },
         "joins_colonial_wars": {
           "card": "0..1",
+          "doc": "Control participation in colonial wars. Ordinary overlord war participation has a separate switch.",
           "value": "bool"
         },
         "joins_overlords_wars": {
           "card": "0..1",
+          "doc": "Automatic participation in the overlord's wars. When disabled, review co-belligerent, call-to-arms and opinion or favours settings.",
           "value": "bool"
         },
         "knowledge_sharing": {
           "card": "0..1",
+          "doc": "Allow the overlord to share institution knowledge with this subject. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "liberty_desire_development_ratio": {
           "card": "0..1",
+          "doc": "Liberty desire contribution tied to subject development. Compare with development-based liberty desire modifiers and per-source limits.",
           "value": "float"
         },
         "liberty_desire_negative_prestige": {
           "card": "0..1",
+          "doc": "Liberty desire contribution for negative overlord prestige.",
           "value": "float"
         },
         "liberty_desire_revolution": {
@@ -396,6 +433,7 @@
         },
         "liberty_desire_same_dynasty": {
           "card": "0..1",
+          "doc": "Liberty desire adjustment when subject and overlord share a dynasty.",
           "value": "float"
         },
         "manpower_to_overlord": {
@@ -405,36 +443,36 @@
         },
         "max_government_rank": {
           "card": "0..1",
-          "doc": "0 means no limit",
+          "doc": "Maximum government rank for this type of subject. Use `0` for no limit from the subject type. Check the government’s own rank restrictions too.",
           "value": "int"
         },
         "military_focus": {
           "card": "0..1",
-          "doc": "How much the AI subject should spend etc. on army and forts. 0 should make them spend nothing. Very high values will probably not make a big difference since there will be sanity checks.",
+          "doc": "AI spending weight for the subject’s army and forts. Zero discourages spending. A large weight still depends on budget and other constraints.",
           "value": "float"
         },
         "modifier_overlord": [
           {
             "card": "0..*",
-            "doc": "Use \"clear\" to clear after copy_from. Otherwise it just adds a static modifier.",
+            "doc": "Clear the inherited overlord modifier list after `copy_from`. Subsequent blocks append to the empty list.",
             "value": "'clear'"
           },
           {
             "body": "subject_type_body__modifier_overlord",
             "card": "0..*",
-            "doc": "Use \"clear\" to clear after copy_from. Otherwise it just adds a static modifier."
+            "doc": "Append a modifier for the overlord. Inherited entries remain until cleared. Conditions use the subject as `ROOT` and the overlord as `FROM`."
           }
         ],
         "modifier_subject": [
           {
             "card": "0..*",
-            "doc": "Use \"clear\" to clear after copy_from. Otherwise it just adds a static modifier.",
+            "doc": "Clear the inherited subject modifier list after `copy_from`. Subsequent blocks append to the empty list.",
             "value": "'clear'"
           },
           {
             "body": "subject_type_body__modifier_subject",
             "card": "0..*",
-            "doc": "Use \"clear\" to clear after copy_from. Otherwise it just adds a static modifier."
+            "doc": "Append a modifier for the subject. Inherited entries remain until cleared. Conditions use the subject as `ROOT` and the overlord as `FROM`."
           }
         ],
         "must_accept_cta_from_overlord": {
@@ -449,17 +487,17 @@
         },
         "opinion_cost_instead_of_favors_cost": {
           "card": "0..1",
-          "doc": "Whether subject require favors or opinion to join the war, if yes requires opinion, if no requires favors, which is the default unless Leviathan DLC is owned",
+          "doc": "Defaults to `no`. An explicit `yes` forces the opinion route even with Leviathan. Without that DLC the call can already use opinion. Test offensive and defensive calls with the intended DLC set.",
           "value": "bool"
         },
         "opinion_cost_to_join_defensive_wars": {
           "card": "0..1",
-          "doc": "Defines how much opinion the subject loses of the overlord to call the subject into a defensive war. Applied if you do not have Leviathan",
+          "doc": "Defines how much opinion the subject loses of the overlord to call the subject into a defensive war. Applied if you do not have Leviathan. `opinion_cost_instead_of_favors_cost = yes` also selects the opinion route with Leviathan active.",
           "value": "int"
         },
         "opinion_cost_to_join_offensive_wars": {
           "card": "0..1",
-          "doc": "Defines how much opinion the subject loses of the overlord to call the subject into an offensive war. Applied if you do not have Leviathan",
+          "doc": "Defines how much opinion the subject loses of the overlord to call the subject into an offensive war. Applied if you do not have Leviathan. `opinion_cost_instead_of_favors_cost = yes` also selects the opinion route with Leviathan active.",
           "value": "int"
         },
         "opinion_on_subject_integration": {
@@ -469,15 +507,17 @@
         },
         "overlord_can_attack": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Allow the overlord to attack this subject under the applicable diplomatic conditions.",
           "value": "bool"
         },
         "overlord_can_be_subject": {
           "card": "0..1",
+          "doc": "Allow the overlord in this relationship to be a subject itself. Check the upper relationship's own subject restrictions too.",
           "value": "bool"
         },
         "overlord_can_fabricate_for": {
           "card": "0..1",
+          "doc": "Allow the overlord to fabricate claims for the subject. Using existing claims is a separate permission.",
           "value": "bool"
         },
         "overlord_enforce_peace_attacking": {
@@ -502,15 +542,17 @@
         },
         "placate_rulers": {
           "card": "0..1",
-          "doc": "(immediate)",
+          "doc": "Placate the subject's rulers to reduce liberty desire at a prestige cost. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "place_relative_on_throne": {
           "card": "0..1",
+          "doc": "Install a relative of the overlord's ruler on the subject's throne. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "press_sailors": {
           "card": "0..1",
+          "doc": "Take sailors from an eligible subject for the overlord. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "relative_power_class": {
@@ -520,28 +562,32 @@
         },
         "replace_governor": {
           "card": "0..1",
-          "doc": "Subject Interactions:",
+          "doc": "Appoint a new governor for an eligible colonial subject. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "request_extra_levies": {
           "card": "0..1",
-          "doc": "Seizes a month's worth of manpower and sailors for +25% Liberty Desire",
+          "doc": "Request a month's manpower and sailors. The vanilla description gives +25 liberty desire. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "restoration_cb": {
           "card": "0..1",
+          "doc": "Casus belli ID associated with restoring this relationship. Keep the CB and its war goal defined.",
           "value": "ref<casus_belli>"
         },
         "return_land": {
           "card": "0..1",
+          "doc": "Require the subject to return land. The action takes a province ID. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "sacrifice_heir": {
           "card": "0..1",
+          "doc": "Allow the heir of this subject to be selected for sacrifice. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "sacrifice_ruler": {
           "card": "0..1",
+          "doc": "Allow the ruler of this subject to be selected for sacrifice. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "sailors_to_overlord": {
@@ -551,28 +597,32 @@
         },
         "sankin_kotai": {
           "card": "0..1",
+          "doc": "Enable the special daimyo alternate attendance mechanic. This name alone cannot define a new interaction.",
           "value": "bool"
         },
         "scutage": {
           "card": "0..1",
-          "doc": "Subject Interactions:",
+          "doc": "Exchange participation in the overlord's wars for increased subject payments. This enables a built-in toggle. Starting or stopping it also checks the current state.",
           "value": "bool"
         },
         "seize_court_resources": {
           "card": "0..1",
-          "doc": "Seizes a month's worth of monarch power generation for +25% Liberty Desire",
+          "doc": "Seize a month's worth of monarch power generation. The vanilla description gives +25 liberty desire. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "seize_territory": {
           "card": "0..1",
+          "doc": "Take a selected province from the subject. This action takes a province ID. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "send_additional_troops": {
           "card": "0..1",
+          "doc": "Allow the overlord to provide extra troops to the subject. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "send_officers": {
           "card": "0..1",
+          "doc": "Send officers to strengthen the subject's army. This enables a built-in toggle. Starting or stopping it also checks the current state.",
           "value": "bool"
         },
         "separatists_become_subjects": {
@@ -587,19 +637,22 @@
         },
         "should_quit_wars_on_activation": {
           "card": "0..1",
+          "doc": "Whether a country should leave its wars when this relationship begins. Check existing wars when testing a type change.",
           "value": "bool"
         },
         "siphon_income": {
           "card": "0..1",
+          "doc": "Extract a lump sum of income from the subject. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "sprite": {
           "card": "0..1",
-          "doc": "Graphics:",
+          "doc": "Sprite for the subject type icon. The two diplomacy sprites depend on which side is viewing the relation.",
           "value": "ref<sprite>"
         },
         "start_colonial_war": {
           "card": "0..1",
+          "doc": "Direct a colonial subject to fight. The command uses a third country and a selection index. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "subject_opinion_modifier": {
@@ -609,38 +662,42 @@
         },
         "subsidize_armies": {
           "card": "0..1",
+          "doc": "Provide ongoing subsidies to the subject's armies. This enables a built-in toggle. Starting or stopping it also checks the current state.",
           "value": "bool"
         },
         "support_loyalists": {
           "card": "0..1",
-          "doc": "Subject Interactions:",
+          "doc": "Fund loyalists in the subject country to reduce liberty desire. This enables a built-in toggle. Starting or stopping it also checks the current state.",
           "value": "bool"
         },
         "sword_hunt": {
           "card": "0..1",
-          "doc": "(special)",
+          "doc": "Enable the special sword hunt mechanic. Its overlord bonus also depends on the corresponding static modifier.",
           "value": "bool"
         },
         "takeondebt": {
           "card": "0..1",
+          "doc": "Allow the overlord to assume the subject's debt. Preserve the unseparated spelling `takeondebt`. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "takes_diplo_slot": {
           "card": "0..1",
+          "doc": "Whether the relationship consumes a diplomatic relation slot for the overlord.",
           "value": "bool"
         },
         "transfer_subjects_when_made": {
           "card": "0..1",
+          "doc": "Transfer the new subject's own dependencies when the relationship is established. Check nested subject rules together.",
           "value": "bool"
         },
         "transfer_trade_if_merchant_republic": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Enable the special transfer of trade power for a merchant republic overlord.",
           "value": "bool"
         },
         "transfer_trade_power": {
           "card": "0..1",
-          "doc": "Properties:",
+          "doc": "Enable trade power transfer through the subject relationship. Check the separate `divert_trade` interaction when testing totals.",
           "value": "bool"
         },
         "trust_on_start": {
@@ -650,14 +707,17 @@
         },
         "upgrade_subject_type": {
           "card": "0..1",
+          "doc": "Grant or rescind an upgrade by its upgrade ID. The upgrade's `can_upgrade_trigger` runs on the subject with the overlord in `FROM`. This enables the built-in interaction for this type. Its own conditions still apply.",
           "value": "bool"
         },
         "uses_military_focus": {
           "card": "0..1",
+          "doc": "Use the subject military focus system. Check `can_set_mil_focus` for access to its controls.",
           "value": "bool"
         },
         "uses_tariffs": {
           "card": "0..1",
+          "doc": "Use tariffs in this relationship. Raising and lowering tariffs also require their interaction flags.",
           "value": "bool"
         }
       }
@@ -666,26 +726,32 @@
       "fields": {
         "can_send_tribute": {
           "card": "0..1",
+          "doc": "Allow this subject to ally with countries eligible to send tribute.",
           "value": "bool"
         },
         "colonial_region_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to ally with countries in colonial regions.",
           "value": "bool"
         },
         "independent_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to ally with independent countries.",
           "value": "bool"
         },
         "neighboring_primitives": {
           "card": "0..1",
+          "doc": "Allow this subject to ally with neighbouring primitive countries.",
           "value": "bool"
         },
         "other_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to ally with subjects of the specified type under a different overlord. Use `all` for any subject type.",
           "value": "ref<subject_type> | 'all'"
         },
         "same_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to ally with subjects of the specified type under the same overlord.",
           "value": "ref<subject_type>"
         }
       }
@@ -694,26 +760,32 @@
       "fields": {
         "can_send_tribute": {
           "card": "0..1",
+          "doc": "Allow this subject to fight countries eligible to send tribute.",
           "value": "bool"
         },
         "colonial_region_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to fight countries in colonial regions.",
           "value": "bool"
         },
         "independent_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to fight independent countries.",
           "value": "bool"
         },
         "neighboring_primitives": {
           "card": "0..1",
+          "doc": "Allow this subject to fight neighbouring primitive countries.",
           "value": "bool"
         },
         "other_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to fight subjects of the specified type under a different overlord. Use `all` for any subject type.",
           "value": "'all' | ref<subject_type>"
         },
         "same_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to fight subjects of the specified type under the same overlord.",
           "value": "ref<subject_type>"
         }
       }
@@ -722,26 +794,32 @@
       "fields": {
         "can_send_tribute": {
           "card": "0..1",
+          "doc": "Allow this subject to arrange a royal marriage with countries eligible to send tribute.",
           "value": "bool"
         },
         "colonial_region_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to arrange a royal marriage with countries in colonial regions.",
           "value": "bool"
         },
         "independent_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to arrange a royal marriage with independent countries.",
           "value": "bool"
         },
         "neighboring_primitives": {
           "card": "0..1",
+          "doc": "Allow this subject to arrange a royal marriage with neighbouring primitive countries.",
           "value": "bool"
         },
         "other_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to arrange a royal marriage with subjects of the specified type under a different overlord. Use `all` for any subject type.",
           "value": "ref<subject_type> | 'all'"
         },
         "same_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to arrange a royal marriage with subjects of the specified type under the same overlord. Use `all` for any subject type.",
           "value": "ref<subject_type> | 'all'"
         }
       }
@@ -750,26 +828,32 @@
       "fields": {
         "can_send_tribute": {
           "card": "0..1",
+          "doc": "Allow this subject to rival countries eligible to send tribute.",
           "value": "bool"
         },
         "colonial_region_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to rival countries in colonial regions.",
           "value": "bool"
         },
         "independent_nations": {
           "card": "0..1",
+          "doc": "Allow this subject to rival independent countries.",
           "value": "bool"
         },
         "neighboring_primitives": {
           "card": "0..1",
+          "doc": "Allow this subject to rival neighbouring primitive countries.",
           "value": "bool"
         },
         "other_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to rival subjects of the specified type under a different overlord. Use `all` for any subject type.",
           "value": "ref<subject_type> | 'all'"
         },
         "same_overlord": {
           "card": "0..*",
+          "doc": "Allow this subject to rival subjects of the specified type under the same overlord.",
           "value": "ref<subject_type>"
         }
       }
@@ -778,10 +862,12 @@
       "fields": {
         "expiration_message_overlord": {
           "card": "0..1",
+          "doc": "Localisation key for the message to the overlord when the overlord modifier expires.",
           "value": "loc"
         },
         "expiration_message_subject": {
           "card": "0..1",
+          "doc": "Localisation key for the message to the subject when the overlord modifier expires.",
           "value": "loc"
         },
         "modifier": {
@@ -807,10 +893,12 @@
       "fields": {
         "expiration_message_overlord": {
           "card": "0..1",
+          "doc": "Localisation key for the message to the overlord when the subject modifier expires.",
           "value": "loc"
         },
         "expiration_message_subject": {
           "card": "0..1",
+          "doc": "Localisation key for the message to the subject when the subject modifier expires.",
           "value": "loc"
         },
         "modifier": {
@@ -837,8 +925,10 @@
         "can_upgrade_trigger": {
           "body": "trigger",
           "card": "1",
+          "doc": "Test the subject as `THIS` and `ROOT`, with the overlord in `FROM`. For colonial upgrades vanilla also uses `colonial_parent` to check the parent's resources.",
           "scope": {
             "set": {
+              "from": "country",
               "root": "country",
               "this": "country"
             }
@@ -846,12 +936,13 @@
         },
         "cost": {
           "card": "1",
+          "doc": "Base price of this upgrade. Check scripted additional payments separately, such as the parent's ADM cost in vanilla colonial upgrades.",
           "value": "int"
         },
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Effects when the subject receives the upgrade. Pair any scripted payment with an affordability check in `can_upgrade_trigger`.",
           "scope": {
             "set": {
               "root": "country",
@@ -862,6 +953,7 @@
         "modifier_overlord": {
           "body": "modifier_with_properties_body",
           "card": "0..1",
+          "doc": "Ongoing effects on the overlord while this upgrade is active.",
           "scope": {
             "set": {
               "root": "country",
@@ -872,6 +964,7 @@
         "modifier_subject": {
           "body": "modifier_with_properties_body",
           "card": "0..1",
+          "doc": "Ongoing effects on the upgraded subject. Put bonuses to the overlord in `modifier_overlord`.",
           "scope": {
             "set": {
               "root": "country",
@@ -882,6 +975,7 @@
         "removed_effect": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Run when the upgrade is removed. Clean up any persistent changes made by `effect`.",
           "scope": {
             "set": {
               "root": "country",

@@ -33,6 +33,7 @@
   "commands.reloadServer.title": "Reload ParadoxCode Language Server",
   "commands.exportDiagnostics.title": "Export Workspace Diagnostics",
   "commands.formatWorkspace.title": "Format Workspace Scripts",
+  "commands.openModdingGuide.title": "Search the EU4 Modding Guide (Chinese)",
   "commands.openOutput.title": "Open ParadoxCode Output",
   "commands.toggleDebug.title": "Toggle Debug Mode",
   "commands.openDebugOutput.title": "Open ParadoxCode Debug Output",

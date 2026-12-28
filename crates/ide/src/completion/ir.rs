@@ -447,7 +447,9 @@ fn try_ir_completion_inner(
                 label: parameter.name.clone(),
                 kind: CompletionKind::DynamicParameter,
                 detail: "parameter".into(),
-                documentation: None,
+                documentation: ir
+                    .parameter_doc(&summary.kind, &summary.name, &parameter.name, None)
+                    .map(str::to_owned),
                 replacement_range,
                 insert_text: format!("{} = ", parameter.name),
                 sort_score: u32::from(!parameter.required),
@@ -524,12 +526,37 @@ fn try_ir_completion_inner(
                 items.push(CompletionItem {
                     is_snippet: false, template_evidence: None, label: label.clone(), kind: CompletionKind::Key,
                     detail: ir_semantic::field_context(ir, query.schema, source),
-                    documentation: field.doc.map(|doc| ir.strings().resolve(doc).to_owned()),
+                    documentation: super::field_documentation(ir, field, true, &label).map(str::to_owned),
                     replacement_range, insert_text: label, sort_score: rank, deprecated: field.deprecated,
                     resolve_data: Some(format!("ir-field:{}:{}", snapshot.ir_fingerprint(), source.index())),
                 });
             }
         }
+        // A quoted multi-word option or a selector with colons must be
+        // replaced as a unit. Keep delimiters outside the edit and avoid
+        // crossing script boundaries in embedded or multi-line text.
+        let (replacement_range, prefix) = property
+            .scalar
+            .as_ref()
+            .and_then(|scalar| {
+                if !contains(scalar.range, position)
+                    || !(scalar.quoted || scalar.value.contains(':'))
+                    || scalar.value.contains(['\n', '\r', '$'])
+                {
+                    return None;
+                }
+                let raw = input.source_text(scalar.range)?;
+                let start = scalar.range.start() + u32::from(raw.starts_with('"'));
+                let end = scalar.range.end() - u32::from(raw.len() > 1 && raw.ends_with('"'));
+                let range = TextRange::new(start, end)?;
+                if position > end {
+                    return None;
+                }
+                // Text after the cursor may name a deleted or renamed symbol.
+                let typed = input.source_text(TextRange::new(start, position)?)?;
+                Some((range, typed))
+            })
+            .unwrap_or((replacement_range, prefix));
         // The current token may be incomplete or belong to another overload.
         // Offer every scalar overload available in the current scope.
         for field_id in candidates.iter().copied() {
@@ -611,7 +638,7 @@ fn try_ir_completion_inner(
                     label: label.clone(),
                     kind: matcher_kind(ir.matcher(matcher)),
                     detail: ir_semantic::describe(ir, matcher),
-                    documentation: None,
+                    documentation: ir.member_doc(matcher, &label).map(str::to_owned),
                     replacement_range,
                     insert_text: label,
                     sort_score: rank,
@@ -780,9 +807,8 @@ fn try_ir_completion_inner(
                         matcher_kind(ir.matcher(matcher))
                     },
                     detail: detail.clone(),
-                    documentation: source_field
-                        .doc
-                        .map(|doc| ir.strings().resolve(doc).to_owned()),
+                    documentation: super::field_documentation(ir, source_field, true, &label)
+                        .map(str::to_owned),
                     replacement_range,
                     insert_text: label_text,
                     sort_score: rank
@@ -957,9 +983,15 @@ fn append_template_value_items(
         )?;
         let mut query_docs = query_sources
             .iter()
-            .filter_map(|field| snapshot.ir().field(*field).doc)
-            .map(|doc| snapshot.ir().strings().resolve(doc))
+            .filter_map(|field| {
+                super::field_documentation(snapshot.ir(), snapshot.ir().field(*field), true, &label)
+            })
             .collect::<Vec<_>>();
+        let parameter_doc =
+            snapshot
+                .ir()
+                .parameter_doc(&summary.kind, &summary.name, parameter, Some(&label));
+        query_docs.extend(parameter_doc);
         query_docs.sort();
         query_docs.dedup();
         witness.remove(parameter);
@@ -1001,6 +1033,7 @@ fn append_template_value_items(
                 .any(|field| snapshot.ir().field(*field).deprecated),
             resolve_data: query_sources
                 .first()
+                .filter(|_| parameter_doc.is_none())
                 .map(|field| format!("ir-field:{}:{}", snapshot.ir_fingerprint(), field.index())),
         });
     }
@@ -1145,7 +1178,14 @@ fn append_value_items(
     cancellation: &CancellationToken,
     items: &mut Vec<CompletionItem>,
 ) -> Result<(), Cancelled> {
-    for label in ir_semantic::spellings_with_context(
+    // The name before `@` is supplied by the author. Complete the suffix
+    // from this reader's matcher and keep the name in the actual edit.
+    let suffix = ir.field(field_id).at_suffix.and_then(|matcher| {
+        let (name, tail) = prefix.split_once('@')?;
+        (!name.is_empty() && !tail.contains('@')).then_some((matcher, name, tail))
+    });
+    let (matcher, prefix) = suffix.map_or((matcher, prefix), |(id, _, tail)| (id, tail));
+    for mut label in ir_semantic::spellings_with_context(
         ir,
         matcher,
         snapshot,
@@ -1157,6 +1197,9 @@ fn append_value_items(
         let Some(rank) = prefix_rank(&label, prefix) else {
             continue;
         };
+        if let Some((_, name, _)) = suffix {
+            label = format!("{name}@{label}");
+        }
         let source_field_id =
             ir_semantic::projected_source(ir, matcher, &label, snapshot, query_context)
                 .unwrap_or(field_id);
@@ -1168,29 +1211,24 @@ fn append_value_items(
             label: label.clone(),
             kind: matcher_kind(ir.matcher(matcher)),
             detail: if let Matcher::Ref(RefTarget::Type { type_id, .. }) = ir.matcher(matcher)
-                && ir
-                    .type_info(*type_id)
-                    .builtin
-                    .iter()
-                    .any(|member| ir.strings().resolve(*member).eq_ignore_ascii_case(&label))
+                && ir.is_builtin_member(*type_id, &label)
             {
                 format!(
-                    "engine-set {}",
+                    "built-in {}",
                     ir.strings().resolve(ir.type_info(*type_id).name)
                 )
             } else {
                 ir_semantic::describe(ir, matcher)
             },
-            documentation: source_field
-                .doc
-                .or(doc)
-                .map(|doc| ir.strings().resolve(doc).to_owned()),
+            documentation: super::field_documentation(ir, source_field, false, &label)
+                .or_else(|| doc.map(|doc| ir.strings().resolve(doc)))
+                .map(str::to_owned),
             replacement_range,
             insert_text: label,
             sort_score: rank + 1000 * u32::from(deprecated),
             deprecated,
             resolve_data: Some(format!(
-                "ir-field:{}:{}",
+                "ir-value:{}:{}",
                 snapshot.ir_fingerprint(),
                 source_field_id.index()
             )),

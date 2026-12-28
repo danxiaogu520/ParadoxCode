@@ -4,12 +4,14 @@
       "fields": {
         "ai_peace_desire": {
           "card": "0..1",
+          "doc": "AI peace desire adjustment for wars fought under this CB. Compare it with war duration and other willingness factors.",
           "override": true,
           "value": "int"
         },
         "allowed_provinces": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Province conditions limiting the eligible targets of this CB. War goal peace terms also have their own province checks.",
           "override": true,
           "scope": {
             "set": {
@@ -20,41 +22,48 @@
         },
         "attacker_disabled_po": {
           "card": "0..1",
+          "doc": "List of treaty options disabled for the attacker using this CB. Check against the linked war goal's options.",
           "list": "alias<treaty>",
           "override": true
         },
         "call_empire_members": {
           "card": "0..1",
+          "doc": "Request Imperial member participation for this CB. Check actual participants and leadership after the calls.",
           "override": true,
           "value": "'yes'"
         },
         "coalition": {
           "card": "0..1",
+          "doc": "Mark the CB for coalition war handling. Participants and separate peace restrictions can differ from an ordinary bilateral war.",
           "override": true,
           "value": "'yes'"
         },
         "exclusive": {
           "card": "0..1",
+          "doc": "When this candidate is encountered in the declaration window the game clears earlier CB candidates and stops searching. Test overlapping scripted and relationship-based CBs together.",
           "override": true,
           "value": "'yes'"
         },
         "holy_war": {
           "card": "0..1",
+          "doc": "Identify wars using this CB as holy wars for mechanics that inspect that classification.",
           "override": true,
           "value": "'yes'"
         },
         "independence": {
           "card": "0..1",
+          "doc": "Identify an independence war. Match treaty options to the demands the subject can make.",
           "override": true,
           "value": "'yes'"
         },
         "is_triggered_only": {
           "card": "0..1",
-          "doc": "Triggered from within the code or by event effects. DO NOT REMOVE THE STOCK ONES.",
+          "doc": "Granted by the engine or a scripted effect. Automatic `prerequisites` do not activate this CB. Set the validity period in `months`.",
           "value": "'yes'"
         },
         "league": {
           "card": "0..1",
+          "doc": "Use religious league war handling. Check league participation and the Imperial religion outcome.",
           "override": true,
           "value": "'yes'"
         },
@@ -73,7 +82,7 @@
         "prerequisites": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "A condition that automatically activates a CB. Does not work for triggered CBs.",
+          "doc": "For automatic CBs test the prospective attacker in `ROOT` against the target in `FROM`. Triggered-only CBs are granted separately.",
           "override": true,
           "scope": {
             "set": {
@@ -86,7 +95,7 @@
         "prerequisites_self": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Must be true for prequisites to be checked, used to avoid doing expensive prerequisite checks against every country in the world.",
+          "doc": "Check the prospective attacker before evaluating target-specific prerequisites. Put cheap self-only exclusions here to avoid work for every target.",
           "override": true,
           "scope": {
             "set": {
@@ -98,16 +107,19 @@
         },
         "support_rebels": {
           "card": "0..1",
+          "doc": "Identify the CB as supporting rebels. Review the war goal and demand to enforce the supported faction's aims.",
           "override": true,
           "value": "'yes'"
         },
         "valid_for_subject": {
           "card": "0..1",
+          "doc": "Control whether this CB is valid for a subject. Test the subject relationship and declaration restrictions as well.",
           "override": true,
           "value": "bool"
         },
         "war_goal": {
           "card": "1",
+          "doc": "ID of the war goal for this CB. Its attacker and defender blocks control peace options and multipliers. Preserve the order of options when tuning AI preferences.",
           "override": true,
           "value": "ref<wargoal_type>"
         }
@@ -120,6 +132,7 @@
       "fields": {
         "is_triggered_only": {
           "card": "0..1",
+          "doc": "Granted by the engine or a scripted effect. Automatic `prerequisites` do not activate this CB. Set the validity period in `months`.",
           "value": "'yes'"
         }
       }
@@ -129,29 +142,35 @@
         "attacker": {
           "body": "wargoal_type_body__attacker",
           "card": "1",
+          "doc": "Peace options, province and country eligibility, cost and rewards available to the attacking side.",
           "override": true
         },
         "defender": {
           "body": "wargoal_type_body__defender",
           "card": "1",
+          "doc": "Peace terms for the defending side. Include `po_demand_provinces` here when using it on the attacking side.",
           "override": true
         },
         "elector_relation": {
           "card": "0..1",
+          "doc": "Localisation key for the elector relationship described by this war goal.",
           "override": true,
           "value": "loc"
         },
         "peace_options": {
           "card": "0..1",
+          "doc": "Top-level province demand option. Use the side-specific lists for the full set of peace terms.",
           "list": "'po_demand_provinces'"
         },
         "type": {
           "card": "1",
+          "doc": "Choose the objective whose fulfilment determines ticking warscore, such as the relevant province or superiority condition.",
           "override": true,
           "value": "enum<wargoal_types>"
         },
         "war_name": {
           "card": "0..1",
+          "doc": "Localisation key for the generated war name. Keep the intended country and target placeholders.",
           "override": true,
           "value": "loc"
         }
@@ -167,6 +186,7 @@
         "allowed_countries": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Filter eligible countries. Check the prospective attacker in `ROOT` and target in `FROM` for the ordinary CB context.",
           "scope": {
             "set": {
               "from": "country",
@@ -189,6 +209,7 @@
         },
         "allowed_provinces_are_eligible": {
           "card": "0..1",
+          "doc": "Use the allowed province set as eligible targets for this side. Review the filters alongside `po_demand_provinces`.",
           "value": "'yes'"
         },
         "allowed_tribal_provinces": {
@@ -205,10 +226,12 @@
         },
         "badboy_factor": {
           "card": "0..1",
+          "doc": "Aggressive expansion multiplier on the applicable base for enabled peace options. For province demands check `allowed_provinces`. Look up current base values in `defines.lua`.",
           "value": "float"
         },
         "country_desc": {
           "card": "0..1",
+          "doc": "Localisation key describing the eligible countries for this side's terms.",
           "value": "loc"
         },
         "deny_annex": {
@@ -223,23 +246,27 @@
         },
         "peace_cost_factor_non_allowed_treaty": {
           "card": "0..1",
+          "doc": "Warscore cost multiplier for terms outside the war goal's allowed list. Check treaty-specific restrictions separately.",
           "value": "float"
         },
         "peace_options": {
           "card": "0..1",
+          "doc": "Allowed terms for this side. Vanilla describes list order as the usual AI priority, not an unconditional choice. Include province demands on both sides if enabled for the attacker. See `po_subjugate_vassal` for the dedicated vassalisation option.",
           "list": "alias<treaty>"
         },
         "prestige_factor": {
           "card": "0..1",
-          "doc": "Multiplied with any prestige increase normally associated with a peace option.",
+          "doc": "Multiply the base prestige change for eligible peace terms. Review the corresponding aggressive expansion and warscore factors separately.",
           "value": "float"
         },
         "prov_desc": {
           "card": "0..1",
+          "doc": "Localisation key describing which provinces qualify for this side's terms.",
           "value": "loc"
         },
         "required_treaty_to_take_provinces": {
           "card": "0..1",
+          "doc": "Peace term prerequisite for taking provinces. Check that the term can be selected for this war goal.",
           "list": "alias<treaty>"
         },
         "transfer_trade_cost_factor": {
@@ -276,6 +303,7 @@
         },
         "allowed_provinces_are_eligible": {
           "card": "0..1",
+          "doc": "Use the allowed province set as eligible targets for this side. Review the filters alongside `po_demand_provinces`.",
           "value": "'yes'"
         },
         "allowed_tribal_provinces": {
@@ -292,10 +320,12 @@
         },
         "badboy_factor": {
           "card": "0..1",
+          "doc": "Aggressive expansion multiplier on the applicable base for enabled peace options. For province demands check `allowed_provinces`. Look up current base values in `defines.lua`.",
           "value": "float"
         },
         "country_desc": {
           "card": "0..1",
+          "doc": "Localisation key describing the eligible countries for this side's terms.",
           "value": "loc"
         },
         "deny_annex": {
@@ -305,6 +335,7 @@
         },
         "is_excommunication": {
           "card": "0..1",
+          "doc": "Apply the war goal's special excommunication handling on the defending side.",
           "value": "'yes'"
         },
         "peace_cost_factor": {
@@ -314,20 +345,22 @@
         },
         "peace_options": {
           "card": "0..1",
-          "doc": "If po_demand_provinces is on for attacker it also needs to be on for defender",
+          "doc": "Allowed terms for this side. Vanilla describes list order as the usual AI priority, not an unconditional choice. Include province demands on both sides if enabled for the attacker. See `po_subjugate_vassal` for the dedicated vassalisation option.",
           "list": "alias<treaty>"
         },
         "prestige_factor": {
           "card": "0..1",
-          "doc": "Multiplied with any prestige increase normally associated with a peace option.",
+          "doc": "Multiply the base prestige change for eligible peace terms. Review the corresponding aggressive expansion and warscore factors separately.",
           "value": "float"
         },
         "prov_desc": {
           "card": "0..1",
+          "doc": "Localisation key describing which provinces qualify for this side's terms.",
           "value": "loc"
         },
         "required_treaty_to_take_provinces": {
           "card": "0..1",
+          "doc": "Peace term prerequisite for taking provinces. Check that the term can be selected for this war goal.",
           "list": "alias<treaty>"
         },
         "transfer_trade_cost_factor": {
@@ -347,6 +380,7 @@
       "fields": {
         "peace_options": {
           "card": "0..1",
+          "doc": "Top-level province demand option. Use the side-specific lists for the full set of peace terms.",
           "list": "'po_demand_provinces'"
         }
       }

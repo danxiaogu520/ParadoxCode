@@ -161,7 +161,7 @@ impl LspServer {
                 SnapshotRequestContext::new(
                     self.host.snapshot(),
                     CancellationToken::new(),
-                    self.client_snippet_support,
+                    self.completion_preferences,
                     Arc::clone(&self.ignored_diagnostic_codes),
                     Arc::clone(&self.diagnostic_severity_overrides),
                     Arc::clone(&self.transparent_script_globs),
@@ -212,14 +212,6 @@ impl LspServer {
             .as_ref()
             .and_then(|window| window.work_done_progress)
             .unwrap_or(false);
-        self.client_snippet_support = params
-            .capabilities
-            .text_document
-            .as_ref()
-            .and_then(|text_document| text_document.completion.as_ref())
-            .and_then(|completion| completion.completion_item.as_ref())
-            .and_then(|item| item.snippet_support)
-            .unwrap_or(false);
         if let Some(trace) = params.trace.as_ref() {
             self.client_trace = trace_value_string(trace);
         }
@@ -235,6 +227,7 @@ impl LspServer {
             },
         )?;
         self.host = prepared.host;
+        self.completion_preferences = prepared.completion_preferences;
         self.invalidate_all_semantic_tokens();
         self.watcher_registration = prepared.watcher_registration;
         self.background_reindex_interval_minutes = prepared.background_reindex_interval_minutes;

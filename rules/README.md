@@ -4,6 +4,11 @@
 source format, target game version, and profile configuration. Other JSON files are discovered
 recursively in normalized path order. The runtime receives checked, embedded IR.
 
+The [EU4 modding guide (中文)](eu4-guide/README.md) connects editor hints to common
+modding tasks, including scope selection, script expansion, numeric units, UI bindings
+and checks that require a fresh campaign. It distinguishes vanilla scripts from engine
+behaviour and flags results that still need in-game verification.
+
 ## Authoring
 
 Start with the [language semantics](../crates/rules/LANGUAGE.md). The generated
@@ -12,6 +17,29 @@ source model. `rulec schema` generates a JSON Schema on demand for editor comple
 Use them for exact JSON shapes, required fields, serialization defaults, and editor validation.
 The semantic guide explains composition, matching, symbols, scopes, and control flow.
 Game-domain data belongs beside its related file category; shared vocabulary lives under `eu4/core/`.
+
+Write a `doc` for every field, overload and pattern. Start with what the
+modder can do, then give the input scope, units or timing that make the
+difference. Use enum `docs` for individual hooks and fully qualified Lua
+keys. Use type `docs` for vanilla helpers, named controls and modifiers.
+Reserve `doc_prefixes` for families with a shared contract. A mod can
+replace a vanilla definition, so identify advice that depends on its body
+or on the game version. Preserve unresolved cases as such. An explanation
+of an ignored key belongs in `unmatched_key_docs` when the schema rejects it.
+See [field specifications](../crates/rules/LANGUAGE.md#31-field-specifications)
+for how each note reaches the editor.
+
+Document script arguments in [`parameter_docs`](../crates/rules/LANGUAGE.md#71-types)
+on `scripted_effect` or `scripted_trigger`. Match the exact spelling between
+the dollar signs. Reuse a documented parameter schema when one exists.
+Explain whether an optional argument tests presence, supplies a value or
+inserts a block. For example, `unlock_estate_privilege` only previews
+`effect_tooltip`, while `unlock_decision` executes it directly.
+
+For static modifiers and fixed scripted function names, `suggest_documented_names`
+lets an empty mod offer definition completions without loading the vanilla
+scripts. Keep this off for arbitrary library names. Enabling it does not
+register engine commands or create targets for Go to Definition.
 
 ## Check and regenerate
 
@@ -22,6 +50,10 @@ cargo run --locked -p rules --bin rulec -- check rules/eu4
 cargo run --locked -p rules --bin rulec -- fmt rules/eu4 --check
 cargo run --locked -p tools -- rules bake --source rules/eu4
 cargo run --locked -p tools -- documentation write
+cargo run --locked -p tools -- documentation check
+cargo test --locked -p game --lib first_party_fields_enums_and_builtins_have_nonempty_author_docs
+cargo test --locked -p game --lib first_party_script_parameter_documentation
+cargo test --locked -p ide --lib eu4_documentation
 ```
 
 `rulec --help` is the CLI reference. `rulec schema` writes `target/rules-language.schema.json`

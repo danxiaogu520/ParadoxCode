@@ -41,6 +41,7 @@ code --install-extension paradoxcode.paradoxcode-vscode
 
 - **排查覆盖关系**。两个模组包含同路径文件时，按来源筛选[搜索结果](editors/vscode/GUIDE.md#search)，确认最终生效的定义。
 - **边写边检查**。通过补全和悬停提示查看规则，在“问题”面板中查看[诊断信息](crates/ide/DIAGNOSTICS.md)，也可以在可写的模组文件中重命名符号。
+- **查游戏机制**。在钩子或具体的 Lua 键上[悬停查看说明](editors/vscode/GUIDE.md#rule-documentation)，核对作用域、执行时机和数值单位。命令面板中的 **ParadoxCode: 搜索 EU4 模组开发指南** 可离线查阅[中文示例](rules/eu4-guide/README.md)。
 - **从译文反查脚本**。用玩家看到的一段文字搜索本地化条目，再通过键名查找引用它的脚本。
 - **定位前置任务**。将鼠标悬停在 `required_missions` 中的任务 ID 上，选择在任务树中定位，即可将对应节点移到视图中央。
 
@@ -51,7 +52,7 @@ code --install-extension paradoxcode.paradoxcode-vscode
 | 主题 | 入口 |
 | --- | --- |
 | VS Code | [设置与命令](editors/vscode/REFERENCE.md) · [工作区与依赖](editors/vscode/GUIDE.md#workspace-and-dependencies) · [预览](editors/vscode/GUIDE.md#preview) |
-| EU4 规则 | [规则包](rules/README.md) · [语言语义](crates/rules/LANGUAGE.md) |
+| EU4 规则 | [模组开发指南](rules/eu4-guide/README.md) · [规则包](rules/README.md) · [语言语义](crates/rules/LANGUAGE.md) |
 | 开发 | [项目架构](CONTRIBUTING.md#architecture) · [本地实验与性能测试](lab/README.md) |
 | 项目维护 | [变更日志](CHANGELOG.md) · [治理约定](GOVERNANCE.md) · [发布手册](RELEASING.md) |
 

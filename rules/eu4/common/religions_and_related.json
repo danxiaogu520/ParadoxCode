@@ -18,6 +18,7 @@
           "card": "0..*",
           "decimal_places": 3,
           "default": "0",
+          "doc": "Cost to select the entry. Check the religion's power mechanics and separate stability charge for replacing an aspect.",
           "override": true,
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
@@ -37,6 +38,7 @@
         "is_blessing": {
           "card": "0..*",
           "default": "no",
+          "doc": "Mark this as a blessing and reference it in the religion's `blessings` list. Ordinary church aspect slot checks differ.",
           "repeat": "last",
           "value": "bool"
         },
@@ -54,13 +56,14 @@
         },
         "monarch_power": {
           "card": "0..1",
+          "doc": "Associated monarch power category, written as `adm`, `dip` or `mil`.",
           "override": true,
           "value": "'adm' | 'dip' | 'mil'"
         },
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Conditions for offering the aspect or blessing to the country. Check choice eligibility and the religion's list separately.",
           "override": true,
           "scope": {
             "set": {
@@ -71,6 +74,7 @@
         },
         "sprite": {
           "card": "0..1",
+          "doc": "Sprite ID for the selectable aspect or blessing.",
           "override": true,
           "value": "ref<sprite> | 'GFX_diplomats_of_the_reformation_aspect' | 'GFX_expel_heretics_aspect' | 'GFX_icons_of_the_church_icon' | 'GFX_innovativeness_aspect'"
         },
@@ -92,6 +96,7 @@
       "fields": {
         "is_blessing": {
           "card": "0..1",
+          "doc": "Mark this as a blessing and reference it in the religion's `blessings` list. Ordinary church aspect slot checks differ.",
           "value": "'yes' | 'no'"
         }
       }
@@ -112,7 +117,7 @@
         "allow": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Trigger conditions checked when using the entry.",
+          "doc": "Test eligibility on the player country. Execution rechecks conditions. Explicitly check funds when reproducing the action outside the UI.",
           "scope": {
             "set": {
               "root": "country",
@@ -124,7 +129,7 @@
           "card": "0..*",
           "decimal_places": 3,
           "default": "0",
-          "doc": "Papal influence spent by the country.",
+          "doc": "Papal influence spent by the country. The action deducts this amount after its effects. The UI has separate affordability checks.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
@@ -132,14 +137,14 @@
           "card": "0..*",
           "decimal_places": 3,
           "default": "0",
-          "doc": "Amount spent from the Curia treasury.",
+          "doc": "Amount spent from the Curia treasury. The action deducts this amount after its effects. The UI has separate affordability checks.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "effect": {
           "body": "effect",
           "card": "0..*",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Run effects in the acting country before deducting papal influence and Curia treasury costs.",
           "scope": {
             "set": {
               "root": "country",
@@ -150,7 +155,7 @@
         "potential": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Filter papal actions for the player country. The command checks conditions again before applying effects. Avoid relying on a single evaluation.",
           "scope": {
             "set": {
               "root": "country",
@@ -181,7 +186,7 @@
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Whether the deity is visible to be picked",
+          "doc": "Whether the deity is visible to be picked. Check list visibility and player selection separately. The inspected command path does not evaluate this block itself.",
           "scope": {
             "set": {
               "root": "country",
@@ -191,16 +196,18 @@
         },
         "removed_effect": {
           "body": "effect",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Effects when this deity is removed. Undo any persistent state created by the selection effect as needed."
         },
         "sprite": {
           "card": "1",
+          "doc": "Numeric frame of the deity's portrait in the icon sheet.",
           "value": "int"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Requirements for picking the deity",
+          "doc": "Requirements for picking the deity. Check list visibility and player selection separately. The inspected command path does not evaluate this block itself.",
           "scope": {
             "set": {
               "root": "country",
@@ -217,7 +224,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -272,7 +279,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -283,6 +290,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -297,47 +305,55 @@
       "fields": {
         "ai_will_propagate_through_trade": {
           "card": "0..1",
+          "doc": "Allow the AI to consider propagating religions from this group through trade. Also check the node and policy conditions.",
           "override": true,
           "value": "'yes'"
         },
         "can_form_personal_unions": {
           "card": "0..1",
+          "doc": "Allow countries in this group to participate in personal union mechanics. Other succession and diplomatic requirements still apply.",
           "override": true,
           "value": "'yes'"
         },
         "center_of_religion": {
           "card": "0..1",
+          "doc": "Province ID of the group's religious centre, for example 118 for Christianity. Conversion centres are defined separately.",
           "override": true,
           "value": "ref<province_id>"
         },
         "crusade_name": {
           "card": "1",
+          "doc": "Localisation key for the group's name for a crusade.",
           "override": true,
           "value": "loc"
         },
         "defender_of_faith": {
           "card": "0..1",
+          "doc": "Enable Defender of the Faith for the group. A permissive `can_claim_defender_of_faith` cannot bypass technology, funds, subject status, regency, ruler, prestige, date or revolutionary checks.",
           "override": true,
           "value": "'yes'"
         },
         "flag_emblem_index_range": {
           "card": "0..1",
+          "doc": "Frame range on `gfx/interface/client_state_symbols_large.dds` for random nations. A religion can override the group's range. Set an emblem percentage too.",
           "list": "int",
           "override": true
         },
         "flags_with_emblem_percentage": {
           "card": "0..1",
-          "doc": "Flag emblem values - Used for Dynamic Setup of Random Nations. Emblem texture: game/gfx/interface/client_state_symbols_large.dds Can be overridden per religion.",
+          "doc": "Chance from 0 to 100 for a dynamically generated nation to use an emblem. Defaults to zero and can be overridden per religion. Pair with `flag_emblem_index_range`.",
           "override": true,
           "value": "int[0..100]"
         },
         "harmonized_modifier": {
           "card": "0..1",
+          "doc": "Modifier received upon harmonisation. Within the state religion group the target is one religion. Outside it the target is a whole group. Check the corresponding definition level.",
           "value": "ref<event_modifier>"
         },
         "religious_schools": {
           "body": "religion_group_body__religious_schools",
           "card": "0..1",
+          "doc": "Schools in this group. An invitation needs another school in the same group and an eligible country following it.",
           "override": true,
           "scope": {
             "set": {
@@ -351,6 +367,7 @@
         {
           "body": "religion_group_body__religion",
           "card": "0..*",
+          "doc": "Declare a religion by a stable internal ID. Prefer localisation for a display rename. Vanilla retains `shamanism` for Fetishism to preserve references and saves.",
           "key": "def<religion>",
           "override": true
         }
@@ -363,62 +380,74 @@
       "fields": {
         "allow_female_defenders_of_the_faith": {
           "card": "0..1",
+          "doc": "Allow a female ruler to claim the title subject to the remaining Defender checks.",
           "override": true,
           "value": "'yes'"
         },
         "allowed_center_conversion": {
           "card": "0..1",
+          "doc": "Faith IDs a centre of this religion may convert. This list is separate from voluntary state conversions.",
           "list": "ref<religion>",
           "override": true
         },
         "allowed_conversion": {
           "card": "0..1",
+          "doc": "List other faiths a country can choose through religious conversion. Coordinate with `on_convert` in the destination religion.",
           "list": "ref<religion>",
           "override": true
         },
         "ancestors": {
           "card": "0..1",
+          "doc": "Enable the ancestor mechanic for this religion.",
           "override": true,
           "value": "'yes'"
         },
         "aspects": {
           "card": "0..1",
+          "doc": "List available church aspects. Adding one requires a free slot and enough church power. Replacing one requires an eligible unused aspect, sufficient power and a stability check. Removal also checks stability.",
           "list": "ref<aspects_and_blessings>",
           "override": true
         },
         "aspects_name": {
           "card": "0..1",
+          "doc": "Localisation key for the label of the religion's aspect system.",
           "override": true,
           "value": "def<religious_aspects_loc>"
         },
         "authority": {
           "card": "0..1",
+          "doc": "Enable the religious authority mechanic used by Inti. This is distinct from patriarch authority.",
           "override": true,
           "value": "'yes'"
         },
         "blessings": {
           "card": "0..1",
+          "doc": "List the religion's available blessings. The action checks religion and control of holy sites separately from ordinary church aspect slots.",
           "list": "ref<aspects_and_blessings>",
           "override": true
         },
         "can_have_secondary_religion": {
           "card": "0..1",
+          "doc": "Enable selection of a secondary faith. A valid secondary religion also counts as accepted for tolerance and religious unity.",
           "override": true,
           "value": "'yes'"
         },
         "celebrate": {
           "body": "religion_group_body__religion__celebrate",
           "card": "0..1",
+          "doc": "Define the celebration action, including visibility, eligibility, cost and the effects of using it.",
           "override": true
         },
         "color": {
           "card": "1",
+          "doc": "Map colour for the religion. Use a consistent RGB scale across all three channels.",
           "list": "int[0..] | float[0.0..1.0]",
           "override": true
         },
         "country": {
           "body": "modifier",
           "card": "0..1",
+          "doc": "National modifiers for countries with this state religion.",
           "override": true,
           "scope": {
             "set": {
@@ -430,6 +459,7 @@
         "country_as_secondary": {
           "body": "modifier",
           "card": "0..1",
+          "doc": "National modifiers granted when this faith is selected as a secondary religion.",
           "override": true,
           "scope": {
             "set": {
@@ -440,76 +470,90 @@
         },
         "date": {
           "card": "0..1",
+          "doc": "Historical date associated with the faith, for example the start of a Reformation faith. Check history and conversion scripts separately.",
           "override": true,
           "value": "date"
         },
         "declare_war_in_regency": {
           "card": "0..1",
+          "doc": "Allow declarations of war during a regency for countries of this faith.",
           "override": true,
           "value": "'yes'"
         },
         "doom": {
           "card": "0..1",
+          "doc": "Enable the Doom mechanic used by Nahuatl. Define the associated reforms and reduction effects separately.",
           "override": true,
           "value": "'yes'"
         },
         "fervor": {
           "card": "0..1",
+          "doc": "Enable fervor and its toggleable foci. The `effect` of a focus is a modifier block.",
           "override": true,
           "value": "'yes'"
         },
         "fetishist_cult": {
           "card": "0..1",
+          "doc": "Enable cult selection. The ordinary player action also requires the expansion, no regency and no current cult.",
           "override": true,
           "value": "'yes'"
         },
         "flag_emblem_index_range": {
           "card": "0..1",
+          "doc": "Frame range on `gfx/interface/client_state_symbols_large.dds` for random nations. A religion can override the group's range. Set an emblem percentage too.",
           "list": "int",
           "override": true
         },
         "flags_with_emblem_percentage": {
           "card": "0..1",
+          "doc": "Chance from 0 to 100 for a dynamically generated nation to use an emblem. Defaults to zero and can be overridden per religion. Pair with `flag_emblem_index_range`.",
           "override": true,
           "value": "int[0..100]"
         },
         "gurus": {
           "body": "religion_group_body__religion__gurus",
           "card": "0..1",
+          "doc": "Define the religion's gurus and their teachings. Each guru can have eligibility conditions, relative weight and an active bonus.",
           "override": true
         },
         "harmonized_modifier": {
           "card": "0..1",
+          "doc": "Modifier received upon harmonisation. Within the state religion group the target is one religion. Outside it the target is a whole group. Check the corresponding definition level.",
           "value": "ref<event_modifier>"
         },
         "has_patriarchs": {
           "card": "0..1",
-          "doc": "Uses patriarch authority",
+          "doc": "Enable patriarch authority for followers of this religion. Review the religion’s authority modifiers and the interface for actions spending it.",
           "override": true,
           "value": "'yes'"
         },
         "heretic": {
           "card": "1",
+          "doc": "Localised names of heresies used for the religion's heretic factions. Supply localisation keys as list items.",
           "list": "loc",
           "override": true
         },
         "holy_sites": {
           "card": "0..1",
+          "doc": "Province IDs of this religion's holy sites. Control of sites matters for blessings.",
           "list": "ref<province_id>",
           "override": true
         },
         "hre_heretic_religion": {
           "card": "0..1",
+          "doc": "Identify the opposing confessional faith for Imperial religious mechanics.",
           "override": true,
           "value": "'yes'"
         },
         "hre_religion": {
           "card": "0..1",
+          "doc": "Identify the Imperial faith for Holy Roman Empire religious mechanics.",
           "override": true,
           "value": "'yes'"
         },
         "icon": {
           "card": "1",
+          "doc": "Frame number for this faith in the religion icon sheets. Keep corresponding sizes and UI sprites aligned.",
           "override": true,
           "value": "int"
         },
@@ -522,6 +566,7 @@
         "on_convert": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Country effects of conversion to this faith. Vanilla entries can change religion, clear obsolete modifiers and grant conversion zeal.",
           "override": true,
           "scope": {
             "set": {
@@ -533,35 +578,42 @@
         "orthodox_icons": {
           "body": "religion_group_body__religion__orthodox_icons",
           "card": "0..1",
+          "doc": "Icons available under patriarch authority. Supply visibility, eligibility and an AI weight for each icon.",
           "override": true
         },
         "papacy": {
           "body": "religion_group_body__religion__papacy",
           "card": "0..1",
+          "doc": "Configure the papal seat, Papal State, Curia actions and Council of Trent choices for this religion.",
           "override": true
         },
         "personal_deity": {
           "card": "0..1",
+          "doc": "Enable personal deities. The ordinary player choice requires the corresponding expansion and is blocked during a regency.",
           "override": true,
           "value": "'yes'"
         },
         "province": {
           "body": "modifier",
           "card": "0..1",
+          "doc": "Local bonuses in provinces of this religion, independently of the national `country` block.",
           "override": true
         },
         "reform_tooltip": {
           "card": "0..1",
+          "doc": "Localisation key explaining the religion's reform requirements to the player.",
           "override": true,
           "value": "loc"
         },
         "religious_reforms": {
           "card": "0..1",
+          "doc": "Enable religious reforms. Give the intended group an applicable `trigger` in `common/religious_reforms`.",
           "override": true,
           "value": "'yes'"
         },
         "require_reformed_for_institution_development": {
           "card": "0..1",
+          "doc": "Require religious reform before development can advance institutions through this mechanic.",
           "override": true,
           "value": "'yes'"
         },
@@ -579,6 +631,7 @@
         },
         "uses_harmony": {
           "card": "0..1",
+          "doc": "Enable harmony. Harmonised faiths can count as accepted for tolerance and unity. Candidates depend on owned provinces and development. Check individual religions within the group and entire groups outside it.",
           "override": true,
           "value": "'yes'"
         },
@@ -590,29 +643,32 @@
         },
         "uses_isolationism": {
           "card": "0..1",
+          "doc": "Enable isolationism levels and associated incidents for this faith.",
           "override": true,
           "value": "'yes'"
         },
         "uses_judaism_power": {
           "card": "0..1",
+          "doc": "Enable the faith power used for Jewish aspects and celebrations.",
           "override": true,
           "value": "'yes'"
         },
         "uses_karma": {
           "card": "0..1",
+          "doc": "Enable the karma balance mechanic and its high, low and neutral effects.",
           "override": true,
           "value": "'yes'"
         },
         "uses_piety": {
           "card": "0..1",
-          "doc": "Uses piety mechanics",
+          "doc": "Enable the piety scale. Legalism and mysticism have distinct eligibility and cooldowns. Taking an action moves piety toward the other end. Script values 0.50 and 0.75 correspond to 50 and 75 displayed points.",
           "override": true,
           "value": "'yes'"
         },
         "will_get_center": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Refered to even for initial CoR Spawn",
+          "doc": "Conditions on the country for receiving a centre of reformation. The initial spawn also consults this block.",
           "override": true,
           "scope": {
             "set": {
@@ -662,6 +718,7 @@
         "cost": {
           "card": "1..*",
           "decimal_places": 3,
+          "doc": "Faith power cost of the celebration. Check the conditions in `allow` separately.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
@@ -679,7 +736,7 @@
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Conditions for showing the celebration action. Check resources and `allow` before relying on activation.",
           "scope": {
             "set": {
               "root": "country",
@@ -700,6 +757,7 @@
         {
           "body": "religion_group_body__religion__gurus__guru",
           "card": "0..*",
+          "doc": "One guru. Conditions and selection weight determine availability, while `teachings` supplies separate purchasable choices.",
           "key": "def<guru>"
         }
       ]
@@ -708,7 +766,8 @@
       "fields": {
         "chance": {
           "body": "modifier_rule",
-          "card": "1..*"
+          "card": "1..*",
+          "doc": "Relative weight for choosing this guru among eligible candidates."
         },
         "modifier": {
           "body": "modifier",
@@ -718,11 +777,12 @@
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility."
+          "doc": "Availability conditions for this guru. The selection trigger and `chance` weight are separate."
         },
         "teachings": {
           "body": "religion_group_body__religion__gurus__guru__teachings",
-          "card": "1"
+          "card": "1",
+          "doc": "Teaching entries offered by this guru, each with a power type, cost and bonuses."
         },
         "trigger": {
           "body": "trigger",
@@ -736,6 +796,7 @@
         {
           "body": "religion_group_body__religion__gurus__guru__teachings__guru_teaching",
           "card": "0..*",
+          "doc": "One selectable teaching. Set `type` and `cost` next to its modifier keys.",
           "key": "def<guru_teaching>"
         }
       ]
@@ -744,11 +805,13 @@
       "fields": {
         "cost": {
           "card": "1",
+          "doc": "Monarch points spent on this teaching. The adjacent `type` chooses the power pool.",
           "override": true,
           "value": "int"
         },
         "type": {
           "card": "0..1",
+          "doc": "Monarch power category spent to acquire the teaching, `ADM`, `DIP` or `MIL`.",
           "override": true,
           "value": "'ADM' | 'DIP' | 'MIL'"
         }
@@ -759,7 +822,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -814,7 +877,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -825,6 +888,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -846,6 +910,7 @@
         {
           "body": "religion_group_body__religion__orthodox_icons__orthodox_icon",
           "card": "0..*",
+          "doc": "One icon a country can commission using patriarch authority. The AI weighs eligible icons against an authority-dependent threshold.",
           "key": "def<orthodox_icon>",
           "scope": {
             "set": {
@@ -861,7 +926,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base AI weight and conditional modifiers.",
+          "doc": "Vanilla describes a threshold near `1 − current patriarch authority` measured as a fraction. At 60% authority aim above 0.4. The exact equality case is unclear.",
           "override": true
         },
         "allow": {
@@ -873,6 +938,7 @@
         "visible": {
           "body": "trigger",
           "card": "1",
+          "doc": "Country conditions for showing the icon. Use `allow` to control whether a visible icon can be selected.",
           "override": true
         }
       },
@@ -885,7 +951,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -940,7 +1006,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -951,6 +1017,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -968,19 +1035,23 @@
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for blessing the ruler. Configure conditions, costs and country effects here."
         },
         "concessions": {
           "body": "religion_group_body__religion__papacy__concessions",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "The four Council of Trent rounds. Each contains a harsh and a conciliatory modifier option."
         },
         "concilatory": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Bonuses for the conciliatory stance or choice. Preserve the engine spelling `concilatory`."
         },
         "election_cost": {
           "card": "1..*",
           "decimal_places": 3,
+          "doc": "Influence cost setting for investing in the next papal election.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
@@ -989,46 +1060,54 @@
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for forgiveness of usury. Configure country conditions and effects alongside influence and Curia costs."
         },
         "harsh": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Modifiers of the harsh stance or the harsh option in the current Council round."
         },
         "indulgence_for_sins": {
           "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for indulgences. Define effects and payment separately."
         },
         "investigate_heresy": {
           "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for investigating heresy. The acting country is the current scope."
         },
         "levy_church_tax": {
           "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for levying a church tax. Check income effects and influence costs separately."
         },
         "local_saint": {
           "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for recognising a local saint. Configure conditions and effects on the acting country."
         },
         "neutral": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Modifiers for taking the neutral stance at the Council of Trent."
         },
         "papal_tag": {
           "card": "1",
+          "doc": "Country tag representing the Papacy, `PAP` in vanilla.",
           "value": "ref<country_tag>"
         },
         "proclaim_holy_war": {
@@ -1036,17 +1115,20 @@
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for proclaiming a holy war. Set availability and country effects within this action."
         },
         "sanction_commercial_monopoly": {
           "body": "papal_policy_body",
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for sanctioning a commercial monopoly. Apply its benefits to the acting country."
         },
         "seat_of_papacy": {
           "card": "1",
+          "doc": "Province ID of the papal seat. This is separate from the country tag representing the Papacy.",
           "value": "ref<province_id>"
         },
         "send_papal_legate": {
@@ -1054,13 +1136,15 @@
           "card": "0..1",
           "def": {
             "type": "papal_policy"
-          }
+          },
+          "doc": "Papal action for dispatching a legate. Configure its country effects and costs here."
         }
       },
       "patterns": [
         {
           "body": "papal_policy_body",
           "card": "0..1",
+          "doc": "Additional named papal action. Conditions can be reevaluated when used and effects run before costs are deducted.",
           "key": "def<papal_policy>"
         }
       ]
@@ -1069,19 +1153,23 @@
       "fields": {
         "first_concession": {
           "body": "religion_group_body__religion__papacy__concessions__first_concession",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "First pair of Council of Trent options. Define `harsh` and `concilatory` modifiers."
         },
         "fourth_concession": {
           "body": "religion_group_body__religion__papacy__concessions__fourth_concession",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Final pair of Council of Trent options. Define `harsh` and `concilatory` modifiers."
         },
         "second_concession": {
           "body": "religion_group_body__religion__papacy__concessions__second_concession",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Second pair of Council of Trent options. Define `harsh` and `concilatory` modifiers."
         },
         "third_concession": {
           "body": "religion_group_body__religion__papacy__concessions__third_concession",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Third pair of Council of Trent options. Define `harsh` and `concilatory` modifiers."
         }
       }
     },
@@ -1089,11 +1177,13 @@
       "fields": {
         "concilatory": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Bonuses for the conciliatory stance or choice. Preserve the engine spelling `concilatory`."
         },
         "harsh": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Modifiers of the harsh stance or the harsh option in the current Council round."
         }
       }
     },
@@ -1101,11 +1191,13 @@
       "fields": {
         "concilatory": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Bonuses for the conciliatory stance or choice. Preserve the engine spelling `concilatory`."
         },
         "harsh": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Modifiers of the harsh stance or the harsh option in the current Council round."
         }
       }
     },
@@ -1113,11 +1205,13 @@
       "fields": {
         "concilatory": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Bonuses for the conciliatory stance or choice. Preserve the engine spelling `concilatory`."
         },
         "harsh": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Modifiers of the harsh stance or the harsh option in the current Council round."
         }
       }
     },
@@ -1125,11 +1219,13 @@
       "fields": {
         "concilatory": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Bonuses for the conciliatory stance or choice. Preserve the engine spelling `concilatory`."
         },
         "harsh": {
           "body": "modifier",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Modifiers of the harsh stance or the harsh option in the current Council round."
         }
       }
     },
@@ -1138,6 +1234,7 @@
         {
           "body": "religion_group_body__religious_schools__religious_school",
           "card": "0..*",
+          "doc": "School in this religion group. Identify eligible sending countries and keep payment checks paired with the invitation effect. The old `religion_sub_modifier` example does not establish that modifier metadata works directly in a school.",
           "key": "def<religious_school>"
         }
       ]
@@ -1147,7 +1244,7 @@
         "can_invite_scholar": {
           "body": "trigger",
           "card": "1",
-          "doc": "THIS = Nation wanting to invite the scholar, FROM = Nation that follows that school",
+          "doc": "The inviting country is `THIS` and `ROOT`. `FROM` is a candidate sending country. Pair resource checks with payment in `on_invite_scholar`, including any waiver. Vanilla also checks a hidden AI cooldown.",
           "override": true,
           "scope": {
             "set": {
@@ -1166,7 +1263,7 @@
         "on_invite_scholar": {
           "body": "effect",
           "card": "1",
-          "doc": "THIS and ROOT are the inviting country. FROM is the country sending the scholar.",
+          "doc": "`THIS` and `ROOT` are the inviting country. `FROM` supplies the scholar. Mirror the conditions and payment waiver from `can_invite_scholar`. Vanilla uses 50 ADM unless waived and marks AI invitations for 7300 days.",
           "override": true,
           "scope": {
             "set": {
@@ -1178,13 +1275,14 @@
         },
         "picture": {
           "card": "1",
+          "doc": "Registered sprite for this religious school's illustration.",
           "override": true,
           "value": "ref<sprite>"
         },
         "potential_invite_scholar": {
           "body": "trigger",
           "card": "1",
-          "doc": "THIS and ROOT are the inviting country. FROM is the candidate country following this school.",
+          "doc": "THIS and ROOT are the inviting country. FROM is the candidate country following this school. The engine first requires another school in the same group, then considers countries following it.",
           "override": true,
           "scope": {
             "set": {
@@ -1201,7 +1299,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -1256,7 +1354,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -1267,6 +1365,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -1281,6 +1380,7 @@
       "fields": {
         "harmonized_modifier": {
           "card": "0..1",
+          "doc": "Modifier received upon harmonisation. Within the state religion group the target is one religion. Outside it the target is a whole group. Check the corresponding definition level.",
           "value": "scalar"
         }
       }
@@ -1290,45 +1390,53 @@
         "base_conversion_speed": {
           "card": "1..*",
           "decimal_places": 3,
+          "doc": "Base rate at which the centre converts its chosen province. Target selection uses `target_province_weights` separately.",
           "override": true,
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "map_icon": {
           "card": "1",
+          "doc": "Registered map sprite for this type of conversion centre.",
           "override": true,
           "value": "ref<sprite>"
         },
         "max_distance": {
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "From Center of Reformation center province (default is NDefines::NReligion::MAX_RELIGIOUS_CENTER_SPREAD_DISTANCE).",
+          "doc": "Inclusive distance limit from an ordinary centre. Defaults to `NDefines.NReligion.MAX_RELIGIOUS_CENTER_SPREAD_DISTANCE`. Trade policy propagation ignores it.",
           "override": true,
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "religion": {
           "card": "0..1",
+          "doc": "Religion spread by an ordinary centre. A trade policy uses the implementing country's religion.",
           "override": true,
           "value": "ref<religion>"
         },
         "target_province_weights": {
           "body": "independent_weight",
           "card": "1..*",
-          "doc": "Target province weight. A time field does not replace the factor.",
+          "doc": "`ROOT` and `THIS` are the candidate province. `FROM` is the source province, or the implementing country for `trading_policy = yes`. Ordinary centres try neighbours before a continent-wide search. A province already being converted or with non-positive weight is skipped. The score includes development and bounded autonomy terms, a random remainder modulo 5 and a multiplier of `1 − local resistance − global resistance`. Only a strictly better positive score wins within a pass. `factor` is a weight, not a percentage. The two 0.05 weight defines read as integers in 1.37.5. In an ordinary centre, enter `FROM = { owner = { ... } }` for country triggers. The vanilla Zoroastrian example uses `owns` directly in province scope. The ownership check needs a country and a numeric province ID.",
           "override": true,
           "scope": {
             "set": {
-              "from": "country",
               "root": "province",
               "this": "province"
+            },
+            "set_by_bool": {
+              "field": "trading_policy",
+              "no": "province",
+              "register": "from",
+              "yes": "country"
             }
           }
         },
         "trading_policy": {
           "card": "0..*",
           "default": "no",
-          "doc": "Religion is taken from country using the trading policy. max_distance is not used.",
+          "doc": "Default `no` gives `FROM` the source province. With `yes` the implementing country supplies `FROM` and the religion. Candidates are in the node and bypass `max_distance`. Avoid creating a centre on another centre's current target.",
           "repeat": "last",
           "value": "bool"
         }
@@ -1338,6 +1446,7 @@
       "fields": {
         "trading_policy": {
           "card": "0..1",
+          "doc": "Identify a trade policy centre. Such centres use the implementing country in `FROM` when evaluating province weights.",
           "value": "'yes'"
         }
       }
@@ -1346,6 +1455,7 @@
       "fields": {
         "harmonized_modifier": {
           "card": "1",
+          "doc": "Modifier received upon harmonisation. Within the state religion group the target is one religion. Outside it the target is a whole group. Check the corresponding definition level.",
           "value": "scalar"
         }
       }
@@ -1355,7 +1465,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base AI weight and conditional modifiers.",
+          "doc": "Country scope. The old reform template describes zero as excluding an AI choice. It does not establish proportional selection weights or the behaviour of ordinary idea groups.",
           "scope": {
             "set": {
               "root": "country",
@@ -1366,6 +1476,7 @@
         "can_buy_idea": {
           "body": "trigger",
           "card": "1",
+          "doc": "Country conditions for buying the next religious reform. The enclosing group trigger controls eligibility for the reform line.",
           "scope": {
             "set": {
               "root": "country",
@@ -1376,12 +1487,14 @@
         "free": {
           "card": "0..*",
           "default": "no",
+          "doc": "Marks the reform group as free. Check the religion's own reform path separately from national idea acquisition.",
           "repeat": "last",
           "value": "bool"
         },
         "important": {
           "card": "0..*",
           "default": "no",
+          "doc": "Marks this reform group as important to the AI. Review its eligibility and spending rules independently.",
           "repeat": "last",
           "value": "bool"
         },
@@ -1408,6 +1521,7 @@
         {
           "body": "modifier",
           "card": "0..1",
+          "doc": "Define one reform's country modifiers here. The old `colonial = yes` AI example is unverified in 1.37.5 and can be mistaken for a reform key.",
           "key": "def<religious_reform>",
           "scope": {
             "set": {

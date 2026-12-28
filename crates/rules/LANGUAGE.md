@@ -453,6 +453,23 @@ is equivalent to a schema containing only `items`. Use a block with
 field's `severity`. With `"deprecated": "silent"`, the editor retains the
 mark and lower completion priority without reporting a diagnostic.
 
+**Documentation.** A field's `doc` describes the whole rule. A pattern
+can describe many keys. Put per-spelling notes on the enum or symbol type
+instead (sections 6 and 7.1). Hover combines applicable notes under one heading
+and drops duplicate paragraphs. Completion prefers the specific note.
+For a union the first alternative with a matching note wins.
+
+Use `value_doc_type` on a scalar to look up a name in a declared type's
+notes when the field has no symbol relationship to that type. For example,
+a child window can share a name with an interface prototype. Its tooltip
+can explain the meaning of the name while definition and reference queries
+still use the original scalar matcher.
+
+A block's `unmatched_key_docs` maps exact, case-sensitive spellings to
+hover notes for unrecognised keys. This lets an author explain an obsolete
+setting without accepting or suggesting it. A matched field takes precedence.
+Keep both the name and text nonempty in every documentation map.
+
 ### 3.2 Lookup and shape dispatch
 
 Lookup proceeds in two steps. First `fields` is consulted by exact key and the
@@ -643,8 +660,20 @@ The game profile's `scan_root_extensions` adds extensions per root.
 otherwise shallow root. EU4 scans nested event scripts, interface `.gui`
 and `.gfx` files, and `.asset` files under `gfx`, `sound` and `music`.
 The Lua table parser (`"parser": "lua-table"`) checks statically readable
-assignments in `common/defines.lua` and `common/defines/*.lua`. It never
-runs Lua code.
+assignments in `common/defines.lua`, `common/defines/*.lua` and
+`map/random/tweaks.lua`. It never runs Lua code. Enum patterns at the
+root use the complete, case-sensitive path. A dotted assignment, literal
+string subscript or nested table constructor can supply the same path.
+An embedded dot in a single subscript stays part of that one key.
+Completion suggests members under the current table and replaces only
+the leaf. In an open root schema the checker validates known entries and
+allows additional names. In a closed one it flags unknown members of known
+tables, even if `unmatched_key_docs` explains them.
+
+For a localisation parser, the root schema's optional scalar field `header`
+provides hover text on the language header. A buffer may have lost its byte
+order mark during decoding, so the header note describes the file format
+without making a claim about the encoding on disk.
 
 A category's explicit `resolution` overrides `default_file_resolution` in
 `game.json`. Without either setting the policy is `merge`. Both formatting
@@ -749,6 +778,17 @@ and explicit patterns; they may share a parameterised body:
 ```
 
 An enum may also be an object such as `{"case_sensitive": true, "members": ["ADM", "DIP"]}`.
+Use its `docs` map for individual members. The compiler requires each key
+to match the declared spelling exactly, including case. At use sites the
+enum's case policy applies. A partial map is valid.
+
+```json
+{
+  "members": ["spring", "autumn"],
+  "docs": { "spring": "Run before the first harvest." }
+}
+```
+
 There are no enum attribute columns, row subsets, or implicit `$key` parameters.
 Only declared schema formals may be used as `$name`. The compiler monomorphises
 `on_action_body<S>` for the explicitly supplied scope names.
@@ -767,10 +807,49 @@ members use type `builtin` (§7).
 | `numeric_id_max` | Canonicalize decimal IDs and decimal namespace suffixes for symbol lookup. Warn on plain numeric definitions outside `1..=numeric_id_max`. A namespace suffix does not have this limit. |
 | `subtypes` | See §5 |
 | `open` | Open world: any name may exist (`event_target`, `saved_name`, …), `ref` does not report undefined names |
-| `builtin` | Members preset by the engine |
+| `builtin` | Names accepted without a workspace declaration. A built-in spelling does not guarantee an instance exists in a running game. |
+| `docs` | Notes for individual identifiers, using the type's case and numeric ID policies. |
+| `parameter_docs` | Script name to a map of parameter notes or a reference to a schema with documented fields. |
+| `suggest_documented_names` | Offer the exact keys of `docs` when completing a `def` for this type. |
+| `doc_prefixes` | Shared notes for families of identifiers. The longest matching prefix wins after exact lookup. |
 | `impl` | Implemented traits and their arguments |
 
 `resolution` defaults to `independent`.
+
+Use `docs` for known names in a script library. A note by itself adds no
+declaration, reference, completion candidate or exemption from undefined-name
+diagnostics. For fixed entry points such as scripted functions, enable
+`suggest_documented_names` to suggest the authored names at definition
+sites. This leaves reference completion, name validation and navigation
+unchanged. The suggestion list excludes `doc_prefixes`.
+The compiler rejects keys that normalise to the same identifier within a
+map. Name lookup honours the type's case policy and restores a stripped
+reference prefix before looking up its note. Prefixes are literal strings
+matched against the start of the canonical identifier.
+
+Use `parameter_docs` on the script's type to explain individual arguments.
+For example, the following fragment uses both supported forms.
+
+```jsonc
+"parameter_docs": {
+  "grant_bonus": {
+    "DAYS": "Duration of the bonus in days."
+  },
+  "select_reward": "reward_parameters"
+}
+```
+
+Script names follow the type's identifier policy. Parameter names always
+match the spelling in the template, including case. An inline entry documents
+one argument. A schema reference reuses the notes on its literal fields.
+When a scalar argument matches a documented member, its note takes precedence
+over the field note for that value. The schema must be resolvable without
+parameters from an enclosing scope.
+
+The active definition supplies the signature, constraints and completion
+candidates. These notes neither introduce parameters nor require a particular
+value. They are available on a parameter in the definition, on the argument
+at a call site and in completion details.
 
 ### 7.2 Mixins
 
@@ -961,6 +1040,30 @@ The scope effect on a rule is one field, and it has **only the object form**
 and `set` replaces `replace_scope` together with `TypeRootScope`. All values of
 `in`/`push`/`set`, and the keys of `set`, MUST be declared scope types, `any`
 (for the values) or declared registers (for the keys) — §10, check 5.
+
+A block field can select a register's scope from a direct boolean sibling.
+The compiler requires one non-overloaded boolean field, two concrete
+declared scopes and a declared register that `set` leaves unassigned.
+
+```json
+{
+  "fields": {
+    "trading_policy": { "card": "0..*", "value": "bool", "default": "no", "repeat": "last" },
+    "target_province_weights": {
+      "card": "0..1",
+      "body": "weights",
+      "scope": {
+        "set_by_bool": { "field": "trading_policy", "register": "from", "yes": "country", "no": "province" }
+      }
+    }
+  }
+}
+```
+
+The enclosing block supplies the effective scalar according to section 3.1, even
+if it occurs after the nested block. In this example an omitted flag gives
+`FROM` province scope. A final `yes` changes it to country scope. If the
+value is invalid or cannot be determined, analysis retains both alternatives.
 
 Context-neutral scope-switch blocks in trigger/effect schemas share one
 pattern:

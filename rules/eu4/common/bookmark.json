@@ -4,30 +4,37 @@
       "fields": {
         "center": {
           "card": "0..1",
+          "doc": "Province ID used to centre the map for this bookmark.",
           "value": "ref<province_id>"
         },
         "country": {
           "card": "0..12",
+          "doc": "Featured country tag. Repeat for several recommended countries and check that they exist on the bookmark date.",
           "value": "ref<country_tag>"
         },
         "date": {
           "card": "1",
+          "doc": "Date from which the game reconstructs the initial state using history. Changing it can affect starting rulers, ownership and institutions.",
           "value": "date"
         },
         "default": {
           "card": "0..1",
+          "doc": "Mark the bookmark used for the default selection. Keep the intended default unambiguous.",
           "value": "'yes'"
         },
         "desc": {
           "card": "1",
+          "doc": "Localisation key for the description displayed when this start is selected.",
           "value": "loc"
         },
         "easy_country": {
           "card": "0..12",
+          "doc": "Country highlighted for an easier start. Check its position and existence on the specified date.",
           "value": "ref<country_tag>"
         },
         "name": {
           "card": "1",
+          "doc": "Localisation key used as the title of the historical start.",
           "value": "loc"
         }
       }

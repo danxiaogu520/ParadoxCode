@@ -1,6 +1,8 @@
 //! Complete only a parsed inline slot. Never replace a neighbouring scope, delimiter or comment.
 use crate::localisation::scripted_localisation_names_cached_with_cancellation;
-use crate::localisation_text::{Cursor, colours, cursor, document_language, name_commands};
+use crate::localisation_text::{
+    Cursor, colour_doc, colours, cursor, document_language, name_commands,
+};
 use crate::semantic::workspace_member_names_cached;
 use crate::support::{ParsedInput, ascii_case_cmp};
 use crate::types::{
@@ -34,6 +36,7 @@ pub(super) fn complete(
         return Ok(result);
     };
     let mut list = Proposals {
+        ir: snapshot.ir(),
         slot: &slot,
         prefix,
         result: &mut result,
@@ -147,7 +150,7 @@ pub(super) fn complete(
                             "Text colour"
                         }
                         .to_owned(),
-                        None,
+                        colour_doc(snapshot, name),
                     );
                 }
             }
@@ -175,6 +178,7 @@ pub(super) fn complete(
 // Bound each prefix window before allocating DTOs, even on the first keystroke in a large mod.
 const LIMIT: usize = 512;
 struct Proposals<'a> {
+    ir: &'a rules::ir::RulesIr,
     slot: &'a Cursor<'a>,
     prefix: &'a str,
     result: &'a mut CompletionResult,
@@ -207,7 +211,12 @@ impl Proposals<'_> {
                     .insert(hir::analysis::AnalysisLimit::Output);
                 break;
             }
-            self.push(name, kind, score, detail.to_owned(), None);
+            let doc = match kind {
+                CompletionKind::DynamicDefinition => self.ir.symbol_doc("defined_text", name),
+                CompletionKind::Localisation => self.ir.symbol_doc("localisation", name),
+                _ => None,
+            };
+            self.push(name, kind, score, detail.to_owned(), doc);
         }
         Ok(())
     }

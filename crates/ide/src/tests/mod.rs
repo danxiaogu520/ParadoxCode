@@ -1,5 +1,6 @@
 mod completion;
 mod diagnostics;
+mod eu4_documentation;
 mod eu4_runtime;
 mod field_queries;
 mod golden;

@@ -4,21 +4,25 @@
       "fields": {
         "auto_explore_adjacent_to_colony": {
           "card": "0..1",
+          "doc": "Reveal provinces adjacent to a colony automatically.",
           "override": true,
           "value": "'yes'"
         },
         "category": {
           "card": "0..1",
+          "doc": "Monarch power category associated with this custom idea.",
           "value": "enum<power_categories>"
         },
         "cb_on_primitives": {
           "card": "0..1",
+          "doc": "Enable the country flag tested by `cb_on_primitives`. Whether an opponent qualifies is decided in the relevant casus belli and claim rules.",
           "override": true,
           "value": "'yes'"
         },
         "chance": {
           "body": "modifier_rule",
           "card": "0..*",
+          "doc": "Relative weight for this idea during automatic selection. Use `enabled` for availability.",
           "scope": {
             "set": {
               "root": "country",
@@ -28,11 +32,13 @@
         },
         "default": {
           "card": "0..1",
+          "doc": "Default placement setting for the custom idea. Values in vanilla can exceed `max_level`. Do not interpret this as a level price.",
           "value": "int"
         },
         "enabled": {
           "body": "trigger",
           "card": "0..1",
+          "doc": "Country conditions for making the custom idea available.",
           "scope": {
             "set": {
               "root": "country",
@@ -42,89 +48,109 @@
         },
         "extra_manpower_at_religious_war": {
           "card": "0..1",
+          "doc": "Enable the extra manpower benefit in religious wars.",
           "override": true,
           "value": "'yes'"
         },
         "idea_claim_colonies": {
           "card": "0..1",
+          "doc": "Allow claims on qualifying overseas provinces. The overseas check concerns the owner of the target province.",
           "override": true,
           "value": "'yes'"
         },
         "important": {
           "card": "0..1",
+          "doc": "Flag the idea as important in the custom idea pool. Selection weight is configured under `chance`.",
           "value": "'yes'"
         },
         "level_cost_1": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 1. Compare with `IDEAS_LEVEL_COST_1`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_10": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 10. Compare with `IDEAS_LEVEL_COST_10`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_2": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 2. Compare with `IDEAS_LEVEL_COST_2`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_3": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 3. Compare with `IDEAS_LEVEL_COST_3`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_4": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 4. Compare with `IDEAS_LEVEL_COST_4`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_5": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 5. Compare with `IDEAS_LEVEL_COST_5`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_6": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 6. Compare with `IDEAS_LEVEL_COST_6`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_7": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 7. Compare with `IDEAS_LEVEL_COST_7`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_8": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 8. Compare with `IDEAS_LEVEL_COST_8`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "level_cost_9": {
           "card": "0..1",
+          "doc": "Explicit point cost entry for custom idea level 9. Compare with `IDEAS_LEVEL_COST_9`. The old quadratic formula alone does not settle precedence or rounding in 1.37.5.",
           "value": "int"
         },
         "max_level": {
           "card": "0..1",
+          "doc": "Highest selectable level. Compare the per-level cost entries and `IDEAS_MAX_LEVEL`. The old file header's formula and default levels alone are insufficient to predict current cost.",
           "value": "int"
         },
         "may_establish_frontier": {
           "card": "0..1",
+          "doc": "Allow the country to establish frontier colonies such as a Siberian frontier.",
           "override": true,
           "value": "'yes'"
         },
         "may_explore": {
           "card": "0..1",
+          "doc": "Allows normal recruitment of explorers and conquistadors only if `can_not_build_colonies` is also off. Check fleet and mission requirements separately. Direct scripted leader creation follows its own path.",
           "override": true,
           "value": "'yes'"
         },
         "may_not_reduce_inflation": {
           "card": "0..1",
+          "doc": "Disable manual inflation reduction. The negative name makes `yes` restrictive.",
           "override": true,
           "value": "'yes'"
         },
         "may_perform_slave_raid": {
           "card": "0..1",
+          "doc": "Permit coastal raids by eligible fleets. Raiding the same faith has a separate permission.",
           "override": true,
           "value": "'yes'"
         },
         "no_religion_penalty": {
           "card": "0..1",
+          "doc": "Remove province penalties for heretic and heathen religions.",
           "override": true,
           "value": "'yes'"
         },
         "reduced_stab_impacts": {
           "card": "0..1",
+          "doc": "Reduce applicable stability costs or losses. Check the action's own stability conditions.",
           "override": true,
           "value": "'yes'"
         }
@@ -136,7 +162,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -191,7 +217,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -202,6 +228,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -217,18 +244,19 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "0..*",
-          "doc": "Base AI weight and conditional modifiers.",
+          "doc": "`ROOT` is the choosing country. Vanilla uses weights for custom or random starts and when `AI_USES_HISTORICAL_IDEA_GROUPS` is off. A final weight of zero can exclude a group even with historical choices enabled.",
           "override": true
         },
         "bonus": {
           "body": "idea_group_body__bonus",
           "card": "1",
+          "doc": "Completion benefits when all ideas in this group have been acquired. Check the actual number of ideas in the group.",
           "override": true
         },
         "can_buy_idea": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Checks whether the country may buy the next idea in this group.",
+          "doc": "Checks whether the country may buy the next idea in this group. This gate and the resource check apply to buying an idea after choosing a group.",
           "scope": {
             "set": {
               "root": "country",
@@ -238,23 +266,26 @@
         },
         "category": {
           "card": "0..1",
+          "doc": "Monarch power used to buy ideas in this group. Check category limits when changing between ADM, DIP and MIL.",
           "value": "enum<power_categories>"
         },
         "effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Effects associated with gaining this group. Check individual ideas and on-actions for additional behaviour when porting it.",
           "override": true
         },
         "free": {
           "card": "0..*",
           "default": "no",
+          "doc": "Grant the applicable idea group on load. Used by national ideas. Review trigger order before adding another broad free group. The slot calculation discounts the first group when it is free. Do not assume later free groups also cost no slot.",
           "repeat": "last",
           "value": "bool"
         },
         "important": {
           "card": "0..*",
           "default": "no",
+          "doc": "Mark the group as important. Keep AI selection weights and the conditions to buy individual ideas in their own blocks.",
           "override": true,
           "repeat": "last",
           "value": "bool"
@@ -262,17 +293,19 @@
         "removed_effect": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Cleanup effects for loss of the idea group. Check which changes also come from individual ideas and on-actions.",
           "override": true
         },
         "start": {
           "body": "modifier_base_body",
           "card": "0..1",
+          "doc": "Initial modifiers of the group, such as national traditions. The completion benefit belongs in `bonus`.",
           "override": true
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Checks whether the country may choose this idea group.",
+          "doc": "Filter eligible countries. Put exceptions ahead of broad national idea triggers. Check Greater Armenia versus Armenia and special Norse matches when testing priority. Do not rely on an unverified `colonial` spending switch. Selection checks available slots and whether the group is already selected.",
           "override": true,
           "scope": {
             "set": {
@@ -293,6 +326,7 @@
         {
           "body": "idea_group_body__idea",
           "card": "0..1",
+          "doc": "A named idea in purchase order. The game stores the length of the acquired prefix. Only the latest acquired idea can be removed individually. Alongside modifiers, `effect` and `removed_effect` can run when gaining or losing this idea.",
           "key": "def<idea>",
           "override": true
         }
@@ -303,12 +337,13 @@
         "effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Effects accompanying acquisition of the group's completion bonus.",
           "override": true
         },
         "removed_effect": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Cleanup effects on losing the completion bonus. Reverse permanent changes explicitly where needed.",
           "override": true
         }
       },
@@ -319,7 +354,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -374,7 +409,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -385,6 +420,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -400,12 +436,13 @@
         "effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "One-time effects on acquiring this idea. Check accompanying on-actions as well when moving the idea between groups.",
           "override": true
         },
         "removed_effect": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Effects on losing this idea. `remove_idea` can only take away the latest idea acquired in this group.",
           "override": true
         }
       },
@@ -416,7 +453,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -471,7 +508,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -482,6 +519,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -496,10 +534,12 @@
       "fields": {
         "category": {
           "card": "0..1",
+          "doc": "Monarch power used to buy ideas in this group. Check category limits when changing between ADM, DIP and MIL.",
           "value": "scalar"
         },
         "free": {
           "card": "0..1",
+          "doc": "Grant the applicable idea group on load. Used by national ideas. Review trigger order before adding another broad free group. The slot calculation discounts the first group when it is free. Do not assume later free groups also cost no slot.",
           "value": "'yes'"
         }
       }

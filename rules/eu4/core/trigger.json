@@ -9,7 +9,7 @@
             "kind": "logic",
             "op": "AND"
           },
-          "doc": "Evaluates to true when every trigger inside the block is true."
+          "doc": "Passes when every child passes, including an empty block. The tooltip can omit individual checkmarks for nested conditions. The number of displayed lines does not count failures."
         },
         "NOT": {
           "body": "self",
@@ -27,7 +27,7 @@
             "kind": "logic",
             "op": "OR"
           },
-          "doc": "Evaluates to true when at least one trigger inside the block is true."
+          "doc": "Passes when any child passes. A failing top-level `OR` can still show all its branches. Nested lines need not have individual checkmarks."
         },
         "absolutism": {
           "capabilities": [
@@ -44,7 +44,7 @@
         },
         "accepted_culture": {
           "card": "0..*",
-          "doc": "Returns true if the country accepts the specified culture.",
+          "doc": "Returns true if the country accepts the specified culture. Acceptance can come from primary culture, a qualifying cultural union or explicit promotion. A manual promotion also has slot, strength and diplomatic power checks.",
           "scope": {
             "in": [
               "country"
@@ -62,7 +62,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has a ruler with administrative skill of at least X, or at least as high military skill as the ruler of the specified country.",
+          "doc": "The current ruler's administrative skill must be at least the number supplied or at least the other country's ruler's administrative skill.",
           "scope": {
             "in": [
               "country"
@@ -145,7 +145,7 @@
         "ai_attitude": {
           "body": "trigger__ai_attitude",
           "card": "0..*",
-          "doc": "Returns true if the country has the specified attitude towards country X.",
+          "doc": "Test the current country's attitude towards `who`. Attitude behaviour is built into the engine. Keep the existing `attitude_*` IDs.",
           "scope": {
             "in": [
               "country"
@@ -157,6 +157,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks whether the AI's unit selection currently favors raising Cossack units. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { ai_wants_raise_cossack = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -169,7 +170,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks the AI decision to raise Rajput units.",
+          "doc": "Checks the AI decision to raise Rajput units. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { ai_wants_raise_rajput = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -202,7 +203,7 @@
         "all_capital_provinces": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to all capital provinces.",
+          "doc": "Require the province conditions for every eligible current capital across the map. Use `owner` for conditions on each country. The first failed capital ends the check.",
           "scope": {
             "push": "province"
           }
@@ -210,7 +211,7 @@
         "all_claimed_provinces": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to all claimed provinces.",
+          "doc": "Require the enclosed conditions in every province claimed by this country. An empty claim list passes. Add `any_claimed_province` if at least one claim must exist.",
           "scope": {
             "in": [
               "country"
@@ -295,7 +296,7 @@
         "all_empty_neighbor_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to all provinces sharing a border (or sea zone?) with the current scope that are colonizable and uncolonized.",
+          "doc": "Check all qualifying unowned neighbours, excluding impassable terrain. In 1.37.5 this reader uses a different map flag from the land check in `any_empty_neighbor_province`. Test both on custom maps before treating the two sets as identical.",
           "scope": {
             "in": [
               "province"
@@ -317,7 +318,7 @@
         "all_federation_members": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to all federation members",
+          "doc": "Require the current country to have a federation, then test every member in country scope. A missing federation fails before the member checks.",
           "scope": {
             "in": [
               "country"
@@ -361,7 +362,7 @@
         "all_neighbor_country": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to all countries that own a province that shares a border (or sea zone?) with a province owned by the current scope.",
+          "doc": "Require the conditions of every country in the current country's neighbour list. Each country is checked as a country. Use a province iterator to test the border provinces themselves.",
           "scope": {
             "in": [
               "country"
@@ -372,7 +373,7 @@
         "all_neighbor_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to all provinces sharing a border (or sea zone?) with the current scope.",
+          "doc": "Check every directly adjacent province with a regular owner. A tribal owner alone is insufficient here. `any_neighbor_province` also admits tribal ownership. Verify that the eligible set is nonempty separately when required.",
           "scope": {
             "in": [
               "province"
@@ -516,7 +517,7 @@
         "all_target_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Checks all of the target provinces of this country.",
+          "doc": "Test every province in the root scope’s target list. An empty list passes. Require `any_target_province` separately when the list must contain at least one province.",
           "scope": {
             "in": [
               "country"
@@ -643,7 +644,7 @@
         "any_capital_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to any capital province.",
+          "doc": "Look for a capital province anywhere on the map that meets all enclosed conditions. Use `capital_scope` to inspect only the current country’s capital.",
           "scope": {
             "push": "province"
           }
@@ -651,7 +652,7 @@
         "any_claimed_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to any claimed province.",
+          "doc": "Require one province on the current country’s claim list to satisfy all conditions. Province ownership is separate. Check permanent claims explicitly if needed.",
           "scope": {
             "in": [
               "country"
@@ -736,7 +737,7 @@
         "any_empty_neighbor_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to one province sharing a border (or sea zone?) with the current scope that is colonizable and uncolonized.",
+          "doc": "Test whether at least one adjacent land province without a regular owner satisfies the conditions. Impassable provinces are skipped. This does not establish whether a specific country can send a colonist.",
           "scope": {
             "in": [
               "province"
@@ -758,7 +759,7 @@
         "any_federation_members": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to any federation members",
+          "doc": "Look for a member of the current country’s federation that passes every condition. Compare the member with `PREV` if the calling country must be excluded.",
           "scope": {
             "in": [
               "country"
@@ -769,7 +770,7 @@
         "any_friendly_coast_border_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to one province that shares a border with the current scope that is friendly to the current scope (meaning its owner is the same or has positive relations).",
+          "doc": "Check neighbours of this province and provinces one sea zone away. For this spread check, friendly means the same owner or positive relations between owners.",
           "scope": {
             "in": [
               "province"
@@ -832,7 +833,7 @@
         "any_neighbor_country": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to one country sharing a border (or sea zone?) with the current scope.",
+          "doc": "Check whether a country in the current country's neighbour list satisfies the conditions. This reads the country list directly. A test for access to a shared sea zone needs a separate check.",
           "scope": {
             "in": [
               "country"
@@ -843,7 +844,7 @@
         "any_neighbor_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to one province that shares a border (or sea zone?) with the current scope.",
+          "doc": "Test whether a directly adjacent province with a valid owner or tribal owner satisfies the conditions. From a country the search starts at its provinces and excludes its own regular holdings. `all_neighbor_province` and `every_neighbor_province` require a regular owner, so their sets can differ on tribal land.",
           "scope": {
             "in": [
               "country",
@@ -962,7 +963,7 @@
         "any_target_province": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Checks any of the target provinces of this country.",
+          "doc": "Check whether one province from the target list attached to the root scope passes the enclosed conditions. This list comes from the calling context, independently of ownership. An empty list fails.",
           "scope": {
             "in": [
               "country"
@@ -1003,7 +1004,7 @@
         "any_tribal_land": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Scopes to any tribal land province",
+          "doc": "Test whether any province of the current country’s tribal land meets the conditions. Tribal land and province ownership are separate. A neighbor check inside this block starts from that province.",
           "scope": {
             "in": [
               "country"
@@ -1097,7 +1098,7 @@
         "army_strength": {
           "body": "trigger__army_strength",
           "card": "0..*",
-          "doc": "Returns true if the country's army size is at least the size of X times the army size of the specified country (done by army strength, somehow)",
+          "doc": "Compare army strength with that of `who`. A ratio at least as high as `value` passes. Use `army_balance` when only the number of regiments matters.",
           "scope": {
             "in": [
               "country"
@@ -1197,7 +1198,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "TODO: Needs description",
+          "doc": "Minimum national average in percentage points above provincial autonomy floors. Each owned province contributes its clamped autonomy minus its own minimum. The country reads a cached mean to three decimals. Gaps of 10 and 30 yield 20.",
           "scope": {
             "in": [
               "country"
@@ -1210,7 +1211,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "TODO: Needs description",
+          "doc": "Requires an average of at least the given amount. Each owned province contributes the greater of zero and its unrest. All owned provinces count in the divisor. At −4 and +6 the effective mean is 3, while `average_unrest` is 1.",
           "scope": {
             "in": [
               "country"
@@ -1238,7 +1239,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has an average unrest in its provinces of at least X.",
+          "doc": "Returns true if the country has an average unrest in its provinces of at least X. This country aggregate can be cached. Some changes refresh it immediately and others wait for a daily update. Check individual provinces or compare again after a day if a preceding effect changed the result.",
           "scope": {
             "in": [
               "country"
@@ -1268,7 +1269,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the base manpower of the province is at least X.",
+          "doc": "Returns true if the base manpower of the province is at least X. For a capital with native country data, the corresponding tribal development component is rounded down and added to the base. The effective value can exceed the province history entry.",
           "scope": {
             "in": [
               "province"
@@ -1283,7 +1284,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the base production of the province is at least X.",
+          "doc": "Returns true if the base production of the province is at least X. For a capital with native country data, the corresponding tribal development component is rounded down and added to the base. The effective value can exceed the province history entry.",
           "scope": {
             "in": [
               "province"
@@ -1298,7 +1299,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the base tax of the province is at least X.",
+          "doc": "Returns true if the base tax of the province is at least X. For a capital with native country data, the corresponding tribal development component is rounded down and added to the base. The effective value can exceed the province history entry.",
           "scope": {
             "in": [
               "province"
@@ -1426,6 +1427,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Requires a state for the current province. Checks eligibility through the owner and state, with an additional overlord path. Check existing orders separately. In 1.37.5 the evaluator appears to ignore the boolean operand. Verify `no` against `NOT = { can_establish_order = yes }` in game.",
           "scope": {
             "in": [
               "province"
@@ -1481,7 +1483,7 @@
         },
         "can_revoke_estate_privilege": {
           "card": "0..*",
-          "doc": "Returns true if country can_revoke an estate privilege",
+          "doc": "Returns true if country can_revoke an estate privilege. Revocation has its own checks. Eligibility to grant the same privilege does not imply it can be revoked.",
           "scope": {
             "in": [
               "country"
@@ -1512,7 +1514,7 @@
         "can_use_peace_treaty": {
           "body": "trigger__can_use_peace_treaty",
           "card": "0..*",
-          "doc": "Used in cb types file.",
+          "doc": "Check availability of a specific treaty against `who`. In a casus belli definition, review the associated war goal and its permitted peace options.",
           "scope": {
             "in": [
               "country"
@@ -1608,6 +1610,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Compares the current country's same-named boolean modifier with `yes` or `no`. Check the intended opponent's eligibility separately in the casus belli. The flag alone grants no evidence of an existing CB against that country.",
           "scope": {
             "in": [
               "country"
@@ -1620,6 +1623,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Compares the current country's same-named boolean modifier with `yes` or `no`. Check the intended opponent's eligibility separately in the casus belli. The flag alone grants no evidence of an existing CB against that country.",
           "scope": {
             "in": [
               "country"
@@ -1632,6 +1636,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Compares the current country's same-named boolean modifier with `yes` or `no`. Check the intended opponent's eligibility separately in the casus belli. The flag alone grants no evidence of an existing CB against that country.",
           "scope": {
             "in": [
               "country"
@@ -1644,6 +1649,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Compares the current country's same-named boolean modifier with `yes` or `no`. Check the intended opponent's eligibility separately in the casus belli. The flag alone grants no evidence of an existing CB against that country.",
           "scope": {
             "in": [
               "country"
@@ -1654,7 +1660,7 @@
         "check_variable": {
           "body": "trigger__check_variable",
           "card": "0..*",
-          "doc": "Returns true if the specified variable is at least X.",
+          "doc": "Inclusive minimum on a signed fixed-point variable stored in thousandths. An absent variable in a valid container reads as zero. Missing the container itself can cause an error. Track initialization separately when zero matters. Ordinary stored variables can also be checked outside `variable_arithmetic_trigger`. Do not assume the same lifetime for temporary arithmetic values.",
           "scope": {
             "in": [
               "country",
@@ -1744,7 +1750,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if colony is at least size X.",
+          "doc": "Tests whether a colony has at least this many settlers. In ordinary Siberian Frontier growth the game checks on the second day of the month, adds 5 to 15 settlers at vanilla defaults and clamps the result to 0–1,000.",
           "scope": {
             "in": [
               "province"
@@ -1770,7 +1776,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country's consort has an age of at least X.",
+          "doc": "Returns true if the country's consort has an age of at least X. Age uses completed birthdays, with a minimum of zero. Missing birth dates can produce unexpectedly large ages. Specify `birth_date` in character history.",
           "scope": {
             "in": [
               "country"
@@ -1969,7 +1975,7 @@
         },
         "council_position": {
           "card": "0..*",
-          "doc": "Position in council of trent",
+          "doc": "Test the country's stance at the Council of Trent. The script spelling for the conciliatory position is `concilatory`. Other choices are `neutral` and `harsh`.",
           "scope": {
             "in": [
               "country"
@@ -2164,7 +2170,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the current income balance is X",
+          "doc": "Requires the current country's income balance to be at least the given amount. A country argument supplies that country's balance computed the same way. Equality passes.",
           "scope": {
             "in": [
               "country"
@@ -2215,7 +2221,7 @@
         "current_war_losses": {
           "body": "trigger__current_war_losses",
           "card": "0..*",
-          "doc": "Returns true if country scope has at least x cawa troops",
+          "doc": "Check losses in current wars. Select the category with `type`, the cause with `cause` and the minimum with `amount`. Use `who_with` to narrow the wars considered.",
           "scope": {
             "in": [
               "country"
@@ -2229,7 +2235,7 @@
         },
         "defensive_pact_with": {
           "card": "0..*",
-          "doc": "Returns true if the country has a defensive pact with X.",
+          "doc": "In 1.37.5 this takes the same path as `truce_with` and checks the bilateral truce. A truce alone can satisfy the test. Do not infer a defensive alliance.",
           "scope": {
             "in": [
               "country"
@@ -2337,7 +2343,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has a ruler with diplomatic skill of at least X, or at least as high military skill as the ruler of the specified country.",
+          "doc": "The current ruler's diplomatic skill must be at least the number supplied or at least the other country's ruler's diplomatic skill.",
           "scope": {
             "in": [
               "country"
@@ -2483,7 +2489,7 @@
         },
         "empire_of_china_reform_passed": {
           "card": "0..*",
-          "doc": "Returns true if the specified Chinese imperial reform has been enacted.",
+          "doc": "Returns true if the specified Chinese imperial reform has been enacted. For enactment, distinguish `CELESTIAL_EMPIRE_REFORM_MIN_VALUE` from `CELESTIAL_EMPIRE_REFORM_COST`. The former is the gate, the latter the deduction.",
           "value": "ref<imperial_reform>"
         },
         "employed_advisor": {
@@ -2524,7 +2530,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks estate led regency influence",
+          "doc": "Require at least this many influence points for the estate leading the regency. A missing regent or estate gives 0. Guard a negated threshold with `has_estate_led_regency`.",
           "scope": {
             "in": [
               "country"
@@ -2537,7 +2543,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks estate led regency loyalty",
+          "doc": "Require at least this many loyalty points for the estate leading the regency. A missing regent or estate gives 0. The vanilla privilege event checks for loyalty below 90 by negating `90`.",
           "scope": {
             "in": [
               "country"
@@ -2605,6 +2611,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Use on the sending city. Checks for a linked destination province. To find a receiving colony, save this city as an event target and test `expelling_minorities_from` in the colony.",
           "scope": {
             "in": [
               "province"
@@ -2617,6 +2624,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Use on the receiving colony before it becomes a city. Supply the province sending minorities, for example a saved province event target. The sending city's test is `expelling_minorities`.",
           "scope": {
             "in": [
               "province"
@@ -2708,7 +2716,7 @@
         },
         "full_idea_group": {
           "card": "0..*",
-          "doc": "Returns true if the country has completed the X idea group.",
+          "doc": "Test completion against the actual length of the group. Recheck scripts after adding or removing ideas.",
           "scope": {
             "in": [
               "country"
@@ -2804,7 +2812,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks whether a tag has previously been selected by the player.",
+          "doc": "Check whether this unit is led by a general named after the player’s Steam name. Vanilla uses this in a battle on-action. Evaluate it in unit scope.",
           "scope": {
             "in": [
               "unit"
@@ -2884,7 +2892,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if governing capacity percentage is at least X",
+          "doc": "Test used governing capacity relative to its limit. Internally the ratio is `used × 1000 ÷ limit` in thousandths. A zero limit returns the special value −1. Test that case when changing the base capacity.",
           "scope": {
             "in": [
               "country"
@@ -3005,7 +3013,7 @@
         "had_consort_flag": {
           "body": "trigger__had_consort_flag",
           "card": "0..*",
-          "doc": "Returns true if the consort flag X was last set at least Y days ago.",
+          "doc": "Measures from the latest write to this consort flag. Setting it again restarts the age. For time since first occurrence, guard the original write with an absence check.",
           "scope": {
             "in": [
               "country"
@@ -3015,7 +3023,7 @@
         "had_country_flag": {
           "body": "trigger__had_country_flag",
           "card": "0..*",
-          "doc": "Returns true if the country flag X was last set for the country at least Y days ago.",
+          "doc": "Measures from the latest write to this country flag. Setting it again restarts the age. For time since first occurrence, guard the original write with an absence check.",
           "scope": {
             "in": [
               "country"
@@ -3025,12 +3033,12 @@
         "had_global_flag": {
           "body": "trigger__had_global_flag",
           "card": "0..*",
-          "doc": "Returns true if the global flag X was last set at least Y days ago."
+          "doc": "Measures from the latest write to this global flag. Setting it again restarts the age. For time since first occurrence, guard the original write with an absence check."
         },
         "had_heir_flag": {
           "body": "trigger__had_heir_flag",
           "card": "0..*",
-          "doc": "Returns true if the heir flag X was last set at least Y days ago.",
+          "doc": "Measures from the latest write to this heir flag. Setting it again restarts the age. For time since first occurrence, guard the original write with an absence check.",
           "scope": {
             "in": [
               "country"
@@ -3040,7 +3048,7 @@
         "had_province_flag": {
           "body": "trigger__had_province_flag",
           "card": "0..*",
-          "doc": "Returns true if the province flag X was last set for the province at least Y days ago.",
+          "doc": "Measures from the latest write to this province flag. Setting it again restarts the age. For time since first occurrence, guard the original write with an absence check.",
           "scope": {
             "in": [
               "province"
@@ -3063,7 +3071,7 @@
         "had_ruler_flag": {
           "body": "trigger__had_ruler_flag",
           "card": "0..*",
-          "doc": "Returns true if the ruler flag X was last set for the current ruler at least Y days ago.",
+          "doc": "Measures from the latest write to this ruler flag. Setting it again restarts the age. For time since first occurrence, guard the original write with an absence check.",
           "scope": {
             "in": [
               "country"
@@ -3111,7 +3119,7 @@
         },
         "has_active_estate_agenda": {
           "card": "0..*",
-          "doc": "Checks whether the country currently has an active estate agenda.",
+          "doc": "Checks whether the country currently has an active estate agenda. A missing agenda may have failed, expired, become invalid or lost its estate. Use an explicit completion flag to prove success.",
           "scope": {
             "in": [
               "country"
@@ -3187,6 +3195,7 @@
         },
         "has_advisor_type_in_pool": {
           "card": "0..*",
+          "doc": "Checks the current country's advisor pool for the specified advisor type ID. An advisor of that type can qualify without being employed. A personal name, level or power category cannot select the type.",
           "scope": {
             "in": [
               "country"
@@ -3209,7 +3218,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks whether the country has any active estate agenda",
+          "doc": "Checks whether the country has any active estate agenda. A missing agenda may have failed, expired, become invalid or lost its estate. Use an explicit completion flag to prove success.",
           "scope": {
             "in": [
               "country"
@@ -3232,7 +3241,7 @@
         },
         "has_assimilated_culture": {
           "card": "0..*",
-          "doc": "Returns true if the country accepts the specified culture.",
+          "doc": "Test assimilation of the specified culture. A province scope supplies its culture. Use `accepted_culture` for the distinct acceptance check.",
           "scope": {
             "in": [
               "country"
@@ -3242,7 +3251,7 @@
         },
         "has_assimilated_culture_group": {
           "card": "0..*",
-          "doc": "Returns true if the country accepts the specified culture.",
+          "doc": "Test assimilation of the specified culture group. A province scope supplies the group of its local culture.",
           "scope": {
             "in": [
               "country"
@@ -3299,7 +3308,7 @@
         "has_casus_belli": {
           "body": "trigger__has_casus_belli",
           "card": "0..*",
-          "doc": "Returns true if the country has a casus belli of type X against country Y.",
+          "doc": "Returns true if the country has a casus belli of type X against country Y. The declaration list can be narrowed by a different `exclusive` CB even if this check passes.",
           "scope": {
             "in": [
               "country"
@@ -3308,7 +3317,7 @@
         },
         "has_casus_belli_against": {
           "card": "0..*",
-          "doc": "Returns true if the country has a casus belli against country X.",
+          "doc": "Returns true if the country has a casus belli against country X. The declaration list can be narrowed by a different `exclusive` CB even if this check passes.",
           "scope": {
             "in": [
               "country"
@@ -3338,7 +3347,7 @@
         },
         "has_colonial_parent": {
           "card": "0..*",
-          "doc": "Returns true if the specified country is the colonial parent of the country.",
+          "doc": "Returns true if the specified country is the colonial parent of the country. For custom colonial relations, check the subject type's `has_colonial_parent` property. A type name alone does not supply colonial status.",
           "scope": {
             "in": [
               "country"
@@ -3351,7 +3360,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if scoped province has an active colonist.",
+          "doc": "Check for a colonist working in this province. In a 1.37.5 recall test the assignment disappeared on the following day. Check again after a daily update.",
           "scope": {
             "in": [
               "province"
@@ -3403,7 +3412,7 @@
         "has_consort_flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "0..*",
-          "doc": "Returns true if the consort flag X is set.",
+          "doc": "Check a flag on the consort. The completion list includes names also used by rulers. Check which character the event actually marked.",
           "scope": {
             "in": [
               "country"
@@ -3426,7 +3435,7 @@
         },
         "has_construction": {
           "card": "0..*",
-          "doc": "Returns true if there is the specified construction in progress in the province.",
+          "doc": "Check the construction type, project or building in progress. During 1.37.5 great project loading a reference to a specific project can become stale as the database grows. This risk is specific to early project cross-references and does not invalidate ordinary event uses.",
           "scope": {
             "in": [
               "province"
@@ -3437,7 +3446,7 @@
         "has_country_flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "0..*",
-          "doc": "Returns true if the flag X is set for the country.",
+          "doc": "Returns true if the flag X is set for the country. A suffix such as `@ROOT` depends on the current reader. An unrecognised suffix stays part of the literal name.",
           "scope": {
             "in": [
               "country"
@@ -3448,7 +3457,7 @@
         },
         "has_country_modifier": {
           "card": "0..*",
-          "doc": "Returns true if the country has the modifier X. Accepts event, triggered and static modifiers.",
+          "doc": "Returns true if the country has the modifier X. Accepts event, triggered and static modifiers. An absent modifier may have been removed explicitly rather than expired. Non-expiring records are skipped by normal expiry cleanup.",
           "scope": {
             "in": [
               "country"
@@ -3461,7 +3470,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if country has cultural union",
+          "doc": "Returns true if country has cultural union. Acceptance can come from primary culture, a qualifying cultural union or explicit promotion. A manual promotion also has slot, strength and diplomatic power checks.",
           "scope": {
             "in": [
               "country"
@@ -3545,7 +3554,7 @@
         },
         "has_dlc": {
           "card": "0..*",
-          "doc": "Returns true if the DLC X is enabled.",
+          "doc": "Checks whether the named content is enabled. Use the exact quoted display name from the DLC descriptor. Gate dependent assets and provide a fallback for other configurations.",
           "value": "enum<DLCs>"
         },
         "has_eclipsed": {
@@ -3620,7 +3629,7 @@
         "has_estate_led_regency": {
           "body": "trigger__has_estate_led_regency",
           "card": "0..*",
-          "doc": "Checks if country has and estate led regency",
+          "doc": "Require the specified estate to lead the regency. Use `estate = any` for any leading estate. Check this before testing low influence or loyalty, as a missing estate can give a zero reading.",
           "scope": {
             "in": [
               "country"
@@ -3800,7 +3809,7 @@
         "has_global_flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "0..*",
-          "doc": "Returns true if the specified global flag is set.",
+          "doc": "Returns true if the specified global flag is set. A suffix such as `@ROOT` depends on the current reader. An unrecognised suffix stays part of the literal name.",
           "severity": "warning",
           "value": "ref<global_flag>"
         },
@@ -3819,7 +3828,7 @@
         },
         "has_government_attribute": {
           "card": "0..*",
-          "doc": "Checks whether the country's government uses a specified attribute",
+          "doc": "Check an attribute of the current government. Inspect the active reforms and their `conditional` and `custom_attributes` blocks. A reform ID goes in `has_reform`.",
           "scope": {
             "in": [
               "country"
@@ -3830,7 +3839,7 @@
         },
         "has_government_attribute_short_desc": {
           "card": "0..*",
-          "doc": "Checks whether the country's government uses a specified attribute. Localised in short form.",
+          "doc": "Test the same government attribute as `has_government_attribute` and use its short description in the tooltip.",
           "scope": {
             "in": [
               "country"
@@ -3852,7 +3861,7 @@
         "has_government_power": {
           "body": "trigger__has_government_power",
           "card": "0..*",
-          "doc": "Returns true if government has mechanic X with power Y and value Z",
+          "doc": "Check that the country has the mechanic and at least `value` of the named resource. Equality passes the test.",
           "scope": {
             "in": [
               "country"
@@ -3884,7 +3893,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks whether the country is has had a golden age.",
+          "doc": "Checks whether the country is has had a golden age. The player button requires no prior activation and three completed age objectives. Distinguish that eligibility check from scripted changes.",
           "scope": {
             "in": [
               "country"
@@ -3894,7 +3903,7 @@
         },
         "has_harmonized_with": {
           "card": "0..*",
-          "doc": "Returns true if the country has harmonized with the specified religion or religion group.",
+          "doc": "Returns true if the country has harmonized with the specified religion or religion group. For unity and tolerance, harmonisation can give full credit. Check each other religion condition separately. Active harmonisation uses individual faiths within the state religion group and whole groups outside it.",
           "scope": {
             "in": [
               "country"
@@ -3928,7 +3937,7 @@
         "has_heir_flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "0..*",
-          "doc": "Returns true if the heir flag X is set.",
+          "doc": "Check a flag on the current heir. Test `has_ruler_flag` separately when the marked heir may already have succeeded.",
           "scope": {
             "in": [
               "country"
@@ -3974,7 +3983,7 @@
         },
         "has_idea": {
           "card": "0..*",
-          "doc": "Returns true if the country has the X idea.",
+          "doc": "Test whether the idea falls within the first N ideas of its group, where N is the acquired count. Reordering ideas can change the result for existing campaigns.",
           "scope": {
             "in": [
               "country"
@@ -3984,7 +3993,7 @@
         },
         "has_idea_group": {
           "card": "0..*",
-          "doc": "Returns true if the country has chosen the X idea group.",
+          "doc": "Test whether the group occupies a slot. It can remain selected with no acquired ideas.",
           "scope": {
             "in": [
               "country"
@@ -4007,7 +4016,7 @@
         },
         "has_institution": {
           "card": "0..*",
-          "doc": "Returns true if the country has the specified institution.",
+          "doc": "Check whether the country has embraced the specified institution. The player action requires its appearance, at least 10% coverage by development and sufficient funds when applicable. Scripted grants can follow a different path.",
           "scope": {
             "in": [
               "country"
@@ -4052,7 +4061,7 @@
         "has_leaders": {
           "body": "trigger__has_leaders",
           "card": "0..*",
-          "doc": "Returns true if the country has at least X amount of generals. Used to exclude heirs and monarchs from the count. Also supports type = admiral.",
+          "doc": "Count leaders passing the class and trait filters. Set `include_heir` and `include_monarch` to `no` to exclude both characters.",
           "scope": {
             "in": [
               "country"
@@ -4061,6 +4070,7 @@
         },
         "has_liberty_desire_modifier": {
           "card": "0..*",
+          "doc": "Looks for the named temporary liberty desire modifier on this country, for example `bestowed_gifts`. Only the ID matters. Duration, amount and ordinary country event modifiers are separate tests.",
           "scope": {
             "in": [
               "country"
@@ -4093,7 +4103,7 @@
         },
         "has_merchant": {
           "card": "0..*",
-          "doc": "Returns true if the scoped country has an active merchant in the trade node.",
+          "doc": "Check the specified country's merchant presence in the province's node. `PIR` has special handling. This flag does not distinguish collecting from steering, and a home node can collect without a merchant. A default policy can appear on arrival.",
           "scope": {
             "in": [
               "province"
@@ -4116,7 +4126,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the province has an active missionary.",
+          "doc": "Tests for an active missionary in the province. With foreign missionaries the province owner and sending country can differ. Recall also checks the sender.",
           "scope": {
             "in": [
               "province"
@@ -4219,7 +4229,7 @@
         "has_opinion": {
           "body": "trigger__has_opinion",
           "card": "0..*",
-          "doc": "Returns true if the country has at least value opinion of the country specified by who.",
+          "doc": "Test the current country's opinion of `who` against an inclusive minimum. Ordinary totals range from −200 to 200 and self-opinion is 100. Special entities can differ. Integer display and detailed recomputation need not match a cached read exactly.",
           "scope": {
             "in": [
               "country"
@@ -4239,7 +4249,7 @@
         "has_opinion_modifier": {
           "body": "trigger__has_opinion_modifier",
           "card": "0..*",
-          "doc": "Returns true if the country has the opinion modifier modifier towards the country specified by who. Can also specify a value of the modifier (but it is not displayed).",
+          "doc": "Check a modifier in the current country’s opinion of `who`. The tooltip can omit the optional `value` comparison.",
           "scope": {
             "in": [
               "country"
@@ -4264,7 +4274,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the culture of the province is accepted by its owner.",
+          "doc": "Returns true if the culture of the province is accepted by its owner. Acceptance can come from primary culture, a qualifying cultural union or explicit promotion. A manual promotion also has slot, strength and diplomatic power checks.",
           "scope": {
             "in": [
               "province"
@@ -4452,7 +4462,7 @@
         "has_province_flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "0..*",
-          "doc": "Returns true if the province has the province flag X.",
+          "doc": "Returns true if the province has the province flag X. A suffix such as `@ROOT` depends on the current reader. An unrecognised suffix stays part of the literal name.",
           "scope": {
             "in": [
               "province"
@@ -4473,7 +4483,7 @@
         },
         "has_rebel_faction": {
           "card": "0..*",
-          "doc": "Returns true if the province is controlled by (the specified) rebel faction. =REB is used in Vanilla but apparently doesn't work as of 1.25",
+          "doc": "With a rebel type, test the province's assigned faction type and membership in its province list. The exact token `REB` instead asks whether this province's faction matches the rebel faction in `ROOT`. Without a valid root faction that branch fails. Use a separate controller check for rebel occupation.",
           "scope": {
             "in": [
               "province"
@@ -4483,7 +4493,7 @@
         },
         "has_reform": {
           "card": "0..*",
-          "doc": "Returns true if the country has the specified government reform.",
+          "doc": "Returns true if the country has the specified government reform. In estate loyalty and influence conditions, vanilla advises placing exclusions before this test to help the reform recognise the related modifier.",
           "scope": {
             "in": [
               "country"
@@ -4493,7 +4503,7 @@
         },
         "has_reform_on_level": {
           "card": "0..*",
-          "doc": "Returns true country has a reform on level X",
+          "doc": "Check for an enacted reform on this tier. The first tier uses index `0`. Vanilla uses this after a tag change to decide whether to fill an empty first tier.",
           "scope": {
             "in": [
               "country"
@@ -4542,7 +4552,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has lifted the fog of war from the specified country.",
+          "doc": "Tests whether the current country has a visibility record for `ROOT` expiring strictly after today. Province scopes can resolve through owners. This checks the timed record independently of actual map visibility.",
           "scope": {
             "in": [
               "country"
@@ -4589,7 +4599,7 @@
         "has_ruler_flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "0..*",
-          "doc": "Returns true if the ruler flag X is set for the country.",
+          "doc": "Check a flag on the current ruler. Vanilla also checks some flags written to heirs before their accession. Verify who holds the throne and whether the flag survived the change.",
           "scope": {
             "in": [
               "country"
@@ -4623,7 +4633,7 @@
             "capture_test"
           ],
           "card": "0..*",
-          "doc": "Returns true if the specified event target has been saved.",
+          "doc": "Returns true if the specified event target has been saved. An engine-supplied example is `ai_suppose_full_maintenance` during AI estate interaction scoring.",
           "severity": "warning",
           "value": "ref<event_target>"
         },
@@ -4708,6 +4718,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks whether counted flagships plus relevant construction orders are strictly below the integer `max_flagships` capacity. Orders use the builder country and can include subject provinces. `has_flagship` alone misses construction.",
           "scope": {
             "in": [
               "country"
@@ -4783,6 +4794,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks for the States General government mechanic independently of which side holds power. Use this when a country without the mechanic must pass a negative test.",
           "scope": {
             "in": [
               "country"
@@ -4881,7 +4893,7 @@
         },
         "has_trader": {
           "card": "0..*",
-          "doc": "Returns true if the specified country has a merchant in the trade node.",
+          "doc": "Check the specified country's merchant presence in the province's node. `PIR` has special handling. This flag does not distinguish collecting from steering, and a home node can collect without a merchant. A default policy can appear on arrival.",
           "scope": {
             "in": [
               "province"
@@ -5052,7 +5064,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has an heir that is at least X years old.",
+          "doc": "Returns true if the country has an heir that is at least X years old. Age uses completed birthdays, with a minimum of zero. Missing birth dates can produce unexpectedly large ages. Specify `birth_date` in character history.",
           "scope": {
             "in": [
               "country"
@@ -5221,6 +5233,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Requires at least this many calendar month boundaries since the mercenary company was hired. Only year and month count. Use alongside `template` inside `any_hired_mercenary_company`.",
           "scope": {
             "in": [
               "mercenary_company"
@@ -5310,7 +5323,7 @@
         },
         "hre_reform_passed": {
           "card": "0..*",
-          "doc": "Returns true if the specified imperial reform has been enacted.",
+          "doc": "Returns true if the specified imperial reform has been enacted. Check prerequisites and mutually exclusive reforms separately. Ordinary revocation removes the last passed reform.",
           "value": "ref<imperial_reform>"
         },
         "hre_religion": {
@@ -5411,7 +5424,7 @@
         },
         "in_league": {
           "card": "0..*",
-          "doc": "Returns true if the countries is in the X league.",
+          "doc": "Checks membership in the selected religious league. A country’s state religion alone does not establish which side it joined.",
           "scope": {
             "in": [
               "country"
@@ -5490,7 +5503,7 @@
         "institution_difference": {
           "body": "trigger__institution_difference",
           "card": "0..*",
-          "doc": "Returns true if the country has embraced at least X more institutions as the specified country.",
+          "doc": "Compare the number of institutions embraced by the current country with that of `who`. A difference of at least `value` passes.",
           "scope": {
             "in": [
               "country"
@@ -5502,6 +5515,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks the country's dedicated invasion status, used for example in AI personality weights. Ordinary attackers need not have it. The complete set of ways to acquire this status is unconfirmed.",
           "scope": {
             "in": [
               "country"
@@ -5760,7 +5774,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country is a non-independent colonial nation.",
+          "doc": "Returns true if the country is a non-independent colonial nation. For custom colonial relations, check the subject type's `has_colonial_parent` property. A type name alone does not supply colonial status.",
           "scope": {
             "in": [
               "country"
@@ -5842,7 +5856,7 @@
         },
         "is_date": {
           "card": "0..*",
-          "doc": "Returns true if the current date in the campaign is X.",
+          "doc": "True on or after this date. To match a single day, combine `is_date = 1500.1.1` with `NOT = { is_date = 1500.1.2 }`. Years have 365 days and February has 28. Adding calendar months clamps to a shorter destination month. Test month ends and year boundaries. The date may advance before the daily update finishes. Use a specific hook or update stage to check completion of processing.",
           "value": "date"
         },
         "is_defender_of_faith": {
@@ -5850,7 +5864,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country is the defender of the faith.",
+          "doc": "Test existing Defender status. Claim eligibility has additional engine checks before the scripted function `can_claim_defender_of_faith`.",
           "scope": {
             "in": [
               "country"
@@ -6042,7 +6056,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country is a colonial nation that has gained independence.",
+          "doc": "Returns true if the country is a colonial nation that has gained independence. For custom colonial relations, check the subject type's `has_colonial_parent` property. A type name alone does not supply colonial status.",
           "scope": {
             "in": [
               "country"
@@ -6101,7 +6115,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the heir of the country is a general. Note: Proper localisation for the negation only with NOT = ...",
+          "doc": "Check whether the current country's heir is a general. Use `NOT = { is_heir_leader = yes }` if the direct negative form lacks a suitable tooltip.",
           "scope": {
             "in": [
               "country"
@@ -6202,6 +6216,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks the game's important-war assessment for this country. War circumstances and subject relations matter. An active war alone is insufficient. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { is_in_important_war = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -6387,7 +6402,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country is the lesser partner in a personal union.",
+          "doc": "Returns true if the country is the lesser partner in a personal union. For custom union types check the `has_overlords_ruler` attribute used by legacy union tests.",
           "scope": {
             "in": [
               "country"
@@ -6457,6 +6472,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Requires the States General mechanic, then tests whether the faction balance is strictly positive. Without the mechanic even `no` fails. `is_monarchists_in_power` and `is_orangists_in_power` share this test.",
           "scope": {
             "in": [
               "country"
@@ -6551,7 +6567,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if in the country the orangists are in power.",
+          "doc": "Requires the States General mechanic, then tests whether the faction balance is strictly positive. Without the mechanic even `no` fails. `is_monarchists_in_power` and `is_orangists_in_power` share this test.",
           "scope": {
             "in": [
               "country"
@@ -6574,7 +6590,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the province is overseas",
+          "doc": "Uses the province owner's capital. A missing capital fails. Geography and connectivity exclusions precede the distance test. The comparison includes the threshold, with `OVERSEAS_DISTANCE` truncated to integer map units. Details of connectivity grouping are not fully established.",
           "scope": {
             "in": [
               "province"
@@ -6641,7 +6657,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "Returns true if the province is a permanent claim of X, or if country has a permanent claim on X.",
+            "doc": "Returns true if the province is a permanent claim of X, or if country has a permanent claim on X. Temporary and permanent claims share a membership list. The permanence check also inspects `add_claim` history dated at or before `1.1.1` for the claimant.",
             "scope": {
               "in": [
                 "province"
@@ -6654,7 +6670,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "Returns true if the province is a permanent claim of X, or if country has a permanent claim on X.",
+            "doc": "Returns true if the province is a permanent claim of X, or if country has a permanent claim on X. Temporary and permanent claims share a membership list. The permanence check also inspects `add_claim` history dated at or before `1.1.1` for the claimant.",
             "scope": {
               "in": [
                 "country"
@@ -6714,6 +6730,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks the country's primitive status. Both spellings (`is_primitive` and `primitives`) use this test. Religion reform, government rules and enabled features matter. Technology group and continent alone cannot establish the result.",
           "scope": {
             "in": [
               "country"
@@ -6744,7 +6761,7 @@
         },
         "is_rebel_type": {
           "card": "0..*",
-          "doc": "Checks whether the country is a rebel faction of the specified type. Use with caution - may not work in all circumstances (e.g. controller scope breaks it, apparently)",
+          "doc": "Compare the type of the rebel faction carried by the current scope. A country tag alone is insufficient. Without a valid faction object the test fails. Verify that the scope link used to reach a controller also preserves the faction.",
           "scope": {
             "in": [
               "country"
@@ -6767,7 +6784,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the province is a reformation center.",
+          "doc": "Test whether the province hosts a centre. A negative result does not rule out an ongoing conversion from a different centre. Take care before creating one here.",
           "scope": {
             "in": [
               "province"
@@ -6831,6 +6848,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks the revolutionary property of the current country's government and reforms. Recheck after changing government. Revolution spread in a province and revolution target status are separate conditions.",
           "scope": {
             "in": [
               "country"
@@ -6893,7 +6911,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "Checks whether the current country has a state core on the specified province. ROOT must refer to a province when used as the operand.",
+            "doc": "Checks whether the current country has a state core on the specified province. ROOT must refer to a province when used as the operand. A newly stated province may still hold a territorial core. In a state this uses `colonial_core` until the full core is completed. The state confirmation may already use a full-core estimate.",
             "scope": {
               "in": [
                 "country"
@@ -6906,7 +6924,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "Checks whether the specified country has a state core on the current province. A province ROOT supplies its owner as the country.",
+            "doc": "Checks whether the specified country has a state core on the current province. A province ROOT supplies its owner as the country. A newly stated province may still hold a territorial core. In a state this uses `colonial_core` until the full core is completed. The state confirmation may already use a full-core estimate.",
             "scope": {
               "in": [
                 "province"
@@ -6953,7 +6971,7 @@
         },
         "is_subject_of": {
           "card": "0..*",
-          "doc": "Returns true if the country is a subject of X.",
+          "doc": "Returns true if the country is a subject of X. For achievement filters handle indirect dependencies and tributary exclusions explicitly. Separate checks in vanilla content do not establish recursive matching.",
           "scope": {
             "in": [
               "country"
@@ -6974,7 +6992,7 @@
         "is_subject_of_type_with_overlord": {
           "body": "trigger__is_subject_of_type_with_overlord",
           "card": "0..*",
-          "doc": "Checks if subject of type with overlord",
+          "doc": "Require the current country to have the specified relationship type under the overlord selected by `who`.",
           "scope": {
             "in": [
               "country"
@@ -6997,7 +7015,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "In country scope, returns true if the country has a territorial core on the province with the ID X. In province scope, returns true if the country X has a territorial core on the province.",
+            "doc": "In country scope, returns true if the country has a territorial core on the province with the ID X. In province scope, returns true if the country X has a territorial core on the province. A newly stated province may still hold a territorial core. In a state this uses `colonial_core` until the full core is completed. The state confirmation may already use a full-core estimate.",
             "scope": {
               "in": [
                 "country"
@@ -7010,7 +7028,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "In country scope, returns true if the country has a territorial core on the province with the ID X. In province scope, returns true if the country X has a territorial core on the province.",
+            "doc": "In country scope, returns true if the country has a territorial core on the province with the ID X. In province scope, returns true if the country X has a territorial core on the province. A newly stated province may still hold a territorial core. In a state this uses `colonial_core` until the full core is completed. The state confirmation may already use a full-core estimate.",
             "scope": {
               "in": [
                 "province"
@@ -7073,6 +7091,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Tests the global tutorial state. Vanilla uses this to suppress disasters during the tutorial.",
           "value": "bool"
         },
         "is_variable_equal": {
@@ -7158,7 +7177,7 @@
         },
         "junior_union_with": {
           "card": "0..*",
-          "doc": "Returns true if the country is the junior partner in a personal union under country X.",
+          "doc": "Returns true if the country is the junior partner in a personal union under country X. For custom union types check the `has_overlords_ruler` attribute used by legacy union tests.",
           "scope": {
             "in": [
               "country"
@@ -7254,7 +7273,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the country has at least X legitimacy, or if the country has at least as much legitimacy as the specified country.",
+          "doc": "Compare current legitimacy with the amount or country supplied. A junior partner with a monarchical senior can read the senior's value recursively. This test does not read yearly legitimacy or the static bonus.",
           "scope": {
             "in": [
               "country"
@@ -7299,7 +7318,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Return true if the subject has a liberty desire of at least X.",
+          "doc": "Compare the subject's liberty desire with an inclusive minimum. `HIGH_LIBERTY_DESIRE` is itself disloyal. Individual source limits apply before the total is clamped to `MIN_LIBERTY_DESIRE` and `MAX_LIBERTY_DESIRE`.",
           "scope": {
             "in": [
               "country"
@@ -7352,7 +7371,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the province has a local autonomy of at least X.",
+          "doc": "Check effective autonomy against a minimum. The value is first constrained by the province's current minimum and maximum autonomy. A stored value can therefore differ from the province view.",
           "scope": {
             "in": [
               "province"
@@ -7367,7 +7386,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the province's local autonomy is at least X above the local development's minimum value.",
+          "doc": "Requires clamped local autonomy minus this province's minimum autonomy to reach the threshold in percentage points. Use `average_autonomy_above_min` for the country mean.",
           "scope": {
             "in": [
               "province"
@@ -7455,7 +7474,8 @@
         },
         "map_setup": {
           "card": "0..*",
-          "value": "'map_setup_random'"
+          "doc": "Tests the campaign map setup. Use the full setting name. In 1.37.5 the four recognized settings are `map_setup_normal`, `map_setup_historical`, `map_setup_random` and `map_setup_custom`.",
+          "value": "'map_setup_normal' | 'map_setup_historical' | 'map_setup_random' | 'map_setup_custom'"
         },
         "march_of": {
           "card": "0..*",
@@ -7584,7 +7604,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the country has a meritocracy value of at least X.",
+          "doc": "Returns true if the country has a meritocracy value of at least X. The Celestial Empire resource path prioritises meritocracy. Do not substitute ordinary republican tradition for a meritocracy government.",
           "scope": {
             "in": [
               "country"
@@ -7597,7 +7617,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has a ruler with a military skill of at least X, or at least as high military skill as the ruler of the specified country.",
+          "doc": "The current ruler's military skill must be at least the number supplied or at least the other country's ruler's military skill.",
           "scope": {
             "in": [
               "country"
@@ -7816,7 +7836,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if province has at least X years of separatism remaining.",
+          "doc": "Returns true if province has at least X years of separatism remaining. The underlying quantity is measured in years. Its contribution to displayed unrest is separate.",
           "scope": {
             "in": [
               "province"
@@ -7994,13 +8014,13 @@
         },
         "needs_regiment_type": {
           "card": "0..*",
-          "doc": "This is not documented and appears in government mechanics",
+          "doc": "Check whether the country’s current request matches this exact unit category. Vanilla uses `needs_regiment_type = cossacks` in an AI weight. The reader also accepts `mercenary` and other special categories, including ships. An empty string selects category zero. A recognized name alone does not mean the AI requests it. Use `num_of_special_units` to count existing units.",
           "scope": {
             "in": [
               "country"
             ]
           },
-          "value": "'cossacks'"
+          "value": "enum<requested_regiment_types> | ''"
         },
         "negative_balance_in_two_months": {
           "capabilities": [
@@ -8022,6 +8042,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
+          "doc": "True when any technology category has at least this neighbor discount. The engine negates each neighbor cost modifier before comparing, so use `0.05` for a discount of at least 5%.",
           "scope": {
             "in": [
               "country"
@@ -8078,6 +8099,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Requires at least this many provinces. In the nation designer the count comes from the country's design. The in-game branch counts the country's actual owned provinces.",
           "scope": {
             "in": [
               "country"
@@ -8114,7 +8136,7 @@
         "num_investments_in_trade_company_region": {
           "body": "trigger__num_investments_in_trade_company_region",
           "card": "0..*",
-          "doc": "Checks whether a tag has previously been selected by the player.",
+          "doc": "Count the selected investment across the trade company region containing the current province. Use `has_trade_company_investment_in_area` for a particular investor in one area.",
           "scope": {
             "in": [
               "province"
@@ -8126,7 +8148,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks the number of mothballed forts",
+          "doc": "Checks the number of mothballed forts. A maintenance lock reactivates a fort. Bulk actions can skip locked, besieged or uncontrolled forts.",
           "scope": {
             "in": [
               "country"
@@ -8318,7 +8340,8 @@
         },
         "num_of_centers_of_reformation": {
           "body": "trigger__num_of_centers_of_reformation",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Set `religion` and integer `count`. Compares the sum of two worldwide center counters for this religion against the minimum count. The split between the counters is unconfirmed. This cannot isolate centers owned by one country."
         },
         "num_of_centers_of_trade": {
           "capabilities": [
@@ -8338,7 +8361,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country owns at least X cities, or at least as many cities as the specified country.",
+          "doc": "Returns true if the country owns at least X cities, or at least as many cities as the specified country. This country aggregate can be cached. Some changes refresh it immediately and others wait for a daily update. Check individual provinces or compare again after a day if a preceding effect changed the result.",
           "scope": {
             "in": [
               "country"
@@ -8364,7 +8387,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "1.31.5 counts number of colony provinces",
+          "doc": "Compare the country's colony count with the given threshold or country. Maintenance can also cover provinces where a colonist promotes growth, so a colony count alone cannot predict the bill.",
           "scope": {
             "in": [
               "country"
@@ -8855,6 +8878,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Requires at least the specified number of valid direct subject relations whose type has `is_voluntary = no`. Check that flag when adding a new type. A counted subject can still have `can_send_tribute = yes`.",
           "scope": {
             "in": [
               "country"
@@ -8902,6 +8926,7 @@
         "num_of_owned_states_with": {
           "body": "trigger__num_of_owned_states_with",
           "card": "0..*",
+          "doc": "Requires at least `value` qualifying state records. Runs the province conditions once per state on the first province this country owns in its area. Individual matching provinces are never counted separately.",
           "scope": {
             "in": [
               "country"
@@ -8990,7 +9015,7 @@
         "num_of_provinces_owned_or_owned_by_non_sovereign_subjects_with": {
           "body": "trigger__num_of_provinces_owned_or_owned_by_non_sovereign_subjects_with",
           "card": "0..*",
-          "doc": "Returns true if there are at least X provinces that fulfill the declared conditions owned by the country and its non-tributary subjects.",
+          "doc": "Counts matching owned provinces, recursively descending into subjects. At every level a type with `is_voluntary = yes` excludes that subject and its descendants. The threshold is `value`.",
           "scope": {
             "in": [
               "country"
@@ -9001,7 +9026,7 @@
         "num_of_provinces_owned_or_owned_by_subjects_with": {
           "body": "trigger__num_of_provinces_owned_or_owned_by_subjects_with",
           "card": "0..*",
-          "doc": "push_scope = province",
+          "doc": "Runs all child conditions per owned province and recursively includes subjects' provinces. Stops after `value` matches. Use the non-sovereign variant to exclude voluntary subject branches.",
           "scope": {
             "in": [
               "country"
@@ -9142,7 +9167,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has at least X special regiments of <type>. Accepts all special units listed on the wiki.",
+          "doc": "Count matching special regiments or ships. Specify both the base unit type and the special category, then give a minimum number in `value`.",
           "scope": {
             "in": [
               "country"
@@ -9165,6 +9190,7 @@
         "num_of_states_owned_or_owned_by_non_sovereign_subjects_with": {
           "body": "trigger__num_of_states_owned_or_owned_by_non_sovereign_subjects_with",
           "card": "0..*",
+          "doc": "Counts this country's states and those of direct subjects whose type has `is_voluntary = no`. Tests the first province owned by the respective country in each state's area. Requires at least `value` matches. Separate state records in one area can both count.",
           "scope": {
             "in": [
               "country"
@@ -9531,7 +9557,7 @@
         "owes_favors": {
           "body": "trigger__owes_favors",
           "card": "0..*",
-          "doc": "Returns true if the scope currently owes at least X favors to the specified country",
+          "doc": "The current country owes `who` at least the given amount. Check this from B after country A uses `add_favors` on B.",
           "scope": {
             "in": [
               "country"
@@ -9579,7 +9605,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country owns the specified province. Use a province ID. The ownership test reads the number directly.",
+          "doc": "Test a country’s ownership of a specific numeric province ID, for example `owns = 118`. This check reads a country tag from the current scope. It does not automatically follow a province’s owner. From a province use `owner = { owns = 118 }`. To test who owns the current province use `owned_by`.",
           "scope": {
             "in": [
               "country"
@@ -9665,7 +9691,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the country's papal influence is at least X, or if the country has at least as much papal influence as the specified country.  Defines sets the maximum to be 200.\nReturns true if the country's papal influence is at least X, or if the country has at least as much papal influence as the specified country.",
+          "doc": "Check whether the country has at least this much papal influence, or at least as much as the target country. The vanilla cap is 200, set by `NReligion.MAX_PAPAL_INFLUENCE`.",
           "scope": {
             "in": [
               "country"
@@ -9804,7 +9830,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country is primitive.",
+          "doc": "Checks the country's primitive status. Both spellings (`is_primitive` and `primitives`) use this test. Religion reform, government rules and enabled features matter. Technology group and continent alone cannot establish the result.",
           "scope": {
             "in": [
               "country"
@@ -9897,7 +9923,7 @@
               "trigger_value_export"
             ],
             "card": "0..*",
-            "doc": "Returns true if the distance between specified provinces is at least X.",
+            "doc": "Requires a distance of at least `distance` to `who`. Supply an explicit target and check the calling scope when using a country.",
             "scope": {
               "in": [
                 "province"
@@ -9909,7 +9935,8 @@
             "capabilities": [
               "trigger_value_export"
             ],
-            "card": "0..*"
+            "card": "0..*",
+            "doc": "Requires a distance of at least `distance` to `who`. Supply an explicit target and check the calling scope when using a country."
           }
         ],
         "province_getting_expelled_minority": {
@@ -9928,7 +9955,7 @@
         "province_group": [
           {
             "card": "0..*",
-            "doc": "Returns true if the province belongs to the specified province group.\nReturns true if the province is part of the province_group X. Accepts province scope as target.",
+            "doc": "Check membership in the specified province group. A province scope can also supply the comparison target.",
             "scope": {
               "in": [
                 "province"
@@ -10017,7 +10044,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if trade power generated by the province is at least X.",
+          "doc": "Compare stored province trade power to a minimum. A country's displayed share also accounts for transfers and limits. Share is zero if total power is zero. Stored values and UI updates can differ in timing.",
           "scope": {
             "in": [
               "province"
@@ -10051,6 +10078,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Tests progress of `which` in the current province. `value` is an inclusive minimum in whole percentage points. Use `20` for 20% and `100` for full presence. National embracement uses a different measure.",
           "scope": {
             "in": [
               "province"
@@ -10115,7 +10143,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if today is X. Refers to the actual real day (probably takes system time).",
+          "doc": "Check a real-world day of the year. For reproducible campaign dates use game calendar triggers instead.",
           "value": "int[-2147483648..2147483647]"
         },
         "real_month_of_year": {
@@ -10158,6 +10186,7 @@
         },
         "receives_trade_power_from": {
           "card": "0..*",
+          "doc": "The current country must be a recipient in the specified country's trade power transfers. This tests the relation only. It gives neither the percentage nor a trade steering check.",
           "scope": {
             "in": [
               "country"
@@ -10167,6 +10196,7 @@
         },
         "receives_trade_steering_from": {
           "card": "0..*",
+          "doc": "Caution for 1.37.5. The engine dispatch and tooltip match `gives_military_access_to`. This appears to test access granted by the current country to the argument. Verify against separate access-only and steering-only cases before relying on it for trade.",
           "scope": {
             "in": [
               "country"
@@ -10225,6 +10255,7 @@
         "region_for_scope_province": {
           "body": "trigger__region_for_scope_province",
           "card": "0..*",
+          "doc": "Runs the conditions in the provinces belonging to the current province's region. `type = any` is the default. `all` fails on the first failure. An empty set satisfies `all` and fails `any`.",
           "scope": {
             "in": [
               "province"
@@ -10292,7 +10323,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the country's religious unity is at least X.",
+          "doc": "Check national religious unity against a minimum. The base excludes unfinished colonies and trade company members. Accepted faiths count fully. Otherwise tolerance strictly above 2, 1, 0 or −1 contributes 100%, 75%, 50% or 25% respectively, and lower values contribute zero. At exactly 2 use 75%. Province weight depends on development and `local_religious_unity_contribution`.",
           "scope": {
             "in": [
               "country"
@@ -10307,7 +10338,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if country's republican tradition is at least X.",
+          "doc": "Returns true if country's republican tradition is at least X. The Celestial Empire resource path prioritises meritocracy. Do not substitute ordinary republican tradition for a meritocracy government.",
           "scope": {
             "in": [
               "country"
@@ -10331,7 +10362,7 @@
         "reverse_has_opinion": {
           "body": "trigger__reverse_has_opinion",
           "card": "0..*",
-          "doc": "Returns true if the country specified by who has at least value opinion of the country.",
+          "doc": "Test `who`'s opinion of the current country against an inclusive minimum. Ordinary `has_opinion` uses the opposite direction.",
           "scope": {
             "in": [
               "country"
@@ -10351,7 +10382,7 @@
         "reverse_has_opinion_modifier": {
           "body": "trigger__reverse_has_opinion_modifier",
           "card": "0..*",
-          "doc": "Returns true if the country specified by who has the opinion modifier modifier towards the country. Can also specify a value of the modifier (but it is not displayed).",
+          "doc": "Check a modifier in the opinion that `who` holds of the current country. The tooltip can omit the optional `value` comparison.",
           "scope": {
             "in": [
               "country"
@@ -10429,7 +10460,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has a ruler that is at least X years old.",
+          "doc": "Returns true if the country has a ruler that is at least X years old. Age uses completed birthdays, with a minimum of zero. Missing birth dates can produce unexpectedly large ages. Specify `birth_date` in character history.",
           "scope": {
             "in": [
               "country"
@@ -10442,7 +10473,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "[needs description]",
+          "doc": "Requires a consort and a marriage start year greater than 2. Compares current year minus marriage year to the minimum. January can advance this count before the anniversary. Check a date separately for exact anniversaries.",
           "scope": {
             "in": [
               "country"
@@ -10546,7 +10577,7 @@
         },
         "same_home_trade_node_as": {
           "card": "0..*",
-          "doc": "Returns true if scoped country has same home trade node as specified country",
+          "doc": "Compare the nodes of the two countries' main trading ports. The short circuit in `trade_range` instead uses the capital's node.",
           "scope": {
             "in": [
               "country"
@@ -10585,7 +10616,7 @@
         "school_opinion": {
           "body": "trigger__school_opinion",
           "card": "0..*",
-          "doc": "Changes the current scope's school opinion towards the defined scope's school. -1 for negative, 0 for netural and 1 for positive.",
+          "doc": "Check the current country’s school attitude toward the other country’s school. Vanilla isolates neutral relations by requiring `opinion = 0` and negating a second check for `opinion = 1`.",
           "scope": {
             "in": [
               "country"
@@ -10614,7 +10645,7 @@
         },
         "senior_union_with": {
           "card": "0..*",
-          "doc": "Returns true if the country is the senior partner in a personal union over country X.",
+          "doc": "Returns true if the country is the senior partner in a personal union over country X. For custom union types check the `has_overlords_ruler` attribute used by legacy union tests.",
           "scope": {
             "in": [
               "country"
@@ -10629,6 +10660,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
+          "doc": "Minimum multiple of the saved starting income. For example, `5` requires at least five times the baseline. The comparison uses selected income categories and requires positive amounts. Treasury, net balance and total receipts are different measures.",
           "scope": {
             "in": [
               "country"
@@ -10689,7 +10721,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if Statists vs Orangists is at least X.",
+          "doc": "Minimum faction balance. `statists_vs_monarchists` and `statists_vs_orangists` read the same value. The power check uses a strictly positive balance.",
           "scope": {
             "in": [
               "country"
@@ -10704,7 +10736,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if Statists vs Orangists is at least X.",
+          "doc": "Minimum faction balance. `statists_vs_monarchists` and `statists_vs_orangists` read the same value. The power check uses a strictly positive balance.",
           "scope": {
             "in": [
               "country"
@@ -10714,6 +10746,7 @@
         },
         "steers_trade_to": {
           "card": "0..*",
+          "doc": "Caution for 1.37.5. The engine dispatch and tooltip match `receives_military_access_from`. This appears to test access granted to the current country by the argument. Verify with independent access and steering relations before relying on it for trade.",
           "scope": {
             "in": [
               "country"
@@ -10771,7 +10804,7 @@
         },
         "superregion": {
           "card": "0..*",
-          "doc": "Returns true if the province belongs to the superregion X.\nReturns true if the province is part of the superregion X.",
+          "doc": "Test whether the current province belongs to a named superregion. For early-loaded agendas, checking this inside `any_province` can avoid a load-order problem with a direct superregion scope.",
           "scope": {
             "in": [
               "province"
@@ -10786,7 +10819,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Checks the supply limit of a province.",
+          "doc": "Test the province's supply limit for its owner's army. The map tooltip can use a different observing country, so a matching province need not display the same supply limit.",
           "scope": {
             "in": [
               "province"
@@ -10839,7 +10872,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the scoped country is at least X technologies ahead (compared to the ROOT country?).",
+          "doc": "Add up the current country's technology levels across the technology categories, subtract the corresponding levels of `ROOT`, and compare the total difference with this integer. Equality passes. A province `ROOT` supplies its owner when it has no country tag. For example, leads of 2, 1 and −1 give a difference of 2.",
           "scope": {
             "in": [
               "country"
@@ -10905,7 +10938,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country has a tolerance of at least X towards the religion of the country or scoped province.",
+          "doc": "Returns true if the country has a tolerance of at least X towards the religion of the country or scoped province. For heretics and heathens account for local and national contributions and their category cap. The true faith is handled separately.",
           "scope": {
             "in": [
               "country",
@@ -10947,7 +10980,7 @@
         "total_losses_in_won_wars": {
           "body": "trigger__total_losses_in_won_wars",
           "card": "0..*",
-          "doc": "Returns true if the country specified by loser has lost at least the amount of troops specified by casualties in wars lost against the country specified by winner. Both have to be primary targets.",
+          "doc": "Sum the defeated country’s losses in wars between opposing war leaders `winner` and `looser`. Compare them against `casualties`. The spelling `looser` matches the vanilla achievement.",
           "scope": {
             "in": [
               "country"
@@ -11072,7 +11105,7 @@
         },
         "trade_league_embargoed_by": {
           "card": "0..*",
-          "doc": "[description needed]",
+          "doc": "True if the specified country embargoes any member of the current country's trade league. An empty member list fails. Use `trade_embargo_by` for a single country.",
           "scope": {
             "in": [
               "country"
@@ -11098,7 +11131,7 @@
           ],
           "card": "0..*",
           "decimal_places": 3,
-          "doc": "Returns true if the trade node has a value of at least X",
+          "doc": "Test the current node value against a minimum. The window shows inflow plus local value minus outflow. After an immediate change compare values at the same update point.",
           "scope": {
             "in": [
               "province"
@@ -11108,7 +11141,7 @@
         },
         "trade_range": {
           "card": "0..*",
-          "doc": "Returns true if the trade node is within the trade range of the specified country.",
+          "doc": "Check whether the specified country can reach the current province for trade. The capital's node passes directly, even if the main trading port moved. Otherwise the range check can include core cities of subjects with `extend_trading_range`.",
           "scope": {
             "in": [
               "province"
@@ -11236,7 +11269,7 @@
         },
         "tribal_land_of": {
           "card": "0..*",
-          "doc": "Checks if the country is a migratory tribe",
+          "doc": "Test whether this province is tribal land of the supplied country. Use `none` to check that no tribe holds it. Check normal province ownership separately.",
           "scope": {
             "in": [
               "province"
@@ -11246,7 +11279,7 @@
         },
         "truce_with": {
           "card": "0..*",
-          "doc": "Returns true if the country has a truce with X.",
+          "doc": "Checks for a bilateral truce with the specified country. `defensive_pact_with` checks the same relation in 1.37.5.",
           "scope": {
             "in": [
               "country"
@@ -11260,7 +11293,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the current scope has a trust level of at least X with the specified tag. -1 for negative, 0 for netural and 1 for positive.",
+          "doc": "Check this country's trust in `who` against an inclusive integer minimum. Self-trust is 100. `value = 1` requires just one point, while `value = 100` requires full trust.",
           "scope": {
             "in": [
               "country"
@@ -11331,7 +11364,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the unrest in the province is at least X.",
+          "doc": "Test final unrest against a minimum. The province window uses the same calculation, including base, named, national and religious terms. Colonies return zero.",
           "scope": {
             "in": [
               "country",
@@ -11397,7 +11430,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Returns true if the country uses devotion instead of legitimacy.",
+          "doc": "Returns true if the country uses devotion instead of legitimacy. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { uses_devotion = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -11436,7 +11469,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks if country uses horde unity",
+          "doc": "Checks if country uses horde unity. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { uses_horde_unity = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -11475,6 +11508,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
+          "doc": "Checks whether the government actually uses legitimacy, accounting for other ruler resources such as devotion, horde unity, meritocracy and republican tradition. Use `legitimacy` for the amount. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { uses_legitimacy = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -11487,7 +11521,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks if country uses meritocracy",
+          "doc": "Checks if country uses meritocracy. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { uses_meritocracy = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -11578,7 +11612,7 @@
             "trigger_value_export"
           ],
           "card": "0..*",
-          "doc": "Checks if country uses republican tradition",
+          "doc": "Checks if country uses republican tradition. In 1.37.5 the evaluator appears to treat `no` as a minimum of zero, which may always pass for a valid country. For negation, compare with `NOT = { uses_republican_tradition = yes }` in game.",
           "scope": {
             "in": [
               "country"
@@ -11615,7 +11649,7 @@
         "variable_arithmetic_trigger": {
           "body": "trigger__variable_arithmetic_trigger",
           "card": "0..*",
-          "doc": "Can use variable effects and triggers to compare or change and compare modifier and trigger values. \"variable_arithmetic_trigger\" sections can include more \"variable_arithmetic_trigger\" sections. This has to be done for effects such as \"change_variable\" or effects of \"if\" sections inside the \"variable_arithmetic_trigger\", since the game may crash otherwise."
+          "doc": "Run all `export_to_variable` entries first, then remaining operations and checks in order. When nesting effect-like variable operations under conditional branches, preserve the extra arithmetic block used by vanilla. Invalid nesting can crash the game."
         },
         "vassal_of": {
           "card": "0..*",
@@ -11687,7 +11721,7 @@
         "war_score_against": {
           "body": "trigger__war_score_against",
           "card": "0..*",
-          "doc": "Returns true if the coutry has a warscore of at least X against the specified country.",
+          "doc": "Check whether the current country has at least the specified war score against `who`.",
           "scope": {
             "in": [
               "country"
@@ -11719,7 +11753,7 @@
         },
         "was_tag": {
           "card": "0..*",
-          "doc": "Checks whether a tag has previously been selected by the player.",
+          "doc": "Check a previous country tag after a tag switch. Combine with `tag` in an `OR` block to include both current and former holders of that identity.",
           "scope": {
             "in": [
               "country"
@@ -11755,7 +11789,7 @@
         "years_in_union_under": {
           "body": "trigger__years_in_union_under",
           "card": "0..*",
-          "doc": "Returns true if the country is in a personal union under the specified country for at least X years.",
+          "doc": "Returns true if the country is in a personal union under the specified country for at least X years. For custom union types check the `has_overlords_ruler` attribute used by legacy union tests.",
           "scope": {
             "in": [
               "country"
@@ -11862,7 +11896,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -11959,12 +11993,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -12010,6 +12046,7 @@
         {
           "body": "self",
           "card": "0..*",
+          "doc": "Follow the named scope link and apply the same block rules in the new scope. Check the incoming scope chain when nesting links.",
           "key": "link"
         },
         {
@@ -12027,10 +12064,12 @@
       "fields": {
         "attitude": {
           "card": "1",
+          "doc": "Engine attitude ID used between two countries. Declaring an extra name in `common/ai_attitudes` cannot add behaviour.",
           "value": "enum<attitudes>"
         },
         "who": {
           "card": "1",
+          "doc": "Country viewed by the current country. Reverse the scopes to test the other direction.",
           "value": "alias<trigger_country>"
         }
       }
@@ -12039,10 +12078,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum AI score for the action named by the enclosing trigger. The AI may still need to meet separate diplomatic requirements.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country being assessed by the current country’s AI, for example as a prospective friend or rival.",
           "value": "alias<trigger_country>"
         }
       }
@@ -12108,6 +12149,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the area containing this province or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -12139,7 +12181,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -12236,12 +12278,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -12287,6 +12331,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -12361,6 +12406,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the named area or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -12392,7 +12438,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -12489,12 +12535,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -12540,6 +12588,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -12557,10 +12606,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum ratio of the current army’s regiment count to the other army’s. `1` requires at least as many regiments.",
           "value": "float"
         },
         "who": {
           "card": "1",
+          "doc": "Comparison country. Its figure supplies the denominator of the ratio tested against `value`.",
           "value": "alias<trigger_country>"
         }
       }
@@ -12569,10 +12620,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum ratio of army strength to the comparison country’s. Use `army_balance` for a comparison by regiment count.",
           "value": "float"
         },
         "who": {
           "card": "1",
+          "doc": "Comparison country. Its figure supplies the denominator of the ratio tested against `value`.",
           "value": "alias<trigger_country>"
         }
       }
@@ -12581,10 +12634,12 @@
       "fields": {
         "distance": {
           "card": "1",
+          "doc": "Minimum distance between the two national borders. Use `capital_distance` for a test based on the capitals.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose border is compared with the current country’s border.",
           "value": "alias<trigger_country>"
         }
       }
@@ -12623,11 +12678,13 @@
         },
         "amount": {
           "card": "1",
+          "doc": "Minimum number of matches required. Use a suitable `all_*` iterator when counting targets and check which scope each inner condition receives.",
           "override": true,
           "value": "int"
         },
         "desc": {
           "card": "0..1",
+          "doc": "Localisation key describing the count in the tooltip. Keep the displayed quantity in sync with `amount`.",
           "override": true,
           "value": "loc"
         },
@@ -12666,6 +12723,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -12691,7 +12749,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -12788,12 +12846,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -12849,8 +12909,9 @@
     },
     "trigger__can_have_center_of_reformation_trigger": {
       "fields": {
-        "religion": {
+        "RELIGION": {
           "card": "1",
+          "doc": "**Vanilla 1.37.5** · Prospective center’s faith. The vanilla script uses the parameter `RELIGION` for the area test. A neighboring center of any faith can block placement.",
           "value": "ref<religion> | 'variable:{scalar}'"
         }
       }
@@ -12859,10 +12920,12 @@
       "fields": {
         "treaty": {
           "card": "1",
+          "doc": "Peace term to check against the applicable casus belli and war goal. Use the treaty identifier expected by the peace system.",
           "value": "alias<treaty>"
         },
         "who": {
           "card": "1",
+          "doc": "Other country in the proposed peace agreement. Check the side and role of each participant in the war.",
           "value": "alias<trigger_country>"
         }
       }
@@ -12871,10 +12934,12 @@
       "fields": {
         "distance": {
           "card": "1",
+          "doc": "Minimum distance between capitals. Moving either capital can change the result.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose capital is compared with the current country’s capital.",
           "value": "alias<trigger_country>"
         }
       }
@@ -12998,6 +13063,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the named colonial region or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -13029,7 +13095,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -13126,12 +13192,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -13177,6 +13245,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -13251,6 +13320,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the colonial region containing this province or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -13282,7 +13352,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -13379,12 +13449,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -13430,6 +13502,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -13513,6 +13586,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the named continent or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -13544,7 +13618,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -13641,12 +13715,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -13692,6 +13768,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -13709,25 +13786,29 @@
       "fields": {
         "amount": {
           "card": "0..1",
+          "doc": "Minimum losses in the selected category. Vanilla checks soldiers in the tens of thousands and ships as individual vessels.",
           "value": "int"
         },
         "cause": [
           {
             "card": "0..1",
+            "doc": "Use `attrition` to select non-combat attrition losses. Check the category selected by `type`.",
             "value": "'attrition'"
           },
           {
             "card": "1",
+            "doc": "Select `battle` for combat losses or `capture` for captures. Vanilla examples combine `battle` with either `soldiers` or `ships`.",
             "value": "'battle' | 'capture'"
           }
         ],
         "type": {
           "card": "0..1",
-          "doc": "This, as of 1.34.3.0, doesn't work, use 'soldiers' instead\nLand Units",
+          "doc": "Vanilla uses `soldiers` for land casualties and `ships` for lost vessels. Prefer `soldiers` over the legacy `men` spelling for land losses.",
           "value": "enum<unit_types> | 'men' | 'soldiers' | 'ships' | 'all'"
         },
         "who_with": {
           "card": "0..1",
+          "doc": "Restrict the current war loss check to wars involving this other country.",
           "value": "alias<country>"
         }
       }
@@ -13796,6 +13877,7 @@
           "control": {
             "kind": "display_only"
           },
+          "doc": "Localisation key shown for the enclosed conditions. The conditions still determine the result even when the custom text omits them.",
           "override": true,
           "value": "loc"
         }
@@ -13827,7 +13909,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -13924,12 +14006,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -13975,6 +14059,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -14031,6 +14116,7 @@
         },
         "estate": {
           "card": "0..1",
+          "doc": "Estate supplying the land share for `value = estate`. The nested conditions still select which provinces contribute development.",
           "override": true,
           "value": "ref<estate>"
         },
@@ -14054,6 +14140,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Minimum total development of matching provinces. Use a number or a threshold based on crown land, its complement, or the selected estate’s share.",
           "override": true,
           "value": "int | 'crown_land' | 'inverse_crown_land' | 'estate'"
         }
@@ -14085,7 +14172,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -14182,12 +14269,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -14233,6 +14322,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -14342,7 +14432,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -14439,12 +14529,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -14490,6 +14582,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -14507,10 +14600,12 @@
       "fields": {
         "category": {
           "card": "0..1",
+          "doc": "Power slot to check, `ADM`, `DIP` or `MIL`. The other filters apply to the advisor in that slot.",
           "value": "enum<power_categories>"
         },
         "culture": {
           "card": "0..1",
+          "doc": "Culture required of the employed advisor. Check the individual advisor’s culture when comparing with the country or a province.",
           "value": "alias<culture> | 'variable:{scalar}'"
         },
         "is_discounted": {
@@ -14520,26 +14615,32 @@
         },
         "is_female": {
           "card": "0..1",
+          "doc": "Test whether the employed advisor is female. Omit the filter to allow either sex.",
           "value": "bool"
         },
         "is_male": {
           "card": "0..1",
+          "doc": "Test whether the employed advisor is male. Keep this consistent with any `is_female` filter in the same block.",
           "value": "bool"
         },
         "name": {
           "card": "0..1",
+          "doc": "Advisor name to match. Quote a full name containing spaces. Use `type` when the identity of the individual is unimportant.",
           "value": "scalar"
         },
         "religion": {
           "card": "0..1",
+          "doc": "Required advisor faith or religious relationship. `heretic` compares within the religious group and `heathen` across groups.",
           "value": "alias<religion> | 'heretic' | 'heathen' | 'variable:{scalar}'"
         },
         "skill": {
           "card": "0..1",
+          "doc": "Minimum advisor level. Promotions can make a previously ineligible advisor match.",
           "value": "int[0..5]"
         },
         "type": {
           "card": "0..1",
+          "doc": "Advisor type ID, such as `theologian`. The country must employ the advisor. Check the candidate pool separately with `has_advisor_type_in_pool`.",
           "value": "ref<advisor_type>"
         }
       }
@@ -14548,14 +14649,17 @@
       "fields": {
         "estate": {
           "card": "1",
+          "doc": "Estate whose influence is tested. The special selection `all` applies the test across the country’s estates.",
           "value": "ref<estate> | 'all'"
         },
         "influence": {
           "card": "1",
+          "doc": "Influence threshold in points. For example, vanilla commonly checks `60` or `70`.",
           "value": "int[0..100]"
         },
         "less_than": {
           "card": "0..1",
+          "doc": "Use `yes` for a strict test below the threshold. Without it, reaching the threshold is enough.",
           "value": "'yes'"
         }
       }
@@ -14564,6 +14668,7 @@
       "fields": {
         "estate": {
           "card": "1",
+          "doc": "Estate whose current loyalty is tested. With `all`, every estate must satisfy the comparison.",
           "value": "ref<estate> | 'all'"
         },
         "higher_than_influence": {
@@ -14584,6 +14689,7 @@
           "card": "0..1",
           "decimal_places": 0,
           "default": "0",
+          "doc": "Whole-number threshold from 0 to 100. Omission defaults to zero. With `higher_than_influence = yes` the estate’s influence supplies the threshold.",
           "repeat": "last",
           "value": "float[0.0..100.0]"
         }
@@ -14621,10 +14727,12 @@
       "fields": {
         "estate": {
           "card": "1",
+          "doc": "Estate whose share of national development is checked.",
           "value": "ref<estate>"
         },
         "territory": {
           "card": "1",
+          "doc": "Minimum estate share in percentage points. Vanilla uses values such as `5` for five percent.",
           "value": "int[0..100]"
         }
       }
@@ -14633,10 +14741,12 @@
       "fields": {
         "faction": {
           "card": "1",
+          "doc": "Faction ID to test. Check which factions are available under the current government.",
           "value": "ref<faction>"
         },
         "influence": {
           "card": "1",
+          "doc": "Minimum current influence of the selected faction, in points.",
           "value": "int"
         }
       }
@@ -14645,10 +14755,12 @@
       "fields": {
         "mechanic_type": {
           "card": "1",
+          "doc": "Government mechanic ID containing the selected `power_type`. Use the name under `common/government_mechanics`.",
           "value": "ref<government_mechanic>"
         },
         "power_type": {
           "card": "1",
+          "doc": "Resource ID declared in the chosen mechanic's `powers` block. Use the resource name here, without the generated modifier prefix or suffix.",
           "value": "ref<government_mechanic_power>"
         }
       }
@@ -14657,10 +14769,12 @@
       "fields": {
         "days": {
           "card": "1",
+          "doc": "Minimum number of days the policy must have been active. A past policy that has since been revoked fails the active-policy check.",
           "value": "int"
         },
         "policy": {
           "card": "1",
+          "doc": "Policy ID whose current activation date is tested. The minimum time is expressed in `days`.",
           "value": "ref<policy>"
         }
       }
@@ -14669,11 +14783,13 @@
       "fields": {
         "days": {
           "card": "1",
+          "doc": "Minimum days since the latest write to this consort flag. Repeated writes restart the count.",
           "value": "int"
         },
         "flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "1",
+          "doc": "Consort flag whose age is checked. Check the same flag namespace used by the effect that set it.",
           "value": "ref<consort_flag>"
         }
       }
@@ -14682,11 +14798,13 @@
       "fields": {
         "days": {
           "card": "1",
+          "doc": "Minimum days since the latest write to this country flag. Repeated writes restart the count.",
           "value": "int"
         },
         "flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "1",
+          "doc": "Country flag whose age is checked. Check the same flag namespace used by the effect that set it.",
           "severity": "warning",
           "value": "ref<country_flag>"
         }
@@ -14696,11 +14814,13 @@
       "fields": {
         "days": {
           "card": "1",
+          "doc": "Minimum days since the latest write to this global flag. Repeated writes restart the count.",
           "value": "int"
         },
         "flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "1",
+          "doc": "Global flag whose age is checked. Check the same flag namespace used by the effect that set it.",
           "value": "ref<global_flag>"
         }
       }
@@ -14709,11 +14829,13 @@
       "fields": {
         "days": {
           "card": "1",
+          "doc": "Minimum days since the latest write to this heir flag. Repeated writes restart the count.",
           "value": "int"
         },
         "flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "1",
+          "doc": "Heir flag whose age is checked. Check the same flag namespace used by the effect that set it.",
           "value": "ref<heir_flag>"
         }
       }
@@ -14722,11 +14844,13 @@
       "fields": {
         "days": {
           "card": "1",
+          "doc": "Minimum days since the latest write to this province flag. Repeated writes restart the count.",
           "value": "int"
         },
         "flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "1",
+          "doc": "Province flag whose age is checked. Check the same flag namespace used by the effect that set it.",
           "severity": "warning",
           "value": "ref<province_flag>"
         }
@@ -14736,11 +14860,13 @@
       "fields": {
         "days": {
           "card": "1",
+          "doc": "Minimum days since the latest write to this ruler flag. Repeated writes restart the count.",
           "value": "int"
         },
         "flag": {
           "at_suffix": "alias<flag_trigger_suffix>",
           "card": "1",
+          "doc": "Ruler flag whose age is checked. Check the same flag namespace used by the effect that set it.",
           "value": "ref<ruler_flag> | ref<heir_flag> | ref<consort_flag>"
         }
       }
@@ -14758,10 +14884,12 @@
       "fields": {
         "target": {
           "card": "1",
+          "doc": "Country against which the current country must hold the justification. Check diplomatic eligibility separately.",
           "value": "alias<trigger_country>"
         },
         "type": {
           "card": "1",
+          "doc": "Casus belli ID to find among the current country’s justifications against `target`.",
           "value": "ref<casus_belli>"
         }
       }
@@ -14770,10 +14898,12 @@
       "fields": {
         "disaster": {
           "card": "1",
+          "doc": "Disaster ID whose current progress is being tested.",
           "value": "ref<disaster>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum progress in points for the named disaster. Use `has_disaster` for an active disaster.",
           "value": "int[0..100]"
         }
       }
@@ -14782,10 +14912,12 @@
       "fields": {
         "estate": {
           "card": "1",
+          "doc": "Estate on which to look for the named modifier. Use the same estate as the effect that granted it.",
           "value": "ref<estate>"
         },
         "modifier": {
           "card": "1",
+          "doc": "Localisation key used as `desc` when adding the estate influence modifier.",
           "value": "loc"
         },
         "value": {
@@ -14799,10 +14931,12 @@
       "fields": {
         "duration": {
           "card": "0..1",
+          "doc": "Optional integer. Omit to skip the time test. In 1.37.5 a nonnegative value requires the year extracted from the current date minus `inauguration` to be below this value. The year conversion subtracts the calendar epoch. Verify timing in game before relying on `duration = 2` as a two-year window.",
           "value": "int"
         },
         "estate": {
           "card": "1",
+          "doc": "Estate directing the current regency, or `any` to accept a regency led by any estate.",
           "value": "ref<estate> | enum<estate_any>"
         }
       }
@@ -14811,10 +14945,12 @@
       "fields": {
         "estate": {
           "card": "1",
+          "doc": "Estate on which to look for the named modifier. Use the same estate as the effect that granted it.",
           "value": "ref<estate>"
         },
         "modifier": {
           "card": "1",
+          "doc": "Localisation key supplied as `desc` to `add_estate_loyalty_modifier`. Current loyalty is tested separately.",
           "value": "loc"
         },
         "value": {
@@ -14833,6 +14969,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Threshold for the country’s total in the selected modifier. Use the modifier’s stored units, including fractions for rates.",
           "value": "float"
         },
         "which": {
@@ -14846,14 +14983,17 @@
       "fields": {
         "mechanic_type": {
           "card": "1",
+          "doc": "Government mechanic ID containing the selected `power_type`. Use the name under `common/government_mechanics`.",
           "value": "ref<government_mechanic>"
         },
         "power_type": {
           "card": "1",
+          "doc": "Resource ID declared in the chosen mechanic's `powers` block. Use the resource name here, without the generated modifier prefix or suffix.",
           "value": "ref<government_mechanic_power>"
         },
         "value": {
           "card": "1",
+          "doc": "Inclusive lower threshold. A resource above this value passes too.",
           "value": "float"
         }
       }
@@ -14867,6 +15007,7 @@
         },
         "type": {
           "card": "1",
+          "doc": "Project ID or category to check in the current province. Use `any` for any project or `monument` to narrow the category.",
           "value": "enum<great_project> | ref<great_project> | 'any'"
         }
       }
@@ -14875,32 +15016,39 @@
       "fields": {
         "fire": {
           "card": "0..1",
+          "doc": "Minimum fire pips for the same leader who satisfies the other filters.",
           "value": "int"
         },
         "is_monarch_leader": {
           "card": "0..1",
+          "doc": "Require a leader who is also the monarch. A ruler who has never become a military leader cannot satisfy this filter.",
           "value": "'yes'"
         },
         "manuever": {
           "card": "0..1",
+          "doc": "Minimum maneuver pips. Preserve the script spelling `manuever`.",
           "value": "int"
         },
         "shock": {
           "card": "0..1",
+          "doc": "Minimum shock pips for a qualifying leader.",
           "value": "int"
         },
         "siege": {
           "card": "0..1",
+          "doc": "Minimum siege pips for a qualifying leader.",
           "value": "int"
         },
         "total_pips": {
           "card": "0..1",
+          "doc": "Minimum sum of pips on one leader. Individual skill thresholds can narrow the same check.",
           "value": "int"
         }
       },
       "patterns": [
         {
           "card": "0..1",
+          "doc": "Select a leader class by writing its name as the key, for example `general = yes` or `admiral = yes`.",
           "key": "enum<military_leader_types>",
           "value": "'yes'"
         }
@@ -14910,22 +15058,27 @@
       "fields": {
         "has_trait": {
           "card": "0..1",
+          "doc": "Leader personality required of each leader counted. These traits are defined in `common/leader_personalities`.",
           "value": "ref<leader_personality>"
         },
         "include_heir": {
           "card": "1",
+          "doc": "Choose whether to count the heir when serving as a leader. Set both inclusion flags to `no` to exclude the ruler and heir.",
           "value": "bool"
         },
         "include_monarch": {
           "card": "1",
+          "doc": "Choose whether to count a monarch who serves as a military leader.",
           "value": "bool"
         },
         "type": {
           "card": "1",
+          "doc": "Class of leader to count, such as `general` or `admiral`. For skill requirements use `has_leader_with`.",
           "value": "enum<military_leader_types>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of leaders passing the class, personality and inclusion filters.",
           "value": "int"
         }
       }
@@ -14934,6 +15087,7 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Threshold for the selected province modifier in its stored units. Use `has_global_modifier_value` in a country to check the aggregate instead.",
           "value": "float"
         },
         "which": {
@@ -14947,10 +15101,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum net opinion in points. Equality passes. The ordinary and reverse forms read opposite directions.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country about which the current country holds the opinion. Use the reverse form to read the other direction.",
           "value": "alias<trigger_country>"
         }
       }
@@ -14959,14 +15115,17 @@
       "fields": {
         "modifier": {
           "card": "1",
+          "doc": "Opinion modifier ID to check. For the total opinion across modifiers use the corresponding `has_opinion` form.",
           "value": "ref<opinion_modifier>"
         },
         "value": {
           "card": "0..1",
+          "doc": "Optional signed amount to test on the named modifier. The standard tooltip can omit this amount.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country about which the current country holds the opinion. Use the reverse form to read the other direction.",
           "value": "alias<trigger_country>"
         }
       }
@@ -14975,10 +15134,12 @@
       "fields": {
         "share": {
           "card": "1",
+          "doc": "Minimum privateering share as a fraction from 0 to 1. For example, `0.01` represents one percent here.",
           "value": "float[0.0..1.0]"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose privateers are measured in the scoped province’s node.",
           "value": "alias<trigger_country>"
         }
       }
@@ -14987,10 +15148,12 @@
       "fields": {
         "share": {
           "card": "1",
+          "doc": "Minimum share attributable to fleets protecting trade in this node. Check the fleet mission when testing a threshold.",
           "value": "float"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose trade protection mission contributes to the node.",
           "value": "alias<trigger_country>"
         }
       }
@@ -14999,10 +15162,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum spy network size in points on the 0–100 scale. Check the direction before spending the points.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country running the network inside the current country. `has_spy_network_in` checks the other direction.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15011,10 +15176,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum spy network size in points on the 0–100 scale. Check the direction before spending the points.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country in which the current country runs a spy network.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15023,14 +15190,17 @@
       "fields": {
         "count_one_per_area": {
           "card": "0..1",
+          "doc": "Use `yes` in province counts to avoid counting the same area investment for multiple member provinces.",
           "value": "'yes'"
         },
         "investment": {
           "card": "0..1",
+          "doc": "Investment ID to find in the area containing the scoped province.",
           "value": "ref<trade_company_investment>"
         },
         "investor": {
           "card": "1",
+          "doc": "Country that must hold the area investment. Check the investor separately from the owner of the province being tested.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15039,12 +15209,14 @@
       "fields": {
         "who": {
           "card": "1",
+          "doc": "Country whose trade modifiers are inspected in the province’s trade node.",
           "value": "alias<trigger_country>"
         }
       },
       "patterns": [
         {
           "card": "1",
+          "doc": "Specify the trade modifier by its identifying `key` or `name`. Use the same identifier as the grant.",
           "key": "enum<key_name>",
           "value": "scalar"
         }
@@ -15054,11 +15226,12 @@
       "fields": {
         "max_years_since": {
           "card": "0..1",
-          "doc": "Default = infinity",
+          "doc": "Only count victories within this many years. Omit the field to allow any earlier qualifying victory.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Defeated opposing war leader. This check concerns the principal attacker and defender. Use `max_years_since` to restrict the date.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15168,7 +15341,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -15265,12 +15438,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -15316,6 +15491,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -15333,10 +15509,12 @@
       "fields": {
         "incident": {
           "card": "1",
+          "doc": "Isolationism incident whose stored value is being compared.",
           "value": "ref<incident>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum value of the incident variable. Review the chain’s `set_incident_variable_value` and `add_incident_variable_value` effects.",
           "value": "int"
         }
       }
@@ -15345,10 +15523,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum number of additional institutions embraced by the current country compared with `who`.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose embraced institution count is subtracted from the current country’s count.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15357,38 +15537,47 @@
       "fields": {
         "attacker_leader": {
           "card": "0..1",
+          "doc": "Require this country to lead the attacking side. Use `attackers` when any attacker will do.",
           "value": "alias<country>"
         },
         "attackers": {
           "card": "0..*",
+          "doc": "Country that must participate on the attacking side. Use `attacker_leader` to require leadership.",
           "value": "alias<country>"
         },
         "casus_belli": {
           "card": "0..1",
+          "doc": "Casus belli used for this war. A justification the country currently holds may differ from the one used to start the war.",
           "value": "ref<casus_belli>"
         },
         "defender_leader": {
           "card": "0..1",
+          "doc": "Require this country to lead the defending side. Use `defenders` to include other defenders.",
           "value": "alias<country>"
         },
         "defenders": {
           "card": "0..*",
+          "doc": "Country that must fight on the defending side. Use `participants` if its side does not matter.",
           "value": "alias<country>"
         },
         "duration": {
           "card": "0..1",
+          "doc": "Minimum time the war has lasted in days. Vanilla scripts use `1095` for three 365-day years.",
           "value": "int"
         },
         "participants": {
           "card": "0..*",
+          "doc": "Country required in this war on either side. Use `attackers` or `defenders` for a particular side.",
           "value": "alias<country>"
         },
         "start_date": {
           "card": "0..1",
+          "doc": "Cutoff for the war’s start date. The interface describes a war starting after the supplied date. Use `duration` for elapsed days.",
           "value": "date"
         },
         "war_goal_province": {
           "card": "0..1",
+          "doc": "ID of the province targeted by the war goal. Occupation of the province is a separate condition.",
           "value": "ref<province_id>"
         },
         "war_score": {
@@ -15403,7 +15592,7 @@
       "fields": {
         "tag": {
           "card": "1",
-          "doc": "The country tag to check for.",
+          "doc": "**Vanilla 1.37.5** · Country tag to match against either the current tag or an entry in the tag history.",
           "value": "ref<country_tag>"
         }
       }
@@ -15412,10 +15601,12 @@
       "fields": {
         "type": {
           "card": "1",
+          "doc": "Subject type required for this relationship. The current country is the subject.",
           "value": "ref<subject_type>"
         },
         "who": {
           "card": "1",
+          "doc": "Country required to be the current subject’s overlord. The relationship must also match `type`.",
           "value": "alias<country>"
         }
       }
@@ -15453,10 +15644,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum ratio of the current country’s military strength estimate to that of `who`. A value of `1` requires parity or better.",
           "value": "float"
         },
         "who": {
           "card": "1",
+          "doc": "Comparison country. Its figure supplies the denominator of the ratio tested against `value`.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15465,10 +15658,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum ratio of naval strength to that of `who`. Use `navy_balance` to compare fleet sizes.",
           "value": "float"
         },
         "who": {
           "card": "1",
+          "doc": "Comparison country. Its figure supplies the denominator of the ratio tested against `value`.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15477,10 +15672,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum ratio of ship counts. A value of `1.5` requires at least one and a half times the other country’s fleet size.",
           "value": "float"
         },
         "who": {
           "card": "1",
+          "doc": "Comparison country. Its figure supplies the denominator of the ratio tested against `value`.",
           "value": "alias<trigger_country>"
         }
       }
@@ -15489,10 +15686,12 @@
       "fields": {
         "investment": {
           "card": "1",
+          "doc": "Trade company investment ID to count across the trade company region containing this province.",
           "value": "ref<trade_company_investment>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of instances in the region. A threshold of `1` checks whether the investment is present anywhere in it.",
           "value": "int"
         }
       }
@@ -15501,10 +15700,12 @@
       "fields": {
         "count": {
           "card": "1",
+          "doc": "Inclusive minimum across the religion's two worldwide center counters.",
           "value": "int"
         },
         "religion": {
           "card": "1",
+          "doc": "Selects the worldwide religion record for both center counters.",
           "value": "ref<religion> | 'variable:{scalar}'"
         }
       }
@@ -15513,10 +15714,12 @@
       "fields": {
         "estate": {
           "card": "1",
+          "doc": "Estate whose completed agendas are counted. Use the estate ID, not an individual agenda ID.",
           "value": "ref<estate>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of completed agendas for the selected estate.",
           "value": "int"
         }
       }
@@ -15525,10 +15728,12 @@
       "fields": {
         "estate": {
           "card": "1",
+          "doc": "Estate whose current privileges are counted.",
           "value": "ref<estate>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of privileges granted to the selected estate. Count active grants separately from available slots.",
           "value": "int"
         }
       }
@@ -15594,6 +15799,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of the country’s own provinces that pass all the nested province conditions.",
           "override": true,
           "value": "int"
         }
@@ -15625,7 +15831,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -15722,12 +15928,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -15773,6 +15981,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -15847,6 +16056,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of matching states. Only the first owned province in each state represents it for the conditions.",
           "override": true,
           "value": "int"
         }
@@ -15878,7 +16088,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -15975,12 +16185,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -16026,6 +16238,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -16100,6 +16313,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Minimum matching province count, recursively including subjects. A voluntary subject and its descendants are skipped.",
           "override": true,
           "value": "int"
         }
@@ -16131,7 +16345,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -16228,12 +16442,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -16279,6 +16495,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -16353,6 +16570,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of qualifying provinces across the country and its subject hierarchy. The count includes indirect subjects.",
           "override": true,
           "value": "int"
         }
@@ -16384,7 +16602,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -16481,12 +16699,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -16532,6 +16752,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -16549,14 +16770,17 @@
       "fields": {
         "religion": {
           "card": "0..1",
+          "doc": "Faith to count in owned provinces. Use `secondary = yes` to select the country’s secondary religion instead.",
           "value": "ref<religion> | 'variable:{scalar}'"
         },
         "secondary": {
           "card": "0..1",
+          "doc": "Use the country’s secondary faith for this check. Vanilla Tengri events combine this with a fractional `value`.",
           "value": "'yes'"
         },
         "value": {
           "card": "1",
+          "doc": "An integer such as `3` checks a province count. A fraction such as `0.75` checks the share of owned provinces following the selected faith.",
           "value": "float"
         }
       }
@@ -16565,14 +16789,17 @@
       "fields": {
         "special_unit_category": {
           "card": "1",
+          "doc": "Special category to count alongside the base unit type. Vanilla pairs `man_of_war` with `type = heavy_ship`.",
           "value": "enum<special_units>"
         },
         "type": {
           "card": "1",
+          "doc": "Base military unit class of the special units being counted. Match it to `special_unit_category`.",
           "value": "enum<unit_types>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of units matching both the category and the base type.",
           "value": "int"
         }
       }
@@ -16638,6 +16865,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of matching state records, including those of direct, non-voluntary subjects. Records in a shared area can both count.",
           "override": true,
           "value": "int"
         }
@@ -16669,7 +16897,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -16766,12 +16994,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -16817,6 +17047,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -16834,14 +17065,17 @@
       "fields": {
         "amount": {
           "card": "1",
+          "doc": "Minimum number of matching units present in the province. Refine the count by owner or type.",
           "value": "float"
         },
         "type": {
           "card": "0..1",
+          "doc": "Restrict the count to this unit class. Omit the field to include all types.",
           "value": "enum<unit_types>"
         },
         "who": {
           "card": "0..1",
+          "doc": "Restrict the count to units belonging to this country. Without an owner filter units of other countries can also count.",
           "value": "alias<trigger_country>"
         }
       }
@@ -16850,14 +17084,17 @@
       "fields": {
         "liberty_desire": {
           "card": "1",
+          "doc": "Minimum liberty desire in points for each subject to enter the count.",
           "value": "int"
         },
         "type": {
           "card": "1",
+          "doc": "Subject type to count. The liberty desire threshold applies only to subjects of this type.",
           "value": "ref<subject_type>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum number of qualifying subjects. Use `liberty_desire` for the threshold applied to each one.",
           "value": "int"
         }
       }
@@ -16866,14 +17103,17 @@
       "fields": {
         "first": {
           "card": "1",
+          "doc": "First country in the comparison. Keep the order of the two countries fixed when switching between ordinary and reverse opinion checks.",
           "value": "alias<trigger_country_scope>"
         },
         "second": {
           "card": "1",
+          "doc": "Second country in the comparison. Both country operands are distinct from the current scope.",
           "value": "alias<trigger_country_scope>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum difference in opinion points. Review which side holds the opinions when choosing the reverse trigger.",
           "value": "int"
         }
       }
@@ -16882,10 +17122,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Inclusive minimum balance owed by the current country.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country to which the current country owes favours.",
           "value": "alias<trigger_country>"
         }
       }
@@ -16894,10 +17136,12 @@
       "fields": {
         "country": {
           "card": "0..1",
+          "doc": "Country whose privateers are measured in the current province’s trade node.",
           "value": "alias<trigger_country>"
         },
         "share": {
           "card": "1",
+          "doc": "Integer threshold for the privateer contribution. Vanilla uses values such as `1` and `25`. The fraction-based `has_privateer_share_in_trade_node` uses a different scale.",
           "value": "int"
         }
       }
@@ -16906,10 +17150,12 @@
       "fields": {
         "trade_goods": {
           "card": "1",
+          "doc": "Trade good for which the current country’s production rank is checked.",
           "value": "ref<trade_good>"
         },
         "value": {
           "card": "0..1",
+          "doc": "Use `yes` to require the leading producer or `no` to exclude it. The trading bonus is a separate test.",
           "value": "bool"
         }
       }
@@ -16918,10 +17164,12 @@
       "fields": {
         "distance": {
           "card": "1",
+          "doc": "Minimum distance for the comparison. Equality passes.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Target province or country scope for the distance comparison.",
           "value": "alias<trigger_province> | scope<country>"
         }
       }
@@ -16960,7 +17208,7 @@
         },
         "amount": {
           "card": "0..1",
-          "doc": "How many provinces to apply the effect, implies 'type = random' unless explicitly set",
+          "doc": "Province count in a group selection. For an ordinary condition, choose `type = any` or `type = all` and put the tests in the group block.",
           "override": true,
           "value": "int"
         },
@@ -16993,7 +17241,7 @@
         },
         "type": {
           "card": "0..1",
-          "doc": "Apply effect to random provinces in the province group, use combined with amount",
+          "doc": "Choose `any` for at least one qualifying member or `all` for the entire group. Use the quantifier appropriate to the trigger. Check the effect reader separately for random selection.",
           "override": true,
           "value": "enum<any_all> | enum<random_repeating>"
         }
@@ -17025,7 +17273,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -17122,12 +17370,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -17173,6 +17423,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -17190,10 +17441,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Inclusive minimum in whole percentage points. The engine compares stored progress against this integer times 1000. Full presence is `100`.",
           "value": "int"
         },
         "which": {
           "card": "1",
+          "doc": "Institution ID whose local progress to read in the current province.",
           "value": "ref<institution>"
         }
       }
@@ -17207,6 +17460,7 @@
         },
         "value": {
           "card": "1",
+          "doc": "Minimum rebel progress in points. Supply `rebel_type` to restrict the faction being checked.",
           "value": "int"
         }
       }
@@ -17272,6 +17526,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the named region or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -17303,7 +17558,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -17400,12 +17655,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -17451,6 +17708,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -17525,6 +17783,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Choose `any` (default) to require a matching province or `all` to require every province in the region. An empty region passes only `all`.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -17556,7 +17815,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -17653,12 +17912,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -17704,6 +17965,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -17721,6 +17983,7 @@
       "patterns": [
         {
           "card": "1",
+          "doc": "Use a religion ID as the key and the minimum years since that religion was enabled as the value.",
           "key": "ref<religion>",
           "value": "int"
         }
@@ -17730,10 +17993,12 @@
       "fields": {
         "group": {
           "card": "1",
+          "doc": "Religion group containing the school being tested.",
           "value": "ref<religion_group>"
         },
         "school": {
           "card": "1",
+          "doc": "School ID the current country must follow. For comparison with another country see `has_religious_school_of`.",
           "value": "ref<religious_school>"
         }
       }
@@ -17742,10 +18007,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum net opinion in points. Equality passes. The ordinary and reverse forms read opposite directions.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose opinion of the current country is tested. The ordinary form reads the current country’s view.",
           "value": "alias<trigger_country>"
         }
       }
@@ -17754,14 +18021,17 @@
       "fields": {
         "modifier": {
           "card": "1",
+          "doc": "Opinion modifier ID to check. For the total opinion across modifiers use the corresponding `has_opinion` form.",
           "value": "ref<opinion_modifier>"
         },
         "value": {
           "card": "0..1",
+          "doc": "Optional signed amount to test on the named modifier. The standard tooltip can omit this amount.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose opinion of the current country is tested. The ordinary form reads the current country’s view.",
           "value": "alias<trigger_country>"
         }
       }
@@ -17779,11 +18049,12 @@
       "fields": {
         "opinion": {
           "card": "1",
-          "doc": "0 = 0 or more; 1 = 1 or less",
+          "doc": "Minimum attitude. `0` admits neutral or positive, `1` admits positive. Negate the `1` test to require an attitude below positive.",
           "value": "'0' | '1'"
         },
         "who": {
           "card": "1",
+          "doc": "Country whose school is the other party. Test the current school’s attitude toward that school.",
           "value": "alias<trigger_country>"
         }
       }
@@ -17793,6 +18064,7 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum fraction of monthly income received as subsidies. A value of `0.25` represents 25%.",
           "value": "float[0.0..1.0]"
         }
       }
@@ -17858,6 +18130,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the named superregion or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -17889,7 +18162,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -17986,12 +18259,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -18037,6 +18312,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -18054,14 +18330,17 @@
       "fields": {
         "casualties": {
           "card": "1",
+          "doc": "Minimum casualties suffered by the losing side across qualifying wars. The vanilla Nepal achievement checks `100000`.",
           "value": "int"
         },
         "looser": {
           "card": "1",
+          "doc": "Defeated war leader whose losses count. Preserve the vanilla spelling `looser`, as used with `winner = NPL` and `looser = PRU`.",
           "value": "alias<country>"
         },
         "winner": {
           "card": "1",
+          "doc": "Victorious opposing war leader. The casualties being measured are those of `looser`.",
           "value": "alias<country>"
         }
       }
@@ -18127,6 +18406,7 @@
         },
         "type": {
           "card": "0..1",
+          "doc": "Select `any` to require at least one qualifying province in the named trade company region or `all` to require every member province to pass.",
           "override": true,
           "value": "enum<any_all>"
         }
@@ -18158,7 +18438,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -18255,12 +18535,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -18306,6 +18588,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -18323,10 +18606,12 @@
       "fields": {
         "amount": {
           "card": "1",
+          "doc": "Minimum quantity of the selected good produced by the country. Province count and market share are separate measures.",
           "value": "int"
         },
         "trade_goods": {
           "card": "1",
+          "doc": "Trade good ID whose national production is compared with `amount`.",
           "value": "ref<trade_good>"
         }
       }
@@ -18335,10 +18620,12 @@
       "fields": {
         "country": {
           "card": "1",
+          "doc": "Country whose share of the scoped province’s trade node is tested.",
           "value": "alias<trigger_country>"
         },
         "share": {
           "card": "1",
+          "doc": "Minimum share on the 0–100 scale. Use `50` for half the node’s trade power.",
           "value": "float[0.0..100.0]"
         }
       }
@@ -18347,10 +18634,12 @@
       "fields": {
         "policy": {
           "card": "1",
+          "doc": "Trading policy ID that the specified country’s trader must use in this province’s node.",
           "value": "ref<trading_policy>"
         },
         "trader": {
           "card": "1",
+          "doc": "Country tag of the trader operating in the node. The surrounding province supplies the node.",
           "value": "ref<country_tag>"
         }
       }
@@ -18359,10 +18648,12 @@
       "fields": {
         "trade_goods": {
           "card": "1",
+          "doc": "Trade good whose countrywide trading bonus is being checked.",
           "value": "ref<trade_good>"
         },
         "value": {
           "card": "1",
+          "doc": "Use `yes` for possession of the bonus and `no` for its absence. `trading_part` tests market share directly.",
           "value": "bool"
         }
       }
@@ -18371,10 +18662,12 @@
       "fields": {
         "trade_goods": {
           "card": "1",
+          "doc": "Trade good ID for the world market share check.",
           "value": "ref<trade_good>"
         },
         "value": {
           "card": "1",
+          "doc": "Minimum fraction of the world market, from 0 to 1. For example, `0.25` requires at least a quarter.",
           "value": "float[0.0..1.0]"
         }
       }
@@ -18389,6 +18682,7 @@
         },
         "policy": {
           "card": "1",
+          "doc": "Policy ID in the chosen node, or `any` to accept any trading policy there.",
           "value": "ref<trading_policy> | 'any'"
         }
       }
@@ -18397,10 +18691,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum trust on the ordinary 0–100 scale. For full trust use 100. A three-state negative, neutral or positive interpretation is incorrect.",
           "value": "int"
         },
         "who": {
           "card": "1",
+          "doc": "Country trusted by the current country. Self-trust reads as 100.",
           "value": "alias<trigger_country>"
         }
       }
@@ -18439,16 +18735,19 @@
         },
         "change_variable": {
           "body": "effect__change_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Add a number or another variable to the named variable. A single variable-name key is shorthand for which and a numeric value. Run after exports in source order."
         },
         "custom_tooltip": {
           "card": "0..1",
+          "doc": "Localisation key explaining the calculation to the player. Keep it consistent with the final comparison and any scaling.",
           "override": true,
           "value": "loc"
         },
         "divide_variable": {
           "body": "effect__divide_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Divides the first `which` variable by a number in `value` or another variable in a second `which`. Guard against zero, including an unset divisor. In 1.37.5 division by zero logs an error and proceeds with `0.001`. Within range, `2` becomes `2000`. Run after exports in source order."
         },
         "else": {
           "body": "trigger",
@@ -18468,6 +18767,7 @@
         "export_to_variable": {
           "body": "effect__export_to_variable",
           "card": "0..*",
+          "doc": "Writes to a variable in the calling scope. `who` and `with` select inputs only for computed values. A numeric constant ignores both. Use only supported `trigger_value:` and `modifier:` sources. Changing `who` does not redirect the write. Exports run before the other operations in this block.",
           "override": true
         },
         "hidden_trigger": {
@@ -18478,27 +18778,33 @@
         },
         "modulo_variable": {
           "body": "effect__modulo_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Sets a variable to the remainder of dividing it by `value` (or a second `which = <var>`). Run after exports in source order."
         },
         "multiply_variable": {
           "body": "effect__multiply_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Multiplies the first `which` variable by a number in `value` or a variable in a second `which`. Example `multiply_variable = { which = score which = weight }`. The fixed-point product is truncated toward zero to three decimal places. Run after exports in source order."
         },
         "round_variable": {
           "body": "effect__round_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Rounds a variable in place. The optional operand selects the mode. Run after exports in source order."
         },
         "set_variable": {
           "body": "effect__set_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Writes to the first `which` variable. Supply a number in `value` or copy another variable with a second `which`. Example `set_variable = { which = score which = other }`. A variable name in `value` is invalid. Values use signed thousandths. The engine looks for a country container, then a province, then a saved scope. An absent name in an existing container reads as zero. Use a flag to distinguish unset from an explicit zero. Run after exports in source order."
         },
         "sqrt_variable": {
           "body": "effect__sqrt_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Replaces a variable with its square root. Run after exports in source order."
         },
         "subtract_variable": {
           "body": "effect__subtract_variable",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Subtracts a number in `value` or a variable in a second `which` from the first `which` variable. For example, `subtract_variable = { which = balance which = cost }` changes `balance`. Run after exports in source order."
         },
         "this": {
           "body": "trigger",
@@ -18534,7 +18840,7 @@
         {
           "body": "trigger__area_used",
           "card": "0..*",
-          "doc": "Refers to the areas listed /Europa Universalis IV/map/areas.txt",
+          "doc": "Enter a named area from `map/area.txt`. Its member provinces come from the map definition.",
           "key": "ref<area.used>",
           "scope": {
             "push": "province"
@@ -18631,12 +18937,14 @@
         },
         {
           "card": "0..*",
+          "doc": "Calls a scripted trigger with no arguments. Use an argument block for parameters. Expansion adds load work. The resulting triggers still run normally.",
           "key": "ref<scripted_trigger>",
           "value": "bool"
         },
         {
           "body": "trigger__scripted_trigger",
           "card": "0..*",
+          "doc": "Pass named arguments for `$PARAM$` substitutions. The first repeated argument wins. Forward arguments explicitly through wrappers. Check spelling even for a missing-argument error. `[[PARAM] … ]` tests presence, so even `PARAM = no` includes the block. Avoid `[[!PARAM] … ]` in EU4 1.37.5. The game can truncate the definition and crash on load. Use an explicit default with a positive branch.",
           "key": "ref<scripted_trigger>"
         },
         {
@@ -18682,6 +18990,7 @@
         {
           "body": "trigger",
           "card": "0..*",
+          "doc": "Evaluate the nested conditions in the linked scope. Check the scope supplied by the caller before using `FROM` or `PREV`.",
           "key": "link"
         },
         {
@@ -18699,10 +19008,12 @@
       "fields": {
         "value": {
           "card": "1",
+          "doc": "Minimum war score in points against the specified opponent.",
           "value": "int[-100..100]"
         },
         "who": {
           "card": "1",
+          "doc": "Opposing country for the score comparison. Use a country participating in the relevant war.",
           "value": "alias<trigger_country>"
         }
       }
@@ -18711,10 +19022,12 @@
       "fields": {
         "who": {
           "card": "1",
+          "doc": "Senior partner of the current country’s personal union.",
           "value": "alias<trigger_country>"
         },
         "years": {
           "card": "1",
+          "doc": "Minimum years the current country must have spent in union under the selected senior partner.",
           "value": "int"
         }
       }
@@ -18728,10 +19041,12 @@
         },
         "who": {
           "card": "1",
+          "doc": "Overlord under whom the current country must have been a vassal.",
           "value": "alias<trigger_country>"
         },
         "years": {
           "card": "1",
+          "doc": "Minimum years of vassalage under the specified overlord.",
           "value": "int"
         }
       }

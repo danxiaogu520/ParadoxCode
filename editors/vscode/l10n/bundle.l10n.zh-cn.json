@@ -140,6 +140,7 @@
   "Remove a ParadoxCode dependency": "移除一个 ParadoxCode 依赖",
   "Remove dependency {0}?": "移除依赖 {0}？",
   "Scans the directory on every start and keeps watching it.": "每次启动扫描目录，并持续监视其变化。",
+  "Search the EU4 guide by topic or script key": "按主题或脚本键搜索 EU4 模组开发指南",
   "Search icons by sprite name": "按图像名搜索图标",
   "Search icons…": "搜索图标…",
   "Search missions by title or id": "按标题或 id 搜索任务",

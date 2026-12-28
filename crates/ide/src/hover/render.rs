@@ -14,6 +14,7 @@ pub(crate) struct HoverModel {
     pub(crate) preview: Option<PreviewTarget>,
     pub(crate) title: String,
     pub(crate) sections: Vec<String>,
+    documentation: Vec<String>,
     pub(crate) has_localisation_preview: bool,
     pub(crate) coverage: hir::analysis::AnalysisCoverage,
     definition: Option<String>,
@@ -26,6 +27,7 @@ impl HoverModel {
             preview: None,
             title,
             sections: Vec::new(),
+            documentation: Vec::new(),
             has_localisation_preview: false,
             coverage: Default::default(),
             definition: None,
@@ -35,6 +37,14 @@ impl HoverModel {
 
     pub(crate) fn push_section(&mut self, section: String) {
         self.sections.push(section);
+    }
+
+    /// A declaration can have a note both as a symbol and as a matched field.
+    pub(crate) fn push_documentation(&mut self, text: &str) {
+        let text = text.lines().collect::<Vec<_>>().join("  \n");
+        if !self.documentation.contains(&text) {
+            self.documentation.push(text);
+        }
     }
 
     pub(crate) fn push_model(&mut self, other: Self) {
@@ -83,8 +93,11 @@ impl HoverModel {
 
     /// Renders the title and sections joined by blank lines.
     pub(crate) fn render(&self) -> String {
+        let docs = (!self.documentation.is_empty())
+            .then(|| format!("#### Documentation\n\n{}", self.documentation.join("\n\n")));
         std::iter::once(self.title.as_str())
             .chain(self.sections.iter().map(String::as_str))
+            .chain(docs.as_deref())
             .chain(self.definition.as_deref())
             .collect::<Vec<_>>()
             .join("\n\n")

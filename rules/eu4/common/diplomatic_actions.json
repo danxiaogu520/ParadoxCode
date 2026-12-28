@@ -5,12 +5,12 @@
         "condition": {
           "body": "diplomatic_action_body__condition",
           "card": "0..*",
-          "doc": "A diplomatic action can have any number of condition blocks, each with its own tooltip, potential and allow section."
+          "doc": "Repeat to add conditions to a built-in action. Each applicable `potential` gates its own `allow`. The action has at most one `effect`, independent of the number of conditions."
         },
         "effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Single effect extending the existing diplomatic action. `ROOT` and `THIS` are the actor and `FROM` is the recipient.",
           "scope": {
             "set": {
               "from": "country",
@@ -22,7 +22,7 @@
         "pre_effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "do this before the peace is enforced, or there is no war enemy country",
+          "doc": "Run before enforcement. For peace, inspect the war relationship here while the other country is still an enemy.",
           "scope": {
             "set": {
               "from": "country",
@@ -64,6 +64,7 @@
           "control": {
             "kind": "display_only"
           },
+          "doc": "Custom failure text used only when this condition applies and `allow` fails. Omit it to show the actual failed trigger.",
           "value": "loc"
         }
       }

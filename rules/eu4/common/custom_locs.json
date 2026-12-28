@@ -4,6 +4,7 @@
       "fields": {
         "name": {
           "card": "1",
+          "doc": "Command name as used in bracketed localisation. Preserve case, supply the expected receiver and check every branch key in all supported languages.",
           "value": "scalar"
         },
         "random": {
@@ -11,12 +12,13 @@
           "control": {
             "kind": "chance"
           },
-          "doc": "Appears to default to yes.",
+          "doc": "Use `no` to stop at the first matching text. Put narrow matches before general fallbacks. The default appears to permit random selection, so specify `no` when order matters.",
           "value": "'no'"
         },
         "text": {
           "body": "defined_text_body__text",
-          "card": "1..*"
+          "card": "1..*",
+          "doc": "One candidate text with a localisation key and optional conditions. With `random = no` the first eligible branch wins. An unconditional branch at the end can cover unmatched cases."
         }
       }
     },
@@ -24,12 +26,13 @@
       "fields": {
         "localisation_key": {
           "card": "1",
-          "value": "ref<localisation> | scalar"
+          "doc": "Display this key when the branch matches. Use `localisation_key = \"\"` to deliberately emit nothing. For fragments inserted in another key, keep required line breaks in the fragment itself.",
+          "value": "ref<localisation> | scalar | ''"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "All conditions from repeated trigger blocks must hold for this text. Use OR for alternative matches."
+          "doc": "All conditions from repeated trigger blocks must hold for this text. Use OR for alternative matches. Check scope coverage and the final fallback. Vanilla `GetReligionNoun` enumerates 26 faiths and lacks a catch-all, so new religions need an explicit branch or fallback."
         }
       }
     }

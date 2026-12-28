@@ -73,6 +73,9 @@ pub(crate) fn matcher_matches_with_context(
 pub(crate) fn describe(ir: &RulesIr, matcher: MatcherId) -> String {
     match ir.matcher(matcher) {
         Matcher::Scalar => "any scalar".into(),
+        Matcher::Literal(value) if ir.strings().resolve(*value).is_empty() => {
+            "an empty string".into()
+        }
         Matcher::Literal(value) => format!("`{}`", ir.strings().resolve(*value)),
         Matcher::Pattern(parts) => format!("template `{}`", pattern_text(ir, parts)),
         Matcher::Int { min, max } => describe_range("an integer", *min, *max),
@@ -95,6 +98,15 @@ pub(crate) fn describe(ir: &RulesIr, matcher: MatcherId) -> String {
         }
         Matcher::Enum { id } | Matcher::ScopedEnum { id, .. } => {
             let info = ir.enum_info(*id);
+            // This label also appears on each completion row. Avoid repeating a
+            // whole catalogue of e.g. picture IDs in front of the actual note.
+            if info.rows.len() > 24 {
+                return format!(
+                    "one of {} `{}` values",
+                    info.rows.len(),
+                    ir.strings().resolve(info.name)
+                );
+            }
             let values = info
                 .rows
                 .iter()
@@ -127,6 +139,35 @@ pub(crate) fn describe(ir: &RulesIr, matcher: MatcherId) -> String {
             descriptions.join(" or ")
         }
     }
+}
+
+/// A scalar may use a documented symbol, a member of a closed set, or a
+/// suffix with its own domain. Only the field authorises interpreting `@`.
+pub(crate) fn value_documentation<'a>(
+    ir: &'a RulesIr,
+    field: &rules::ir::Field,
+    spelling: &str,
+) -> Option<&'a str> {
+    if let Some(matcher) = field.at_suffix
+        && let Some((base, suffix)) = spelling.split_once('@')
+        && !base.is_empty()
+        && !suffix.contains('@')
+        && let Some(doc) = ir.member_doc(matcher, suffix)
+    {
+        return Some(doc);
+    }
+    let matcher = match field.value {
+        FieldValue::Scalar(id) => Some(id),
+        FieldValue::Block(id) => ir.schema(id).items,
+        FieldValue::SelfBlock => None,
+    };
+    matcher
+        .and_then(|id| ir.member_doc(id, spelling))
+        .or_else(|| {
+            field
+                .value_doc_type
+                .and_then(|id| ir.type_doc(id, spelling))
+        })
 }
 
 /// Candidate spellings accepted by a matcher, using the current workspace index for refs.
@@ -546,7 +587,8 @@ fn spellings_into(
         }
 
         Matcher::Def { type_id, .. } => {
-            let name = ir.strings().resolve(ir.type_info(*type_id).name);
+            let info = ir.type_info(*type_id);
+            let name = ir.strings().resolve(info.name);
             out.extend(
                 workspace_member_names_cached(snapshot, name)
                     .iter()
@@ -554,9 +596,9 @@ fn spellings_into(
                     .cloned(),
             );
             out.extend(
-                ir.type_info(*type_id)
-                    .builtin
+                info.builtin
                     .iter()
+                    .chain(info.definition_suggestions.iter())
                     .map(|member| ir.strings().resolve(*member).to_owned()),
             );
         }

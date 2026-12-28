@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(profile.scan_root_max_depth("map"), Some(1));
         assert_eq!(
             profile.scan_root_files("map").map(|files| files.len()),
-            Some(17)
+            Some(18)
         );
         for root in profile.scan_roots() {
             if root == "localisation"
@@ -275,6 +275,8 @@ mod tests {
         assert!(profile.allows_scan_file("map/random/RandomLandNames.txt"));
         assert!(!profile.allows_scan_file("map/unknown.txt"));
         assert!(!profile.allows_scan_file("map/random/tiles/tile0.txt"));
+        assert!(profile.allows_scan_file("map/random/tweaks.lua"));
+        assert!(!profile.allows_scan_file("map/random/other.lua"));
         assert!(!profile.allows_scan_file("map/lakes/unknown.txt"));
         assert_eq!(profile.scan_extensions(), ["txt", "gfx", "yml"]);
         assert!(profile.allows_scan_file("music/tracks.asset"));
@@ -334,6 +336,90 @@ mod tests {
             embedded, on_disk,
             "the embedded bundle interns what the filesystem one does"
         );
+    }
+
+    #[test]
+    fn first_party_fields_enums_and_builtins_have_nonempty_author_docs() {
+        let ir = first_party_ir().unwrap();
+        let missing: Vec<_> = ir
+            .fields
+            .iter()
+            .filter(|f| {
+                f.doc
+                    .is_none_or(|doc| ir.strings().resolve(doc).trim().is_empty())
+            })
+            .map(|f| ir.matcher(f.key))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "Missing field documentation: {missing:?}"
+        );
+        for group in &ir.enums {
+            let name = ir.strings().resolve(group.name);
+            let id = ir.enum_by_name(name).unwrap();
+            for row in &group.rows {
+                let member = ir.strings().resolve(row.spelling);
+                assert!(
+                    ir.enum_doc(id, member)
+                        .is_some_and(|doc| !doc.trim().is_empty()),
+                    "Missing documentation for {name}.{member}",
+                );
+            }
+        }
+        for ty in &ir.types {
+            let name = ir.strings().resolve(ty.name);
+            for &symbol in &ty.builtin {
+                let member = ir.strings().resolve(symbol);
+                assert!(
+                    ir.symbol_doc(name, member)
+                        .is_some_and(|doc| !doc.trim().is_empty()),
+                    "Missing documentation for built-in {name}.{member}",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn first_party_script_parameter_documentation() {
+        use rules::ir::{Matcher, ParameterDocs};
+        let ir = first_party_ir().unwrap();
+        // Minimum coverage for the 1.37.5 library. Count shared schema fields
+        // and inline notes by what an editor can actually retrieve.
+        for (kind, scripts, parameters) in [
+            ("scripted_effect", 239, 617),
+            ("scripted_trigger", 122, 149),
+        ] {
+            let ty = ir.type_info(ir.type_by_name(kind).unwrap());
+            assert!(ty.parameter_docs.len() >= scripts, "{kind}");
+            let mut count = 0;
+            for (&script, notes) in &ty.parameter_docs {
+                let script = ir.strings().resolve(script);
+                assert!(ir.symbol_doc(kind, script).is_some(), "{kind}.{script}");
+                let mut check = |key| {
+                    let parameter = ir.strings().resolve(key);
+                    assert!(
+                        ir.parameter_doc(kind, script, parameter, None)
+                            .is_some_and(|doc| !doc.trim().is_empty()),
+                        "{kind}.{script}.{parameter}"
+                    );
+                    count += 1;
+                };
+                match notes {
+                    ParameterDocs::Inline(entries) => entries.keys().copied().for_each(check),
+                    ParameterDocs::Schema(id) => {
+                        for &field in ir.schema(*id).exact.values().flatten() {
+                            if let Matcher::Literal(key) = ir.matcher(ir.field(field).key) {
+                                check(*key);
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(
+                count >= parameters,
+                "Found {count} documented parameters for {kind}"
+            );
+        }
     }
 
     #[test]
@@ -423,6 +509,11 @@ mod tests {
         );
         assert_eq!(classify("map/default.map"), Some("files_map_default_map"));
         assert_eq!(classify("map/unknown.txt"), Some("eu4_path_map"));
+        assert_eq!(
+            classify("map/random/RNWScenarios.txt"),
+            Some("files_rnw_scenarios")
+        );
+        assert_eq!(classify("map/random/tweaks.lua"), Some("files_rnw_tweaks"));
         assert_eq!(classify("map/random/tiles/tile0.txt"), None);
         assert_eq!(classify("dlc_metadata/dlc_info/00_dlc_info.txt"), None);
         assert_eq!(

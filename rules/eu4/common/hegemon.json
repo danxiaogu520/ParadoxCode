@@ -5,7 +5,7 @@
         "allow": {
           "body": "trigger",
           "card": "1",
-          "doc": "Trigger conditions checked when using the entry.",
+          "doc": "Country conditions for claiming this hegemony. Check competing great powers and temporary disqualification after a loss.",
           "scope": {
             "push": "country"
           }
@@ -13,6 +13,7 @@
         "base": {
           "body": "static_modifier_body",
           "card": "1",
+          "doc": "Modifiers available as soon as this hegemony is held. Use `scale` for bonuses tied to progress.",
           "scope": {
             "push": "country"
           }
@@ -25,6 +26,7 @@
         "max": {
           "body": "static_modifier_body",
           "card": "1",
+          "doc": "Additional modifiers for the hegemon at full power. Bonuses that build gradually belong in `scale`.",
           "scope": {
             "push": "country"
           }
@@ -32,12 +34,12 @@
         "removed_effect": {
           "body": "effect",
           "card": "0..1",
-          "doc": "When Hegemony is lost"
+          "doc": "Country effects applied when this hegemony is lost. Use this to clean up flags and modifiers set on becoming hegemon."
         },
         "scale": {
           "body": "static_modifier_body",
           "card": "1",
-          "doc": "At max 100% tickup.",
+          "doc": "Modifiers scaled by hegemony progress. Supply the full values to reach at 100%.",
           "scope": {
             "push": "country"
           }

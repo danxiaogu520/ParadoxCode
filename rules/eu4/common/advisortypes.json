@@ -5,7 +5,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base AI weight and conditional modifiers.",
+          "doc": "Country hiring priority. Vanilla describes comparing each advisor's priority multiplied by an independent random factor in `[1, 2)`. A slightly higher weight can still lose.",
           "scope": {
             "set": {
               "root": "country",
@@ -15,19 +15,23 @@
         },
         "allow_only_female": {
           "card": "0..1",
+          "doc": "Restrict this profession to female advisors. Do not combine with `allow_only_male`.",
           "value": "'yes'"
         },
         "allow_only_male": {
           "card": "0..1",
+          "doc": "Restrict this profession to male advisors. Do not combine with `allow_only_female`.",
           "value": "'yes'"
         },
         "allow_only_owner_religion": {
           "card": "0..1",
+          "doc": "Restrict generated advisors to the province owner's religion.",
           "value": "'yes'"
         },
         "chance": {
           "body": "modifier_rule",
           "card": "1..*",
+          "doc": "Relative weight for generating this advisor type in the current province. Hiring uses a separate country priority.",
           "scope": {
             "set": {
               "root": "province",
@@ -37,12 +41,13 @@
         },
         "monarch_power": {
           "card": "1",
+          "doc": "Choose the advisor slot and the power supplied by skill, `ADM`, `DIP` or `MIL`. Each power has one active slot. Replacing the holder can require permission to dismiss and a full month in service. Promotion also checks level cap, accepted culture and treasury. Separate monthly salary from hiring and promotion prices.",
           "value": "enum<power_categories>"
         },
         "skill_scaled_modifier": {
           "body": "advisor_type_body__skill_scaled_modifier",
           "card": "0..*",
-          "doc": "Modifier scales by level of advisor, applies if trigger is true"
+          "doc": "Conditional bonus multiplied by advisor skill. Use an ordinary top-level modifier for a fixed bonus."
         }
       },
       "include": [
@@ -52,7 +57,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -107,7 +112,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -118,6 +123,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -133,12 +139,12 @@
         "modifier": {
           "body": "modifier",
           "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Bonuses per skill level when the sibling condition holds. A value of 1 gives 3 at skill 3."
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Check conditions in province scope. Enter `owner` for country flags and national conditions.",
           "scope": {
             "set": {
               "this": "province"

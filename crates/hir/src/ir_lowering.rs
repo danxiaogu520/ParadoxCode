@@ -460,7 +460,8 @@ fn descend(
         ir.schema(schema).items.is_some_and(|matcher|matcher_contains_query(ir,matcher))
             || ir.fields(schema).iter().any(|id| {
                 let field=ir.field(*id);
-                matcher_contains_query(ir,field.key)
+                field.scope.as_ref().is_some_and(|scope|scope.set_by_bool.is_some())
+                    || matcher_contains_query(ir,field.key)
                     || matches!(field.value,rules::ir::FieldValue::Scalar(matcher) if matcher_contains_query(ir,matcher))
             })
     });
@@ -844,6 +845,7 @@ fn descend(
                         &p.key,
                         saved_scope,
                         entry.as_ref(),
+                        Some((schema, &query_context)),
                     )
                 }),
             });
@@ -1297,6 +1299,7 @@ fn lower_field_candidate(
             &p.key,
             saved_scope,
             entry,
+            Some((schema, &out.query_context)),
         );
         if p.top_level
             && let Some(def) = &field.def
@@ -1653,7 +1656,7 @@ pub(super) fn transition_state(
     effect: Option<&rules::ir::ScopeEffect>,
     key: &str,
 ) -> ScopeState {
-    transition_with_capture(ir, state, effect, key, None, None)
+    transition_with_capture(ir, state, effect, key, None, None, None)
 }
 
 fn transition_with_capture(
@@ -1663,6 +1666,7 @@ fn transition_with_capture(
     key: &str,
     saved_scope: Option<&ScopeValue>,
     entry: Option<&ScopeValue>,
+    parent: Option<(SchemaId, &crate::query::OwnedQueryContext)>,
 ) -> ScopeState {
     if key.contains('.') && link_or_register_matches(ir, key) {
         for segment in key.split('.') {
@@ -1734,14 +1738,27 @@ fn transition_with_capture(
                 .current
                 .insert(0, ScopeValue::known_single(ir.strings().resolve(push)));
         }
-        for (reg, scope) in e.set.iter() {
-            let name = ir.strings().resolve(*reg);
+        let fixed = e.set.iter().map(|(reg, scope)| {
             let scope = ir.strings().resolve(*scope);
             let value = if scope == "any" {
                 ScopeValue::Unknown
             } else {
                 ScopeValue::known_single(scope)
             };
+            (*reg, value)
+        });
+        let conditional = e.set_by_bool.as_ref().map(|choice| {
+            let value =
+                match parent.and_then(|(schema, context)| choice.select(ir, schema, context)) {
+                    Some(scope) => ScopeValue::known_single(ir.strings().resolve(scope)),
+                    None => ScopeValue::known(
+                        [choice.yes, choice.no].map(|s| ir.strings().resolve(s).to_owned()),
+                    ),
+                };
+            (choice.register, value)
+        });
+        for (reg, value) in fixed.chain(conditional) {
+            let name = ir.strings().resolve(reg);
             if let Some((register, depth)) = ir.scopes.register(ir.strings(), name) {
                 match register.role {
                     rules::source::RegisterRole::Root => state.root = value,
@@ -2214,6 +2231,27 @@ fn collect_matcher_refs(
     collect_matcher_refs_with_definitions(ir, id, value, range, facts, out, true);
 }
 
+/// A literal empty fallback accepts an extra spelling but cannot contribute a
+/// reference. Keep the same weak key semantics for all non-empty branches.
+fn is_optional_localisation(ir: &RulesIr, items: &[MatcherId]) -> bool {
+    let (mut scalar, mut localisation) = (false, false);
+    for &item in items {
+        match ir.matcher(item) {
+            Matcher::Scalar => scalar = true,
+            Matcher::Literal(s) if ir.strings().resolve(*s).is_empty() => {}
+            Matcher::Ref(RefTarget::Type {
+                type_id,
+                subtype: None,
+                strip_prefix: None,
+            }) if ir.strings().resolve(ir.type_info(*type_id).name) == "localisation" => {
+                localisation = true;
+            }
+            _ => return false,
+        }
+    }
+    scalar && localisation
+}
+
 fn collect_matcher_refs_with_definitions(
     ir: &RulesIr,
     id: MatcherId,
@@ -2320,16 +2358,7 @@ fn collect_matcher_refs_with_definitions(
         Matcher::Union(items) => {
             // Keep possible weak references in disk shards even when their translation is
             // supplied later by a different root. Navigation resolves them against its snapshot.
-            if items.len() == 2
-                && items
-                    .iter()
-                    .any(|id| matches!(ir.matcher(*id), Matcher::Scalar))
-                && items.iter().any(|id| {
-                    matches!(ir.matcher(*id), Matcher::Ref(RefTarget::Type {
-                    type_id, subtype: None, strip_prefix: None,
-                }) if ir.strings().resolve(ir.type_info(*type_id).name) == "localisation")
-                })
-            {
+            if is_optional_localisation(ir, items) {
                 if !value.is_empty()
                     && value.parse::<f64>().is_err()
                     && value.bytes().all(|b| {

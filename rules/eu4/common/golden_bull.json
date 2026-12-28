@@ -9,6 +9,7 @@
         },
         "mechanics": {
           "card": "0..1",
+          "doc": "List special switches such as `cardinals_spread_institution` or `crusades_after_age_limit`. Put numeric bonuses in `modifier`.",
           "list": "enum<golden_bull_mechanics>"
         },
         "modifier": {
@@ -19,7 +20,7 @@
         "potential": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility."
+          "doc": "Country conditions for showing this Golden Bull. Check its separate adoption requirements in `trigger`."
         },
         "trigger": {
           "body": "trigger",

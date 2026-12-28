@@ -576,6 +576,7 @@ Publish diagnostics for closed files in the project during workspace validation 
 | `paradoxcode.reloadServer` | Reload ParadoxCode Language Server |
 | `paradoxcode.exportDiagnostics` | Export Workspace Diagnostics |
 | `paradoxcode.formatWorkspace` | Format Workspace Scripts |
+| `paradoxcode.openModdingGuide` | Search the EU4 Modding Guide (Chinese) |
 | `paradoxcode.openOutput` | Open ParadoxCode Output |
 | `paradoxcode.toggleDebug` | Toggle Debug Mode |
 | `paradoxcode.openDebugOutput` | Open ParadoxCode Debug Output |

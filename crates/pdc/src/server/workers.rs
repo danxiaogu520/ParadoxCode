@@ -1198,7 +1198,7 @@ impl LspServer {
         let context = SnapshotRequestContext::new(
             snapshot,
             cancellation.clone(),
-            self.client_snippet_support,
+            self.completion_preferences,
             Arc::clone(&self.ignored_diagnostic_codes),
             Arc::clone(&self.diagnostic_severity_overrides),
             Arc::clone(&self.transparent_script_globs),

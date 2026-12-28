@@ -96,6 +96,11 @@ pub(crate) fn colours(snapshot: &AnalysisSnapshot) -> impl Iterator<Item = &str>
         .map(|row| ir.strings().resolve(row.spelling))
 }
 
+pub(crate) fn colour_doc<'a>(snapshot: &'a AnalysisSnapshot, name: &str) -> Option<&'a str> {
+    let ir = snapshot.ir();
+    ir.enum_doc(ir.enum_by_name("localisation_colours")?, name)
+}
+
 /// A small, revision-local vocabulary derived from the active translation of a typed
 /// symbol. For instance estate_nobles = Adel supplies GetAdelName in German.
 pub(crate) struct NameCommand {

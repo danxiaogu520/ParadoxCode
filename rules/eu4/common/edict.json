@@ -5,7 +5,7 @@
         "ai_will_do": {
           "body": "modifier_rule",
           "card": "1..*",
-          "doc": "Base AI weight and conditional modifiers.",
+          "doc": "Province-based AI score. Around 10 is a vanilla guideline. Check maintenance, `EDICT_VALUE_THRESHOLD` and its deficit and low-income multipliers. If changing unrest reduction, review comparisons in both active and inactive branches.",
           "scope": {
             "set": {
               "root": "province",
@@ -26,6 +26,7 @@
         },
         "color": {
           "card": "1",
+          "doc": "Map colour of the edict as three RGB channels from 0 to 255.",
           "list": "int[0..255]"
         },
         "modifier": {
@@ -36,7 +37,7 @@
         "notify_trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "If true an alert will appear, ROOT is the country, FROM are the provinces owned by ROOT in the area",
+          "doc": "An alert requires every province the country owns in this state to pass. `ROOT` and `THIS` are the country, `FROM` each province. `years_to_notify` supplies the time gate.",
           "scope": {
             "set": {
               "from": "province",
@@ -48,7 +49,7 @@
         "on_state_edict_enacted": {
           "body": "effect",
           "card": "0..1",
-          "doc": "triggers an effect when the state edict is added",
+          "doc": "On enactment `ROOT` and `THIS` are the province and `FROM` the enacting country. Notification checks reverse those roles.",
           "scope": {
             "set": {
               "from": "country",
@@ -60,7 +61,7 @@
         "on_state_edict_revoked": {
           "body": "effect",
           "card": "0..1",
-          "doc": "triggers an effect when the state edict is revoked",
+          "doc": "On revocation `ROOT` and `THIS` are the province and `FROM` the country revoking the edict.",
           "scope": {
             "set": {
               "from": "country",
@@ -72,7 +73,7 @@
         "potential": {
           "body": "trigger",
           "card": "1",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Country eligibility to show this edict. Use `allow` for enactment and `notify_trigger` for the later alert.",
           "scope": {
             "set": {
               "root": "country",

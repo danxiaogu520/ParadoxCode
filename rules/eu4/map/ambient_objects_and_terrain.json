@@ -4,6 +4,7 @@
       "fields": {
         "always_visible": {
           "card": "0..1",
+          "doc": "Request persistent visibility of this object group. Test map-mode visibility separately with `visible_in_all_map_modes`.",
           "value": "'yes'"
         },
         "object": {
@@ -12,26 +13,32 @@
           "def": {
             "name": "field:name",
             "type": "ambient_object"
-          }
+          },
+          "doc": "Place one instance of the group's model. Repeat for several locations sharing animation and scale settings."
         },
         "scale": {
           "card": "0..1",
+          "doc": "Scale shared by the model instances. Check for clipping against terrain after resizing.",
           "value": "float"
         },
         "time_duration": {
           "card": "0..1",
+          "doc": "Duration parameter for this model's animation. Check it with `use_animation` and the referenced asset.",
           "value": "float"
         },
         "type": {
           "card": "1",
+          "doc": "Model identifier shared by the objects in the block, for example `eagle`. Each placed instance also has a name.",
           "value": "scalar"
         },
         "use_animation": {
           "card": "1",
+          "doc": "Enable animation for this type. Keep the model and animation assets available to the map renderer.",
           "value": "bool"
         },
         "visible_in_all_map_modes": {
           "card": "0..1",
+          "doc": "Keep this group visible when the player switches map modes. Check individual `hidden_on_start` settings separately.",
           "value": "'yes'"
         }
       }
@@ -40,18 +47,22 @@
       "fields": {
         "hidden_on_start": {
           "card": "1",
+          "doc": "Initial hidden state of this map object. A hidden object needs an appropriate reveal path to appear.",
           "value": "bool"
         },
         "name": {
           "card": "1",
+          "doc": "Instance name used to address an object or group of placements. Vanilla can reuse a name for several placements.",
           "value": "scalar"
         },
         "position": {
           "card": "1",
+          "doc": "Three coordinates in X, Y, Z order. X and Z locate the object on the map plane, while Y is elevation.",
           "list": "float"
         },
         "rotation": {
           "card": "1",
+          "doc": "Three rotation components for this model placement. Preserve the component order and adjust the middle entry for rotation about the vertical axis.",
           "list": "float"
         }
       }
@@ -66,10 +77,12 @@
       "fields": {
         "color": {
           "card": "1",
+          "doc": "Palette indices in `terrain.bmp`, for example `{ 16 }` for the vanilla permanent-snow marker. Check the indexed bitmap after exporting it.",
           "list": "int"
         },
         "type": {
           "card": "1",
+          "doc": "Terrain category supplying gameplay properties. Several bitmap labels can refer to one category. Vanilla assigns the permanent-snow marker `snow` to `mountain`.",
           "value": "ref<terrain>"
         }
       }
@@ -81,6 +94,7 @@
       "fields": {
         "color": {
           "card": "0..1",
+          "doc": "RGB display color of this terrain category. Graphical terrain and tree entries use palette indices instead.",
           "list": "int[0..]"
         },
         "combat_width": {
@@ -90,6 +104,7 @@
         },
         "cs_only_local_development_cost": {
           "card": "0..1",
+          "doc": "Legacy Common Sense-specific local development cost adjustment. Vanilla 1.37.5 terrain uses `local_development_cost`. Verify DLC behavior before relying on the older spelling.",
           "value": "float"
         },
         "defence": {
@@ -99,10 +114,12 @@
         },
         "inland_sea": {
           "card": "0..1",
+          "doc": "Flag an inland sea terrain for naval combat rules. Also mark the category as water and check the sea province IDs in `default.map`.",
           "value": "'yes'"
         },
         "is_water": {
           "card": "0..1",
+          "doc": "Classify this terrain as water. Review `sea_starts`, `lakes` and any inland sea classification separately.",
           "value": "'yes'"
         },
         "movement_cost": {
@@ -117,10 +134,12 @@
         },
         "sound_type": {
           "card": "0..1",
+          "doc": "Ambient sound category for this terrain. It can be shared by several categories with different gameplay effects.",
           "value": "enum<terrain_sound_types>"
         },
         "terrain_override": {
           "card": "0..1",
+          "doc": "List province IDs explicitly assigned this terrain. Check overrides when bitmap edits appear to have no effect.",
           "list": "ref<province_id>"
         },
         "type": {
@@ -137,11 +156,12 @@
         {
           "body": "terrain_body__empty",
           "card": "0..*",
+          "doc": "An empty named sub-block is accepted here. Use the declared terrain fields for actual properties. An arbitrary name alone supplies no verified gameplay effect.",
           "key": "scalar"
         },
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -196,7 +216,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -207,6 +227,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -228,7 +249,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "province id = rotation in degrees, 0 is pointing right, then ccw",
+          "doc": "Use a sea province ID as the key and a rotation in degrees as the value. Zero points right and angles increase counterclockwise. Try `reloadtradewinds` where the debug command is available.",
           "key": "ref<province_id>",
           "value": "int"
         }
@@ -238,10 +259,12 @@
       "fields": {
         "color": {
           "card": "1",
+          "doc": "Palette indices in the tree bitmap, normally `trees.bmp`. Keep the palette intact. Automatic terrain selection also reads the shorter `tree` list in `default.map`.",
           "list": "int"
         },
         "terrain": {
           "card": "1",
+          "doc": "Terrain tag associated with this set of tree indices. Vanilla uses `forest` even though separate graphical entries are named `forest_12`, `forest_13` and `forest_14`. Check the category ID before copying a graphical label.",
           "value": "ref<terrain>"
         }
       }

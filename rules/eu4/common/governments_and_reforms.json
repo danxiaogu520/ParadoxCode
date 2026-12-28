@@ -4,105 +4,126 @@
       "fields": {
         "admirals_become_rulers": {
           "card": "0..*",
+          "doc": "Use admiral-based succession. Check `force_admiral_leader` separately when configuring how the ruler commands.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_banners": {
           "card": "0..*",
+          "doc": "Permit recruitment of banners when the country's other requirements are met. Initial strength and corruption costs have separate defines.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_carolean": {
           "card": "0..*",
+          "doc": "Enable Carolean recruitment. Review unit caps, initial morale and price separately.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_cawa": {
           "card": "0..*",
+          "doc": "Permit Cawa recruitment. The power cost per regiment comes from `NMilitary.CREATE_CAWA_MIL_COST`.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_convert": {
           "card": "0..*",
+          "doc": "Government conversion permission. Vanilla opts out for the Papal government and some legacy tribal governments. Check `allow_normal_conversion` separately.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_draft_transport_ships": {
           "card": "0..*",
+          "doc": "Allow drafting transports. The sailor cost uses `NMilitary.DRAFTED_TRANSPORT_MEN_RATIO`.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_force_tributary": {
           "card": "0..*",
+          "doc": "Permit forcing a tributary relationship when the peace terms and target also qualify.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_migration": {
           "card": "0..*",
+          "doc": "Permit migration. Check tribal land, settlement status, movement costs and cooldowns when changing this during a reform.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_normal_conversion": {
           "card": "0..*",
+          "doc": "Ordinary government conversion flag used in older government definitions. Check the active reform route before relying on this alone.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_vassal_alliance": {
           "card": "0..*",
+          "doc": "Permit alliances involving vassals under this government, as in the shogunate. Check the relevant subject type too.",
           "repeat": "last",
           "value": "bool"
         },
         "allow_vassal_war": {
           "card": "0..*",
+          "doc": "Permit vassal warfare under this government. Vanilla uses this for the shogunate alongside its subject rules.",
           "repeat": "last",
           "value": "bool"
         },
         "assimilation_cultures": {
           "body": "government_reform_body__assimilation_cultures",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Group assimilation modifiers and entry or removal effects by culture group ID."
         },
         "block_cultural_union": {
           "card": "0..*",
+          "doc": "Prevent the usual cultural union benefits. Check the reform and the national rank or development thresholds together.",
           "repeat": "last",
           "value": "bool"
         },
         "boost_income": {
           "card": "0..*",
+          "doc": "Merchant republic income boost flag. Verify affected production and trade income separately when applying it to a new government.",
           "repeat": "last",
           "value": "bool"
         },
         "can_change_primary_culture": {
           "card": "0..*",
+          "doc": "Control whether the country can change primary culture. The vanilla shogunate explicitly disallows it.",
           "repeat": "last",
           "value": "bool"
         },
         "can_customise_heir": {
           "card": "0..*",
+          "doc": "Control access to heir customisation under this government.",
           "repeat": "last",
           "value": "bool"
         },
         "can_form_trade_league": {
           "card": "0..*",
+          "doc": "Allow formation of a trade league. Leadership prestige and succession thresholds are configured in `NDiplomacy`.",
           "repeat": "last",
           "value": "bool"
         },
         "can_inherit_personal_unions": {
           "card": "0..*",
+          "doc": "Allow inheritance of junior partners through the personal union system.",
           "repeat": "last",
           "value": "bool"
         },
         "can_remove_idea_group": {
           "card": "0..*",
+          "doc": "Control whether an idea group can be abandoned. Refund size uses `NCountry.ABANDON_IDEAGROUP_REFUND`.",
           "repeat": "last",
           "value": "bool"
         },
         "can_use_trade_post": {
           "card": "0..*",
+          "doc": "Grant access to creating trade posts. Their power cost uses `NCountry.PS_CREATE_TRADE_POST`.",
           "repeat": "last",
           "value": "bool"
         },
         "claim_states": {
           "card": "0..*",
+          "doc": "Allow fabricating claims on whole states, as in the tsardom government.",
           "repeat": "last",
           "value": "bool"
         },
@@ -119,178 +140,214 @@
         },
         "dictatorship": {
           "card": "0..*",
+          "doc": "Mark a dictatorship. On ruler death the transition to monarchy or republic depends on republican tradition.",
           "repeat": "last",
           "value": "bool"
         },
         "different_religion_acceptance": {
           "card": "0..*",
+          "doc": "Diplomatic acceptance adjustment for a difference of faith. A different religious group has a separate setting.",
           "repeat": "last",
           "value": "int"
         },
         "different_religion_group_acceptance": {
           "card": "0..*",
+          "doc": "Diplomatic acceptance adjustment between different religious groups.",
           "repeat": "last",
           "value": "int"
         },
         "disallowed_trade_goods": {
           "card": "0..1",
+          "doc": "List the trade good IDs excluded by this government.",
           "list": "ref<trade_good>"
         },
         "duration": {
           "card": "0..*",
+          "doc": "Term length in years for the government's election cycle. Check `has_term_election` and `election_on_death` separately.",
           "repeat": "last",
           "value": "int"
         },
         "election_on_death": {
           "card": "0..*",
+          "doc": "Trigger elections on ruler death. Regular terms have their own duration setting.",
           "repeat": "last",
           "value": "bool"
         },
         "factions": {
           "card": "0..1",
+          "doc": "List faction IDs for this government. Define the factions separately in `common/factions`.",
           "list": "ref<faction>"
         },
         "factions_frame": {
           "card": "0..*",
+          "doc": "Frame used by the faction interface. Keep it in range of the chosen sprite strip.",
           "repeat": "last",
           "value": "int"
         },
         "fixed_rank": {
           "card": "0..*",
+          "doc": "Force a specific government rank. Vanilla defaults use `0` for no fixed rank. A fixed rank constrains normal promotion even if development and prestige are sufficient.",
           "repeat": "last",
           "value": "int"
         },
         "force_admiral_leader": {
           "card": "0..*",
+          "doc": "Force the ruler into the naval leader role. Admiral-based succession has a separate attribute.",
           "repeat": "last",
           "value": "bool"
         },
         "force_conversion_gives_global_holy_war_released_modifier": {
           "card": "0..*",
+          "doc": "Enable the special global modifier associated with enforcing religious conversion. Check the affected peace term before assuming this grants a casus belli.",
           "repeat": "last",
           "value": "bool"
         },
         "force_general_leader": {
           "card": "0..*",
+          "doc": "Force the ruler into the land leader role. General-based succession is configured separately.",
           "repeat": "last",
           "value": "bool"
         },
         "foreign_slave_rulers": {
           "card": "0..*",
+          "doc": "Use the foreign ruler system of the Mamluk government. Check succession events and candidate selection when porting it.",
           "repeat": "last",
           "value": "bool"
         },
         "free_city": {
           "card": "0..*",
+          "doc": "Give the government imperial free city status. Check province count and capital development limits independently.",
           "repeat": "last",
           "value": "bool"
         },
         "free_concentrate_development": {
           "card": "0..*",
+          "doc": "Use the special distribution for free concentration of development. The capital and other provinces have distinct `NGovernment.FREE_CONCENTRATE_DEVELOPMENT_*` shares.",
           "repeat": "last",
           "value": "bool"
         },
         "generals_become_rulers": {
           "card": "0..*",
+          "doc": "Use general-based succession. Check `force_general_leader` separately when configuring the ruler's command role.",
           "repeat": "last",
           "value": "bool"
         },
         "government_abilities": {
           "card": "0..*",
+          "doc": "List the government mechanic IDs granted by this reform. Each mechanic still checks `available`. For example, opening Prussian militarisation to another tag does not bypass its DLC or stage checks.",
           "list": "ref<government_mechanic>"
         },
         "has_cultural_union": {
           "card": "0..*",
+          "doc": "Grant the cultural union attribute. The normal rank or development check and the blocking attribute are separate.",
           "repeat": "last",
           "value": "bool"
         },
         "has_devotion": {
           "card": "0..*",
+          "doc": "Use devotion as a government resource. Distinguish the current resource, its annual change and modifiers scaled by its level.",
           "repeat": "last",
           "value": "bool"
         },
         "has_harem": {
           "card": "0..*",
+          "doc": "Use harem succession. Check `NGovernment.SELECT_HEIR_FROM_HAREM_AT_MONARCH_AGE`. A vanilla disaster explicitly avoids assuming that `heir_chance` affects this path.",
           "repeat": "last",
           "value": "bool"
         },
         "has_janissaries": {
           "card": "0..*",
+          "doc": "Allow Janissary recruitment. Check the military power price and initial unit strength separately.",
           "repeat": "last",
           "value": "bool"
         },
         "has_meritocracy": {
           "card": "0..*",
+          "doc": "Enable meritocracy. Check the resource actually read when testing legitimacy or republican tradition, especially for the Celestial Empire.",
           "repeat": "last",
           "value": "bool"
         },
         "has_parliament": {
           "card": "0..*",
+          "doc": "Enable parliament. Configure issue and bribe content separately. Seat-based rewards can depend on the development of seat provinces.",
           "repeat": "last",
           "value": "bool"
         },
         "has_pashas": {
           "card": "0..*",
+          "doc": "Enable appointing pashas in states.",
           "repeat": "last",
           "value": "bool"
         },
         "has_term_election": {
           "card": "0..*",
+          "doc": "Enable scheduled elections. Set term length with `duration` and configure death elections separately.",
           "repeat": "last",
           "value": "bool"
         },
         "heir": {
           "card": "0..*",
+          "doc": "Use the heir role under this government. Special succession rules such as a harem can still affect selection.",
           "repeat": "last",
           "value": "bool"
         },
         "heirs_can_be_generals": {
           "card": "0..*",
+          "doc": "Permit an heir to be made a land leader.",
           "repeat": "last",
           "value": "bool"
         },
         "is_elective": {
           "card": "0..*",
+          "doc": "Mark the government as elective. Vanilla setup, candidate generation and designer costs also have separate rules for elections.",
           "repeat": "last",
           "value": "bool"
         },
         "is_eligible_for_hre_emperor": {
           "card": "0..*",
+          "doc": "Allow a candidate under this government to be considered for the imperial throne. Other candidate conditions still apply.",
           "repeat": "last",
           "value": "bool"
         },
         "is_trading_city": {
           "card": "0..*",
+          "doc": "Mark the government as a trading city. Check the league and its designated `trade_city_reform`.",
           "repeat": "last",
           "value": "bool"
         },
         "maintain_dynasty": {
           "card": "0..*",
+          "doc": "Preserve the ruling dynasty through the relevant succession process.",
           "repeat": "last",
           "value": "bool"
         },
         "mercs_do_not_cost_army_professionalism": {
           "card": "0..*",
+          "doc": "Remove the army professionalism cost of hiring mercenaries. Hiring and upkeep costs in money remain independent.",
           "repeat": "last",
           "value": "bool"
         },
         "min_autonomy": {
           "card": "0..*",
+          "doc": "Set a lower bound on local autonomy under this government. Check special province rules, including the capital, separately.",
           "repeat": "last",
           "value": "int"
         },
         "monarchy": {
           "card": "0..*",
+          "doc": "Classify the government as a monarchy for government checks. Individual mechanics such as heirs and consorts have separate flags.",
           "repeat": "last",
           "value": "bool"
         },
         "monastic": {
           "card": "0..*",
+          "doc": "Enable the monastic government attribute used by monastic orders.",
           "repeat": "last",
           "value": "bool"
         },
         "nation_designer_cost": {
           "card": "0..*",
+          "doc": "Point cost for selecting this reform in the nation designer. Use the eligibility fields to control whether it can be chosen.",
           "repeat": "last",
           "value": "int"
         },
@@ -307,74 +364,87 @@
         },
         "native_mechanic": {
           "card": "0..*",
+          "doc": "Enable the native government mechanic. Review tribal settlement and migration logic when switching out of it.",
           "repeat": "last",
           "value": "bool"
         },
         "nomad": {
           "card": "0..*",
+          "doc": "Classify this government as nomadic. Razing has its own permission and rewards.",
           "repeat": "last",
           "value": "bool"
         },
         "papacy": {
           "card": "0..*",
+          "doc": "Use papacy-specific government behaviour. Check Curia and Papal State rules separately from the government ID.",
           "repeat": "last",
           "value": "bool"
         },
         "queen": {
           "card": "0..*",
+          "doc": "Enable the consort role under this government.",
           "repeat": "last",
           "value": "bool"
         },
         "raze_province": {
           "card": "0..*",
+          "doc": "Permit razing eligible provinces. Development loss, technology scaling and the cooldown use separate `NCountry` settings.",
           "repeat": "last",
           "value": "bool"
         },
         "religion": {
           "card": "0..*",
+          "doc": "Mark a religious government, as used by vanilla theocracies. This boolean does not select a state religion.",
           "repeat": "last",
           "value": "bool"
         },
         "republic": {
           "card": "0..*",
+          "doc": "Classify the government as a republic. Election timing, naming and resource flags remain separate.",
           "repeat": "last",
           "value": "bool"
         },
         "republican_name": {
           "card": "0..*",
+          "doc": "Use republican naming conventions. Check the order of title sets in `common/government_names`.",
           "repeat": "last",
           "value": "bool"
         },
         "revolutionary": {
           "card": "0..*",
+          "doc": "Supply the revolutionary government attribute checked by `is_revolutionary`. Revolution spread in a province and revolutionary target status are distinct.",
           "repeat": "last",
           "value": "bool"
         },
         "revolutionary_client_state": {
           "card": "0..*",
-          "doc": "Used By Revolutionary Client State",
+          "doc": "Mark a revolutionary client state. The junior revolutionary republic uses this attribute alongside the revolutionary flag.",
           "repeat": "last",
           "value": "bool"
         },
         "royal_marriage": {
           "card": "0..*",
+          "doc": "Allow royal marriages under this government, subject to the diplomatic rules for both parties.",
           "repeat": "last",
           "value": "bool"
         },
         "rulers_can_be_generals": {
           "card": "0..*",
+          "doc": "Permit the ruler to be appointed as a general.",
           "repeat": "last",
           "value": "bool"
         },
         "start_territory_to_estates": {
           "card": "0..*",
           "decimal_places": 3,
+          "doc": "Starting share of territory allocated to estates. Check the current crownland setup when moving this legacy parameter to a modern reform.",
           "repeat": "last",
           "value": "float[-2147483.648..2147483.647]"
         },
         "states_general_mechanic": {
           "body": "government_reform_body__states_general_mechanic",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Define the competing factions. Use `has_states_general_mechanic` before testing who is in power. The Orangist and Monarchist trigger names share a positive-value check in 1.37.5."
         },
         "trade_city_reform": {
           "card": "0..*",
@@ -384,21 +454,25 @@
         },
         "tribal": {
           "card": "0..*",
+          "doc": "Classify this government as tribal. Migration, tribal allegiance and razing each have their own requirements.",
           "repeat": "last",
           "value": "bool"
         },
         "uses_revolutionary_zeal": {
           "card": "0..*",
+          "doc": "Use revolutionary zeal as the government resource. Check the separate revolutionary status flag.",
           "repeat": "last",
           "value": "bool"
         },
         "valid_for_nation_designer": {
           "card": "0..*",
+          "doc": "Allow this option in the nation designer, subject to the designer trigger and point cost.",
           "repeat": "last",
           "value": "bool"
         },
         "valid_for_new_country": {
           "card": "0..*",
+          "doc": "Mark the reform as eligible for a newly generated country. Designer availability is a separate choice.",
           "repeat": "last",
           "value": "bool"
         }
@@ -411,42 +485,49 @@
         "all_mechanics": {
           "body": "government_body__all_mechanics",
           "card": "0..1",
+          "doc": "Conversion entry for the legacy `all_mechanics` government. For current mechanic grants use `government_abilities` on the reform.",
           "override": true
         },
         "basic_reform": {
           "card": "0..1",
+          "doc": "Reference the invisible base reform for this government. It supplies attributes without occupying a selectable tier.",
           "value": "ref<government_reform>"
         },
         "color": {
           "card": "0..1",
+          "doc": "RGB components used to display the government on the map. Keep the three values in red, green, blue order.",
           "list": "int[0..]",
           "override": true
         },
         "exclusive_reforms": {
           "card": "0..*",
-          "doc": "Each group of exclusive reforms are mutually exclusive to each other",
+          "doc": "List reforms that cannot coexist. Each repeated block defines a separate mutually exclusive set.",
           "list": "ref<government_reform>",
           "override": true
         },
         "legacy_government": {
           "card": "0..1",
           "deprecated": "silent",
+          "doc": "Legacy government name used when translating an older government setup. Current abilities are granted by reform attributes.",
           "list": "scalar",
           "override": true
         },
         "native_council": {
           "body": "government_body__native_council",
           "card": "0..1",
+          "doc": "Map this historical government identifier to a government family and a legacy government during conversion.",
           "override": true
         },
         "reform_levels": {
           "body": "government_reform_levels_body",
           "card": "0..1",
+          "doc": "Ordered tiers. The vanilla completion helpers assume 11 monarchy tiers, 13 republic and theocracy tiers, 5 native tiers and 6 tribal tiers. Update those scripts when extending the list.",
           "override": true
         },
         "tribal_democracy": {
           "body": "government_body__tribal_democracy",
           "card": "0..1",
+          "doc": "Map this historical government identifier to a government family and a legacy government during conversion.",
           "override": true
         }
       },
@@ -454,6 +535,7 @@
         {
           "body": "government_body__government_reform",
           "card": "0..1",
+          "doc": "Map this reform to the government family and legacy identifier used for government conversion.",
           "key": "ref<government_reform>",
           "override": true
         }
@@ -463,11 +545,13 @@
       "fields": {
         "government": {
           "card": "1",
+          "doc": "Government family receiving this legacy mapping. Reference the family ID rather than one of its tiers.",
           "value": "ref<government>"
         },
         "legacy_government": {
           "card": "1..*",
           "deprecated": "silent",
+          "doc": "Legacy government name used when translating an older government setup. Current abilities are granted by reform attributes.",
           "value": "scalar"
         }
       }
@@ -477,16 +561,19 @@
       "fields": {
         "basic_reform": {
           "card": "0..1",
+          "doc": "Mark the mapped reform as the invisible base of its government.",
           "value": "'yes'"
         },
         "government": {
           "card": "1",
+          "doc": "Government family receiving this legacy mapping. Reference the family ID rather than one of its tiers.",
           "override": true,
           "value": "ref<government>"
         },
         "legacy_government": {
           "card": "1",
           "deprecated": "silent",
+          "doc": "Legacy government name used when translating an older government setup. Current abilities are granted by reform attributes.",
           "value": "scalar"
         }
       },
@@ -496,11 +583,13 @@
       "fields": {
         "government": {
           "card": "1",
+          "doc": "Government family receiving this legacy mapping. Reference the family ID rather than one of its tiers.",
           "value": "ref<government>"
         },
         "legacy_government": {
           "card": "1..*",
           "deprecated": "silent",
+          "doc": "Legacy government name used when translating an older government setup. Current abilities are granted by reform attributes.",
           "value": "scalar"
         }
       }
@@ -509,11 +598,13 @@
       "fields": {
         "government": {
           "card": "1",
+          "doc": "Government family receiving this legacy mapping. Reference the family ID rather than one of its tiers.",
           "value": "ref<government>"
         },
         "legacy_government": {
           "card": "1..*",
           "deprecated": "silent",
+          "doc": "Legacy government name used when translating an older government setup. Current abilities are granted by reform attributes.",
           "value": "scalar"
         }
       }
@@ -533,7 +624,7 @@
         "available": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "criteria for the mechanic to be available, regardless of what is here one must have a government reform with the mechanic in its government_mechanic = { } block.",
+          "doc": "Country eligibility for a mechanic granted by an active reform's `government_abilities` list. This trigger alone cannot grant the mechanic.",
           "scope": {
             "set": {
               "root": "country",
@@ -543,11 +634,13 @@
         },
         "interactions": {
           "body": "government_mechanic_body__interactions",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Buttons provided by this mechanic. Check the government view's space before adding more. The host inserts controls at runtime and uses `specific_governments_list_position` for the list."
         },
         "powers": {
           "body": "government_mechanic_body__powers",
-          "card": "0..1"
+          "card": "0..1",
+          "doc": "Named resource pools for the mechanic. Each generates two modifier IDs. Check the GUI capacity before adding bars."
         }
       }
     },
@@ -556,6 +649,7 @@
         {
           "body": "government_mechanic_body__interactions__government_mechanic_interaction",
           "card": "0..*",
+          "doc": "Interaction ID and default cooldown key. Localise the ID and `<id>_desc`. Eligibility checks `potential` first, then power, cooldown and `trigger`.",
           "key": "def<government_mechanic_interaction>"
         }
       ]
@@ -565,7 +659,7 @@
         "ai_chance": {
           "body": "modifier_rule",
           "card": "0..*",
-          "doc": "Base AI weight and conditional modifiers.",
+          "doc": "Weight for AI interest in using the interaction. Resource, cooldown and trigger requirements still apply.",
           "scope": {
             "set": {
               "root": "country",
@@ -575,35 +669,39 @@
         },
         "center": {
           "card": "0..1",
+          "doc": "Centre this interaction in its government interface layout.",
           "value": "bool"
         },
         "cooldown_desc": {
           "card": "0..1",
-          "doc": "defines the string to use for the name of the cooldown. If not specified, it will use the name of the interaction.",
+          "doc": "Localisation key naming the cooldown. The interaction name is used when this is omitted.",
           "value": "loc"
         },
         "cooldown_token": {
           "card": "0..1",
-          "doc": "Token to use on cooldown, can be re-used across actions to make them all be put on cooldown when any is used",
+          "doc": "Defaults to this interaction's ID. Give several interactions the same token to share the cooldown triggered by any of them.",
           "value": "def<cooldown_token> | ref<cooldown_token>"
         },
         "cooldown_years": {
           "card": "0..1",
+          "doc": "Cooldown duration in years set by the interaction that was used. Buttons sharing its cooldown token become unavailable together.",
           "value": "int"
         },
         "cost": {
           "card": "0..1",
-          "value": "int"
+          "decimal_places": 3,
+          "doc": "Amount of `cost_type` needed to use the button and consumed when it is used. Equality is sufficient. The 1.37.5 reader stores thousandths, so values such as `1.5` are valid.",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "cost_type": {
           "card": "0..1",
-          "doc": "Must be one of the costs defined in its powers",
+          "doc": "ID of the resource this interaction spends, declared by the same mechanic's `powers` block.",
           "value": "ref<government_mechanic_power>"
         },
         "effect": {
           "body": "effect",
           "card": "1",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Country effects run when the button is used. The interaction already charges its resource cost. Keep event tooltips in sync with the actual effects.",
           "scope": {
             "set": {
               "root": "country",
@@ -613,16 +711,29 @@
         },
         "gui": {
           "card": "0..1",
+          "doc": "Defaults to `government_interaction_type`. Keep the child controls and a valid placeholder `quadTextureSprite` on `government_interaction_button` to avoid an initialisation assertion. The game then applies `icon`.",
           "value": "scalar"
         },
         "icon": {
           "card": "0..1",
+          "doc": "Button sprite applied after initialisation. A custom GUI still needs a valid placeholder. The resource bar and frame show only for a resource exclusive to this interaction.",
           "value": "ref<sprite>"
+        },
+        "potential": {
+          "body": "trigger",
+          "card": "0..1",
+          "doc": "First country eligibility test. Failure stops the interaction check without an explanation. Put conditions that should supply a disabled reason in `trigger`.",
+          "scope": {
+            "set": {
+              "root": "country",
+              "this": "country"
+            }
+          }
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country requirements checked after `potential`, the power balance and cooldown. Failing trigger lines can explain a disabled interaction.",
           "scope": {
             "set": {
               "root": "country",
@@ -637,6 +748,7 @@
         {
           "body": "government_mechanic_body__powers__government_mechanic_power",
           "card": "0..*",
+          "doc": "Define a resource ID. Provide localisation and an icon for each generated modifier, `monthly_<power>` and `<power>_gain_modifier`. The first adds monthly progress, the second adjusts gains from `add_government_power`.",
           "key": "def<government_mechanic_power>"
         }
       ]
@@ -645,66 +757,75 @@
       "fields": {
         "base_monthly_growth": {
           "card": "0..1",
-          "doc": "How much it grows by each month",
+          "doc": "Fixed monthly contribution before development and ruler skill. Ordinary power definitions default to zero.",
           "value": "float"
         },
         "default": {
           "card": "0..1",
-          "doc": "default power when resetting",
+          "decimal_places": 3,
+          "doc": "Amount restored on reset, normally zero. Decimal values are stored to three places. Check `reset_on_new_ruler` and both resource bounds.",
           "override": true,
-          "value": "int"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "development_scale_cap": {
           "card": "0..1",
+          "doc": "Limit on development scaling used by `development_scaled_capped_monthly_growth`. Vanilla tribal allegiance pairs a cap of 1 with a negative growth coefficient.",
           "override": true,
           "value": "int"
         },
         "development_scaled_capped_monthly_growth": {
           "card": "0..1",
+          "doc": "Development-dependent monthly contribution limited by `development_scale_cap`. A negative value drains the resource as in the tribal allegiance example.",
           "override": true,
           "value": "float"
         },
         "development_scaled_monthly_growth": {
           "card": "0..1",
+          "doc": "Monthly contribution equals this coefficient times national development divided by `NCountry.COUNTRY_DEVELOPMENT_SCALE`. The vanilla divisor is 600. This term is independent of ruler skill.",
           "value": "float"
         },
         "gui": {
           "card": "0..1",
-          "doc": "link to the gui that will be used to display this power. By default, it will be government_shared_power if it's not a power only associated with one action, or if it is a unique power for one interaction, this will be ignored and the bar from the interaction's gui will be used. New versions of this will need to contain the same elements so they can be filled in.",
+          "doc": "Shared resources normally use `government_shared_power`. A resource exclusive to one interaction uses the bar in that interaction's GUI. Keep the child controls the engine fills when making a new template.",
           "override": true,
           "value": "scalar"
         },
         "increases_with_global": {
           "card": "0..1",
+          "doc": "Control growth from general government power bonuses. Vanilla Ottoman decadence opts out while using `is_good = no`.",
           "override": true,
           "value": "bool"
         },
         "is_good": {
           "card": "0..1",
+          "doc": "Indicate whether higher values are desirable. Use `no` for a detrimental resource such as decadence. Set the signs of growth and modifiers separately.",
           "override": true,
           "value": "bool"
         },
         "max": {
           "card": "1",
-          "doc": "Maximum value the bar can go",
+          "decimal_places": 3,
+          "doc": "Upper bound of the resource in thousandths, written as a decimal. Choose a maximum above the minimum for a useful progress bar. Individual modifier endpoints are configured separately.",
           "override": true,
-          "value": "int[1..]"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "min": {
           "card": "0..1",
-          "doc": "Minimum value the bar can go",
+          "decimal_places": 3,
+          "doc": "Lower bound of the resource. The 1.37.5 reader stores thousandths and permits a negative minimum. Set the initial and reset values within the desired interval.",
           "override": true,
-          "value": "int"
+          "value": "float[-2147483.648..2147483.647]"
         },
         "monarch_power": {
           "card": "0..1",
-          "doc": "Category of monarch power used for this mechanic",
+          "doc": "Add the ruler's skill in the selected monarch power category to this resource's growth. Omit the field to leave that contribution out.",
           "override": true,
           "value": "enum<power_categories>"
         },
         "on_max_reached": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Country effects at the upper limit. They can run before the full country monthly update. Protect one-time effects explicitly and test repeated ticks at the limit.",
           "override": true,
           "scope": {
             "set": {
@@ -716,6 +837,7 @@
         "on_min_reached": {
           "body": "effect",
           "card": "0..1",
+          "doc": "Country effects at the lower limit. Monthly resource updates can fire them after province updates and before the full country monthly update. Guard rewards or events that must happen only once.",
           "override": true,
           "scope": {
             "set": {
@@ -727,27 +849,30 @@
         "range_modifier": {
           "body": "government_mechanic_body__powers__government_mechanic_power__range_modifier",
           "card": "0..*",
-          "doc": "Optional country modifier that does not scale, but is applied fully when in range",
+          "doc": "Repeated country modifier applied in full when `start_value ≤ power ≤ end_value` and the trigger passes. Both endpoints count. Keep start at or below end.",
           "override": true
         },
         "reset_on_new_ruler": {
           "card": "0..1",
-          "doc": "Resets back to value defined in default (or 0 if not defined) when your ruler dies",
+          "doc": "With `yes` a change of ruler resets the pool to `default` or zero when omitted. With `no` the saved amount persists.",
           "override": true,
           "value": "bool"
         },
         "reverse_scaled_modifier": {
           "body": "government_mechanic_body__powers__government_mechanic_power__reverse_scaled_modifier",
           "card": "0..*",
+          "doc": "Repeatable country bonus using the remaining fraction of the interval. With ascending endpoints it is full at the start and zero at the end. `extend_beyond_value` controls what happens past the full-strength side.",
           "override": true
         },
         "scaled_modifier": {
           "body": "government_mechanic_body__powers__government_mechanic_power__scaled_modifier",
           "card": "0..*",
+          "doc": "Repeatable country bonus scaled by `(power − start) / (end − start)`. The share is zero below the starting side and full at the end. Equal endpoints give full effect only on an exact match. See `extend_beyond_value` for behaviour past full strength.",
           "override": true
         },
         "show_before_interactions": {
           "card": "0..1",
+          "doc": "Place the resource display before the interaction buttons. Ensure the selected GUI template has space for it.",
           "override": true,
           "value": "'yes'"
         }
@@ -757,23 +882,25 @@
       "fields": {
         "end_value": {
           "card": "0..1",
-          "doc": "Default is 100, must be bigger or equal to start_value",
-          "value": "int"
+          "decimal_places": 3,
+          "doc": "Upper inclusive endpoint, default `100`. A single-value interval is valid. Decimal endpoints use thousandths.",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "modifier": {
           "body": "static_modifier_body",
           "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Apply the entire modifier inside the inclusive interval, with no interpolation."
         },
         "start_value": {
           "card": "0..1",
-          "doc": "Default is 0, must be lower or equal to end_value",
-          "value": "int"
+          "decimal_places": 3,
+          "doc": "Lower inclusive endpoint, default `0`. Keep it at or below `end_value`. Decimal endpoints use thousandths.",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country conditions for applying this entry. When these fail, this entry contributes nothing regardless of the resource value.",
           "scope": {
             "set": {
               "root": "country",
@@ -787,28 +914,31 @@
       "fields": {
         "end_value": {
           "card": "0..1",
-          "doc": "Default is 100",
-          "value": "int"
+          "decimal_places": 3,
+          "doc": "Zero-strength end of the reverse scale, default `100` for a normal ascending interval. Decimal endpoints use thousandths.",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "extend_beyond_value": {
           "card": "0..1",
-          "doc": "Default is 'yes'",
+          "default": "yes",
+          "doc": "For ascending endpoints, keep the full effect on the full-strength side before the start value. Defaults to `yes`. Set `no` to drop the effect to zero there and create separate bands.",
           "value": "bool"
         },
         "modifier": {
           "body": "modifier",
           "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Each modifier is multiplied by the computed share in thousandths and divided by 1,000, truncating towards zero. Contributions from matching entries add together."
         },
         "start_value": {
           "card": "0..1",
-          "doc": "Default is 0",
-          "value": "int"
+          "decimal_places": 3,
+          "doc": "Full-strength end of the reverse scale, default `0` for a normal ascending interval. Decimal endpoints use thousandths.",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country conditions for applying this entry. When these fail, this entry contributes nothing regardless of the resource value.",
           "scope": {
             "set": {
               "root": "country",
@@ -822,23 +952,31 @@
       "fields": {
         "end_value": {
           "card": "0..1",
-          "doc": "Optional, default is 100. Determines to which value modifier should still be applying/scaling. I.e. if set to 90, it will scale to 100% for anything above 90. If set to a value lower than start_value it will work like a reverse_scaled_modifier",
-          "value": "int"
+          "decimal_places": 3,
+          "doc": "End of the scaling interval, default `100`. Full strength is reached here. If the endpoints coincide only this exact value receives full strength. Decimal endpoints use thousandths.",
+          "value": "float[-2147483.648..2147483.647]"
+        },
+        "extend_beyond_value": {
+          "card": "0..1",
+          "default": "yes",
+          "doc": "For ascending endpoints, keep the full effect past the end value. Defaults to `yes`. Set `no` to drop the effect to zero there and create separate bands.",
+          "value": "bool"
         },
         "modifier": {
           "body": "modifier",
           "card": "1",
-          "doc": "Block of modifiers applied while the containing entry is active."
+          "doc": "Each modifier is multiplied by the computed share in thousandths and divided by 1,000, truncating towards zero. Contributions from matching entries add together."
         },
         "start_value": {
           "card": "0..1",
-          "doc": "Default is 0, Determines from which value modifier should start applying. I.e. if set to 5, it will scale to 0% for anything below 5. If set to a value higher than end_value it will work like a reverse_scaled_modifier",
-          "value": "int"
+          "decimal_places": 3,
+          "doc": "Start of the scaling interval, default `0`. Progress is zero here for distinct endpoints. Reversing their order reverses the direction. Decimal endpoints use thousandths.",
+          "value": "float[-2147483.648..2147483.647]"
         },
         "trigger": {
           "body": "trigger",
           "card": "0..1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country conditions for applying this entry. When these fail, this entry contributes nothing regardless of the resource value.",
           "scope": {
             "set": {
               "root": "country",
@@ -852,10 +990,12 @@
       "fields": {
         "base_monthly_growth": {
           "card": "1",
+          "doc": "Fixed monthly contribution before development and ruler skill. Ordinary power definitions default to zero.",
           "value": "float"
         },
         "development_scaled_monthly_growth": {
           "card": "1",
+          "doc": "Monthly contribution equals this coefficient times national development divided by `NCountry.COUNTRY_DEVELOPMENT_SCALE`. The vanilla divisor is 600. This term is independent of ruler skill.",
           "value": "float"
         }
       }
@@ -865,46 +1005,54 @@
         "consort_female": {
           "body": "government_name_body__consort_female",
           "card": "0..1",
+          "doc": "Localised female consort titles indexed by rank. Include every rank supported by this government. Title sets are tried in order.",
           "override": true
         },
         "consort_male": {
           "body": "government_name_body__consort_male",
           "card": "0..1",
+          "doc": "Localised male consort titles indexed by rank. Include every rank supported by this government. Title sets are tried in order.",
           "override": true
         },
         "government_reform": {
           "card": "0..1",
+          "doc": "Reform identifier associated with this title set. Keep specific reform titles ahead of broader matching sets.",
           "value": "ref<government_reform>"
         },
         "heir_female": {
           "body": "government_name_body__heir_female",
           "card": "0..1",
+          "doc": "Localised female heir titles indexed by rank. Include every rank supported by this government. Title sets are tried in order.",
           "override": true
         },
         "heir_male": {
           "body": "government_name_body__heir_male",
           "card": "0..1",
+          "doc": "Localised male heir titles indexed by rank. Include every rank supported by this government. Title sets are tried in order.",
           "override": true
         },
         "rank": {
           "body": "government_name_body__rank",
           "card": "1",
+          "doc": "Localised government rank titles indexed by rank. Include every rank supported by this government. Title sets are tried in order.",
           "override": true
         },
         "ruler_female": {
           "body": "government_name_body__ruler_female",
           "card": "0..1",
+          "doc": "Localised female ruler titles indexed by rank. Include every rank supported by this government. Title sets are tried in order.",
           "override": true
         },
         "ruler_male": {
           "body": "government_name_body__ruler_male",
           "card": "0..1",
+          "doc": "Localised male ruler titles indexed by rank. Include every rank supported by this government. Title sets are tried in order.",
           "override": true
         },
         "trigger": {
           "body": "trigger",
           "card": "1",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Choose the first title set whose conditions pass. Test narrower culture, religion or reform combinations before any general fallback.",
           "override": true,
           "scope": {
             "set": {
@@ -919,6 +1067,7 @@
       "patterns": [
         {
           "card": "1..10",
+          "doc": "Use the rank number as the key and the localisation ID for the female consort title as its value.",
           "key": "scalar",
           "value": "loc"
         }
@@ -928,6 +1077,7 @@
       "patterns": [
         {
           "card": "1..10",
+          "doc": "Use the rank number as the key and the localisation ID for the male consort title as its value.",
           "key": "scalar",
           "value": "loc"
         }
@@ -937,6 +1087,7 @@
       "patterns": [
         {
           "card": "1..10",
+          "doc": "Use the rank number as the key and the localisation ID for the female heir title as its value.",
           "key": "scalar",
           "value": "loc"
         }
@@ -946,6 +1097,7 @@
       "patterns": [
         {
           "card": "1..10",
+          "doc": "Use the rank number as the key and the localisation ID for the male heir title as its value.",
           "key": "scalar",
           "value": "loc"
         }
@@ -955,6 +1107,7 @@
       "patterns": [
         {
           "card": "1..10",
+          "doc": "Use the rank number as the key and the localisation ID for the government rank title as its value.",
           "key": "scalar",
           "value": "loc"
         }
@@ -964,6 +1117,7 @@
       "patterns": [
         {
           "card": "1..10",
+          "doc": "Use the rank number as the key and the localisation ID for the female ruler title as its value.",
           "key": "scalar",
           "value": "loc"
         }
@@ -973,6 +1127,7 @@
       "patterns": [
         {
           "card": "1..10",
+          "doc": "Use the rank number as the key and the localisation ID for the male ruler title as its value.",
           "key": "scalar",
           "value": "loc"
         }
@@ -982,6 +1137,7 @@
       "fields": {
         "government_reform": {
           "card": "0..1",
+          "doc": "Reform identifier associated with this title set. Keep specific reform titles ahead of broader matching sets.",
           "value": "scalar"
         }
       }
@@ -1003,6 +1159,7 @@
         {
           "body": "modifier",
           "card": "0..1",
+          "doc": "Country modifiers for this numeric rank. Compare `NCountry.MAX_GOV_RANK`, the prestige and development requirements, and any fixed rank on the reform.",
           "key": "int[1..10]",
           "scope": {
             "set": {
@@ -1013,7 +1170,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -1068,7 +1225,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -1079,6 +1236,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -1094,6 +1252,7 @@
         "ai": {
           "body": "modifier_rule",
           "card": "0..*",
+          "doc": "Weight used by the AI to choose among eligible reforms. Eligibility remains a separate test.",
           "override": true,
           "scope": {
             "set": {
@@ -1128,6 +1287,7 @@
         "conditional": {
           "body": "government_reform_body__conditional",
           "card": "0..*",
+          "doc": "Apply the enclosed reform attributes only if their `allow` test succeeds. The check begins without a country or province scope.",
           "override": true
         },
         "done_at_start": {
@@ -1140,7 +1300,7 @@
         "effect": {
           "body": "effect",
           "card": "0..*",
-          "doc": "Block of effects executed by the containing entry.",
+          "doc": "Country effects on enacting the reform. Separate any logic that must run after enactment into `post_enact_effect`.",
           "override": true,
           "scope": {
             "set": {
@@ -1151,6 +1311,7 @@
         },
         "icon": {
           "card": "0..1",
+          "doc": "Graphic identifier used for the reform in the government interface. Check the corresponding sprite when adding a new icon.",
           "override": true,
           "severity": "info",
           "value": "scalar"
@@ -1158,6 +1319,7 @@
         "legacy_equivalent": {
           "card": "0..1",
           "deprecated": "silent",
+          "doc": "Reference the reform representing this option in the legacy government setup.",
           "override": true,
           "value": "ref<government_reform>"
         },
@@ -1172,6 +1334,7 @@
         "lock_level_when_selected": {
           "card": "0..*",
           "default": "no",
+          "doc": "Lock this reform tier against ordinary reselection after choosing the reform.",
           "override": true,
           "repeat": "last",
           "value": "bool"
@@ -1179,6 +1342,7 @@
         "modifiers": {
           "body": "modifier_with_properties_body",
           "card": "0..1",
+          "doc": "Country modifiers granted while this reform applies. Use enactment or removal effects for one-off changes.",
           "override": true,
           "scope": {
             "set": {
@@ -1201,6 +1365,7 @@
         "post_removed_effect": {
           "body": "effect",
           "card": "0..*",
+          "doc": "Country effects after removal. Test reform replacement as well as outright removal.",
           "override": true,
           "scope": {
             "set": {
@@ -1212,7 +1377,7 @@
         "potential": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Trigger conditions evaluated once; gate the entry's visibility.",
+          "doc": "Country test for making a reform available. The UI can show potential and trigger failures separately. Some reform conditions are revisited in the daily update, so test changes after a day as well as immediately.",
           "override": true,
           "scope": {
             "set": {
@@ -1224,6 +1389,7 @@
         "removed_effect": {
           "body": "effect",
           "card": "0..*",
+          "doc": "Country effects on removal. Undo any persistent state set by enactment as appropriate.",
           "override": true,
           "scope": {
             "set": {
@@ -1234,6 +1400,7 @@
         },
         "replacement_on_independence_war": {
           "card": "0..1",
+          "doc": "Replacement reform for an independence war. Vanilla uses this to move from the daimyo reform to the independent daimyo variant.",
           "override": true,
           "value": "ref<government_reform>"
         },
@@ -1251,7 +1418,7 @@
         "trigger": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Block of trigger conditions; all must hold for the containing entry to apply.",
+          "doc": "Country requirements for enacting a reform. The normal interface also checks potential, the next available tier and reform progress. Switching an existing tier has its own cost.",
           "override": true,
           "scope": {
             "set": {
@@ -1270,6 +1437,7 @@
         {
           "body": "government_reform_body__assimilation_cultures__culture_group",
           "card": "0..*",
+          "doc": "Culture group whose assimilation grants these modifiers. Its effects and removal effects are separate from the modifiers.",
           "key": "ref<culture_group>",
           "scope": {
             "set": {
@@ -1301,7 +1469,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -1356,7 +1524,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -1367,6 +1535,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -1403,6 +1572,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for admiral succession. Test with `has_government_attribute`. A top-level reform attribute with the same spelling is a separate field.",
           "value": "bool"
         },
         "better_purbias_interaction": {
@@ -1410,6 +1580,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for the improved Purbias interaction. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "block_cultural_union": {
@@ -1417,6 +1588,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for blocking cultural unions. Test with `has_government_attribute`. A top-level reform attribute with the same spelling is a separate field.",
           "value": "bool"
         },
         "can_remove_idea_group": {
@@ -1424,6 +1596,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for idea group removal. Test with `has_government_attribute`. A top-level reform attribute with the same spelling is a separate field.",
           "value": "bool"
         },
         "cannot_become_dictatorship": {
@@ -1431,6 +1604,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for avoiding a transition to dictatorship. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "election_on_death": {
@@ -1438,6 +1612,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for elections on ruler death. Test with `has_government_attribute`. A top-level reform attribute with the same spelling is a separate field.",
           "value": "bool"
         },
         "enables_aristocratic_idea_group": {
@@ -1445,6 +1620,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for access to Aristocratic ideas. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "enables_nepotism": {
@@ -1452,6 +1628,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for nepotism. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "enables_plutocratic_idea_group": {
@@ -1459,6 +1636,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for access to Plutocratic ideas. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "force_admiral_leader": {
@@ -1466,6 +1644,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for admiral leadership. Test with `has_government_attribute`. A top-level reform attribute with the same spelling is a separate field.",
           "value": "bool"
         },
         "force_general_leader": {
@@ -1473,6 +1652,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for general leadership. Test with `has_government_attribute`. A top-level reform attribute with the same spelling is a separate field.",
           "value": "bool"
         },
         "gives_war_against_the_world_tooltip_dummy": {
@@ -1480,6 +1660,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for the War Against the World tooltip. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "is_merchant_republic": {
@@ -1487,6 +1668,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for merchant republic checks. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "locked_government_type": {
@@ -1494,6 +1676,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for a government type lock. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "lottery_election": {
@@ -1501,6 +1684,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for lottery elections. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "maratha_general_interaction": {
@@ -1508,6 +1692,7 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for the Maratha general interaction. Test with `has_government_attribute`.",
           "value": "bool"
         },
         "mercs_do_not_cost_army_professionalism": {
@@ -1515,12 +1700,14 @@
           "def": {
             "type": "custom_attribute"
           },
+          "doc": "Custom attribute for mercenary professionalism exemption. Test with `has_government_attribute`. A top-level reform attribute with the same spelling is a separate field.",
           "value": "bool"
         }
       },
       "patterns": [
         {
           "card": "0..*",
+          "doc": "Declare a named boolean attribute checked with `has_government_attribute`. Supply script that uses it. A new name by itself defines no game action.",
           "key": "def<custom_attribute>",
           "value": "bool"
         }
@@ -1543,6 +1730,7 @@
         {
           "body": "modifier",
           "card": "0..1",
+          "doc": "Name a faction of this States General mechanic and define the modifiers for its side.",
           "key": "def<states_general_faction>",
           "scope": {
             "set": {
@@ -1557,6 +1745,7 @@
       "fields": {
         "reforms": {
           "card": "1",
+          "doc": "List reform IDs offered at this tier. Before exceeding `NGame.MAX_GOVERNMENT_REFORMS_PER_TIER` (16 in vanilla), expand the GUI to avoid a crash. For religious alternatives, also check the generic clergy fallback.",
           "list": "ref<government_reform>"
         }
       }
@@ -1566,6 +1755,7 @@
         {
           "body": "government_reform_level_body",
           "card": "0..1",
+          "doc": "A named tier in the government's reform order. The first tier is `0` for `has_reform_on_level`. Check the reform UI capacity before adding choices.",
           "key": "def<government_reform_level>"
         }
       ]
@@ -1574,6 +1764,7 @@
       "fields": {
         "basic_reform": {
           "card": "0..1",
+          "doc": "Reference the invisible base reform for this government. It supplies attributes without occupying a selectable tier.",
           "value": "scalar"
         }
       }

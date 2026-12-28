@@ -5,10 +5,11 @@
         "ai_pick_ancestor": {
           "body": "independent_weight",
           "card": "0..*",
-          "doc": "Each level of skill is worth 50."
+          "doc": "AI weight for selecting the ancestor. Vanilla examples compare each skill level to 50 weight units. This is a balancing reference."
         },
         "alliance_acceptance": {
           "card": "0..1",
+          "doc": "Add to AI acceptance of an alliance proposal.",
           "value": "int"
         },
         "allow": {
@@ -18,87 +19,108 @@
         },
         "building_budget_multiplier": {
           "card": "0..1",
+          "doc": "Scale the funds the AI allocates to construction.",
           "value": "float"
         },
         "chance": {
           "body": "modifier_rule",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Base and conditional weights for obtaining an ancestor personality. Ancestor selection has its own `ai_pick_ancestor` weight."
         },
         "consort_allow": {
           "body": "ancestor_personalities_body__eligibility",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Eligibility and weight adjustments specific to consorts. Evaluate these conditions in country scope."
         },
         "custom_ai_explanation": {
           "card": "0..1",
+          "doc": "Localisation key explaining how this personality changes AI behaviour. The text itself has no effect on the scores.",
           "value": "ref<localisation> | scalar"
         },
         "different_religion_war_multiplier": {
           "card": "0..1",
+          "doc": "Scale AI willingness to start wars against countries of another religion.",
           "value": "float"
         },
         "easy_war_chance_multiplier": {
           "card": "0..1",
+          "doc": "Scale the AI's chance of pursuing wars judged easy. Compare `NAI.AGGRESSIVENESS_BONUS_EASY_WAR`.",
           "value": "float"
         },
         "enemy_strength_multiplier": {
           "card": "0..1",
+          "doc": "Scale the opposing strength perceived by the AI. Changing this estimate affects decisions without altering actual troop strength.",
           "value": "float"
         },
         "fair_fights": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek more evenly matched fights.",
           "value": "bool"
         },
         "gift_chance": {
           "card": "0..1",
+          "doc": "Adjust the AI's inclination to send gifts.",
           "value": "int"
         },
         "heathen_ally_acceptance": {
           "card": "0..1",
+          "doc": "Adjust alliance acceptance towards a country in another religious group.",
           "value": "int"
         },
         "heir_allow": {
           "body": "ancestor_personalities_body__eligibility",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Eligibility and weight adjustments for a prospective heir, evaluated in country scope."
         },
         "heretic_ally_acceptance": {
           "card": "0..1",
+          "doc": "Adjust alliance acceptance towards a different faith in the same religious group.",
           "value": "int"
         },
         "knowledge_sharing": {
           "card": "0..1",
+          "doc": "Encourage the AI to use knowledge sharing when eligible.",
           "value": "bool"
         },
         "nation_designer_cost": {
           "card": "0..1",
+          "doc": "Base point cost of choosing this personality in the nation designer. A ruler personality can use `static` to suppress scaling.",
           "value": "int"
         },
         "other_ai_help_us_multiplier": {
           "card": "0..1",
+          "doc": "Scale other AI countries' inclination to assist the country with this trait.",
           "value": "int"
         },
         "other_ai_peace_term_bonus": {
           "card": "0..1",
+          "doc": "Adjust how other AI countries score peace terms involving this country.",
           "value": "int"
         },
         "other_ai_war_chance_multiplier": {
           "card": "0..1",
+          "doc": "Scale other AI countries' propensity to declare war on this country.",
           "value": "float"
         },
         "peace_desire": {
           "card": "0..1",
+          "doc": "Adjust the AI's willingness to seek peace. War enthusiasm also depends on the current war.",
           "value": "int"
         },
         "random_insults": {
           "card": "0..1",
+          "doc": "Enable spontaneous insults by the AI.",
           "value": "bool"
         },
         "razing": {
           "card": "0..1",
+          "doc": "Encourage the AI to raze eligible provinces.",
           "value": "bool"
         },
         "ruler_allow": {
           "body": "ancestor_personalities_body__eligibility",
           "card": "0..*",
+          "doc": "Eligibility and weight adjustments for the reigning ruler. Keep heir and consort conditions in their own blocks.",
           "scope": {
             "set": {
               "root": "country",
@@ -108,55 +130,68 @@
         },
         "wants_avoid_debase": {
           "card": "0..1",
+          "doc": "Make the AI reluctant to debase currency.",
           "value": "bool"
         },
         "wants_avoid_loans": {
           "card": "0..1",
+          "doc": "Make the AI reluctant to borrow money.",
           "value": "bool"
         },
         "wants_colonies": {
           "card": "0..1",
+          "doc": "Give the AI a preference for acquiring colonies.",
           "value": "bool"
         },
         "wants_condottieri": {
           "card": "0..1",
+          "doc": "Encourage AI interest in condottieri contracts. Separate eligibility and offer restrictions still apply.",
           "value": "bool"
         },
         "wants_ecumenical_council": {
           "card": "0..1",
+          "doc": "Encourage the AI to call an ecumenical council.",
           "value": "bool"
         },
         "wants_excommunicate": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek excommunication of eligible targets.",
           "value": "bool"
         },
         "wants_explorers": {
           "card": "0..1",
+          "doc": "Increase AI interest in recruiting explorers.",
           "value": "bool"
         },
         "wants_gold": {
           "card": "0..1",
+          "doc": "Give the AI a preference for monetary gains.",
           "value": "bool"
         },
         "wants_heathen_land": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek provinces of another religious group.",
           "value": "'yes'"
         },
         "wants_heretic_land": {
           "card": "0..1",
+          "doc": "Encourage the AI to seek provinces of another faith in its religious group.",
           "value": "'yes'"
         },
         "wants_land": {
           "card": "0..1",
+          "doc": "Give the AI a preference for territorial gains.",
           "value": "'yes'"
         },
         "war_chance_multiplier": {
           "card": "0..1",
+          "doc": "Scale the AI's inclination to start wars. This affects evaluation, without guaranteeing a declaration.",
           "value": "float"
         },
         "war_priority": {
           "body": "modifier_rule",
-          "card": "0..*"
+          "card": "0..*",
+          "doc": "Conditional weight for the AI's war priorities while this personality applies."
         }
       },
       "include": [
@@ -168,7 +203,7 @@
       "patterns": [
         {
           "card": "0..*",
-          "doc": "Modifies the monthly gain of power for this mechanic power",
+          "doc": "Monthly addition to this government resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'monthly_{ref<government_mechanic_power>}'",
           "scope": {
             "in": [
@@ -223,7 +258,7 @@
         },
         {
           "card": "0..*",
-          "doc": "Modifies the gain from the add_government_power effect",
+          "doc": "Adjust the gain from `add_government_power` for this resource. Each generated modifier ID needs its own localisation and icon. Provide both `monthly_<power>` and `<power>_gain_modifier`.",
           "key": "'{ref<government_mechanic_power>}_gain_modifier'",
           "scope": {
             "in": [
@@ -234,6 +269,7 @@
         },
         {
           "card": "0..1",
+          "doc": "Use the `key` registered in `common/estates_preload` as the modifier name. Supply a numeric magnitude and check the preloaded type and trigger for applicability.",
           "key": "ref<estate_modifier>",
           "scope": {
             "in": [
@@ -249,11 +285,12 @@
         "allow": {
           "body": "trigger",
           "card": "0..*",
-          "doc": "Trigger conditions checked when using the entry."
+          "doc": "Check whether a character in this role may receive the personality. Run country triggers here before applying the role's weight."
         },
         "chance": {
           "body": "modifier_rule",
-          "card": "1..*"
+          "card": "1..*",
+          "doc": "Role-specific weight adjustment for receiving the personality. Keep hard eligibility tests in `allow`."
         }
       }
     }
