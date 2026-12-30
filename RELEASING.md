@@ -75,6 +75,9 @@ The read-only candidate workflow:
 2. Performs a fresh production dependency audit before expensive platform builds.
 3. Builds all five native release targets once, checks each binary version, LSP startup, embedded
    rules and diagnostics on owned input, then packages archives with checksums.
+   To reproduce the distribution build locally, set `CARGO_PROFILE_RELEASE_DEBUG=0` and
+   `CARGO_PROFILE_RELEASE_STRIP=debuginfo` for the server build only. The default local
+   release profile keeps line tables for performance profiling.
    Lightweight `tools --no-default-features` packaging does not compile HIR/IDE
    or embed game rules a second time.
 4. Downloads the original CI VSIX, verifies its producer and digest, and reuses those exact bytes.
