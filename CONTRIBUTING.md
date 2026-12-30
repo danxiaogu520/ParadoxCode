@@ -59,6 +59,12 @@ before introducing another layer.
 
 ## Engineering conventions
 
+- Prefer one-word filenames with context supplied by the parent directory, as in
+  `preview/panel.ts` and `template/contracts.rs`. When moving a Rust source file,
+  use `#[path]` to preserve an established module path such as
+  `hir::template_scope` in `template/scope.rs`.
+- Split modules by responsibility. Keep the existing public entry points and
+  group related tests with their shared fixtures.
 - Workspace Cargo lints forbid `unsafe`.
 - User-controlled input returns errors; it must not trigger `unwrap`/`expect` panics.
 - Files, documents, roots, and symbols use stable identities across requests.
@@ -144,7 +150,8 @@ Run a local full sweep when rules, diagnostics, scope/resolution, parser/HIR sem
 index construction, or workspace queries can change existing game behavior.
 Documentation, isolated UI changes, and behavior-preserving refactors covered by focused tests
 normally do not need it. The [audit guide](crates/tools/README.md#diagnostics-and-semantic-evidence)
-owns invocation and report handling; the [performance lab](lab/perf/README.md) owns local comparisons.
+explains how to run the checks and handle reports. See [performance measurements](crates/tools/README.md#performance-measurements)
+for local comparisons.
 
 Licensed game data, excerpts, caches, binary snapshots, and raw reports stay in ignored local
 directories. They must not be copied to Actions, issues, PRs, or Releases. Record only a short
@@ -173,7 +180,7 @@ Branch protection, merging, and ownership rules live in [GOVERNANCE.md](GOVERNAN
 
 Repository-generated reports, benchmark snapshots, profiles, experiment binaries/caches, and
 release staging belong under `target/`. Diagnostic clients use `target/diagnostic-reports/`,
-performance exports use `target/performance-results/`, the lab uses `target/perf/`, and release
+performance exports use `target/performance-results/`, benchmark runs use `target/perf/`, and release
 packaging uses `target/dist/`. The shared tools path helper enforces the report-output boundary.
 The existing `data/` corpus remains an input. On-demand JSON Schema output also belongs under
 `target/`, as does explicitly baked IR. Documentation projections and owned regression/fuzz
@@ -197,7 +204,7 @@ and experimental status in component guides. Use release and CI pages for versio
 | CLI options and bounds | CLI implementations and `--help` | Runnable help; guides explain workflows |
 | Public API and module responsibilities | Rust/TypeScript source documentation | Rustdoc and source |
 | UI translation choices | [Localisation guide](editors/vscode/l10n/README.md) and translation bundles | UI and component prose |
-| Local measurement and semantic review | [Performance lab](lab/perf/README.md), [audit tools](lab/audit/README.md) | Local developer evidence |
+| Local measurement and semantic review | [Performance measurements](crates/tools/README.md#performance-measurements), [audit tools](crates/tools/README.md#diagnostics-and-semantic-evidence) | [Measurements](crates/tools/PERFORMANCE.md) and [audit guide](crates/tools/AUDIT.md) |
 | Decisions and acceptance history | Issues, PRs, immutable Git history | Links from the relevant change |
 
 Regenerate derived references with:

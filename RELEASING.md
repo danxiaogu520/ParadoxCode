@@ -94,7 +94,7 @@ The read-only candidate workflow:
 
 To reproduce one job locally, extract the candidate artifact to `target/candidate`, install the
 locked dependencies with `npm ci --prefix editors/vscode`, then run
-`node editors/vscode/test/offline-vsix.mjs target/candidate win32-x64` with the native platform
+`node editors/vscode/test/offline.mjs target/candidate win32-x64` with the native platform
 name. On headless Linux, prefix the command with `xvfb-run -a`. Set `PDC_VSCODE_EXECUTABLE`
 to a local VS Code executable to skip downloading the editor.
 

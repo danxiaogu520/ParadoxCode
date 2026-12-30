@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::json;
 #[cfg(unix)]
+#[path = "tests/cli.rs"]
 mod black_box;
 
 fn fixture() -> tempfile::TempDir {

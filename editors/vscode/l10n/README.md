@@ -2,7 +2,7 @@
 
 本指南规定翻译风格与跨组件译名。UI 原文来自源码中的 `vscode.l10n.t` 和 manifest 文案键；
 [bundle.l10n.zh-cn.json](bundle.l10n.zh-cn.json) 与 [package.nls.zh-cn.json](../package.nls.zh-cn.json)
-保存译文。Webview 文案由 [webviewI18n.ts](../src/webviewI18n.ts) 提供，i18n 契约校验其 fallback 同步。
+保存译文。Webview 文案由 [i18n.ts](../src/i18n.ts) 提供，i18n 契约校验其 fallback 同步。
 设置与命令参考从 manifest 和 NLS 原文生成，不手写默认值或命令目录。
 修改文案后运行 `npm --prefix editors/vscode run check`。
 

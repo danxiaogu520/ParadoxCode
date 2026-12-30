@@ -49,8 +49,9 @@ Desktop.ini
 # External CWTools reference material
 /reference/
 
-# Performance lab machine-local configuration (outputs live under target/)
-/lab/perf/config.local.sh
+# Machine-local performance settings survive cargo clean
+/crates/tools/config.local.toml
+/editors/vscode/test/perf/config.local.json
 
 # Local game-data corpus copies (licensed, local-only, never uploaded)
 /data/

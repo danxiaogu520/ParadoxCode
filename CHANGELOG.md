@@ -15,6 +15,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   symbols and navigating to definitions also take less time in large workspaces.
 - Formatting files with thousands of changes takes less time. The formatter
   still checks that the result preserves the document's meaning.
+- Contributors can run VS Code performance probes and generate CI summaries
+  with `tools perf vscode` and `tools perf summary`. Local measurement
+  settings in `crates/tools/config.local.toml` survive `cargo clean`.
 
 ### Fixed
 
@@ -408,7 +411,7 @@ is declared through Templates.
   JavaScript tests that execute extension code remain with the extension and run through tools.
   Performance and semantic review retain separate commands and evidence criteria.
 
-- Repository report, performance-lab, experiment-cache, and release-staging outputs live under
+- Repository reports, performance measurements, experiment caches and release staging live under
   `target/`; report exporters reject destinations outside the ignored target tree. Local `data/`
   remains an input. Manual VSIX packaging writes a versioned archive under `target/dist/`.
 
@@ -730,8 +733,7 @@ Release was published. The intended changes are included in 0.5.1.
   roots, or the working directory (the home directory excluded), and root changes re-boot
   the language server against the new root. The extension's engine requirement moves to
   `^1.99.0` for the language-model API.
-- `lab/perf` performance lab for local development: a single-entry workflow
-  (`lab/perf/perf.sh` with portable defaults and a runbook) covering baseline snapshots,
+- A local performance workflow with a shell entry point, portable defaults and a runbook covering baseline snapshots,
   warm/median A/B comparison with noise marking, full-corpus sweeps through the existing
   `sweep.mjs`, a Linux-native cwtools-rs control group, corpus import filtered to the
   server's scan categories, and samply/perf profiling. Scripts are tracked; run outputs,

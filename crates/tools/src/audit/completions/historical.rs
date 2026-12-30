@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-#[path = "../historical_harness.rs"]
 mod harness;
 pub fn execute(args: &Args, selected: &Path, workspace: &Path) -> Result<String, String> {
     let output = report::output(

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+mod contract;
 pub mod i18n;
 const HELP: &str = "tools editor check|compile|package [--root REPO] [--output VSIX]\ntools editor test [unit|contract|ci|host] [--root REPO]\ntools rules check|fmt SOURCE [--check] [--expanded]\ntools rules schema [--output PATH]";
 fn require(condition: bool, message: impl Into<String>, errors: &mut Vec<String>) {
@@ -24,7 +25,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
     let package = report::json(&ext.join("package.json"))?;
     let en = report::json(&ext.join("package.nls.json"))?;
     let zh = report::json(&ext.join("package.nls.zh-cn.json"))?;
-    let contract = crate::editor_contract::data();
+    let contract = contract::data();
     let mut errors = Vec::new();
     require(
         strings(&package["files"]).contains("node_modules/**"),
@@ -332,7 +333,8 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         }
     }
     let extension = fs::read_to_string(ext.join("src/extension.ts")).map_err(|e| e.to_string())?;
-    require(extension.contains("options.workspaceWideDiagnostics = config.get<boolean>('workspaceWideDiagnostics', false)"),"workspace diagnostics default must be forwarded",&mut errors);
+    let settings = fs::read_to_string(ext.join("src/settings.ts")).map_err(|e| e.to_string())?;
+    require(settings.contains("options.workspaceWideDiagnostics = config.get<boolean>('workspaceWideDiagnostics', false)"),"workspace diagnostics default must be forwarded",&mut errors);
     for pattern in regex::Regex::new(r"\{ pattern: '(\*\*/common/[^']+)' \}")
         .unwrap()
         .captures_iter(&extension)
@@ -345,7 +347,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         );
     }
     let installer =
-        fs::read_to_string(ext.join("src/serverInstaller.ts")).map_err(|e| e.to_string())?;
+        fs::read_to_string(ext.join("src/server/installer.ts")).map_err(|e| e.to_string())?;
     for (key, min) in [("DOWNLOAD_TIMEOUT_MS", 60000), ("MAX_DOWNLOAD_ATTEMPTS", 2)] {
         let pattern =
             regex::Regex::new(&format!("const {key} = ([0-9_]+)")).map_err(|e| e.to_string())?;
@@ -395,11 +397,7 @@ fn compile(root: &Path) -> Result<(), String> {
             .args(["-p", "."])
             .current_dir(&ext),
     )?;
-    process::run(
-        process::command("node")
-            .arg("bundle-guide.mjs")
-            .current_dir(ext),
-    )
+    process::run(process::command("node").arg("bundle.mjs").current_dir(ext))
 }
 fn vsce(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
     let ext = root.join("editors/vscode");
@@ -421,10 +419,17 @@ fn package_contract(root: &Path) -> Result<(), String> {
         "out/eu4-guide.json",
         "l10n/bundle.l10n.json",
         "l10n/bundle.l10n.zh-cn.json",
-        "media/preview-shell.js",
+        "media/renderer.js",
+        "media/assets.js",
+        "media/arrows.js",
+        "media/controls.js",
+        "media/event.js",
+        "media/format.js",
+        "media/picker.js",
+        "media/shell.js",
         "media/preview-shell.css",
-        "media/gui-preview.js",
-        "media/gui-state.js",
+        "media/gui.js",
+        "media/state.js",
         "media/gui-preview.css",
         "media/fonts/preview.css",
         "media/fonts/latin-regular.otf",
@@ -531,18 +536,18 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
             } else {
                 for name in [
                     "assets.mjs",
-                    "loaded-files.mjs",
-                    "modding-guide.mjs",
-                    "localisation-grammar.mjs",
-                    "localisation-sync.mjs",
+                    "explorer.mjs",
+                    "guide.mjs",
+                    "grammar.mjs",
+                    "sync.mjs",
                     "preview.mjs",
-                    "preview-center.mjs",
-                    "icon-picker.mjs",
-                    "loc-format.mjs",
-                    "server-path.mjs",
+                    "center.mjs",
+                    "picker.mjs",
+                    "format.mjs",
+                    "server.mjs",
                     "search.mjs",
-                    "transparent-loc.mjs",
-                    "script-encoding-warning.mjs",
+                    "transparent.mjs",
+                    "encoding.mjs",
                 ] {
                     process::run(
                         process::command("node").arg(root.join("editors/vscode/test").join(name)),

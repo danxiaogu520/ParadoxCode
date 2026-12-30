@@ -13,9 +13,8 @@ pub mod ci;
 #[cfg(feature = "analysis")]
 pub mod cli;
 #[cfg(not(feature = "analysis"))]
-#[path = "cli_light.rs"]
+#[path = "cli/light.rs"]
 pub mod cli;
-mod cli_release;
 pub mod delivery;
 #[cfg(feature = "analysis")]
 pub mod documentation;
@@ -23,8 +22,6 @@ pub mod documentation;
 pub mod e2e;
 #[cfg(feature = "analysis")]
 pub mod editor;
-#[cfg(feature = "analysis")]
-mod editor_contract;
 #[cfg(feature = "analysis")]
 pub mod gates;
 #[cfg(feature = "analysis")]

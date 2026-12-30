@@ -42,18 +42,18 @@ const flagUrl = 'data:image/png;base64,flag';
 const module = { exports: {} };
 const imports = id => {
     if (id === 'vscode') return vscode;
-    if (id === './gameAssets') return {
+    if (id === '../assets') return {
         FRAME_SPRITE: 'frame', GameAssetStore: Store,
         findGameDirectory: () => { discoveries++; return '/game'; },
         findChineseFontMod: () => { fontDiscoveries++; return '/font'; },
     };
-    if (id === './transparentLoc') return { realUriOf: doc => doc.uri };
-    if (id === './previewFonts') return realRequire(join(extension, 'out/previewFonts.js'));
-    if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
-    if (id === './webviewI18n' || id === 'vscode-languageclient/node') return {};
+    if (id === '../localisation/transparent') return { realUriOf: doc => doc.uri };
+    if (id === './fonts') return realRequire(join(extension, 'out/preview/fonts.js'));
+    if (id === '../hover/cards') return realRequire(join(extension, 'out/hover/cards.js'));
+    if (id === '../i18n' || id === 'vscode-languageclient/node') return {};
     return realRequire(id);
 };
-runInNewContext(`(function(require, module, exports) { ${readFileSync(join(extension, 'out/previewPanel.js'), 'utf8')}\n})`,
+runInNewContext(`(function(require, module, exports) { ${readFileSync(join(extension, 'out/preview/panel.js'), 'utf8')}\n})`,
     { Date: { now: () => now } })(imports, module, module.exports);
 const panelClass = module.exports.MissionPreviewPanel;
 const initialStore = panelClass.store();
@@ -134,11 +134,13 @@ export function createRenderer(script, imageSizes = {}) {
         createElement: () => new Element(), createDocumentFragment: () => new Element(),
     };
     const window = {
-        devicePixelRatio: 1, LocFormat: realRequire(join(extension, 'media/loc-format.js')),
+        devicePixelRatio: 1, LocFormat: realRequire(join(extension, 'media/format.js')),
         requestAnimationFrame: callback => frames.push(callback),
         addEventListener: (name, callback) => handlers.set(name, callback),
     };
-    runInNewContext(script, { window, document: doc,
+    const resources = ['assets.js', 'arrows.js', 'controls.js'].map(file =>
+        readFileSync(join(extension, 'media', file), 'utf8'));
+    runInNewContext([...resources, script].join('\n'), { window, document: doc,
         acquireVsCodeApi: () => ({ postMessage: message => posted.push(message), getState: () => ({}), setState() {} }),
         getComputedStyle: element => ({
             fontFamily: element.style?.fontFamily?.replace('var(--vscode-font-family, sans-serif)', 'sans-serif') || 'sans-serif',
@@ -301,14 +303,14 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     store.textureFile = async () => ({ url: 'data:image/png;base64,chrome', width: 656, height: 223 });
     const imports = id => {
         if (id === 'vscode') return api;
-        if (id === './previewFonts') return realRequire(join(extension, 'out/previewFonts.js'));
-        if (id === './previewPanel') return { MissionPreviewPanel: { store: () => store } };
-        if (id === './gameAssets') return realRequire(join(extension, 'out/gameAssets.js'));
-        if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
-        if (id === './transparentLoc') return { openTextDocumentForNavigation: async uri => ({ uri }) };
+        if (id === './fonts') return realRequire(join(extension, 'out/preview/fonts.js'));
+        if (id === './panel') return { MissionPreviewPanel: { store: () => store } };
+        if (id === '../assets') return realRequire(join(extension, 'out/assets.js'));
+        if (id === '../hover/cards') return realRequire(join(extension, 'out/hover/cards.js'));
+        if (id === '../localisation/transparent') return { openTextDocumentForNavigation: async uri => ({ uri }) };
         return realRequire(id);
     };
-    runInNewContext(readFileSync(join(extension, 'out/eventPreviewPanel.js'), 'utf8'),
+    runInNewContext(readFileSync(join(extension, 'out/preview/event.js'), 'utf8'),
         { exports, require: imports, setTimeout, clearTimeout });
     const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext', panel, { render: html => html, listen: panel.webview.onDidReceiveMessage });
     await controller.show({ kind: 'event', id: 'a.1', location: eventLocation });
@@ -407,14 +409,14 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     const exports = {};
     const imports = id => {
         if (id === 'vscode') return api;
-        if (id === './previewFonts') return realRequire(join(extension, 'out/previewFonts.js'));
-        if (id === './previewPanel') return { MissionPreviewPanel: { store: () => store } };
-        if (id === './gameAssets') return realRequire(join(extension, 'out/gameAssets.js'));
-        if (id === './hoverCards') return realRequire(join(extension, 'out/hoverCards.js'));
-        if (id === './transparentLoc') return { openTextDocumentForNavigation: async uri => ({ uri }) };
+        if (id === './fonts') return realRequire(join(extension, 'out/preview/fonts.js'));
+        if (id === './panel') return { MissionPreviewPanel: { store: () => store } };
+        if (id === '../assets') return realRequire(join(extension, 'out/assets.js'));
+        if (id === '../hover/cards') return realRequire(join(extension, 'out/hover/cards.js'));
+        if (id === '../localisation/transparent') return { openTextDocumentForNavigation: async uri => ({ uri }) };
         return realRequire(id);
     };
-    runInNewContext(readFileSync(join(extension, 'out/eventPreviewPanel.js'), 'utf8'),
+    runInNewContext(readFileSync(join(extension, 'out/preview/event.js'), 'utf8'),
         { exports, require: imports, setTimeout, clearTimeout });
     const controller = new exports.EventPreviewPanel(() => ({ sendRequest: async () => ({ version: 1, card }) }), 'ext', panel, { render: html => html, listen: panel.webview.onDidReceiveMessage });
 
@@ -469,7 +471,7 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     assert.ok(panel.webview.html.includes('body{font-family:var(--vscode-font-family, sans-serif);'));
     assert.ok(!panel.webview.html.includes('renderEventBitmapPreview('));
 
-    // 5. Execute media/event-preview.js directly in a mock DOM/Canvas environment:
+    // 5. Execute media/event.js directly in a mock DOM/Canvas environment:
     //    verify multiplicative shadow-preserving tinting, flags, blank lines, system fallback, and tall slicing.
     const slots = new Map();
     const drawCalls = [];
@@ -524,7 +526,7 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
         },
         createElement: () => new MockCanvas(),
     };
-    runInNewContext(readFileSync(join(extension, 'media/event-preview.js'), 'utf8'), {
+    runInNewContext(readFileSync(join(extension, 'media/event.js'), 'utf8'), {
         window: evWindow,
         document: evDoc,
         getComputedStyle: () => ({ fontFamily: 'sans-serif', color: 'rgb(255, 255, 255)' }),

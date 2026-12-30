@@ -1,4 +1,5 @@
 //! Portable benchmark/baseline workflows and explicit platform tool adapters.
+
 use crate::{args::Args, process, report};
 
 use serde_json::{Value, json};
@@ -17,24 +18,29 @@ struct Config {
     root: PathBuf,
     source: PathBuf,
     cache: PathBuf,
-    local: toml::Value,
+    local: toml::Table,
 }
 
 impl Config {
     fn new(args: &Args) -> Result<Self, String> {
         let root = args.root()?;
 
-        let config = args
-            .path("--config")
-            .unwrap_or_else(|| root.join("target/perf/config.local.toml"));
+        let config = args.path("--config").unwrap_or_else(|| {
+            // Existing checkouts may still keep settings with build outputs.
+            let local = root.join("crates/tools/config.local.toml");
+            if local.is_file() {
+                local
+            } else {
+                root.join("target/perf/config.local.toml")
+            }
+        });
 
         let local = if config.is_file() {
-            fs::read_to_string(config)
-                .map_err(|e| e.to_string())?
-                .parse::<toml::Value>()
-                .map_err(|e| e.to_string())?
+            let text =
+                fs::read_to_string(&config).map_err(|e| format!("{}: {e}", config.display()))?;
+            toml::from_str(&text).map_err(|e| format!("{}: {e}", config.display()))?
         } else {
-            toml::Value::Table(Default::default())
+            toml::Table::new()
         };
 
         let source = args
@@ -117,8 +123,11 @@ fn bench_metrics(text: &str) -> Result<BTreeMap<String, f64>, String> {
     let ansi = regex::Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").unwrap();
     let text = ansi.replace_all(text, "");
     let pattern = regex::Regex::new(r"^\s*(.+?):\s*([0-9]+(?:\.[0-9]+)?) ms\s*$").unwrap();
-    let bench_name =
+    let bench_source =
         regex::Regex::new(r"^Running\s+(?:.*[/\\])?benches[/\\]([^/\\]+)\.rs\s+\(").unwrap();
+    // Cargo names the executable after the bench target, even when its source
+    // file has a shorter name. Older logs may only identify the source.
+    let bench_binary = regex::Regex::new(r"[/\\(]([\w-]+)-[0-9a-fA-F]+(?:\.exe)?\)$").unwrap();
     let mut name = None;
     let mut metrics = BTreeMap::new();
     let mut targets = BTreeSet::new();
@@ -128,7 +137,10 @@ fn bench_metrics(text: &str) -> Result<BTreeMap<String, f64>, String> {
         if line.starts_with("Running ") || line.starts_with("Running\t") {
             // A different Cargo target must not inherit the preceding bench's
             // identity if its header is unrecognized (for example a unit test).
-            name = bench_name.captures(line).map(|c| c[1].to_owned());
+            name = bench_source.captures(line).map(|source| {
+                let target = bench_binary.captures(line).unwrap_or(source);
+                target[1].to_owned()
+            });
             if let Some(target) = &name {
                 targets.insert(target.clone());
             }
@@ -976,79 +988,4 @@ Ok(output.display().to_string())}
 }
 
 #[cfg(test)]
-mod tests {
-    use super::bench_metrics;
-    #[test]
-    fn partial_owned_inventory_fails_even_if_all_repetitions_are_identical() {
-        let metrics = bench_metrics(
-            "Running benches/interactive_queries.rs (target/bench)\nhover first: 1 ms\n",
-        )
-        .unwrap();
-        assert!(super::validate_bench_inventory(&metrics, &[]).is_err());
-        assert!(
-            super::validate_bench_inventory(
-                &Default::default(),
-                &["--bench".into(), "quoted_queries".into()]
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn benchmark_metrics_accept_plain_and_colored_cargo_output() {
-        let plain = "     Running benches/index_cache.rs (target/release/deps/index_cache-123)\nload: 1.25 ms\n     Running benches/synthetic_workspace.rs (target/release/deps/synthetic_workspace-456)\nload: 2 ms\n";
-        // Cargo colors `Running` separately, placing a reset before ` benches/`.
-        let colored = plain
-            .replace("Running", "\x1b[1m\x1b[92mRunning\x1b[0m")
-            .replace("load:", "\x1b[32mload:\x1b[0m")
-            .replace('\n', "\r\n");
-        let expected = std::collections::BTreeMap::from([
-            ("index_cache/load".to_owned(), 1.25),
-            ("synthetic_workspace/load".to_owned(), 2.0),
-        ]);
-        assert_eq!(bench_metrics(plain).unwrap(), expected);
-        assert_eq!(bench_metrics(&colored).unwrap(), expected);
-    }
-
-    #[test]
-    fn benchmark_metrics_accept_platform_paths_and_spacing() {
-        for path in [
-            "benches/fixture.rs",
-            "benches\\fixture.rs",
-            "crates/engine/benches/fixture.rs",
-            "C:\\repo with spaces\\benches\\fixture.rs",
-        ] {
-            let log =
-                format!("  Running\t{path} (target/release/deps/fixture-123)\n load: 3.5 ms\n");
-            assert_eq!(bench_metrics(&log).unwrap()["fixture/load"], 3.5);
-        }
-    }
-
-    #[test]
-    fn benchmark_metrics_reject_missing_or_stale_target_identity() {
-        for log in [
-            "load: 1 ms\n",
-            "Running benches/fixture.rs (target/release/deps/fixture-123)\nload: 1 ms\nRunning unittests src/lib.rs (target/release/deps/lib-456)\nother: 2 ms\n",
-        ] {
-            assert_eq!(
-                bench_metrics(log).unwrap_err(),
-                "benchmark metric has no target identity"
-            );
-        }
-    }
-
-    #[test]
-    fn benchmark_metrics_reject_duplicate_metrics() {
-        let log = "Running benches/fixture.rs (target/release/deps/fixture-123)\nload: 1 ms\nload: 2 ms\n";
-        assert_eq!(
-            bench_metrics(log).unwrap_err(),
-            "duplicate benchmark metric fixture/load"
-        );
-    }
-
-    #[test]
-    fn benchmark_metrics_do_not_invent_measurements() {
-        assert!(bench_metrics("Finished `bench` profile\nRunning benches/fixture.rs (target/release/deps/fixture-123)\n").is_err());
-        assert!(bench_metrics("Running benches/fixture.rs (target/fixture)\nok: 1 ms\nhover: cold 3 ms, warm 0.3 ms/query\n").is_err());
-    }
-}
+mod tests;

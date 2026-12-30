@@ -1,5 +1,7 @@
 //! User-facing command-line entry points.
 
+mod release;
+
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -24,7 +26,7 @@ const USAGE: &str = "usage: cargo run --locked -p tools -- <command> ...
   check policy|release|all [--root <repository root>]
   rules check|fmt|schema|bake ...
   audit diagnose|sweep|baseline|errors|diff|completions|templates ...
-  perf suite|pair|bench|baseline|ab|sweep|completion|probe|compare|memory|profile|init|status|import-corpus|control ...
+  perf suite|pair|summary|vscode|bench|baseline|ab|sweep|completion|probe|compare|memory|profile|init|status|import-corpus|control ...
   editor check|compile|test|package ...
   lsp test [--server PATH] [--root <repository root>]
   fuzz smoke [--runs N] [--seed N] [--target TARGET]
@@ -91,7 +93,7 @@ pub fn execute(args: &[String]) -> Result<String, CliError> {
                 ))),
             }
         }
-        [release, sub, rest @ ..] if release == "release" => crate::cli_release::execute(sub, rest),
+        [release, sub, rest @ ..] if release == "release" => release::execute(sub, rest),
         _ => Err(CliError::Usage(USAGE.to_owned())),
     }
 }

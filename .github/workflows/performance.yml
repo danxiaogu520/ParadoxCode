@@ -101,7 +101,7 @@ jobs:
       - name: Summarize performance evidence
         if: always() && hashFiles('target/performance-results/pair.json') != ''
         shell: bash
-        run: python lab/perf/ci_summary.py target/performance-results >> "$GITHUB_STEP_SUMMARY"
+        run: ./target/release/tools${{ matrix.exe }} perf summary target/performance-results >> "$GITHUB_STEP_SUMMARY"
       - name: Run optimized benchmark suite
         if: ${{ !cancelled() && runner.os == 'Linux' && (steps.paired.outcome == 'success' || steps.paired.outcome == 'failure') }}
         run: target/release/tools perf bench --repeat 3

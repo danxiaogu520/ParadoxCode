@@ -468,7 +468,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         .iter()
         .map(|code| code.as_str().to_owned())
         .collect();
-    let extension = read(&root.join("editors/vscode/src/transparentLoc.ts"))?;
+    let extension = read(&root.join("editors/vscode/src/localisation/transparent.ts"))?;
     for rest in extension.split("diagnostic.code").skip(1) {
         let Some(value) = rest.trim_start().strip_prefix('=').map(str::trim_start) else {
             continue;
@@ -496,7 +496,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
             path.is_file() && path.extension().is_some_and(|extension| extension == "md")
         })
         .collect();
-    for directory in [".github", "crates", "editors", "rules", "lab", "fuzz"] {
+    for directory in [".github", "crates", "editors", "rules", "fuzz"] {
         markdown_files(&root.join(directory), &mut files)?;
     }
     files.sort();

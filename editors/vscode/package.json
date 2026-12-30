@@ -1170,8 +1170,8 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./ && node bundle-guide.mjs",
-    "watch": "node bundle-guide.mjs && tsc -watch -p ./",
+    "compile": "tsc -p ./ && node bundle.mjs",
+    "watch": "node bundle.mjs && tsc -watch -p ./",
     "check": "cargo run --locked --manifest-path ../../Cargo.toml -p tools -- editor test unit",
     "test:ci": "cargo run --locked --manifest-path ../../Cargo.toml -p tools -- editor test ci",
     "vscode:prepublish": "npm run compile",

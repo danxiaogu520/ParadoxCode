@@ -15,6 +15,9 @@ Use a command's `--help` for inputs. `--root` selects a repository; defaults are
 the compiled workspace. An explicit `--server` pins the tested binary and fails if it is missing.
 Without it, real-server tests build the current debug binary before running.
 
+中文指南见[性能测量与历次结果](PERFORMANCE.md)和[语义审计](AUDIT.md)。
+在仓库根目录运行 `cargo run --locked -p tools -- lsp test` 可检查真实服务器协议。
+
 ## Commands and ownership
 
 | Command | Implementation | Purpose |
@@ -27,6 +30,8 @@ Without it, real-server tests build the current debug binary before running.
 | `perf bench / baseline / ab / profile` | [perf/workflow.rs](src/perf/workflow.rs) | Warmup, repetitions, frozen binaries, comparisons and external profilers |
 | `perf probe / compare` | [perf/client.rs](src/perf/client.rs) | Actual LSP initialization, readiness, open/edit publication and interactive queries |
 | `perf suite / pair` | [perf/suite](src/perf/suite/mod.rs) | Repeatable stdio workloads, closed-overlay cycles, alternating same-host comparisons and regression thresholds |
+| `perf summary` | [perf/summary.rs](src/perf/summary.rs) | Render saved reports as Markdown for local review and CI |
+| `perf vscode` | [perf/vscode.rs](src/perf/vscode.rs), [editor probes](../../editors/vscode/test/perf) | Measure editor completion and transcoding, compare complete responses and sampled resources |
 | `perf memory` | [perf/memory.rs](src/perf/memory.rs) | Sequential measured-child peak RSS, phase RSS and diagnostic signatures |
 | `perf init / status / import-corpus / control` | [perf/workflow.rs](src/perf/workflow.rs) | Environment checks, owned local inputs and native comparison workflows |
 | `editor check / compile / test / package` | [editor.rs](src/editor.rs) | Static contracts, translations, TypeScript compilation, behavior tests and VSIX packaging |
@@ -234,6 +239,38 @@ both 20% and 5 ms on the same series. Set `--fail-over` and `--min-delta-ms` to 
 the limits. `--enforce` requires at least four pairs and returns failure on that verdict.
 Point both sides at the same server to measure the runner's variability.
 
+Run `cargo run --release --locked -p tools -- perf summary target/performance-results`
+to render the [Performance workflow](../../.github/workflows/performance.yml) job summary
+without rerunning the benchmarks. Supply a directory containing `pair.json`. The command
+includes `soak.json` and `large-files.json` when present. Keep all three reports from the
+same run. CI provides `baseline-commit.txt` and `candidate-commit.txt`. Local reports
+without these files use the executable hashes from `pair.json`.
+
+### Measure VS Code completion and transcoding
+
+Run `tools perf vscode --help` for the probes. On Windows, copy the
+[example](../../editors/vscode/test/perf/config.example.json) to
+`editors/vscode/test/perf/config.local.json` and fill in the installed VS Code executable,
+compiled extension, local workspace, expected indexed file count and frozen servers.
+Omit `vanillaCache` for a project without a base index. The host probes use Node and the
+extension's installed test dependencies. Each label uses an isolated editor profile.
+
+```sh
+tools perf vscode run editors/vscode/test/perf/config.local.json baseline base-1
+tools perf vscode run editors/vscode/test/perf/config.local.json candidate new-1
+tools perf vscode compare target/performance-results/vscode-completion --baseline base-1 --candidate new-1
+tools perf vscode stdio sample.yml /path/to/baseline /path/to/candidate
+tools perf vscode transcode sample.yml 1 4 19
+```
+
+The Rust comparator checks source fingerprints, indexed file counts, readiness protocol,
+all response fields and request counts across matched labels. Differences return a failure
+and remain in `vscode-comparison.json`. The timing targets are reported separately.
+`stdio` checks each encoder and decoder result byte for byte. For `transcode`, set
+`PDC_VSCODE_EXECUTABLE` and `PDC_COMPLETION_SERVER` to the editor and server paths.
+It edits only temporary copies. Reports, profiles and sample copies stay under
+`target/performance-results/`. Keep local source material and full responses private.
+
 ### Repeated open/edit/close workload
 
 ```sh
@@ -253,8 +290,8 @@ The Performance workflow builds both binaries on each Windows and Linux runner. 
 with the `perf-validation` label compares its head with its base SHA and enables enforcement for
 the five selected series. A push to
 `ci/perf-validation/**` compares with its merge base against the default branch.
-Scheduled and manual runs use the nearest reachable release tag. Manual runs also accept
-a baseline ref and optional enforcement. Scheduled and validation-branch runs report timing
+Manual runs use the nearest reachable release tag unless given a baseline ref and allow
+optional enforcement. Validation-branch runs report timing
 regressions as advisory findings. CI publishes a summary and raw evidence. The 100-cycle
 test uses 400 extra event entries. A separate six-round run uses 2,000 entries to measure
 large-file costs. Both dimensions are configurable for local stress runs. The Rust
@@ -318,7 +355,10 @@ Periodic LSP RSS in probe/compare/sweep/suite is a separate sampled measurement.
 one observer for periodic process sampling. Exact memory pairs require Unix. Profiling requires
 `samply` or Linux `perf`.
 
-Machine settings belong in ignored `target/perf/config.local.toml`, for example:
+Save machine settings in the ignored `crates/tools/config.local.toml` so they survive
+`cargo clean`. The performance workflow uses an explicit `--config` first, then this file,
+then the previous `target/perf/config.local.toml` location. Inspect the effective settings
+with `tools perf status`.
 
 ```toml
 source = "/path/to/local/corpus"
