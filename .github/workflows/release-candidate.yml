@@ -197,7 +197,7 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          args=(node editors/vscode/test/offline-vsix.mjs target/candidate "$PLATFORM")
+          args=(node editors/vscode/test/offline.mjs target/candidate "$PLATFORM")
           if [[ "$RUNNER_OS" == Linux ]]; then
             xvfb-run -a "${args[@]}"
           else

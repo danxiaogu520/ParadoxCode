@@ -165,7 +165,7 @@ suite('ParadoxCode VS Code extension host', () => {
       attachFollowupCompletionTrigger,
       shouldTriggerFollowupCompletion,
       FOLLOWUP_COMPLETION_TRIGGER_COMMAND,
-    } = require('../../out/completionMiddleware.js');
+    } = require('../../out/completion.js');
     const item = { insertText: 'national_focus = ' };
     assert.equal(shouldTriggerFollowupCompletion(item), true);
     attachFollowupCompletionTrigger(item, 'file:///tmp/events/test.txt');
@@ -207,7 +207,7 @@ suite('ParadoxCode VS Code extension host', () => {
   });
 
   test('server accessor reports an unavailable client', async () => {
-    const { acquireServerClient, serverExecutable, setServerClient } = require('../../out/serverClient.js');
+    const { acquireServerClient, serverExecutable, setServerClient } = require('../../out/server/client.js');
     const previous = await acquireServerClient(5_000).catch(() => undefined);
     const executable = serverExecutable();
     setServerClient(undefined);
@@ -251,7 +251,7 @@ suite('ParadoxCode VS Code extension host', () => {
         'file',
         'the default workflow must use the ordinary file URI',
       );
-      const { logicalPath } = require('../../out/previewPanel.js');
+      const { logicalPath } = require('../../out/preview/panel.js');
       assert.equal(
         logicalPath({ uri: decoded }),
         'missions/EDG_FDMMissions.txt',
@@ -468,7 +468,7 @@ suite('ParadoxCode VS Code extension host', () => {
     const file = path.join(folder, 'broken_escape.txt');
     const original = '# broken \x10\r\n';
     fs.writeFileSync(file, original);
-    const client = await require('../../out/serverClient.js').acquireServerClient(30_000);
+    const client = await require('../../out/server/client.js').acquireServerClient(30_000);
     const result = await client.sendRequest('pdc/transcodeDecode', { path: file });
     assert.deepEqual(result, { eligible: false }, 'this client must opt out of TXT conversion');
     const editor = await vscode.window.showTextDocument(vscode.Uri.file(file));
@@ -492,9 +492,9 @@ suite('ParadoxCode VS Code extension host', () => {
     this.timeout(90_000);
     if (!process.env.PDC_COMPLETION_SERVER) { this.skip(); return; }
     const root = process.env.PDCLOC_HOST_WORKSPACE;
-    const client = await require('../../out/serverClient.js').acquireServerClient(30_000);
-    const { MissionPreviewPanel } = require('../../out/previewPanel.js');
-    const { GuiPreview } = require('../../out/guiPreview.js');
+    const client = await require('../../out/server/client.js').acquireServerClient(30_000);
+    const { MissionPreviewPanel } = require('../../out/preview/panel.js');
+    const { GuiPreview } = require('../../out/preview/gui.js');
     const make = async (relative, text) => {
       const file = path.join(root, relative);
       fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -602,7 +602,7 @@ suite('ParadoxCode VS Code extension host', () => {
       await vscode.commands.executeCommand('paradoxcode.locateMission', m);
       await wait(() => layouts.includes('host_upstream'));
       const panel = MissionPreviewPanel.panel;
-      assert.ok(panel.webview.html.includes('preview-shell.js'));
+      assert.match(panel.webview.html, /src="[^"]*\/media\/shell\.js"/);
       const gui = await make('interface/preview.gui', [
         'guiTypes = { windowType = { name = "main" size = { x = 800 y = 600 }',
         '  iconType = { name = "portrait" spriteType = "GFX_missing" }',
@@ -654,7 +654,7 @@ suite('ParadoxCode VS Code extension host', () => {
     const root = process.env.PDCLOC_HOST_WORKSPACE;
     const samples = [];
     try {
-      const { acquireServerClient } = require('../../out/serverClient.js');
+      const { acquireServerClient } = require('../../out/server/client.js');
       await acquireServerClient(30_000);
       const definition = path.join(root, 'common', 'scripted_effects', 'completion_host.txt');
       const file = path.join(root, 'events', 'completion_host.txt');

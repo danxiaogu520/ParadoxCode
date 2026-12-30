@@ -53,7 +53,7 @@ See [setup and troubleshooting](editors/vscode/GUIDE.md#setup) for VSIX installa
 | --- | --- |
 | VS Code | [Settings and commands](editors/vscode/REFERENCE.md) · [Dependencies](editors/vscode/GUIDE.md#workspace-and-dependencies) · [Previews](editors/vscode/GUIDE.md#preview) |
 | EU4 rules | [Modding guide (中文)](rules/eu4-guide/README.md) · [Rule packages](rules/README.md) · [Language semantics](crates/rules/LANGUAGE.md) |
-| Development | [Architecture](CONTRIBUTING.md#architecture) · [Local experiments and performance](lab/README.md) |
+| Development | [Architecture](CONTRIBUTING.md#architecture) · [Repository tools](crates/tools/README.md) · [Performance measurements](crates/tools/README.md#performance-measurements) |
 | Project | [Changelog](CHANGELOG.md) · [Governance](GOVERNANCE.md) · [Release process](RELEASING.md) |
 
 ## Contributing

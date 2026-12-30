@@ -14,12 +14,6 @@
     const NODE_WIDTH = 104;
     const NODE_HEIGHT = 122;
 
-    // Arrow glyph world metrics, mirroring `game::eu4::mission::geometry`:
-    // horizontal tiles span one flush column width; vertical fallback tiles
-    // span a node bottom edge to the end-offset level.
-    const ARROW_TILE_HEIGHT = 20;
-    const ARROW_TILE_WIDTH = NODE_WIDTH;
-
     // The 103px frame and 59px icon share the axis of the 104px mission
     // column. Each ribbon holds one line, starting with the upper ribbon.
     const EMT_ICON_Y = 20;
@@ -54,10 +48,6 @@
     let titleFamily = FONT_FAMILY;
     const status = document.getElementById('status');
     const tooltip = document.getElementById('tooltip');
-    const seriesEntries = document.getElementById('series-entries');
-    const seriesSummary = document.getElementById('series-summary');
-    const searchInput = document.getElementById('search');
-    const searchResults = document.getElementById('search-results');
     const fileBadge = document.getElementById('file');
     const ctx = canvas.getContext('2d');
 
@@ -66,7 +56,7 @@
     // English fallback table; the extension host sends the real dictionary
     // (matching the current UI language) as the first message, before any
     // data message can paint visible text. Keys must mirror the table in
-    // src/webviewI18n.ts (the contract test enforces the pairing).
+    // src/i18n.ts (the contract test enforces the pairing).
 
     const DEFAULT_STRINGS = {
         panelTitle: 'Mission Tree Preview',
@@ -289,35 +279,17 @@
         viewportsByDocument.set(lastDocumentUri, viewport());
         vscode.setState({ ...vscode.getState(), mission: {
             views: [...viewportsByDocument],
-            hidden: [...hiddenByDocument].map(([uri, ids]) => [uri, [...ids]]),
+            hidden: savedVisibility(),
         } });
     }
     window.addEventListener('previewLeave', saveViewport);
     window.addEventListener('pagehide', saveViewport);
 
-    // Series visibility memory, same lifecycle as the viewport map: per
-    // document, keyed by tree id (the series block name) so edits that add or
-    // remove series keep the hidden set pointing at the right ones. Hidden
-    // series keep their canvas position — the gap stays.
-    const hiddenByDocument = new Map(previous?.hidden);
-    let hiddenTreeIds = new Set();
-    let treeIds = []; // tree index -> series id, rebuilt per payload
-
-    function isTreeVisible(treeIndex) {
-        return !hiddenTreeIds.has(treeIds[treeIndex]);
-    }
-
-    // Rebuild the index -> series id table from the payload and drop hidden
-    // ids that no longer exist (their series were deleted or renamed).
-    function syncSeriesState() {
-        treeIds = [];
-        for (const group of preview.groups) {
-            treeIds[group.tree] = group.label;
-        }
-        const existing = new Set(treeIds.filter(Boolean));
-        hiddenTreeIds = new Set([...hiddenTreeIds].filter((id) => existing.has(id)));
-        hiddenByDocument.set(lastDocumentUri, hiddenTreeIds);
-    }
+    const { syncSeriesState, isTreeVisible, revealTree, savedVisibility, runSearch, renderSeriesList } =
+        window.createMissionControls({
+            previous, getPreview: () => preview, nodeWidth: NODE_WIDTH, t, plainTitle,
+            postJump, centerMission, scheduleDraw, renderSummary,
+        });
 
     // Snapshot the outgoing document's viewport and adopt the incoming one
     // (remembered view, or a fit for a first look). Call after `setPreview`
@@ -326,13 +298,11 @@
         const changed = documentUri !== lastDocumentUri;
         if (changed && lastDocumentUri !== null) {
             viewportsByDocument.set(lastDocumentUri, viewport());
-            hiddenByDocument.set(lastDocumentUri, hiddenTreeIds);
         }
         if (changed) {
             lastDocumentUri = documentUri;
-            hiddenTreeIds = new Set(hiddenByDocument.get(documentUri) || []);
         }
-        syncSeriesState();
+        syncSeriesState(documentUri);
         if (changed) restoreViewport(viewportsByDocument.get(documentUri));
     }
 
@@ -444,71 +414,11 @@
         return null;
     }
 
-    // --- game textures -----------------------------------------------------
-
-    const textureImages = new Map(); // sprite name -> HTMLImageElement
-    const failedTextures = new Set(); // sprite names that failed to decode
-    const textureUrls = {}; // sprite name -> data URL, delivered via 'assets'
-
-    // Merges a batch of decoded sprite data URLs (and, once per font
-    // generation, the game bitmap fonts). Sprites arrive separately from the
-    // per-keystroke preview payload (which is pure text); a name whose URL
-    // changed on disk drops its cached image so the new pixels reload.
-    function setAssets(message) {
-        let changed = false;
-        for (const [name, url] of Object.entries(message.textures || {})) {
-            if (textureUrls[name] === url) {
-                continue;
-            }
-            changed = true;
-            if (url) {
-                textureUrls[name] = url;
-            } else {
-                delete textureUrls[name];
-            }
-            if (name.startsWith('@')) titleLayouts = new WeakMap();
-            textureImages.delete(name);
-            failedTextures.delete(name);
-        }
-        if (message.fonts) {
-            setFonts(message.fonts);
-            changed = true;
-        }
-        if (changed) {
-            scheduleDraw();
-        }
-    }
-
-    // Returns the loaded image for a sprite, or null when no asset has been
-    // delivered for it. Images decode asynchronously; drawing happens on `load`.
-    // A failed decode is cached as a miss so the schematic fallback stays
-    // reachable (a failed `Image` still reports `complete === true`).
-    function textureImage(name) {
-        if (!options.showTextures || !name || failedTextures.has(name)) {
-            return null;
-        }
-        const url = textureUrls[name];
-        if (!url) {
-            return null;
-        }
-        let image = textureImages.get(name);
-        if (!image) {
-            image = new Image();
-            image.onload = () => {
-                if (name.startsWith('@')) titleLayouts = new WeakMap();
-                scheduleDraw();
-            };
-            image.onerror = () => {
-                if (textureImages.get(name) !== image) return;
-                failedTextures.add(name);
-                textureImages.delete(name);
-                scheduleDraw();
-            };
-            image.src = url;
-            textureImages.set(name, image);
-        }
-        return image.complete && image.naturalWidth > 0 ? image : null;
-    }
+    const { parseLocFormat } = window.LocFormat;
+    const { setAssets, textureImage, textureUrls, styledLines, lineWidth, titleFont, drawStyledLine } =
+        window.createMissionAssets(ctx, () => options.showTextures, () => {
+            titleLayouts = new WeakMap();
+        }, scheduleDraw);
 
     // Draws a texture at world coordinates at its natural pixel size.
     function drawImageWorld(image, wx, wy) {
@@ -522,467 +432,6 @@
             image.width * zoom,
             image.height * zoom,
         );
-    }
-
-    // --- game fonts -----------------------------------------------------------
-
-    // § localisation colour parser, provided by media/loc-format.js which is
-    // loaded before this script.
-    const parseLocFormat = window.LocFormat.parseLocFormat;
-
-    // Game bitmap fonts delivered via the 'assets' message, keyed by id.
-    // Rows are the compact wire format: chars[i] =
-    // [id, x, y, w, h, xOffset, yOffset, xAdvance]; kernings[i] =
-    // [first, second, amount].
-    const fontBook = { english: null, chinese: null };
-
-    function setFonts(fonts) {
-        titleLayouts = new WeakMap();
-        for (const id of ['english', 'chinese']) {
-            const payload = fonts && fonts[id];
-            if (!payload) {
-                fontBook[id] = null;
-                continue;
-            }
-            const chars = new Map();
-            for (const row of payload.chars) {
-                chars.set(row[0], {
-                    x: row[1],
-                    y: row[2],
-                    w: row[3],
-                    h: row[4],
-                    xo: row[5],
-                    yo: row[6],
-                    adv: row[7],
-                });
-            }
-            const kernings = new Map();
-            for (const row of payload.kernings || []) {
-                kernings.set(`${row[0]},${row[1]}`, row[2]);
-            }
-            const atlas = new Image();
-            atlas.onload = () => {
-                titleLayouts = new WeakMap();
-                scheduleDraw();
-            };
-            atlas.onerror = () => {
-                fontBook[id] = null;
-                titleLayouts = new WeakMap();
-                scheduleDraw();
-            };
-            atlas.src = payload.atlasUrl;
-            fontBook[id] = { id, lineHeight: payload.lineHeight, base: payload.base, atlas, chars, kernings };
-        }
-        glyphTintCache.clear();
-        scheduleDraw();
-    }
-
-    function fontReady(font) {
-        return !!font && font.atlas.complete && font.atlas.naturalWidth > 0;
-    }
-
-    function fontKerning(font, first, second) {
-        return first ? font.kernings.get(`${first},${second}`) || 0 : 0;
-    }
-
-    // CJK detection drives both font choice and per-character wrapping:
-    // Chinese replace-file localisation carries l_english headers, so the
-    // language tag alone cannot be trusted — the content decides.
-    const CJK_RE = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\u3000-\u303f]/;
-
-    function titleFont(title) {
-        const chinese = !!title && (title.language === 'simp_chinese' || CJK_RE.test(title.value));
-        const primary = fontBook[chinese ? 'chinese' : 'english'];
-        if (fontReady(primary)) {
-            return primary;
-        }
-        const secondary = fontBook[chinese ? 'english' : 'chinese'];
-        return fontReady(secondary) ? secondary : null;
-    }
-
-    // Glyph resolution order for one codepoint: the primary font, then the
-    // other font (mixed-script titles), else null for the system fallback.
-    function resolveGlyph(layout, codePoint) {
-        if (layout.font) {
-            const glyph = layout.font.chars.get(codePoint);
-            if (glyph && fontReady(layout.font)) {
-                return { font: layout.font, glyph };
-            }
-            const other = layout.font.id === 'english' ? fontBook.chinese : fontBook.english;
-            const alt = other && other.chars.get(codePoint);
-            if (alt && fontReady(other)) {
-                return { font: other, glyph: alt };
-            }
-        }
-        return null;
-    }
-
-    // Per-glyph tint cache: the font atlases are white-on-transparent, so a
-    // coloured § run blits through a tiny canvas tinted with 'source-in'.
-    // White draws straight from the atlas and skips the cache.
-    const glyphTintCache = new Map();
-
-    function glyphSource(font, glyph, codePoint, color) {
-        if (color === '#ffffff') {
-            return { source: font.atlas, sx: glyph.x, sy: glyph.y };
-        }
-        const key = `${font.id}|${codePoint}|${color}`;
-        let canvas = glyphTintCache.get(key);
-        if (!canvas) {
-            canvas = document.createElement('canvas');
-            canvas.width = Math.max(1, glyph.w);
-            canvas.height = Math.max(1, glyph.h);
-            const g = canvas.getContext('2d');
-            g.drawImage(font.atlas, glyph.x, glyph.y, glyph.w, glyph.h, 0, 0, glyph.w, glyph.h);
-            g.globalCompositeOperation = 'source-in';
-            g.fillStyle = color;
-            g.fillRect(0, 0, canvas.width, canvas.height);
-            if (glyphTintCache.size > 8192) {
-                glyphTintCache.clear(); // hard cap; titles revisit few glyphs
-            }
-            glyphTintCache.set(key, canvas);
-        }
-        return { source: canvas, sx: 0, sy: 0 };
-    }
-
-    // Advance of one character in screen pixels, kerned against `prev` when
-    // the primary font owns both; the system font estimates the rest.
-    function charAdvance(layout, codePoint, prev) {
-        const hit = resolveGlyph(layout, codePoint);
-        if (hit) {
-            const kerning = hit.font === layout.font ? fontKerning(hit.font, prev, codePoint) : 0;
-            return (hit.glyph.adv + kerning) * layout.zoom;
-        }
-        ctx.font = layout.sysFont;
-        return ctx.measureText(String.fromCodePoint(codePoint)).width;
-    }
-
-    function measureStyled(layout, text) {
-        if (!layout.font) {
-            // Measure the shaped word, including kerning and ligatures.
-            ctx.font = layout.sysFont;
-            return ctx.measureText(text).width;
-        }
-        let width = 0;
-        let prev = 0;
-        for (const ch of text) {
-            const codePoint = ch.codePointAt(0);
-            width += charAdvance(layout, codePoint, prev);
-            prev = codePoint;
-        }
-        return width;
-    }
-
-    function flagImage(token) {
-        return token.flag ? textureImage(token.text) : null;
-    }
-
-    function measureToken(token, layout) {
-        const flag = flagImage(token);
-        return flag ? layout.flagHeight * flag.naturalWidth / flag.naturalHeight : measureStyled(layout, token.text);
-    }
-
-    // Splits styled runs into wrap tokens: CJK characters break individually,
-    // Latin words stay whole and wrap at word boundaries — whitespace opens a
-    // new token (leading the word it precedes, stripped when that word starts
-    // a line).
-    function tokenizeStyled(line) {
-        const tokens = [];
-        let word = null;
-        for (const run of line) {
-            if (run.flag) {
-                if (word) tokens.push(word);
-                word = null;
-                tokens.push(run);
-                continue;
-            }
-            for (const ch of run.text) {
-                if (CJK_RE.test(ch)) {
-                    if (word) {
-                        tokens.push(word);
-                        word = null;
-                    }
-                    tokens.push({ text: ch, color: run.color });
-                } else if (/\s/.test(ch)) {
-                    if (word && word.color === run.color && /^\s+$/.test(word.text)) {
-                        word.text += ch;
-                    } else {
-                        if (word) {
-                            tokens.push(word);
-                        }
-                        word = { text: ch, color: run.color };
-                    }
-                } else if (word && word.color === run.color) {
-                    word.text += ch;
-                } else {
-                    if (word) {
-                        tokens.push(word);
-                    }
-                    word = { text: ch, color: run.color };
-                }
-            }
-        }
-        if (word) {
-            tokens.push(word);
-        }
-        return tokens;
-    }
-
-    // Greedy wrap of one styled line at maxWidth; a token moved to a new line
-    // never carries leading spaces with it.
-    function wrapStyledLine(line, maxWidth, layout) {
-        const lines = [];
-        let current = [];
-        let width = 0;
-        for (let token of tokenizeStyled(line)) {
-            if (current.length > 0 && width + measureToken(token, layout) > maxWidth) {
-                lines.push(current);
-                current = [];
-                width = 0;
-            }
-            if (current.length === 0 && !token.flag) {
-                token = { text: token.text.trimStart(), color: token.color };
-            }
-            if (!token.text) {
-                continue;
-            }
-            current.push(token);
-            width += measureToken(token, layout);
-        }
-        if (current.length > 0 || lines.length === 0) {
-            lines.push(current);
-        }
-        return lines;
-    }
-
-    // Splits parsed segments into explicit lines at newline boundaries.
-    function segmentLines(segments) {
-        const lines = [[]];
-        for (const segment of segments) {
-            if (segment.flag) {
-                lines[lines.length - 1].push(segment);
-                continue;
-            }
-            const parts = segment.text.split('\n');
-            parts.forEach((part, index) => {
-                if (index > 0) {
-                    lines.push([]);
-                }
-                if (part) {
-                    lines[lines.length - 1].push({ text: part, color: segment.color });
-                }
-            });
-        }
-        return lines;
-    }
-
-    // Full title pipeline: parse § colour codes, honor newlines, wrap.
-    function styledLines(text, maxWidth, layout) {
-        const result = [];
-        for (const line of segmentLines(parseLocFormat(text).segments)) {
-            result.push(...wrapStyledLine(line, maxWidth, layout));
-        }
-        return result;
-    }
-
-    function lineWidth(tokens, layout) {
-        let width = 0;
-        for (const token of tokens) {
-            width += measureToken(token, layout);
-        }
-        return width;
-    }
-
-    // Draws one wrapped line left-to-right from x. Glyphs blit from the game
-    // font (tinted per § colour, baseline-aligned when the other font owns
-    // the glyph); characters missing from both fonts fall back to a
-    // system-font run. `layout.baseline` is the baseline offset from line top.
-    function drawStyledLine(tokens, x, lineTop, layout) {
-        let pen = x;
-        let prev = 0;
-        let run = null; // pending system-font run { text, color }
-        const flushRun = (advance = true) => {
-            if (!run || !run.text) {
-                return;
-            }
-            ctx.font = layout.sysFont;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillStyle = run.color ?? layout.defaultColor;
-            ctx.fillText(run.text, pen, lineTop + layout.baseline);
-            if (advance) pen += ctx.measureText(run.text).width;
-            run = null;
-        };
-        for (const token of tokens) {
-            const flag = flagImage(token);
-            if (flag) {
-                flushRun();
-                const height = layout.flagHeight;
-                const width = height * flag.naturalWidth / flag.naturalHeight;
-                ctx.drawImage(flag, pen, lineTop + layout.baseline - height, width, height);
-                pen += width;
-                prev = 0;
-                continue;
-            }
-            const color = token.color ?? null;
-            for (const ch of token.text) {
-                const codePoint = ch.codePointAt(0);
-                const hit = resolveGlyph(layout, codePoint);
-                if (hit) {
-                    flushRun();
-                    const kerning = hit.font === layout.font
-                        ? fontKerning(hit.font, prev, codePoint) * layout.zoom
-                        : 0;
-                    const baseline = lineTop + layout.baseline;
-                    const top = baseline - hit.font.base * layout.zoom;
-                    const { source, sx, sy } = glyphSource(hit.font, hit.glyph, codePoint, token.color ?? layout.defaultColor);
-                    ctx.drawImage(
-                        source,
-                        sx,
-                        sy,
-                        hit.glyph.w,
-                        hit.glyph.h,
-                        pen + hit.glyph.xo * layout.zoom + kerning,
-                        top + hit.glyph.yo * layout.zoom,
-                        hit.glyph.w * layout.zoom,
-                        hit.glyph.h * layout.zoom,
-                    );
-                    pen += hit.glyph.adv * layout.zoom + kerning;
-                } else if (run && run.color === color) {
-                    run.text += ch;
-                } else {
-                    flushRun();
-                    run = { text: ch, color };
-                }
-                prev = codePoint;
-            }
-        }
-        flushRun(false);
-    }
-
-    function drawArrowHead(pos, direction) {
-        const s = 7 * zoom;
-        const w = 4 * zoom;
-        const tip = 6 * zoom;
-        ctx.fillStyle = COLORS.arrow;
-        ctx.beginPath();
-        if (direction === 'down') {
-            ctx.moveTo(pos.x - s, pos.y - w);
-            ctx.lineTo(pos.x + s, pos.y - w);
-            ctx.lineTo(pos.x, pos.y + tip);
-        } else if (direction === 'right') {
-            ctx.moveTo(pos.x - w, pos.y - s);
-            ctx.lineTo(pos.x - w, pos.y + s);
-            ctx.lineTo(pos.x + tip, pos.y);
-        } else {
-            ctx.moveTo(pos.x + w, pos.y - s);
-            ctx.lineTo(pos.x + w, pos.y + s);
-            ctx.lineTo(pos.x - tip, pos.y);
-        }
-        ctx.closePath();
-        ctx.fill();
-    }
-
-    // Runs a vertical stroke between two glyph anchors (world coordinates).
-    function strokeVertical(from, to) {
-        const minY = Math.min(from.y, to.y);
-        const maxY = Math.max(from.y, to.y);
-        if (!worldRectVisible(from.x - 2, minY, 4, maxY - minY)) {
-            return;
-        }
-        const a = toScreen(from.x, from.y);
-        const b = toScreen(to.x, to.y);
-        ctx.strokeStyle = COLORS.arrow;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-    }
-
-    // Draws one server-placed arrow segment: its game texture when the asset
-    // pipeline delivered one (EMT-style tile assembly), or a schematic stroke.
-    function drawArrowSegment(segment, image = textureImage(segment.texture)) {
-        const width = segment.glyph === 'horizontalSkipSlot' ? ARROW_TILE_WIDTH : 14;
-        const height = segment.glyph === 'verticalTile' || segment.glyph === 'verticalSkipTier'
-            ? ARROW_TILE_HEIGHT
-            : 14;
-        if (!worldRectVisible(segment.x, segment.y, width, height)) {
-            return;
-        }
-        if (image) {
-            drawImageWorld(image, segment.x, segment.y);
-            return;
-        }
-        const pos = toScreen(segment.x, segment.y);
-        ctx.strokeStyle = COLORS.arrow;
-        ctx.lineWidth = 2.5;
-        switch (segment.glyph) {
-            case 'verticalTile':
-            case 'verticalSkipTier': {
-                ctx.beginPath();
-                ctx.moveTo(pos.x, pos.y);
-                ctx.lineTo(pos.x, pos.y + ARROW_TILE_HEIGHT * zoom);
-                ctx.stroke();
-                break;
-            }
-            case 'horizontalSkipSlot': {
-                ctx.beginPath();
-                ctx.moveTo(pos.x, pos.y);
-                ctx.lineTo(pos.x + ARROW_TILE_WIDTH * zoom, pos.y);
-                ctx.stroke();
-                break;
-            }
-            case 'end':
-                drawArrowHead(pos, 'down');
-                break;
-            case 'rightOut':
-            case 'rightIn':
-                drawArrowHead(pos, 'right');
-                break;
-            case 'leftOut':
-            case 'leftIn':
-                drawArrowHead(pos, 'left');
-                break;
-        }
-    }
-
-    // Draws all arrow segments. When textures are available every glyph is
-    // drawn as its tile (vertical runs become continuous automatically);
-    // without textures, vertical runs chain into one continuous stroke.
-    function drawArrows() {
-        if (!preview) {
-            return;
-        }
-        let chain = null; // { x, y } of the previous vertical glyph in this run
-        for (const segment of preview.arrows) {
-            // A run disappears when either endpoint's series is hidden — the
-            // dependent (`tree`) or the prerequisite (`from`) — so no arrow
-            // ever dangles into or out of empty space.
-            if (!isTreeVisible(segment.tree) || !isTreeVisible(segment.from)) {
-                chain = null;
-                continue;
-            }
-            const image = textureImage(segment.texture);
-            if (image) {
-                chain = null;
-                drawArrowSegment(segment, image);
-            } else if (segment.glyph === 'verticalTile' || segment.glyph === 'verticalSkipTier') {
-                if (chain) {
-                    strokeVertical(chain, segment);
-                }
-                chain = { x: segment.x, y: segment.y };
-            } else if (segment.glyph === 'end') {
-                if (chain) {
-                    strokeVertical(chain, segment);
-                }
-                chain = null;
-                drawArrowSegment(segment, null);
-            } else {
-                chain = null; // heads and horizontal tiles end any vertical chain
-                drawArrowSegment(segment, null);
-            }
-        }
     }
 
     function drawGroups() {
@@ -1136,7 +585,10 @@
         if (!preview) {
             return;
         }
-        drawArrows();
+        window.drawMissionArrows(preview, {
+            ctx, zoom, color: COLORS.arrow, nodeWidth: NODE_WIDTH,
+            worldRectVisible, toScreen, textureImage, drawImageWorld, isTreeVisible,
+        });
         drawGroups();
         const frame = textureImage('GFX_mission_icons_frame');
         preview.nodes.forEach((node, index) => {
@@ -1225,94 +677,6 @@
         });
     }
 
-    // --- mission search ------------------------------------------------------
-
-    const SEARCH_RESULT_LIMIT = 50;
-    let searchMatches = []; // node indices, in payload order
-    let searchSelected = -1;
-
-    function runSearch() {
-        const query = (searchInput?.value ?? '').trim().toLowerCase();
-        searchMatches = [];
-        if (query && preview) {
-            for (let i = 0; i < preview.nodes.length && searchMatches.length < SEARCH_RESULT_LIMIT; i += 1) {
-                const node = preview.nodes[i];
-                const title = plainTitle(node);
-                if (node.id.toLowerCase().includes(query) || title.toLowerCase().includes(query)) {
-                    searchMatches.push(i);
-                }
-            }
-        }
-        searchSelected = -1;
-        renderSearchResults();
-    }
-
-    // Matches list regardless of series visibility; rows inside hidden
-    // series stay reachable (jump to source) but are dimmed, since their
-    // canvas node is not drawn.
-    function renderSearchResults() {
-        if (!searchResults) {
-            return;
-        }
-        if (searchMatches.length === 0) {
-            searchResults.replaceChildren();
-            searchResults.classList.remove('visible');
-            return;
-        }
-        const fragment = document.createDocumentFragment();
-        searchMatches.forEach((nodeIndex, rank) => {
-            const node = preview.nodes[nodeIndex];
-            const row = document.createElement('button');
-            row.type = 'button';
-            row.className = 'search-result';
-            if (!isTreeVisible(node.tree)) {
-                row.classList.add('hidden-series');
-            }
-            row.title = node.titleKey || node.id;
-            row.setAttribute('role', 'listitem');
-            row.dataset.rank = String(rank);
-            const primary = document.createElement('span');
-            primary.className = 'search-result-title';
-            primary.textContent = plainTitle(node) || node.id;
-            const secondary = document.createElement('span');
-            secondary.className = 'search-result-series';
-            secondary.textContent = `${treeIds[node.tree]}${isTreeVisible(node.tree) ? '' : t('seriesHiddenSuffix')}`;
-            row.append(primary, secondary);
-            fragment.appendChild(row);
-        });
-        searchResults.replaceChildren(fragment);
-        searchResults.classList.add('visible');
-    }
-
-    function highlightSearchSelection() {
-        if (!searchResults) {
-            return;
-        }
-        let selectedRow = null;
-        searchResults.querySelectorAll('button[data-rank]').forEach((row) => {
-            const isSelected = Number(row.dataset.rank) === searchSelected;
-            row.classList.toggle('selected', isSelected);
-            if (isSelected) {
-                selectedRow = row;
-            }
-        });
-        selectedRow?.scrollIntoView({ block: 'nearest' });
-    }
-
-    // Jump to the result's source definition; when its series is on the
-    // canvas, also center the view on the node and show the hover ring.
-    function openSearchResult(rank) {
-        if (rank < 0 || rank >= searchMatches.length || !preview) {
-            return;
-        }
-        const nodeIndex = searchMatches[rank];
-        const node = preview.nodes[nodeIndex];
-        postJump({ kind: 'node', node, index: nodeIndex });
-        if (isTreeVisible(node.tree)) {
-            centerMission(nodeIndex);
-        }
-    }
-
     function centerMission(index) {
         fitting = false;
         const node = preview.nodes[index];
@@ -1322,150 +686,6 @@
         keyboardIndex = index;
         scheduleDraw();
     }
-
-    searchInput?.addEventListener('input', runSearch);
-
-    // mousedown rather than click so the input never loses focus mid-pick.
-    searchResults?.addEventListener('mousedown', (event) => {
-        const row = event.target.closest?.('button[data-rank]');
-        if (row) {
-            event.preventDefault();
-            openSearchResult(Number(row.dataset.rank));
-        }
-    });
-
-    searchInput?.addEventListener('keydown', (event) => {
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            if (searchMatches.length === 0) {
-                return;
-            }
-            event.preventDefault();
-            const step = event.key === 'ArrowDown' ? 1 : -1;
-            searchSelected = (searchSelected + step + searchMatches.length) % searchMatches.length;
-            highlightSearchSelection();
-        } else if (event.key === 'Enter') {
-            if (searchMatches.length > 0) {
-                event.preventDefault();
-                openSearchResult(searchSelected >= 0 ? searchSelected : 0);
-            }
-        } else if (event.key === 'Escape') {
-            event.preventDefault();
-            if (searchInput) {
-                searchInput.value = '';
-            }
-            runSearch();
-        }
-    });
-
-    // --- series visibility panel -------------------------------------------
-
-    function updateSeriesSummary() {
-        if (!seriesSummary) {
-            return;
-        }
-        const total = treeIds.filter(Boolean).length;
-        seriesSummary.textContent = total > 0
-            ? t('seriesCount', total - hiddenTreeIds.size, total)
-            : t('series');
-    }
-
-    // World-space x of the grid origin (geometry::ORIGIN.0), used to derive a
-    // column's slot number from a series label's x position.
-    const ORIGIN_X = 16;
-
-    // Groups series by column — identical label x means the same slot column,
-    // sorted left to right; within a column the stacking order (y) is kept.
-    // The panel is a horizontal mirror of the canvas layout.
-    function seriesColumns() {
-        const byX = new Map();
-        for (const group of preview.groups) {
-            let column = byX.get(group.x);
-            if (!column) {
-                column = {
-                    x: group.x,
-                    slot: Math.round((group.x - ORIGIN_X) / NODE_WIDTH) + 1,
-                    groups: [],
-                };
-                byX.set(group.x, column);
-            }
-            column.groups.push(group);
-        }
-        const columns = [...byX.values()].sort((a, b) => a.x - b.x);
-        for (const column of columns) {
-            column.groups.sort((a, b) => a.y - b.y);
-        }
-        return columns;
-    }
-
-    function renderSeriesList() {
-        if (!seriesEntries) {
-            return;
-        }
-        if (!preview) {
-            seriesEntries.replaceChildren();
-            updateSeriesSummary();
-            return;
-        }
-        const fragment = document.createDocumentFragment();
-        for (const column of seriesColumns()) {
-            const block = document.createElement('div');
-            block.className = 'series-column';
-            block.setAttribute('role', 'group');
-            block.setAttribute('aria-label', t('slot', column.slot));
-            const header = document.createElement('div');
-            header.className = 'series-column-slot';
-            header.textContent = t('slot', column.slot);
-            block.append(header);
-            for (const group of column.groups) {
-                const row = document.createElement('label');
-                row.className = 'series-entry';
-                row.setAttribute('role', 'listitem');
-                const box = document.createElement('input');
-                box.type = 'checkbox';
-                box.checked = isTreeVisible(group.tree);
-                box.dataset.treeId = group.label;
-                const text = document.createElement('span');
-                text.textContent = group.label;
-                row.append(box, text);
-                block.appendChild(row);
-            }
-            fragment.appendChild(block);
-        }
-        seriesEntries.replaceChildren(fragment);
-        updateSeriesSummary();
-    }
-
-    function applySeriesVisibility() {
-        if (lastDocumentUri !== null) {
-            hiddenByDocument.set(lastDocumentUri, hiddenTreeIds);
-        }
-        updateSeriesSummary();
-        scheduleDraw();
-        renderSearchResults();
-        renderSummary();
-    }
-
-    seriesEntries?.addEventListener('change', (event) => {
-        const box = event.target;
-        if (!(box instanceof HTMLInputElement) || box.type !== 'checkbox' || !box.dataset.treeId) {
-            return;
-        }
-        if (box.checked) {
-            hiddenTreeIds.delete(box.dataset.treeId);
-        } else {
-            hiddenTreeIds.add(box.dataset.treeId);
-        }
-        applySeriesVisibility();
-    });
-
-    function setAllSeriesVisible(visible) {
-        hiddenTreeIds = visible ? new Set() : new Set(treeIds.filter(Boolean));
-        applySeriesVisibility();
-        renderSeriesList();
-    }
-
-    document.getElementById('series-all')?.addEventListener('click', () => setAllSeriesVisible(true));
-    document.getElementById('series-none')?.addEventListener('click', () => setAllSeriesVisible(false));
 
     function showTooltip(hit, clientX, clientY) {
         if (!tooltip || !hit) {
@@ -1553,7 +773,7 @@
             setFileBadge(message.payload.documentUri);
             keyboardIndex = -1;
             if (Number.isInteger(message.focusMission) && preview.nodes[message.focusMission]) {
-                hiddenTreeIds.delete(treeIds[preview.nodes[message.focusMission].tree]);
+                revealTree(preview.nodes[message.focusMission].tree);
                 centerMission(message.focusMission);
             }
             hideStatus();

@@ -106,4 +106,4 @@ jobs:
           VSIX_DIR: ${{ steps.vsix.outputs.path }}
           VSIX_SHA256: ${{ needs.publish.outputs.vsix_sha256 }}
           MARKETPLACE_VERIFY_ONLY: ${{ inputs.marketplace_verify_only }}
-        run: node .github/scripts/publish-marketplace.mjs
+        run: node .github/scripts/marketplace.mjs

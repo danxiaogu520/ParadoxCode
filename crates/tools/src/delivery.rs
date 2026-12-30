@@ -192,8 +192,8 @@ fn policy(root: &Path) -> Result<String, String> {
             "editors/vscode/package.json",
             "editors/vscode/package-lock.json",
             "editors/vscode/server-distribution.json",
-            "editors/vscode/test/offline-vsix.mjs",
-            "editors/vscode/test/offline-probe.cjs",
+            "editors/vscode/test/offline.mjs",
+            "editors/vscode/test/probe.cjs",
         ],
     )?;
     let mut bytes = Vec::new();
@@ -223,8 +223,8 @@ fn policy_at(root: &Path, revision: &str) -> Result<String, String> {
             "editors/vscode/package.json",
             "editors/vscode/package-lock.json",
             "editors/vscode/server-distribution.json",
-            "editors/vscode/test/offline-vsix.mjs",
-            "editors/vscode/test/offline-probe.cjs",
+            "editors/vscode/test/offline.mjs",
+            "editors/vscode/test/probe.cjs",
         ],
     )?;
     let mut bytes = Vec::new();

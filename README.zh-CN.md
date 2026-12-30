@@ -53,7 +53,7 @@ code --install-extension paradoxcode.paradoxcode-vscode
 | --- | --- |
 | VS Code | [设置与命令](editors/vscode/REFERENCE.md) · [工作区与依赖](editors/vscode/GUIDE.md#workspace-and-dependencies) · [预览](editors/vscode/GUIDE.md#preview) |
 | EU4 规则 | [模组开发指南](rules/eu4-guide/README.md) · [规则包](rules/README.md) · [语言语义](crates/rules/LANGUAGE.md) |
-| 开发 | [项目架构](CONTRIBUTING.md#architecture) · [本地实验与性能测试](lab/README.md) |
+| 开发 | [项目架构](CONTRIBUTING.md#architecture) · [开发工具](crates/tools/README.md) · [性能测量](crates/tools/PERFORMANCE.md) |
 | 项目维护 | [变更日志](CHANGELOG.md) · [治理约定](GOVERNANCE.md) · [发布手册](RELEASING.md) |
 
 ## 参与贡献

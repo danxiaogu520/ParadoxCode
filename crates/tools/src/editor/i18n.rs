@@ -213,7 +213,7 @@ pub fn check(ext: &Path) -> Result<Vec<String>, String> {
         }
     }
 
-    let source = fs::read_to_string(ext.join("src/webviewI18n.ts")).map_err(|e| e.to_string())?;
+    let source = fs::read_to_string(ext.join("src/i18n.ts")).map_err(|e| e.to_string())?;
 
     let tables = tables(&source)?;
 
@@ -223,11 +223,7 @@ pub fn check(ext: &Path) -> Result<Vec<String>, String> {
     for (name, media, html) in [
         ("missionPreviewStrings", "renderer.js", "index.html"),
         ("searchPanelStrings", "search.js", "search.html"),
-        (
-            "missionIconPickerStrings",
-            "icon-picker.js",
-            "icon-picker.html",
-        ),
+        ("missionIconPickerStrings", "picker.js", "icon-picker.html"),
     ] {
         let table = tables
             .get(name)

@@ -67,7 +67,7 @@ jobs:
       - run: npm ci --prefix editors/vscode --no-audit --no-fund
       - run: npm --prefix editors/vscode run compile
       - name: Asset, icon picker, localisation, server path and search regressions
-        run: node --test editors/vscode/test/{assets,icon-picker,loc-format,server-path,search}.mjs
+        run: node --test editors/vscode/test/{assets,picker,format,server,search}.mjs
       - name: Audit production dependencies
         run: npm --prefix editors/vscode audit --omit=dev --audit-level=high
 
