@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "dunce",
  "game",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "game"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "dunce",
  "engine",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "hir"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "game",
  "parser",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "ide"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "engine",
  "game",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "index"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "hir",
  "parser",
@@ -621,7 +621,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "parser"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "memchr",
  "serde",
@@ -631,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "pdc"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "dunce",
  "engine",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "rules"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "rustc-hash",
  "schemars",
@@ -1043,7 +1043,7 @@ dependencies = [
 
 [[package]]
 name = "text"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "dunce",
  "serde",
@@ -1120,7 +1120,7 @@ checksum = "7d56353a2a665ad0f41a421187180aab746c8c325620617ad883a99a1cbe66d2"
 
 [[package]]
 name = "tools"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "dunce",
  "encoding_rs",
@@ -1146,7 +1146,7 @@ dependencies = [
 
 [[package]]
 name = "transcode"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "typed-path"
@@ -1198,7 +1198,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vfs"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "encoding_rs",
  "parser",
