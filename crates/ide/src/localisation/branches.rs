@@ -97,7 +97,10 @@ fn branch(
                 return None;
             }
             let preview = snapshot.lazy_localisation_preview(location.file?, location.range)?;
-            Some((preview.language, preview.value))
+            Some((
+                preview.language.as_deref().map(str::to_owned),
+                preview.value,
+            ))
         });
         let (header, text) = translation.map_or_else(
             || (localisation_language(location.path.as_ref()), None),

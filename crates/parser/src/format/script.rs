@@ -1,9 +1,8 @@
 use super::ListLayout;
-use super::common::{contains_line_break, fits_line, indent};
+use super::common::{contains_line_break, fits_line, fitting_column};
 use super::paths::{is_asset_path_spelling, normalize_asset_path_separators};
 use crate::{
-    CstKind, CstNode, ParsedFile, encode_quoted_script_text,
-    parse_quoted_script as parse_quoted_payload,
+    CstChildren, CstKind, CstNode, ParsedFile, decode_quoted_script_text, encode_quoted_script_text,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -15,27 +14,39 @@ pub(super) fn format_script(
 ) -> String {
     PdcFormatter::new(file, 0, Some(layouts)).document()
 }
-enum ValueLayout {
+
+enum ValueLayout<'tree> {
     Inline {
-        text: String,
+        text: Cow<'tree, str>,
         width_sensitive: bool,
     },
     Expanded {
         opener: String,
-        body: Vec<String>,
-        closer: String,
+        body: ExpandedBody<'tree>,
+        closer: char,
     },
 }
 
-impl ValueLayout {
-    fn inline(text: impl Into<String>) -> Self {
+// Probing a single-property block for inline layout can discover that an
+// inner block must expand. Rendering its children during the probe would
+// format the same subtree again at every enclosing level.
+enum ExpandedBody<'tree> {
+    Children {
+        nodes: CstChildren<'tree>,
+        pack: Option<usize>,
+    },
+    Quoted(Lines),
+}
+
+impl<'tree> ValueLayout<'tree> {
+    fn inline(text: impl Into<Cow<'tree, str>>) -> Self {
         Self::Inline {
             text: text.into(),
             width_sensitive: false,
         }
     }
 
-    fn width_sensitive(text: impl Into<String>) -> Self {
+    fn width_sensitive(text: impl Into<Cow<'tree, str>>) -> Self {
         Self::Inline {
             text: text.into(),
             width_sensitive: true,
@@ -43,10 +54,47 @@ impl ValueLayout {
     }
 }
 
+// Keep one output buffer. Only breaks inserted by the formatter separate
+// logical lines: an opaque quoted token may contain its own CR/LF bytes.
+struct Lines {
+    text: String,
+    starts: Vec<usize>,
+}
+
+impl Lines {
+    fn start(&mut self, depth: usize) -> usize {
+        if self.starts.is_empty() {
+            self.starts.push(0); // include a leading BOM in the first line
+        } else {
+            self.text.push('\n');
+            self.starts.push(self.text.len());
+        }
+        let start = self.text.len();
+        self.text.extend(std::iter::repeat_n('\t', depth));
+        start
+    }
+
+    fn push(&mut self, depth: usize, text: &str) {
+        self.start(depth);
+        self.text.push_str(text);
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &str> {
+        self.starts.iter().enumerate().map(|(i, &start)| {
+            let end = self
+                .starts
+                .get(i + 1)
+                .map_or(self.text.len(), |next| next - 1);
+            &self.text[start..end]
+        })
+    }
+}
+
 struct PdcFormatter<'file> {
     file: &'file ParsedFile,
     quoted_script_depth: usize,
     list_layouts: Option<&'file BTreeMap<TextRange, ListLayout>>,
+    pending: Vec<(TextRange, ValueLayout<'file>)>,
 }
 
 impl<'file> PdcFormatter<'file> {
@@ -59,204 +107,203 @@ impl<'file> PdcFormatter<'file> {
             file,
             quoted_script_depth,
             list_layouts,
+            pending: Vec::new(),
         }
     }
 
-    fn document(&self) -> String {
-        let lines = self.document_lines();
-        if lines.is_empty() {
-            return String::new();
+    fn document(&mut self) -> String {
+        let mut lines = self.document_lines();
+        if !lines.starts.is_empty() {
+            lines.text.push('\n');
         }
-        let mut output = lines.join("\n");
-        output.push('\n');
-        output
+        lines.text
     }
 
-    fn document_lines(&self) -> Vec<String> {
-        let children: Vec<_> = self.file.root().children().collect();
-        let has_bom = children
-            .first()
-            .is_some_and(|node| node.kind() == CstKind::Bom);
-        let children = if has_bom {
-            &children[1..]
-        } else {
-            &children[..]
+    fn document_lines(&mut self) -> Lines {
+        let children = self.file.root().children();
+        let mut lines = Lines {
+            text: String::with_capacity(self.file.source().len()),
+            starts: Vec::with_capacity(children.len()),
         };
-        let mut lines = self.sequence(children, 0, None);
-        if has_bom {
-            if let Some(first) = lines.first_mut() {
-                first.insert(0, '\u{feff}');
-            } else {
-                lines.push("\u{feff}".to_owned());
-            }
+        let bom = children
+            .clone()
+            .next()
+            .is_some_and(|node| node.kind() == CstKind::Bom);
+        if bom {
+            lines.text.push('\u{feff}');
+        }
+        self.sequence(children, 0, None, &mut lines);
+        if bom && lines.starts.is_empty() {
+            lines.starts.push(0);
         }
         lines
     }
 
-    fn sequence(&self, children: &[CstNode<'_>], depth: usize, pack: Option<usize>) -> Vec<String> {
-        let mut lines = Vec::new();
-        let mut index = 0;
-        while index < children.len() {
-            let node = children[index];
+    fn sequence(
+        &mut self,
+        children: CstChildren<'file>,
+        depth: usize,
+        pack: Option<usize>,
+        lines: &mut Lines,
+    ) {
+        let mut children = children.peekable();
+        while let Some(node) = children.next() {
             if node.kind() == CstKind::Bom {
-                index += 1;
                 continue;
             }
             if node.kind() == CstKind::Comment {
-                lines.push(format!("{}{}", indent(depth), self.text(node)));
-                index += 1;
+                lines.push(depth, self.text(node));
                 continue;
             }
-
-            let packed =
-                pack.and_then(|stride| self.pack_scalars(&children[index..], depth, stride));
-            let (mut item, consumed) = packed.unwrap_or_else(|| (self.item(node, depth), 1));
-            index += consumed;
-            if let Some(comment) = children.get(index)
-                && comment.kind() == CstKind::Comment
-                && self.same_source_line(children[index - 1], *comment)
+            let start = lines.starts.len();
+            let last = pack
+                .and_then(|stride| self.pack_scalars(node, &mut children, depth, stride, lines))
+                .unwrap_or_else(|| {
+                    self.item(node, depth, lines);
+                    node
+                });
+            if let Some(comment) = children.next_if(|comment| {
+                comment.kind() == CstKind::Comment && self.same_source_line(last, *comment)
+            }) && lines.starts.len() > start
             {
-                if let Some(last) = item.last_mut() {
-                    last.push(' ');
-                    last.push_str(self.text(*comment));
-                }
-                index += 1;
+                lines.text.push(' ');
+                lines.text.push_str(self.text(comment));
             }
-            lines.extend(item);
         }
-        lines
     }
 
     fn pack_scalars(
-        &self,
-        children: &[CstNode<'_>],
+        &mut self,
+        first: CstNode<'file>,
+        children: &mut std::iter::Peekable<CstChildren<'file>>,
         depth: usize,
         stride: usize,
-    ) -> Option<(Vec<String>, usize)> {
-        let mut items = Vec::new();
-        for (index, child) in children.iter().copied().enumerate() {
-            if !is_scalar_node(child)
-                || (index > 0 && !self.same_source_line(children[index - 1], child))
-            {
-                break;
+        lines: &mut Lines,
+    ) -> Option<CstNode<'file>> {
+        let first_item = self.inline_scalar(first)?;
+        let mut last = first;
+        let rest = std::iter::from_fn(|| {
+            let child = *children.peek()?;
+            if !is_scalar_node(child) || !self.same_source_line(last, child) {
+                return None;
             }
-            let Some(item) = self.inline_item(child, depth) else {
-                break;
+            let item = self.inline_scalar(child)?;
+            children.next();
+            last = child;
+            Some(item)
+        });
+        let mut items = std::iter::once(first_item).chain(rest).fuse();
+        let mut column = None;
+        while let Some(item) = items.next() {
+            let partner = if stride == 2 { items.next() } else { None };
+            let end_at = |start| {
+                let end = fitting_column(start, &item)?;
+                match &partner {
+                    Some(text) => fitting_column(end + 1, text),
+                    None => Some(end),
+                }
             };
-            items.push(item);
-        }
-        if items.is_empty() {
-            return None;
-        }
-
-        let indentation = indent(depth);
-        let mut lines = Vec::new();
-        let mut chunks = items.chunks(stride).map(|chunk| chunk.join(" "));
-        let mut line = format!("{indentation}{}", chunks.next()?);
-        for chunk in chunks {
-            let next = format!("{line} {chunk}");
-            if fits_line(&next) {
-                line = next;
+            if let Some(end) = column.and_then(|previous| end_at(previous + 1)) {
+                lines.text.push(' ');
+                column = Some(end);
             } else {
-                lines.push(line);
-                line = format!("{indentation}{chunk}");
+                // The first item (or coordinate pair) on a row stays
+                // together even if it is wider than the whole line.
+                let start = lines.start(depth);
+                column = fitting_column(0, &lines.text[start..]).and_then(end_at);
+            }
+            lines.text.push_str(&item);
+            if let Some(text) = partner {
+                lines.text.push(' ');
+                lines.text.push_str(&text);
             }
         }
-        lines.push(line);
-        Some((lines, items.len()))
+        Some(last)
     }
 
-    fn item(&self, node: CstNode<'_>, depth: usize) -> Vec<String> {
+    fn item(&mut self, node: CstNode<'file>, depth: usize, lines: &mut Lines) {
         match node.kind() {
-            CstKind::Property => self.property(node, depth),
-            CstKind::HeaderBlock => self.header_item(node, depth),
-            CstKind::ParameterBlock => self.parameter_item(node, depth),
-            CstKind::BareValue | CstKind::QuotedString => {
-                match self.value(node, depth, false, false) {
-                    ValueLayout::Inline { text, .. } => vec![format!("{}{}", indent(depth), text)],
-                    ValueLayout::Expanded {
-                        opener,
-                        body,
-                        closer,
-                    } => {
-                        let mut lines = vec![format!("{}{}", indent(depth), opener)];
-                        lines.extend(body);
-                        lines.push(closer);
-                        lines
+            CstKind::Property | CstKind::HeaderBlock => {
+                let parts = if node.kind() == CstKind::Property {
+                    property_parts(node).map(|(key, op, value)| (key, Some(op), value))
+                } else {
+                    header_parts(node).map(|(key, block)| (key, None, block))
+                };
+                let Some((key, operator, value)) = parts else {
+                    lines.push(depth, self.text(node).trim());
+                    return;
+                };
+                let key = canonical_keyword(self.text(key));
+                let mut layout = self.property_layout(node, value);
+                let start = lines.start(depth);
+                let prefix = &mut lines.text;
+                prefix.push_str(key);
+                prefix.push(' ');
+                if let Some(op) = operator {
+                    prefix.push_str(self.text(op).trim());
+                    prefix.push(' ');
+                }
+                if let ValueLayout::Inline {
+                    text,
+                    width_sensitive: true,
+                } = &layout
+                {
+                    let prefix_len = prefix.len();
+                    prefix.push_str(text);
+                    if fits_line(&prefix[start..]) {
+                        return;
                     }
+                    prefix.truncate(prefix_len);
+                    layout = self.value(value, false, true);
+                }
+                self.compose(layout, depth, lines);
+            }
+            CstKind::ParameterBlock | CstKind::BareValue | CstKind::QuotedString => {
+                let layout = self.value(node, false, false);
+                lines.start(depth);
+                self.compose(layout, depth, lines);
+            }
+            CstKind::Comment => lines.push(depth, self.text(node)),
+            CstKind::Value => {
+                if let Some(child) = node.child(0) {
+                    self.item(child, depth, lines);
                 }
             }
-            CstKind::Comment => vec![format!("{}{}", indent(depth), self.text(node))],
-            CstKind::Value => node
-                .children()
-                .next()
-                .map_or_else(Vec::new, |child| self.item(child, depth)),
-            _ => vec![format!("{}{}", indent(depth), self.text(node).trim())],
+            _ => lines.push(depth, self.text(node).trim()),
         }
     }
 
-    fn property(&self, node: CstNode<'_>, depth: usize) -> Vec<String> {
-        let Some((key, operator, value)) = property_parts(node) else {
-            return vec![format!("{}{}", indent(depth), self.text(node).trim())];
-        };
-        let prefix = format!(
-            "{}{} {} ",
-            indent(depth),
-            canonical_keyword(self.text(key)),
-            self.text(operator).trim()
-        );
-        let mut layout = self.value(value, depth, false, false);
-        if let ValueLayout::Inline {
-            text,
-            width_sensitive: true,
-        } = &layout
-            && !fits_line(&format!("{prefix}{text}"))
-        {
-            layout = self.value(value, depth, false, true);
-        }
-        compose(prefix, layout)
-    }
-
-    fn header_item(&self, node: CstNode<'_>, depth: usize) -> Vec<String> {
-        let Some((header, block)) = header_parts(node) else {
-            return vec![format!("{}{}", indent(depth), self.text(node).trim())];
-        };
-        let prefix = format!("{}{} ", indent(depth), canonical_keyword(self.text(header)));
-        let mut layout = self.block(block, depth, false, false);
-        if let ValueLayout::Inline {
-            text,
-            width_sensitive: true,
-        } = &layout
-            && !fits_line(&format!("{prefix}{text}"))
-        {
-            layout = self.block(block, depth, false, true);
-        }
-        compose(prefix, layout)
-    }
-
-    fn parameter_item(&self, node: CstNode<'_>, depth: usize) -> Vec<String> {
-        match self.parameter(node, depth, false) {
-            ValueLayout::Inline { text, .. } => vec![format!("{}{}", indent(depth), text)],
+    fn compose(&mut self, layout: ValueLayout<'file>, depth: usize, lines: &mut Lines) {
+        match layout {
+            ValueLayout::Inline { text, .. } => lines.text.push_str(&text),
             ValueLayout::Expanded {
                 opener,
                 body,
                 closer,
             } => {
-                let mut lines = vec![format!("{}{}", indent(depth), opener)];
-                lines.extend(body);
-                lines.push(closer);
-                lines
+                lines.text.push_str(&opener);
+                match body {
+                    ExpandedBody::Children { nodes, pack } => {
+                        self.sequence(nodes, depth.saturating_add(1), pack, lines);
+                    }
+                    ExpandedBody::Quoted(body) => {
+                        for line in body.iter() {
+                            lines.push(depth.saturating_add(1), &encode_quoted_script_text(line));
+                        }
+                    }
+                }
+                lines.start(depth);
+                lines.text.push(closer);
             }
         }
     }
 
     fn value(
-        &self,
-        node: CstNode<'_>,
-        depth: usize,
+        &mut self,
+        node: CstNode<'file>,
         compact: bool,
         force_expand: bool,
-    ) -> ValueLayout {
+    ) -> ValueLayout<'file> {
         let node = if node.kind() == CstKind::Value {
             node.children().next().unwrap_or(node)
         } else {
@@ -264,31 +311,30 @@ impl<'file> PdcFormatter<'file> {
         };
         match node.kind() {
             CstKind::BareValue => ValueLayout::inline(canonical_scalar(self.text(node))),
-            CstKind::QuotedString => self.quoted(node, depth, compact, force_expand),
-            CstKind::Block => self.block(node, depth, compact, force_expand),
-            CstKind::HeaderBlock => self.header_value(node, depth, compact, force_expand),
-            CstKind::ParameterBlock => self.parameter(node, depth, compact),
+            CstKind::QuotedString => self.quoted(node, compact, force_expand),
+            CstKind::Block => self.block(node, compact, force_expand),
+            CstKind::HeaderBlock => self.header_value(node, compact, force_expand),
+            CstKind::ParameterBlock => self.parameter(node, compact),
             _ => ValueLayout::inline(canonical_keyword(self.text(node).trim())),
         }
     }
 
     fn header_value(
-        &self,
-        node: CstNode<'_>,
-        depth: usize,
+        &mut self,
+        node: CstNode<'file>,
         compact: bool,
         force_expand: bool,
-    ) -> ValueLayout {
+    ) -> ValueLayout<'file> {
         let Some((header, block)) = header_parts(node) else {
             return ValueLayout::inline(self.text(node).trim());
         };
         let header = canonical_keyword(self.text(header));
-        match self.block(block, depth, compact, force_expand) {
+        match self.block(block, compact, force_expand) {
             ValueLayout::Inline {
                 text,
                 width_sensitive,
             } => ValueLayout::Inline {
-                text: format!("{header} {text}"),
+                text: Cow::Owned(format!("{header} {text}")),
                 width_sensitive,
             },
             ValueLayout::Expanded {
@@ -304,33 +350,32 @@ impl<'file> PdcFormatter<'file> {
     }
 
     fn block(
-        &self,
-        node: CstNode<'_>,
-        depth: usize,
+        &mut self,
+        node: CstNode<'file>,
         compact: bool,
         mut force_expand: bool,
-    ) -> ValueLayout {
-        let children: Vec<_> = node.children().collect();
+    ) -> ValueLayout<'file> {
+        let mut children = node.children();
         let list_layout = self
             .list_layouts
             .and_then(|layouts| layouts.get(&node.range()).copied())
             .unwrap_or_default();
-        let has_scalar_items = children.iter().any(|child| is_scalar_node(*child));
+        let has_scalar_items = children.clone().any(is_scalar_node);
         let multiline_list = has_scalar_items
             && match list_layout {
                 ListLayout::Inline => false,
                 ListLayout::OnePerLine => children
-                    .iter()
-                    .filter(|child| is_scalar_node(**child))
+                    .clone()
+                    .filter(|child| is_scalar_node(*child))
                     .nth(1)
                     .is_some(),
                 _ => contains_line_break(self.text(node)),
             };
         if compact && !multiline_list {
             let items = children
-                .iter()
+                .clone()
                 .filter(|child| child.kind() != CstKind::Bom)
-                .map(|child| self.compact_item(*child, depth))
+                .map(|child| self.compact_item(child))
                 .collect::<Option<Vec<_>>>();
             if let Some(items) = items {
                 if items.is_empty() {
@@ -345,17 +390,17 @@ impl<'file> PdcFormatter<'file> {
         }
 
         let has_comment = children
-            .iter()
+            .clone()
             .any(|child| child.kind() == CstKind::Comment);
         if !force_expand && !has_comment {
-            if children.is_empty() {
+            if children.len() == 0 {
                 return ValueLayout::inline("{ }");
             }
             if !multiline_list
-                && children.iter().all(|child| is_scalar_node(*child))
+                && children.clone().all(is_scalar_node)
                 && let Some(items) = children
-                    .iter()
-                    .map(|child| self.inline_item(*child, depth))
+                    .clone()
+                    .map(|child| self.inline_scalar(child))
                     .collect::<Option<Vec<_>>>()
             {
                 let text = format!("{{ {} }}", items.join(" "));
@@ -366,8 +411,9 @@ impl<'file> PdcFormatter<'file> {
                 };
             }
             if children.len() == 1
-                && children[0].kind() == CstKind::Property
-                && let Some(property) = self.inline_property(children[0], depth)
+                && let Some(only) = children.clone().next()
+                && only.kind() == CstKind::Property
+                && let Some(property) = self.inline_property(only)
             {
                 return ValueLayout::width_sensitive(format!("{{ {property} }}"));
             }
@@ -378,7 +424,7 @@ impl<'file> PdcFormatter<'file> {
             ListLayout::WrapPairs => Some(2),
             _ => None,
         };
-        let header_comment = children.first().filter(|comment| {
+        let header_comment = children.clone().next().filter(|comment| {
             comment.kind() == CstKind::Comment
                 && ((!has_scalar_items && list_layout == ListLayout::Auto)
                     || self
@@ -387,98 +433,97 @@ impl<'file> PdcFormatter<'file> {
                         .get(node.range().start() as usize..comment.range().start() as usize)
                         .is_some_and(|prefix| !contains_line_break(prefix)))
         });
-        let body_children = if header_comment.is_some() {
-            &children[1..]
-        } else {
-            &children[..]
-        };
+        if header_comment.is_some() {
+            children.next();
+        }
         let opener = header_comment.map_or_else(
             || "{".to_owned(),
-            |comment| format!("{{ {}", self.text(*comment)),
+            |comment| format!("{{ {}", self.text(comment)),
         );
         ValueLayout::Expanded {
             opener,
-            body: self.sequence(body_children, depth.saturating_add(1), pack),
-            closer: format!("{}}}", indent(depth)),
+            body: ExpandedBody::Children {
+                nodes: children,
+                pack,
+            },
+            closer: '}',
         }
     }
 
-    fn inline_item(&self, node: CstNode<'_>, depth: usize) -> Option<String> {
+    fn inline_scalar(&mut self, node: CstNode<'file>) -> Option<Cow<'file, str>> {
         match node.kind() {
-            CstKind::BareValue => Some(canonical_scalar(self.text(node)).into_owned()),
-            CstKind::QuotedString => match self.quoted(node, depth, false, false) {
+            CstKind::BareValue => Some(canonical_scalar(self.text(node))),
+            CstKind::QuotedString => match self.quoted(node, false, false) {
                 ValueLayout::Inline { text, .. } if !contains_line_break(&text) => Some(text),
-                _ => None,
-            },
-            CstKind::Property => self.inline_property(node, depth),
-            CstKind::HeaderBlock => {
-                let (header, block) = header_parts(node)?;
-                match self.block(block, depth, false, false) {
-                    ValueLayout::Inline { text, .. } if !contains_line_break(&text) => {
-                        Some(format!("{} {text}", canonical_keyword(self.text(header))))
-                    }
-                    _ => None,
-                }
-            }
-            CstKind::Block => match self.block(node, depth, false, false) {
-                ValueLayout::Inline { text, .. } if !contains_line_break(&text) => Some(text),
-                _ => None,
-            },
-            CstKind::ParameterBlock => match self.parameter(node, depth, false) {
-                ValueLayout::Inline { text, .. } => Some(text),
                 _ => None,
             },
             _ => None,
         }
     }
 
-    fn inline_property(&self, node: CstNode<'_>, depth: usize) -> Option<String> {
-        let (key, operator, value) = property_parts(node)?;
-        let value = match self.value(value, depth, false, false) {
-            ValueLayout::Inline { text, .. } if !contains_line_break(&text) => text,
-            _ => return None,
-        };
-        let property = format!(
-            "{} {} {value}",
-            canonical_keyword(self.text(key)),
-            self.text(operator).trim()
-        );
-        fits_line(&property).then_some(property)
+    // Failed probes unwind from the innermost property outwards. Rendering
+    // visits those properties in reverse order. Defer indentation until
+    // then so the same layout works at the actual nesting depth.
+    fn property_layout(
+        &mut self,
+        node: CstNode<'file>,
+        value: CstNode<'file>,
+    ) -> ValueLayout<'file> {
+        if self.pending.is_empty() {
+            return self.value(value, false, false);
+        }
+        let range = node.range();
+        while self
+            .pending
+            .last()
+            .is_some_and(|(key, _)| key.start() < range.start())
+        {
+            self.pending.pop();
+        }
+        if let Some((_, layout)) = self.pending.pop_if(|(key, _)| *key == range) {
+            return layout;
+        }
+        self.value(value, false, false)
     }
 
-    fn compact_item(&self, node: CstNode<'_>, depth: usize) -> Option<String> {
+    fn inline_property(&mut self, node: CstNode<'file>) -> Option<String> {
+        let (key, operator, value) = property_parts(node)?;
+        let layout = self.property_layout(node, value);
+        if let ValueLayout::Inline { text, .. } = &layout
+            && !contains_line_break(text)
+        {
+            let property = format!(
+                "{} {} {text}",
+                canonical_keyword(self.text(key)),
+                self.text(operator).trim()
+            );
+            if fits_line(&property) {
+                return Some(property);
+            }
+        }
+        self.pending.push((node.range(), layout));
+        None
+    }
+
+    fn compact_item(&mut self, node: CstNode<'file>) -> Option<Cow<'file, str>> {
         match node.kind() {
-            CstKind::Comment | CstKind::Bom => None,
-            CstKind::BareValue => Some(canonical_scalar(self.text(node)).into_owned()),
-            CstKind::QuotedString => match self.quoted(node, depth, true, false) {
-                ValueLayout::Inline { text, .. } => Some(text),
-                _ => None,
-            },
             CstKind::Property => {
                 let (key, operator, value) = property_parts(node)?;
-                let value = match self.value(value, depth, true, false) {
-                    ValueLayout::Inline { text, .. } => text,
-                    _ => return None,
+                let ValueLayout::Inline { text, .. } = self.value(value, true, false) else {
+                    return None;
                 };
-                Some(format!(
-                    "{} {} {value}",
+                Some(Cow::Owned(format!(
+                    "{} {} {text}",
                     canonical_keyword(self.text(key)),
                     self.text(operator).trim()
-                ))
+                )))
             }
-            CstKind::HeaderBlock => {
-                let (header, block) = header_parts(node)?;
-                let value = match self.block(block, depth, true, false) {
-                    ValueLayout::Inline { text, .. } => text,
-                    _ => return None,
-                };
-                Some(format!("{} {value}", canonical_keyword(self.text(header))))
-            }
-            CstKind::Block => match self.block(node, depth, true, false) {
-                ValueLayout::Inline { text, .. } => Some(text),
-                _ => None,
-            },
-            CstKind::ParameterBlock => match self.parameter(node, depth, true) {
+            CstKind::HeaderBlock if header_parts(node).is_none() => None,
+            CstKind::BareValue
+            | CstKind::QuotedString
+            | CstKind::HeaderBlock
+            | CstKind::Block
+            | CstKind::ParameterBlock => match self.value(node, true, false) {
                 ValueLayout::Inline { text, .. } => Some(text),
                 _ => None,
             },
@@ -486,39 +531,40 @@ impl<'file> PdcFormatter<'file> {
         }
     }
 
-    fn parameter(&self, node: CstNode<'_>, depth: usize, compact: bool) -> ValueLayout {
-        let children: Vec<_> = node.children().collect();
+    fn parameter(&mut self, node: CstNode<'file>, compact: bool) -> ValueLayout<'file> {
+        let mut children = node.children();
         let Some(condition) = children
-            .first()
+            .next()
             .filter(|node| node.kind() == CstKind::ParameterCondition)
         else {
             return ValueLayout::inline(self.text(node).trim());
         };
-        let body = &children[1..];
-        let condition = self.text(*condition);
+        let condition = self.text(condition);
         let has_comment = node_has_comment(node);
         if (compact || !has_comment)
-            && let Some(items) = body
-                .iter()
-                .map(|child| self.compact_item(*child, depth))
+            && let Some(items) = children
+                .clone()
+                .map(|child| self.compact_item(child))
                 .collect::<Option<Vec<_>>>()
         {
             return ValueLayout::inline(format!("[[{condition}]{}]", items.join(" ")));
         }
         ValueLayout::Expanded {
             opener: format!("[[{condition}]"),
-            body: self.sequence(body, depth.saturating_add(1), None),
-            closer: format!("{}]", indent(depth)),
+            body: ExpandedBody::Children {
+                nodes: children,
+                pack: None,
+            },
+            closer: ']',
         }
     }
 
     fn quoted(
-        &self,
-        node: CstNode<'_>,
-        depth: usize,
+        &mut self,
+        node: CstNode<'file>,
         compact: bool,
         force_expand: bool,
-    ) -> ValueLayout {
+    ) -> ValueLayout<'file> {
         let source = self.text(node);
         let Some(script) = quoted_script(source, self.quoted_script_depth) else {
             if is_asset_path_spelling(source) {
@@ -526,17 +572,17 @@ impl<'file> PdcFormatter<'file> {
             }
             return ValueLayout::inline(source);
         };
-        let inner = PdcFormatter::new(&script.parsed, self.quoted_script_depth + 1, None);
+        let mut inner = PdcFormatter::new(&script, self.quoted_script_depth + 1, None);
         let lines = inner.document_lines();
-        if lines.is_empty() {
+        if lines.starts.is_empty() {
             return ValueLayout::inline(source);
         }
-        if let [line] = lines.as_slice()
-            && (compact || (!force_expand && !contains_line_break(line)))
+        if lines.starts.len() == 1
+            && (compact || (!force_expand && !contains_line_break(&lines.text)))
         {
             return ValueLayout::width_sensitive(format!(
                 "\"{}\"",
-                encode_quoted_script_text(line)
+                encode_quoted_script_text(&lines.text)
             ));
         }
         if compact {
@@ -544,25 +590,16 @@ impl<'file> PdcFormatter<'file> {
         }
         ValueLayout::Expanded {
             opener: "\"".to_owned(),
-            body: lines
-                .into_iter()
-                .map(|line| {
-                    format!(
-                        "{}{}",
-                        indent(depth.saturating_add(1)),
-                        encode_quoted_script_text(&line)
-                    )
-                })
-                .collect(),
-            closer: format!("{}\"", indent(depth)),
+            body: ExpandedBody::Quoted(lines),
+            closer: '"',
         }
     }
 
-    fn text(&self, node: CstNode<'_>) -> &str {
+    fn text(&self, node: CstNode<'file>) -> &'file str {
         self.file.text(node.range()).unwrap_or("")
     }
 
-    fn same_source_line(&self, left: CstNode<'_>, right: CstNode<'_>) -> bool {
+    fn same_source_line(&self, left: CstNode<'file>, right: CstNode<'file>) -> bool {
         let Some(gap) = self.file.text(
             TextRange::new(left.range().end(), right.range().start())
                 .unwrap_or_else(|| TextRange::empty(left.range().end())),
@@ -570,22 +607,6 @@ impl<'file> PdcFormatter<'file> {
             return false;
         };
         !contains_line_break(gap)
-    }
-}
-
-fn compose(prefix: String, layout: ValueLayout) -> Vec<String> {
-    match layout {
-        ValueLayout::Inline { text, .. } => vec![format!("{prefix}{text}")],
-        ValueLayout::Expanded {
-            opener,
-            body,
-            closer,
-        } => {
-            let mut lines = vec![format!("{prefix}{opener}")];
-            lines.extend(body);
-            lines.push(closer);
-            lines
-        }
     }
 }
 
@@ -651,17 +672,19 @@ fn node_has_comment(node: CstNode<'_>) -> bool {
     node.kind() == CstKind::Comment || node.children().any(node_has_comment)
 }
 
-pub(super) struct QuotedScript {
-    pub(super) parsed: ParsedFile,
+// Formatting needs the decoded script, but never maps an inner edit to
+// source offsets: a rewritten quoted token gets one outer edit.
+pub(super) fn parse_quoted_payload(source: &str) -> Option<ParsedFile> {
+    let text = decode_quoted_script_text(source)?;
+    Some(crate::parse(crate::FileFormat::Script, &text))
 }
 
-pub(super) fn quoted_script(source: &str, depth: usize) -> Option<QuotedScript> {
+pub(super) fn quoted_script(source: &str, depth: usize) -> Option<ParsedFile> {
     let multiline = contains_line_break(source);
     if depth >= MAX_QUOTED_SCRIPT_DEPTH || (!multiline && !source.contains('{')) {
         return None;
     }
-    let script = parse_quoted_payload(source)?;
-    let parsed = script.parsed();
+    let parsed = parse_quoted_payload(source)?;
     if !parsed.errors().is_empty() {
         return None;
     }
@@ -670,9 +693,7 @@ pub(super) fn quoted_script(source: &str, depth: usize) -> Option<QuotedScript> 
     } else {
         has_inline_script_block(parsed.root())
     };
-    is_script.then(|| QuotedScript {
-        parsed: parsed.clone(),
-    })
+    is_script.then_some(parsed)
 }
 
 fn has_inline_script_block(root: CstNode<'_>) -> bool {

@@ -9,10 +9,11 @@
 //! multiple lines or contain a top-level block assignment with no loose scalars.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::{FileFormat, ParsedFile, parse};
 use common::skipped;
-use equivalence::{equivalent, minimal_edits};
+use equivalence::validate;
 use text::TextRange;
 
 mod common;
@@ -58,32 +59,47 @@ pub fn format_with_list_layouts(
     file: &ParsedFile,
     resolve_layouts: impl Fn(&ParsedFile) -> BTreeMap<TextRange, ListLayout>,
 ) -> FormatResult {
-    if !file.errors().is_empty() {
-        return skipped(FormatSkipReason::UnsafeSyntax);
-    }
-    let formatted = canonical_text(file, &resolve_layouts);
-    if formatted == file.source() {
-        return FormatResult {
-            edits: Vec::new(),
+    let mut edits = Vec::new();
+    match validated_rewrite(file, &resolve_layouts, Some(&mut edits)) {
+        Ok(_) => FormatResult {
+            edits,
             skipped: None,
-        };
+        },
+        Err(reason) => skipped(reason),
     }
+}
 
+/// Returns the validated text for a whole-file rewrite, or `None` when
+/// already canonical. This skips building edits and applying them to a copy.
+///
+/// # Errors
+/// Returns the same syntax or equivalence failure as [`format_with_list_layouts`].
+pub fn format_text_with_list_layouts(
+    file: &ParsedFile,
+    resolve_layouts: impl Fn(&ParsedFile) -> BTreeMap<TextRange, ListLayout>,
+) -> Result<Option<Arc<str>>, FormatSkipReason> {
+    validated_rewrite(file, &resolve_layouts, None)
+}
+
+fn validated_rewrite(
+    file: &ParsedFile,
+    resolve_layouts: &impl Fn(&ParsedFile) -> BTreeMap<TextRange, ListLayout>,
+    edits: Option<&mut Vec<TextEdit>>,
+) -> Result<Option<Arc<str>>, FormatSkipReason> {
+    if !file.errors().is_empty() {
+        return Err(FormatSkipReason::UnsafeSyntax);
+    }
+    let formatted = canonical_text(file, resolve_layouts);
+    if formatted == file.source() {
+        return Ok(None);
+    }
     let reparsed = parse(file.format(), &formatted);
-    if !reparsed.errors().is_empty()
-        || !equivalent(file, &reparsed, 0)
-        || canonical_text(&reparsed, &resolve_layouts) != formatted
-    {
-        return skipped(FormatSkipReason::SafetyValidationFailed);
+    drop(formatted);
+    validate(file, &reparsed, 0, edits).ok_or(FormatSkipReason::SafetyValidationFailed)?;
+    if canonical_text(&reparsed, resolve_layouts) != reparsed.source() {
+        return Err(FormatSkipReason::SafetyValidationFailed);
     }
-
-    let Some(edits) = minimal_edits(file, &reparsed) else {
-        return skipped(FormatSkipReason::SafetyValidationFailed);
-    };
-    FormatResult {
-        edits,
-        skipped: None,
-    }
+    Ok(Some(reparsed.source_handle()))
 }
 
 fn canonical_text(

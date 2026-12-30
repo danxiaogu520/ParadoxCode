@@ -281,7 +281,7 @@ fn scope_projection_does_not_cache_sibling_registers_on_a_callee() {
          pc_outer = { pc_leaf = yes FROM = { add_prestige = 2 } }",
     );
     let snapshot = host.snapshot();
-    let facts = crate::ir_semantic::WorkspaceFacts {
+    let facts = crate::ir::semantic::WorkspaceFacts {
         snapshot: &snapshot,
     };
     let check = |name| {
@@ -318,7 +318,7 @@ fn scope_projection_checks_inserted_script_in_executed_branches_only() {
          pc_optional = { [[show] $action$ ] }",
     );
     let snapshot = host.snapshot();
-    let facts = crate::ir_semantic::WorkspaceFacts {
+    let facts = crate::ir::semantic::WorkspaceFacts {
         snapshot: &snapshot,
     };
     let check = |name, root, value: Option<&str>| {
@@ -380,7 +380,7 @@ fn inferred_roots_stay_correlated_with_each_entry() {
     let scope = |name| {
         hir::template_scope::entry_scopes(
             snapshot.ir(),
-            &crate::ir_semantic::WorkspaceFacts {
+            &crate::ir::semantic::WorkspaceFacts {
                 snapshot: &snapshot,
             },
             "scripted_trigger",
@@ -467,7 +467,7 @@ fn nested_root_requirements_refresh_after_edits_and_respect_cancellation() {
     let edited = host.snapshot();
     let cancelled = CancellationToken::cancel_after(8);
     assert!(
-        crate::template_contracts::root_hover(
+        crate::template::contracts::root_hover(
             &edited,
             "scripted_effect",
             "choose_place",

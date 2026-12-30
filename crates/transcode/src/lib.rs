@@ -29,6 +29,7 @@ mod classify;
 mod cp1252;
 mod escape;
 mod file;
+mod save;
 
 pub use classify::{
     Classification, ClassificationCounts, classify_file, classify_text, classify_text_counts,
@@ -41,8 +42,9 @@ pub use escape::{
 };
 pub use file::{
     Direction, FileConversionError, broken_script_escape, convert_editor_buffer, decode_buffer,
-    encode_buffer, read_localisation_view, save_localisation_view,
+    encode_buffer, read_localisation_view,
 };
+pub use save::save_localisation_view;
 
 /// Bumped whenever encoding output for identical input changes (escape set adjustments,
 /// compensation fixes). Consumers that persist decoded text (index caches, previews)

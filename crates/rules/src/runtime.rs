@@ -29,12 +29,77 @@ impl fmt::Display for RulesError {
 
 impl std::error::Error for RulesError {}
 
+/// A matching exact path or directory prefix has the same first one
+/// or two components as the candidate. Keep suffix and extension rules
+/// in the unrestricted list, then apply the original matcher to every hit.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct CategoryLookup {
+    unrestricted: Vec<usize>,
+    by_prefix: FxHashMap<Box<str>, Vec<usize>>,
+}
+
+impl CategoryLookup {
+    fn prefix(path: &str) -> &str {
+        path.match_indices('/')
+            .nth(1)
+            .map_or(path, |(end, _)| &path[..end])
+    }
+
+    fn new(categories: &[FileCategory]) -> Self {
+        let mut result = Self::default();
+        for (index, category) in categories.iter().enumerate() {
+            let matcher = &category.matcher;
+            match matcher
+                .path_exact
+                .as_deref()
+                .or(matcher.path_prefix.as_deref())
+            {
+                Some(path) => result
+                    .by_prefix
+                    .entry(Self::prefix(path).to_ascii_lowercase().into_boxed_str())
+                    .or_default()
+                    .push(index),
+                None => result.unrestricted.push(index),
+            }
+        }
+        result
+    }
+
+    fn classify<'a>(
+        &self,
+        categories: &'a [FileCategory],
+        path: &LogicalPath,
+    ) -> Option<&'a FileCategory> {
+        let head = Self::prefix(path.as_str());
+        let folded;
+        let key = if head.bytes().any(|b| b.is_ascii_uppercase()) {
+            folded = head.to_ascii_lowercase();
+            folded.as_str()
+        } else {
+            head
+        };
+        let parent = key
+            .split_once('/')
+            .and_then(|(first, _)| self.by_prefix.get(first));
+        self.unrestricted
+            .iter()
+            .chain(parent.into_iter().flatten())
+            .chain(self.by_prefix.get(key).into_iter().flatten())
+            .copied()
+            .filter(|&index| categories[index].matcher.matches(path))
+            // max_by_key previously kept the last match in catalog order.
+            .max_by_key(|&index| (categories[index].matcher.specificity(), index))
+            .map(|index| &categories[index])
+    }
+}
+
 /// Scanning metadata; semantic consumers use `RulesIr` directly.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuleSet {
     rule_hash: RuleHash,
     game_id: String,
     file_categories: Vec<FileCategory>,
+    category_lookup: CategoryLookup,
     profile: GameProfile,
     template_contexts: FxHashMap<Box<str>, Box<str>>,
     localisation_name_kinds: Vec<Box<str>>,
@@ -59,6 +124,7 @@ impl RuleSet {
         Self {
             rule_hash,
             game_id,
+            category_lookup: CategoryLookup::new(&file_categories),
             file_categories,
             profile,
             template_contexts: FxHashMap::default(),
@@ -151,17 +217,19 @@ impl RuleSet {
     /// Declared Template body context, derived from trait implementation arguments.
     #[must_use]
     pub fn dynamic_definition_context(&self, kind: &str) -> Option<&str> {
-        self.template_contexts
-            .get(kind.to_ascii_lowercase().as_str())
-            .map(AsRef::as_ref)
+        let folded;
+        let key = if kind.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            folded = kind.to_ascii_lowercase();
+            folded.as_str()
+        } else {
+            kind
+        };
+        self.template_contexts.get(key).map(AsRef::as_ref)
     }
     /// Most specific matching category in deterministic catalog order.
     #[must_use]
     pub fn classify(&self, path: &LogicalPath) -> Option<&FileCategory> {
-        self.file_categories
-            .iter()
-            .filter(|c| c.matcher.matches(path))
-            .max_by_key(|c| c.matcher.specificity())
+        self.category_lookup.classify(&self.file_categories, path)
     }
     /// Selected game identity.
     #[must_use]

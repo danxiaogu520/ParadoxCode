@@ -7,20 +7,20 @@
 mod fingerprint;
 mod host;
 mod index_cache;
-mod query_cache;
-mod search_text;
+mod queries;
+mod resolution;
+mod search;
 mod snapshot;
-mod source_resolution;
-pub use search_text::{SEARCH_FILE_BYTES, SEARCH_TEXT_BYTES, SearchTextFile, SearchTexts};
+pub use search::{SEARCH_FILE_BYTES, SEARCH_TEXT_BYTES, SearchTextFile, SearchTexts};
 /// Structured dependency and source-writing mechanisms, independent of game packages.
 pub mod structure;
 mod texture;
 
 pub use fingerprint::workspace_context_fingerprint;
 pub use host::AnalysisHost;
-pub use query_cache::{CacheDomain, SnapshotQueryCache};
+pub use queries::{CacheDomain, SnapshotQueryCache};
+pub use resolution::prefer_overlay_document;
 pub use snapshot::AnalysisSnapshot;
-pub use source_resolution::prefer_overlay_document;
 pub use texture::{
     TextureCatalog, TextureCatalogChildren, TextureCatalogHit, TextureResolution,
     normalize_asset_path,
@@ -28,10 +28,10 @@ pub use texture::{
 
 // Facade re-exports: downstream crates keep consuming these names through `engine::`.
 pub use index::{
-    Definition, DocumentSnapshot, DynamicDefinitionSummary, DynamicParameterSignature,
-    FileIndexShard, FileState, FlagWrite, FlagWriteIndex, FlagWriteMembership,
-    LocalisationPreviewMap, LocalisationPreviewMapIter, OverlaySymbols, ParsedSource, PositionMap,
-    PositionMapIter, PreparedDocument, Reference, WorkspaceIndex,
+    Definition, DefinitionNameVersion, DocumentSnapshot, DynamicDefinitionSummary,
+    DynamicParameterSignature, FileIndexShard, FileState, FlagWrite, FlagWriteIndex,
+    FlagWriteMembership, LocalisationPreviewMap, LocalisationPreviewMapIter, OverlaySymbols,
+    ParsedSource, PositionMap, PositionMapIter, PreparedDocument, Reference, WorkspaceIndex,
 };
 pub use index_cache::{IndexCache, IndexCacheError, IndexCacheMetadata};
 pub use vfs::{

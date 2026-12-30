@@ -1,3 +1,4 @@
+mod disk_cache;
 mod localisation;
 
 use crate::lua::{self, Input as LuaInput};
@@ -6,8 +7,8 @@ use crate::resolution::*;
 use crate::semantic::*;
 use crate::suggest::best_suggestion;
 use crate::support::*;
-use crate::template_contracts;
-use crate::template_recursion;
+use crate::template::contracts as template_contracts;
+use crate::template::recursion as template_recursion;
 use crate::types::*;
 use engine::{AnalysisSnapshot, DocumentId, DocumentSource, SourceFileId};
 use hir::Scope;
@@ -117,11 +118,7 @@ fn file_analysis(
         format: Some(input.format),
         scope: Scope::Unknown,
         diagnostics,
-        symbols: semantic
-            .definitions
-            .into_iter()
-            .map(|definition| definition.symbol)
-            .collect(),
+        symbols: semantic.definitions,
         references: semantic
             .references
             .into_iter()
@@ -203,6 +200,26 @@ pub fn source_file_diagnostics_with_cancellation(
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
     cancellation.checkpoint()?;
+    let cache = disk_cache::DiskDiagnostics::for_snapshot(snapshot);
+    let generation = snapshot.texture_catalog_generation();
+    if let Some(diagnostics) = cache.get(generation, file) {
+        let diagnostics = diagnostics.to_vec();
+        cancellation.checkpoint()?;
+        return Ok(diagnostics);
+    }
+    let diagnostics = disk_diagnostics(snapshot, file, cancellation)?;
+    cancellation.checkpoint()?;
+    if snapshot.file_state(file).is_some() {
+        cache.remember(generation, file, &diagnostics);
+    }
+    Ok(diagnostics)
+}
+
+fn disk_diagnostics(
+    snapshot: &AnalysisSnapshot,
+    file: SourceFileId,
+    cancellation: &CancellationToken,
+) -> Result<Vec<Diagnostic>, Cancelled> {
     // Inline text diagnostics need syntax plus the snapshot's command index, not a full HIR.
     if snapshot.source_files().get(&file).is_some_and(|source| {
         snapshot
@@ -220,8 +237,7 @@ pub fn source_file_diagnostics_with_cancellation(
             .map(|analysis| analysis.diagnostics)
             .unwrap_or_default());
     };
-    analyze_input_with_cancellation(snapshot, &input, cancellation)
-        .map(|analysis| analysis.diagnostics)
+    input_diagnostics(snapshot, &input, cancellation)
 }
 
 /// Returns diagnostics for caller-supplied text classified by its logical path.
@@ -276,8 +292,7 @@ pub fn text_diagnostics_with_cancellation(
         }
         return Ok(result);
     }
-    analyze_input_with_cancellation(snapshot, &input, cancellation)
-        .map(|analysis| analysis.diagnostics)
+    input_diagnostics(snapshot, &input, cancellation)
 }
 
 /// Returns diagnostics for one document, or an empty vector for unsupported/nonexistent files.
@@ -304,11 +319,21 @@ pub fn diagnostics_with_cancellation(
                 .unwrap_or_default(),
         );
     };
+    input_diagnostics(snapshot, &input, cancellation)
+}
+
+fn input_diagnostics(
+    snapshot: &AnalysisSnapshot,
+    input: &ParsedInput,
+    cancellation: &CancellationToken,
+) -> Result<Vec<Diagnostic>, Cancelled> {
     if input.format == FileFormat::Localisation {
-        return localisation::diagnostics(snapshot, &input, cancellation);
+        return localisation::diagnostics(snapshot, input, cancellation);
     }
-    analyze_input_with_cancellation(snapshot, &input, cancellation)
-        .map(|analysis| analysis.diagnostics)
+    // Diagnostics only inspect semantic data. Avoid cloning every symbol
+    // and constructing navigation locations that would be discarded.
+    let semantic = shared_semantic_data(snapshot, input, cancellation)?;
+    semantic_diagnostics(snapshot, input, &semantic, cancellation)
 }
 pub(crate) fn analyze_input(snapshot: &AnalysisSnapshot, input: &ParsedInput) -> FileAnalysis {
     uncancelled(analyze_input_with_cancellation(
@@ -325,14 +350,24 @@ pub(crate) fn analyze_input_with_cancellation(
 ) -> Result<FileAnalysis, Cancelled> {
     cancellation.checkpoint()?;
     let semantic = semantic_data_with_cancellation(snapshot, input, cancellation)?;
+    let diagnostics = if input.format == FileFormat::Localisation {
+        localisation::diagnostics(snapshot, input, cancellation)?
+    } else {
+        semantic_diagnostics(snapshot, input, &semantic, cancellation)?
+    };
+    Ok(file_analysis(snapshot, input, semantic, diagnostics))
+}
+
+fn semantic_diagnostics(
+    snapshot: &AnalysisSnapshot,
+    input: &ParsedInput,
+    semantic: &SemanticFile,
+    cancellation: &CancellationToken,
+) -> Result<Vec<Diagnostic>, Cancelled> {
     cancellation.checkpoint()?;
-    if input.format == FileFormat::Localisation {
-        let diagnostics = localisation::diagnostics(snapshot, input, cancellation)?;
-        return Ok(file_analysis(snapshot, input, semantic, diagnostics));
-    }
     let resolution = DirectResolutionContext::new(snapshot);
     let mut diagnostics = DiagnosticCollector::new(syntax_diagnostics(input));
-    let ir_schema_path = crate::ir_semantic::has_ir_schema(snapshot, input);
+    let ir_schema_path = crate::ir::semantic::has_ir_schema(snapshot, input);
     {
         diagnostics
             .values
@@ -355,14 +390,14 @@ pub(crate) fn analyze_input_with_cancellation(
                 input,
                 cancellation,
             )?);
-        diagnostics.values.extend(crate::ir_semantic::diagnostics(
+        diagnostics.values.extend(crate::ir::semantic::diagnostics(
             snapshot,
             input,
             cancellation,
         )?);
         diagnostics
             .values
-            .extend(crate::ir_queries::modifier_scope_diagnostics(
+            .extend(crate::ir::queries::modifier_scope_diagnostics(
                 snapshot,
                 input,
                 cancellation,
@@ -437,6 +472,9 @@ pub(crate) fn analyze_input_with_cancellation(
             _ => {}
         }
     }
+    // Build this set only for an unresolved reference on a schema path.
+    // Include newly emitted InvalidValue diagnostics in the same pass.
+    let mut explained_ranges = None;
     for reference in &semantic.references {
         cancellation.checkpoint()?;
         if reference.name.contains('$') {
@@ -450,9 +488,12 @@ pub(crate) fn analyze_input_with_cancellation(
         {
             continue;
         }
-        match resolution.resolve(&reference.kind, &reference.name) {
-            // An effective definition can have an empty value or belong to another language.
-            Resolution::Missing if is_localisation => diagnostics.push(Diagnostic::new(
+        if resolution.has_declaration(&reference.kind, &reference.name) {
+            continue;
+        }
+        // An effective definition can have an empty value or belong to another language.
+        if is_localisation {
+            diagnostics.push(Diagnostic::new(
                 DiagnosticCode::UnknownLocalisationKey,
                 DiagnosticCode::UnknownLocalisationKey.severity(),
                 reference.range,
@@ -461,68 +502,81 @@ pub(crate) fn analyze_input_with_cancellation(
                     reference.name,
                     did_you_mean(localisation_key_suggestion(snapshot, &reference.name).as_deref())
                 ),
-            )),
-            // `on_trigger` and `_trigger`-suffixed carriers may name fixed builtin
-            // triggers, not only workspace scripted triggers; likewise for effects.
-            Resolution::Missing
-                if (reference.kind.eq_ignore_ascii_case("scripted_trigger")
-                    && builtin_rule_has_key(snapshot, "trigger", &reference.name))
-                    || (reference.kind.eq_ignore_ascii_case("scripted_effect")
-                        && builtin_rule_has_key(snapshot, "effect", &reference.name)) => {}
-            Resolution::Missing
-                if ir_schema_path
-                    && snapshot
-                        .ir()
-                        .type_by_name(&reference.kind)
-                        .is_some_and(|type_id| {
-                            rules::ir::SymbolFacts::type_member(
-                                &crate::ir_queries::SnapshotSymbolFacts { snapshot },
-                                type_id,
-                                &reference.name,
-                            )
-                        }) => {}
-            Resolution::Missing => {
-                // A possible link body supplies navigation, but has no field
-                // facts until the enclosing parameter is bound. Let the
-                // instantiated rule decide whether a missing name is an error.
-                if unbound.contains(&(
-                    reference.range,
-                    reference.kind.as_str(),
-                    reference.name.as_str(),
-                )) {
-                    continue;
-                }
-                let ir_already_explains_value = ir_schema_path
-                    && diagnostics.values.iter().any(|diagnostic| {
+            ));
+            continue;
+        }
+        // `on_trigger` and `_trigger`-suffixed carriers may name fixed builtin
+        // triggers, not only workspace scripted triggers; likewise for effects.
+        if (reference.kind.eq_ignore_ascii_case("scripted_trigger")
+            && builtin_rule_has_key(snapshot, "trigger", &reference.name))
+            || (reference.kind.eq_ignore_ascii_case("scripted_effect")
+                && builtin_rule_has_key(snapshot, "effect", &reference.name))
+        {
+            continue;
+        }
+        if ir_schema_path
+            && snapshot
+                .ir()
+                .type_by_name(&reference.kind)
+                .is_some_and(|type_id| {
+                    rules::ir::SymbolFacts::type_member(
+                        &crate::ir::queries::SnapshotSymbolFacts { snapshot },
+                        type_id,
+                        &reference.name,
+                    )
+                })
+        {
+            continue;
+        }
+        // A possible link body supplies navigation, but has no field
+        // facts until the enclosing parameter is bound. Let the
+        // instantiated rule decide whether a missing name is an error.
+        if unbound.contains(&(
+            reference.range,
+            reference.kind.as_str(),
+            reference.name.as_str(),
+        )) {
+            continue;
+        }
+        if ir_schema_path {
+            let explained = explained_ranges.get_or_insert_with(|| {
+                diagnostics
+                    .values
+                    .iter()
+                    .filter(|d| {
                         matches!(
-                            diagnostic.code,
+                            d.code,
                             DiagnosticCode::InvalidValue
                                 | DiagnosticCode::WrongScope
                                 | DiagnosticCode::InvalidDependency
-                        ) && diagnostic.range == reference.range
-                    });
-                if !ir_already_explains_value {
-                    diagnostics.push(Diagnostic::new(
-                        DiagnosticCode::InvalidValue,
-                        DiagnosticCode::InvalidValue.severity(),
-                        reference.range,
-                        format!(
-                            "unknown {} `{}`{}",
-                            reference.kind,
-                            reference.name,
-                            did_you_mean(best_suggestion(
-                                &reference.name,
-                                effective_workspace_member_names(snapshot, &reference.kind)
-                                    .iter()
-                                    .map(String::as_str)
-                            ))
-                        ),
-                    ));
-                }
+                        )
+                    })
+                    .map(|d| d.range)
+                    .collect::<rustc_hash::FxHashSet<_>>()
+            });
+            if !explained.insert(reference.range) {
+                continue;
             }
-            Resolution::Unique(_) => {}
         }
+        diagnostics.push(Diagnostic::new(
+            DiagnosticCode::InvalidValue,
+            DiagnosticCode::InvalidValue.severity(),
+            reference.range,
+            format!(
+                "unknown {} `{}`{}",
+                reference.kind,
+                reference.name,
+                did_you_mean(best_suggestion(
+                    &reference.name,
+                    effective_workspace_member_names(snapshot, &reference.kind)
+                        .iter()
+                        .map(String::as_str)
+                ))
+            ),
+        ));
     }
+    // Keep only collisions for this file. Most names have no predecessors.
+    let mut conflicts = rustc_hash::FxHashMap::default();
     for definition in &semantic.definitions {
         cancellation.checkpoint()?;
         if definition.name.contains('$') {
@@ -543,7 +597,7 @@ pub(crate) fn analyze_input_with_cancellation(
             diagnostics.push(Diagnostic::new(
                 DiagnosticCode::InvalidValue,
                 Severity::Warning,
-                definition.symbol.selection_range,
+                definition.selection_range,
                 format!(
                     "plain {} ID `{}` is outside 1..={max}",
                     definition.kind, definition.name
@@ -555,20 +609,21 @@ pub(crate) fn analyze_input_with_cancellation(
             continue;
         }
         let first = ty.resolution == rules::ir::TypeResolution::First;
-        let ordered = resolution.ordered_candidates(&definition.kind, &definition.name);
-        // First-registration types also conflict across distinct visible
-        // paths in different roots. Same-path replacements stay silent.
-        let Some(index) = ordered
-            .iter()
-            .position(|candidate| candidate.location == definition.symbol.location)
-        else {
-            continue;
+        let key = (definition.kind.as_str(), definition.name.as_str());
+        let group = match conflicts.entry(key) {
+            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                let Some(group) = resolution.conflicts(key.0, key.1, first) else {
+                    continue;
+                };
+                entry.insert(group)
+            }
         };
-        if index > 0 {
-            let mut diagnostic = Diagnostic::new(
+        if let Some(location) = group.get(&definition.location) {
+            let diagnostic = Diagnostic::new(
                 DiagnosticCode::AmbiguousDefinition,
                 DiagnosticCode::AmbiguousDefinition.severity(),
-                definition.symbol.selection_range,
+                definition.selection_range,
                 if first {
                     format!(
                         "duplicate {} ID `{}` is ignored because the first definition remains active",
@@ -581,26 +636,23 @@ pub(crate) fn analyze_input_with_cancellation(
                     )
                 },
             );
-            if let Some(earlier) = ordered.get(if first { 0 } else { index - 1 }) {
-                let mut location = earlier.location.clone();
-                location.range = earlier.selection_range;
-                diagnostic = diagnostic.with_related(RelatedLocation {
-                    location,
-                    message: format!("earlier definition of `{}`", definition.name),
-                });
-            }
-            diagnostics.push(diagnostic);
+            diagnostics.push(diagnostic.with_related(RelatedLocation {
+                location: location.clone(),
+                message: format!("earlier definition of `{}`", definition.name),
+            }));
         }
     }
     let diagnostics = diagnostics.finish();
     cancellation.checkpoint()?;
-    Ok(file_analysis(snapshot, input, semantic, diagnostics))
+    Ok(diagnostics)
 }
 
 fn builtin_rule_has_key(snapshot: &AnalysisSnapshot, context: &str, key: &str) -> bool {
     let ir = snapshot.ir();
-    ir.schema_by_name(context).is_some_and(|schema|ir.fields(schema).iter().any(|id|
-        matches!(ir.matcher(ir.field(*id).key),rules::ir::Matcher::Literal(name) if ir.strings().resolve(*name).eq_ignore_ascii_case(key))))
+    ir.schema_by_name(context).is_some_and(|schema|{
+        ir.lookup_key(schema, key).any(|id| matches!(ir.matcher(ir.field(id).key),
+            rules::ir::Matcher::Literal(name) if ir.strings().resolve(*name).eq_ignore_ascii_case(key)))
+    })
 }
 
 /// Returns whether a localisation-kind reference sits inside a dynamic definition
@@ -613,9 +665,14 @@ fn localisation_reference_is_dynamic_argument(
     let Some(hir) = input.hir.as_deref() else {
         return false;
     };
-    let Some(property) = hir.properties().iter().rfind(|property| {
-        property.range.start() <= range.start() && property.range.end() >= range.end()
-    }) else {
+    // Property starts are source ordered. Preserve the last containing
+    // property even when the range belongs to a nested invocation.
+    let properties = hir.properties();
+    let end = properties.partition_point(|property| property.range.start() <= range.start());
+    let Some(property) = properties[..end]
+        .iter()
+        .rfind(|property| range.end() <= property.range.end())
+    else {
         return false;
     };
     // A definition body (path length 2) keeps localisation validation; only

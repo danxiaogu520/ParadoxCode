@@ -6,8 +6,11 @@ use text::{TextRange, TextSize};
 
 mod ir;
 mod localisation;
+mod preparation;
 mod support;
+mod workers;
 
+pub use preparation::{prewarm_completion, prewarm_completion_parallel};
 pub(crate) use support::*;
 
 /// Computes key, value, localisation, and symbol completion.
@@ -197,7 +200,7 @@ fn field_documentation<'a>(
     let member = if is_key {
         ir.member_doc(field.key, label)
     } else {
-        crate::ir_semantic::value_documentation(ir, field, label)
+        crate::ir::semantic::value_documentation(ir, field, label)
     };
     member.or_else(|| field.doc.map(|doc| ir.strings().resolve(doc)))
 }

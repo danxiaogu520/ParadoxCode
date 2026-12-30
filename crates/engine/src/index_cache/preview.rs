@@ -47,7 +47,7 @@ pub(crate) fn command_name_ranges(
 pub(super) fn collect_localisation_previews(
     snapshot: &AnalysisSnapshot,
 ) -> Result<LocalisationPreviewMap, IndexCacheError> {
-    let mut previews = BTreeMap::new();
+    let mut previews = LocalisationPreviewMap::new();
     for (file_id, file) in snapshot.source_files() {
         let state = snapshot.file_state(*file_id).ok_or_else(|| {
             IndexCacheError::InvalidData(format!(
@@ -57,20 +57,21 @@ pub(super) fn collect_localisation_previews(
         })?;
         // Use one decoder and truncation policy for cached, scanned, and
         // evicted frontends, including release files with encoded characters.
-        let fresh;
-        let entries = if let Some(entries) = state.cached_localisation_previews() {
-            entries
+        let entries = if let Some(entries) = &state.cached_localisation_previews {
+            Arc::clone(entries)
         } else if let Some(ParsedSource::Text(parsed)) = state.parsed() {
-            fresh = vfs::localisation_previews_from_parsed(parsed);
-            &fresh
+            Arc::new(vfs::localisation_previews_from_parsed(parsed))
         } else {
             continue;
         };
-        for (range, preview) in entries {
-            if previews
-                .insert((*file_id, *range), preview.clone())
-                .is_some()
-            {
+        // Scanned files already store unique source ranges in source order.
+        // Unsorted inputs still need the same sort and duplicate validation.
+        if entries.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            previews.replace_file_shared(*file_id, Some(entries));
+        } else {
+            let expected = entries.len();
+            previews.replace_file(*file_id, Arc::unwrap_or_clone(entries));
+            if previews.file_entries(*file_id).len() != expected {
                 return Err(IndexCacheError::InvalidData(format!(
                     "duplicate localisation preview in {}",
                     file.logical_path.as_str()
@@ -78,5 +79,5 @@ pub(super) fn collect_localisation_previews(
             }
         }
     }
-    Ok(LocalisationPreviewMap::from(previews))
+    Ok(previews)
 }

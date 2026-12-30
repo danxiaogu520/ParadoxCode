@@ -4,6 +4,7 @@
 
 use crate::Profile;
 use crate::cp1252;
+use crate::escape::{is_marker_code_point, take_payload};
 
 /// Content classification of a buffer. The idempotent whole-file buffer APIs
 /// independently validate input and accept valid mixtures without double encoding.
@@ -26,8 +27,7 @@ pub enum Classification {
 /// miscount as content.
 #[must_use]
 pub fn classify_text(text: &str) -> Classification {
-    let code_points: Vec<u32> = text.chars().map(u32::from).collect();
-    classify_code_points(&code_points)
+    classify_counts(classify_text_counts(text))
 }
 
 /// The scanner counts behind [`classify_text`], for callers that need finer
@@ -47,26 +47,21 @@ pub struct ClassificationCounts {
 /// Returns the [`ClassificationCounts`] for an already-decoded buffer.
 #[must_use]
 pub fn classify_text_counts(text: &str) -> ClassificationCounts {
-    let code_points: Vec<u32> = text.chars().map(u32::from).collect();
-    count_code_points(&code_points)
+    count_code_points(text.chars().map(u32::from))
 }
 
-fn count_code_points(code_points: &[u32]) -> ClassificationCounts {
+fn count_code_points(mut code_points: impl Iterator<Item = u32> + Clone) -> ClassificationCounts {
     let mut counts = ClassificationCounts::default();
-    let mut index = 0;
-    while index < code_points.len() {
-        let code_point = code_points[index];
-        if (0x10..=0x13).contains(&code_point) {
-            if code_points.len() - index >= 3 {
+    while let Some(code_point) = code_points.next() {
+        if is_marker_code_point(code_point) {
+            if take_payload(&mut code_points).is_some() {
                 counts.escaped_triples += 1;
-                index += 3;
-                continue;
+            } else {
+                counts.broken_markers += 1;
             }
-            counts.broken_markers += 1;
         } else if is_raw_cjk(code_point) {
             counts.raw_cjk += 1;
         }
-        index += 1;
     }
     counts
 }
@@ -88,18 +83,15 @@ pub fn classify_file(bytes: &[u8], profile: Profile) -> Classification {
             if let Ok(text) = std::str::from_utf8(bytes) {
                 classify_text(text)
             } else {
-                let code_points: Vec<u32> = bytes
-                    .iter()
-                    .map(|byte| cp1252::byte_to_char(*byte))
-                    .collect();
-                classify_code_points(&code_points)
+                classify_counts(count_code_points(
+                    bytes.iter().copied().map(cp1252::byte_to_char),
+                ))
             }
         }
     }
 }
 
-fn classify_code_points(code_points: &[u32]) -> Classification {
-    let counts = count_code_points(code_points);
+fn classify_counts(counts: ClassificationCounts) -> Classification {
     let ClassificationCounts {
         escaped_triples: triples,
         broken_markers,
@@ -204,6 +196,37 @@ mod tests {
         let encoded = escaped("\u{4E2D}\u{6587}\u{6D4B}\u{8BD5}");
         let round_tripped = decode_text(&encoded);
         assert_eq!(classify_text(&round_tripped.text), Classification::Readable);
+    }
+
+    #[test]
+    fn short_escape_does_not_consume_its_last_follower() {
+        // First triple has a marker as its low payload byte. The last two
+        // markers are both orphans and must report their own byte offsets.
+        let prefix = "前\x10\x11U";
+        let input = format!("{prefix}\x12\x13");
+        let decoded = decode_text(&input);
+        assert_eq!(decoded.text, "前\u{5511}\x12\x13");
+        assert_eq!(decoded.broken_sequences, [prefix.len(), prefix.len() + 1]);
+        assert_eq!(
+            classify_text_counts(&input),
+            ClassificationCounts {
+                escaped_triples: 1,
+                broken_markers: 2,
+                raw_cjk: 1,
+            }
+        );
+        assert_eq!(
+            classify_text_counts("\x10字"),
+            ClassificationCounts {
+                escaped_triples: 0,
+                broken_markers: 1,
+                raw_cjk: 1,
+            }
+        );
+        assert_eq!(
+            classify_file(&[0xff, 0x10, 0x11], Profile::Script),
+            Classification::Mixed
+        );
     }
 
     #[test]

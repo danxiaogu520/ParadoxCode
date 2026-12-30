@@ -1,3 +1,13 @@
+mod localisation;
+mod membership;
+
+use localisation::LocalisationKeyIndex;
+
+pub(crate) use membership::{
+    completion_overlay_allowed, completion_source_file_allowed, release_local_membership,
+    workspace_kind_has_members, workspace_member,
+};
+
 use rules::GameProfile;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -60,7 +70,7 @@ pub(crate) fn owns_template_diagnostic(
     if ir.type_info(ty).resolution != rules::ir::TypeResolution::First {
         return true;
     }
-    let facts = crate::ir_queries::SnapshotSymbolFacts { snapshot };
+    let facts = crate::ir::queries::SnapshotSymbolFacts { snapshot };
     facts
         .first_definition(ty, &definition.name)
         .is_none_or(|winner| {
@@ -115,7 +125,7 @@ fn resolve_dynamic_definition_uncached(
     hir::template::template_body(ir, type_id)?;
     let ty = ir.type_info(type_id);
     if ty.resolution == rules::ir::TypeResolution::First {
-        let facts = crate::ir_queries::SnapshotSymbolFacts { snapshot };
+        let facts = crate::ir::queries::SnapshotSymbolFacts { snapshot };
         let owner = facts.first_definition(type_id, owner_name)?.location;
         let summary = if let Some(document) = owner.document {
             let hir = snapshot.document(&document)?.hir()?;
@@ -123,46 +133,40 @@ fn resolve_dynamic_definition_uncached(
         } else {
             snapshot
                 .index()
-                .shard(owner.file?)?
-                .dynamic_definitions
-                .iter()
+                .dynamic_definitions_at(owner.file?, owner.range)
                 .find(|summary| {
-                    summary.definition_range == owner.range
-                        && summary.kind.eq_ignore_ascii_case(owner_kind)
+                    summary.kind.eq_ignore_ascii_case(owner_kind)
                         && ty.same_name(&summary.name, owner_name)
                 })?
                 .clone()
         };
         return Some(ResolvedDynamicDefinition { summary });
     }
-    let mut overlay_candidates = Vec::new();
-    for document in snapshot
+    let mut candidates = snapshot
         .documents()
         .values()
-        .filter(|document| document.source() == DocumentSource::Overlay)
-    {
-        let Some(hir) = document.hir_handle() else {
-            continue;
-        };
-        for definition in hir.definitions().iter().filter(|definition| {
+        .filter(|doc| doc.source() == DocumentSource::Overlay)
+        .filter_map(|doc| doc.hir())
+        .flat_map(|hir| {
+            hir.definitions_named_ignore_ascii_case(owner_name)
+                .map(move |definition| (hir, definition))
+        })
+        .filter(|(_, definition)| {
             definition.kind.eq_ignore_ascii_case(owner_kind)
                 && ty.same_name(&definition.name, owner_name)
-        }) {
-            overlay_candidates.push(ResolvedDynamicDefinition {
-                summary: dynamic_summary_in_hir(
-                    &hir,
-                    &definition.kind,
-                    &definition.name,
-                    definition.range,
-                ),
-            });
+        });
+    if let Some((hir, definition)) = candidates.next() {
+        if candidates.next().is_some() {
+            return None;
         }
-    }
-    if overlay_candidates.len() > 1 {
-        return None;
-    }
-    if let Some(resolved) = overlay_candidates.pop() {
-        return Some(resolved);
+        return Some(ResolvedDynamicDefinition {
+            summary: dynamic_summary_in_hir(
+                hir,
+                &definition.kind,
+                &definition.name,
+                definition.range,
+            ),
+        });
     }
 
     let definition = snapshot.index().active_definition(owner_kind, owner_name)?;
@@ -358,27 +362,90 @@ pub(crate) fn effective_workspace_member_names(
         .clone()
 }
 
-/// Returns the workspace member names for one type as a shared snapshot-owned vector.
-///
-/// The source index and live overlays are immutable for a snapshot revision.  Keeping this
-/// normalized name vector in the snapshot query cache avoids rewalking every definition for each
-/// completion request and gives the prefix index below one stable backing allocation.
-#[derive(Default)]
-struct MemberNamesMemo(std::sync::Mutex<Option<(MemberNamesInputs, Arc<Vec<String>>)>>);
+/// Keep derived suggestions alongside the exact member list they describe.
+/// Unrelated edits can retain both through the index-domain memo.
+struct MemberNames {
+    labels: Arc<Vec<String>>,
+    suggestions: std::sync::OnceLock<Arc<LocalisationKeyIndex>>,
+}
 
-#[derive(Eq, PartialEq)]
+#[derive(Default)]
+struct MemberNamesMemo(std::sync::Mutex<Option<(MemberNamesInputs, Arc<MemberNames>)>>);
+
 struct MemberNamesInputs {
     hidden: std::collections::BTreeSet<SourceFileId>,
     overlays: Vec<String>,
+}
+
+impl MemberNamesInputs {
+    fn equivalent(
+        &self,
+        next: &Self,
+        snapshot: &AnalysisSnapshot,
+        kinds: &[String],
+        case_sensitive: bool,
+    ) -> bool {
+        if self.overlays == next.overlays
+            && self.hidden.symmetric_difference(&next.hidden).all(|id| {
+                // Opening a script should not evict the localisation name
+                // list unless that script contributed a declaration to it.
+                snapshot.index().shard(*id).is_none_or(|shard| {
+                    !shard.definitions.iter().any(|definition| {
+                        kinds
+                            .iter()
+                            .any(|kind| definition.kind.eq_ignore_ascii_case(kind))
+                    })
+                })
+            })
+        {
+            return true;
+        }
+        // For case-sensitive kinds only the exact set matters. Exclude
+        // unchanged disk files from both sides and compare the names supplied
+        // by overlays and by the files they replace. Case-insensitive kinds
+        // also depend on which spelling appeared first, so keep the strict
+        // check above for them.
+        case_sensitive
+            && self.changed_sources(next, snapshot, kinds)
+                == next.changed_sources(self, snapshot, kinds)
+    }
+
+    fn changed_sources<'a>(
+        &'a self,
+        other: &Self,
+        snapshot: &'a AnalysisSnapshot,
+        kinds: &[String],
+    ) -> rustc_hash::FxHashSet<&'a str> {
+        let mut names = self
+            .overlays
+            .iter()
+            .map(String::as_str)
+            .collect::<rustc_hash::FxHashSet<_>>();
+        for id in other.hidden.difference(&self.hidden) {
+            if !completion_source_file_allowed(snapshot, *id) {
+                continue;
+            }
+            for (definition, active) in snapshot.index().definitions_for_file_with_state(*id) {
+                if active && kinds.iter().any(|kind| kind == definition.kind.as_ref()) {
+                    names.insert(definition.name.as_ref());
+                }
+            }
+        }
+        names
+    }
 }
 
 pub(crate) fn workspace_member_names_cached(
     snapshot: &AnalysisSnapshot,
     type_name: &str,
 ) -> Arc<Vec<String>> {
+    Arc::clone(&workspace_members(snapshot, type_name).labels)
+}
+
+fn workspace_members(snapshot: &AnalysisSnapshot, type_name: &str) -> Arc<MemberNames> {
     let revision = snapshot.revision();
     let lowered = lowered_type_name(type_name);
-    if let Some(cached) = probe_query_cache::<Vec<String>>(
+    if let Some(cached) = probe_query_cache::<MemberNames>(
         snapshot,
         revision,
         &["workspace-member-names:", lowered.as_ref()],
@@ -426,14 +493,27 @@ pub(crate) fn workspace_member_names_cached(
     // The index-owned memo survives edits, but is reusable only after checking
     // every overlay input that influences this namespace. This also covers
     // ordinary definitions (flags, localisation), not just Template owners.
+    let case_sensitive = snapshot
+        .ir()
+        .type_by_name(type_name)
+        .is_some_and(|ty| snapshot.ir().type_info(ty).case_sensitive);
     let names = {
         let mut previous = memo.0.lock().expect("member names memo lock poisoned");
-        if let Some((_, names)) = previous.as_ref().filter(|(old, _)| old == &inputs) {
-            names.clone()
+        if let Some((old, names)) = previous.as_mut()
+            && old.equivalent(&inputs, snapshot, &kinds, case_sensitive)
+        {
+            *old = inputs;
+            Arc::clone(names)
         } else {
-            let names = Arc::new(effective_workspace_member_names_uncached(
-                snapshot, type_name,
-            ));
+            let names = Arc::new(MemberNames {
+                labels: Arc::new(effective_workspace_member_names_uncached(
+                    snapshot,
+                    case_sensitive,
+                    &kinds,
+                    &inputs,
+                )),
+                suggestions: std::sync::OnceLock::new(),
+            });
             *previous = Some((inputs, names.clone()));
             names
         }
@@ -458,144 +538,52 @@ fn lowered_type_name(type_name: &str) -> std::borrow::Cow<'_, str> {
 
 fn effective_workspace_member_names_uncached(
     snapshot: &AnalysisSnapshot,
-    type_name: &str,
+    case_sensitive: bool,
+    kinds: &[String],
+    inputs: &MemberNamesInputs,
 ) -> Vec<String> {
-    let hidden_files = overlay_file_ids(snapshot);
-    let kinds = workspace_member_kinds(snapshot, type_name);
     let mut names = Vec::new();
-    for kind in &kinds {
-        names.extend(
-            snapshot
-                .index()
-                .definitions_for_kind_with_state(kind)
-                .filter(|(definition, active)| {
-                    *active
-                        && !hidden_files.contains(&definition.file_id)
-                        && completion_source_file_allowed(snapshot, definition.file_id)
-                })
-                .map(|(definition, _active)| definition.name.to_string()),
-        );
-    }
-    for document in snapshot
-        .documents()
-        .values()
-        .filter(|document| document.source() == DocumentSource::Overlay)
-    {
-        if !completion_overlay_allowed(snapshot) {
-            break;
-        }
-        if !snapshot.source_is_effective(Some(document.id()), None) {
-            continue;
-        }
-        let Some(hir) = document.hir_handle() else {
-            continue;
-        };
-        names.extend(
-            hir.definitions()
-                .iter()
-                .filter(|definition| {
-                    kinds
-                        .iter()
-                        .any(|kind| definition.kind.eq_ignore_ascii_case(kind))
-                })
-                .map(|definition| definition.name.to_string()),
-        );
-    }
-    if snapshot
-        .ir()
-        .type_by_name(type_name)
-        .is_some_and(|ty| snapshot.ir().type_info(ty).case_sensitive)
-    {
-        names.sort_by(|left, right| ascii_case_cmp(left, right).then_with(|| left.cmp(right)));
-        names.dedup();
-    } else {
-        names.sort_by(|left, right| ascii_case_cmp(left, right));
-        names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
-    }
-    names
-}
-
-/// Compact iteration index for the localisation namespace.
-///
-/// Localisation keys are commonly the largest symbol set in an EU4 workspace (Vanilla plus a
-/// mod can contain hundreds of thousands of entries).  Keeping the labels in one contiguous
-/// blob avoids the pointer chasing of a `Vec<String>` during did-you-mean scans.  The
-/// index is deliberately query-only: labels remain owned by the snapshot's ordinary workspace
-/// index, and a corrupt/missing cache can always rebuild this derived view.
-pub(crate) struct LocalisationKeyIndex {
-    blob: String,
-    offsets: Vec<usize>,
-    length_order: Vec<(usize, usize)>,
-}
-
-impl LocalisationKeyIndex {
-    fn new(names: &[String]) -> Self {
-        let mut sorted = names.iter().map(String::as_str).collect::<Vec<_>>();
-        sorted.sort_by(|left, right| {
-            left.to_ascii_lowercase()
-                .cmp(&right.to_ascii_lowercase())
-                .then_with(|| left.cmp(right))
-        });
-        sorted.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
-
-        let capacity = sorted.iter().map(|name| name.len()).sum();
-        let mut blob = String::with_capacity(capacity);
-        let mut offsets = Vec::with_capacity(sorted.len() + 1);
-        let mut length_order = Vec::with_capacity(sorted.len());
-        for (index, name) in sorted.into_iter().enumerate() {
-            offsets.push(blob.len());
-            blob.push_str(name);
-            length_order.push((name.chars().count(), index));
-        }
-        offsets.push(blob.len());
-        length_order.sort_unstable();
-        Self {
-            blob,
-            offsets,
-            length_order,
+    let mut groups = 0;
+    for kind in kinds {
+        let sorted = snapshot
+            .index()
+            .active_definition_names(kind, case_sensitive, |id| {
+                !inputs.hidden.contains(&id) && completion_source_file_allowed(snapshot, id)
+            });
+        if !sorted.is_empty() {
+            groups += 1;
+            if names.is_empty() {
+                names = sorted;
+            } else {
+                names.extend(sorted);
+            }
         }
     }
-
-    /// Visits only character lengths that can have the requested edit distance.
-    /// Labels remain unique under ASCII case folding, so length order cannot
-    /// change the unique minimum selected by the suggestion query.
-    pub(crate) fn candidates(&self, name: &str, max: usize) -> impl Iterator<Item = &str> {
-        let length = name.chars().count();
-        let first = self
-            .length_order
-            .partition_point(|(len, _)| *len < length.saturating_sub(max));
-        let last = self
-            .length_order
-            .partition_point(|(len, _)| *len <= length.saturating_add(max));
-        self.length_order[first..last]
-            .iter()
-            .map(|(_, index)| self.key(*index))
+    // The common single-kind disk list is already ordered and unique.
+    // Only aliases and overlay input can introduce additional spellings.
+    if groups > 1 || !inputs.overlays.is_empty() {
+        names.extend(inputs.overlays.iter().map(String::as_str));
+        if case_sensitive {
+            names.sort_unstable_by(|left, right| {
+                ascii_case_cmp(left, right).then_with(|| left.cmp(right))
+            });
+            names.dedup();
+        } else {
+            names.sort_by(|left, right| ascii_case_cmp(left, right));
+            names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+        }
     }
-
-    fn key(&self, index: usize) -> &str {
-        &self.blob[self.offsets[index]..self.offsets[index + 1]]
-    }
+    names.into_iter().map(str::to_owned).collect()
 }
 
 /// Returns the compact localisation-key index for this immutable snapshot revision.
 pub(crate) fn localisation_key_index(snapshot: &AnalysisSnapshot) -> Arc<LocalisationKeyIndex> {
-    let revision = snapshot.revision();
-    let key = "localisation-key-index";
-    if let Some(cached) = snapshot
-        .query_cache()
-        .get::<LocalisationKeyIndex>(revision, key)
-    {
-        return cached;
-    }
-    let names = workspace_member_names_cached(snapshot, "localisation");
-    let index = Arc::new(LocalisationKeyIndex::new(names.as_ref()));
-    snapshot.query_cache().insert(
-        revision,
-        engine::CacheDomain::Documents,
-        key.to_owned(),
-        Arc::clone(&index),
-    );
-    index
+    let members = workspace_members(snapshot, "localisation");
+    Arc::clone(members.suggestions.get_or_init(|| {
+        Arc::new(LocalisationKeyIndex::from_sorted(Arc::clone(
+            &members.labels,
+        )))
+    }))
 }
 
 pub(crate) fn dynamic_definition_type(snapshot: &AnalysisSnapshot, type_name: &str) -> bool {
@@ -608,661 +596,5 @@ pub(crate) fn dynamic_definition_type(snapshot: &AnalysisSnapshot, type_name: &s
     })
 }
 
-/// Per-revision view of every definition identity visible to membership queries.
-///
-/// `workspace_member` is called once per (rule, property) pair — hundreds of times per
-/// document. The previous per-call memo key (`format!` + two lowercase strings + a global
-/// cache probe per query) cost more than the membership check itself. The index-derived
-/// name counts live in the Index cache domain; definitions hidden by open overlays are
-/// tracked separately in the Documents domain so overlay edits stay correct without
-/// rebuilding the workspace-wide set on every keystroke.
-pub(crate) struct WorkspaceMembership {
-    /// Definition kind spelling as stored by the workspace index.
-    kinds: rustc_hash::FxHashMap<Box<str>, rustc_hash::FxHashMap<Box<str>, u32>>,
-    /// Lowercased kind -> name suffixes probed in addition to the raw member spelling.
-    suffixes: rustc_hash::FxHashMap<Box<str>, Vec<Box<str>>>,
-    /// Prebuilt per-type-name views for every name the rule set can query.
-    views: rustc_hash::FxHashMap<Box<str>, Arc<MemberKindView>>,
-}
-
-/// Per-type-name resolution of the kind spellings and name suffixes probed by
-/// [`WorkspaceMembership::contains`].
-///
-/// Hot-path type names come from the rule set (key/value matchers and `<name>`
-/// parent-path entries) plus a handful of literals, so every membership check
-/// resolves through a prebuilt view instead of re-running the kind-alias scan,
-/// case folding, and suffix formatting per property. Resolution inputs are
-/// profile-static, so views are exact per revision and only need rebuilding
-/// with the rule set.
-struct MemberKindView {
-    /// Kind spellings exactly as `WorkspaceMembership::kinds` keys store them.
-    kinds: Arc<[Box<str>]>,
-    /// The same kinds lowercased, for the overlay-positive check.
-    kinds_lower: Arc<[Box<str>]>,
-    /// Name suffixes probed as `{member}{suffix}` against every kind.
-    suffixes: Arc<[Box<str>]>,
-}
-
-impl MemberKindView {
-    fn resolve(
-        profile: &GameProfile,
-        suffixes: &rustc_hash::FxHashMap<Box<str>, Vec<Box<str>>>,
-        type_name: &str,
-    ) -> Self {
-        let base = type_name
-            .split_once('.')
-            .map_or(type_name, |(kind, _)| kind);
-        let mut kinds: Vec<Box<str>> = vec![Box::from(type_name)];
-        if base != type_name {
-            kinds.push(Box::from(base));
-        }
-        if let Some(alias) = profile.member_kind_alias(base)
-            && !kinds.iter().any(|kind| kind.eq_ignore_ascii_case(alias))
-        {
-            kinds.push(Box::from(alias));
-        }
-        let mut resolved_suffixes: Vec<Box<str>> = Vec::new();
-        for kind in &kinds {
-            let kind_lower = kind.to_ascii_lowercase();
-            if let Some(list) = suffixes.get(kind_lower.as_str()) {
-                resolved_suffixes.extend(list.iter().cloned());
-            }
-        }
-        let kinds_lower = kinds
-            .iter()
-            .map(|kind| Box::from(kind.to_ascii_lowercase().as_str()))
-            .collect();
-        Self {
-            kinds: kinds.into(),
-            kinds_lower,
-            suffixes: resolved_suffixes.into(),
-        }
-    }
-}
-
-/// `(kind, folded name)` definition counts hidden by open overlays, per document revision.
-struct OverlayHiddenCounts(rustc_hash::FxHashMap<Box<str>, rustc_hash::FxHashMap<Box<str>, u32>>);
-
-/// Thread-local fast path for one snapshot-derived view.
-///
-/// The key is `(host identity, revision)`. Revision numbers are only unique
-/// within a single [`AnalysisHost`]: without the host id, a second host on the
-/// same thread (test harnesses, vanilla or dependency scans) that reaches the
-/// same revision number would reuse this slot and observe the first host's
-/// view — stale membership data reports live definitions as absent.
-struct SnapshotFastPath<T> {
-    entry: std::cell::RefCell<Option<((u64, u64), T)>>,
-}
-
-impl<T> SnapshotFastPath<T> {
-    const fn new() -> Self {
-        Self {
-            entry: std::cell::RefCell::new(None),
-        }
-    }
-
-    /// Returns a clone of the cached value when it was stored for this exact
-    /// snapshot (same host, same revision).
-    fn get_cloned(&self, snapshot: &AnalysisSnapshot, clone: impl FnOnce(&T) -> T) -> Option<T> {
-        let key = (snapshot.host_identity(), snapshot.revision());
-        self.entry
-            .borrow()
-            .as_ref()
-            .filter(|(seen, _)| *seen == key)
-            .map(|(_, value)| clone(value))
-    }
-
-    /// Runs `f` against the entry stored for this exact snapshot, installing
-    /// `init` first when the slot belongs to another host or revision.
-    fn with_entry<R>(
-        &self,
-        snapshot: &AnalysisSnapshot,
-        init: impl FnOnce() -> T,
-        f: impl FnOnce(&mut T) -> R,
-    ) -> R {
-        let key = (snapshot.host_identity(), snapshot.revision());
-        let mut entry = self.entry.borrow_mut();
-        if entry.as_ref().is_none_or(|(seen, _)| *seen != key) {
-            *entry = Some((key, init()));
-        }
-        let (_, value) = entry.as_mut().expect("entry installed above");
-        f(value)
-    }
-
-    /// Stores `value` for this snapshot, replacing an entry from any other
-    /// host or revision.
-    fn set(&self, snapshot: &AnalysisSnapshot, value: T) {
-        let key = (snapshot.host_identity(), snapshot.revision());
-        *self.entry.borrow_mut() = Some((key, value));
-    }
-}
-
-fn overlay_hidden_counts(snapshot: &AnalysisSnapshot) -> Arc<OverlayHiddenCounts> {
-    thread_local! {
-        static SLOT: SnapshotFastPath<Arc<OverlayHiddenCounts>> = const { SnapshotFastPath::new() };
-    }
-    let revision = snapshot.revision();
-    if let Some(cached) = SLOT.with(|slot| slot.get_cloned(snapshot, Arc::clone)) {
-        return cached;
-    }
-    let cache_key = "workspace-membership-hidden";
-    if let Some(cached) = snapshot
-        .query_cache()
-        .get::<OverlayHiddenCounts>(revision, cache_key)
-    {
-        SLOT.with(|slot| slot.set(snapshot, Arc::clone(&cached)));
-        return cached;
-    }
-    let mut counts = OverlayHiddenCounts(rustc_hash::FxHashMap::default());
-    for file_id in overlay_file_ids(snapshot) {
-        for (definition, active) in snapshot.index().definitions_for_file_with_state(file_id) {
-            if !active || !completion_source_file_allowed(snapshot, file_id) {
-                continue;
-            }
-            let folded = snapshot.index().definition_name_key(&definition.name);
-            counts
-                .0
-                .entry(Box::from(definition.kind.as_ref()))
-                .or_default()
-                .entry(Box::from(folded.as_ref()))
-                .and_modify(|count| *count += 1)
-                .or_insert(1);
-        }
-    }
-    let counts = Arc::new(counts);
-    snapshot.query_cache().insert(
-        revision,
-        engine::CacheDomain::Documents,
-        cache_key.to_owned(),
-        counts.clone(),
-    );
-    counts
-}
-
-impl WorkspaceMembership {
-    /// Whether one `(kind, name)` pair has a definition not hidden by an overlay.
-    fn indexed(&self, hidden: &OverlayHiddenCounts, kind: &str, folded: &str) -> bool {
-        let Some(total) = self
-            .kinds
-            .get::<str>(kind)
-            .and_then(|names| names.get::<str>(folded))
-        else {
-            return false;
-        };
-        let hidden_count = hidden
-            .0
-            .get::<str>(kind)
-            .and_then(|names| names.get::<str>(folded))
-            .copied()
-            .unwrap_or(0);
-        *total > hidden_count
-    }
-
-    fn contains(
-        &self,
-        snapshot: &AnalysisSnapshot,
-        hidden: &OverlayHiddenCounts,
-        members: &OverlayMembers,
-        type_name: &str,
-        member: &str,
-    ) -> bool {
-        // Rule-derived type names resolve through prebuilt views; arbitrary kinds from
-        // resolution queries fall back to the derivation below.
-        let Some(view) = self.views.get::<str>(type_name) else {
-            return self.contains_slow(snapshot, hidden, members, type_name, member);
-        };
-        let index = snapshot.index();
-        for kind in view.kinds.iter() {
-            let folded = index.definition_name_key(member);
-            if self.indexed(hidden, kind, folded.as_ref()) {
-                return true;
-            }
-        }
-        for suffix in view.suffixes.iter() {
-            let candidate = format!("{member}{suffix}");
-            for kind in view.kinds.iter() {
-                let folded = index.definition_name_key(&candidate);
-                if self.indexed(hidden, kind, folded.as_ref()) {
-                    return true;
-                }
-            }
-        }
-        if !completion_overlay_allowed(snapshot) {
-            return false;
-        }
-        if members.names.is_empty() {
-            return false;
-        }
-        let mut candidates = vec![member.to_ascii_lowercase()];
-        candidates.extend(
-            view.suffixes
-                .iter()
-                .map(|suffix| format!("{member}{suffix}").to_ascii_lowercase()),
-        );
-        candidates.iter().any(|name| {
-            view.kinds_lower
-                .iter()
-                .any(|kind| members.names.contains(&(kind.to_string(), name.clone())))
-        })
-    }
-
-    fn contains_slow(
-        &self,
-        snapshot: &AnalysisSnapshot,
-        hidden: &OverlayHiddenCounts,
-        members: &OverlayMembers,
-        type_name: &str,
-        member: &str,
-    ) -> bool {
-        let profile = snapshot.game_profile();
-        let base = type_name
-            .split_once('.')
-            .map_or(type_name, |(kind, _)| kind);
-        // The kind set matches `workspace_member_kinds` up to case-insensitive dedup; the
-        // boolean result is order-insensitive, so no sorted materialisation is needed.
-        let mut kinds: Vec<&str> = vec![type_name];
-        if base != type_name {
-            kinds.push(base);
-        }
-        if let Some(alias) = profile.member_kind_alias(base)
-            && !kinds.iter().any(|kind| kind.eq_ignore_ascii_case(alias))
-        {
-            kinds.push(alias);
-        }
-        let mut names = vec![member.to_owned()];
-        for kind in &kinds {
-            let kind_lower = kind.to_ascii_lowercase();
-            if let Some(suffixes) = self.suffixes.get(kind_lower.as_str()) {
-                for suffix in suffixes {
-                    names.push(format!("{member}{suffix}"));
-                }
-            }
-        }
-        if names.iter().any(|name| {
-            kinds.iter().any(|kind| {
-                let folded = snapshot.index().definition_name_key(name);
-                self.indexed(hidden, kind, folded.as_ref())
-            })
-        }) {
-            return true;
-        }
-        if !completion_overlay_allowed(snapshot) {
-            return false;
-        }
-        if members.names.is_empty() {
-            return false;
-        }
-        names.iter().any(|name| {
-            kinds.iter().any(|kind| {
-                members
-                    .names
-                    .contains(&(kind.to_ascii_lowercase(), name.to_ascii_lowercase()))
-            })
-        })
-    }
-}
-
-fn membership_view_type_names(ir: &rules::ir::RulesIr) -> Vec<String> {
-    ir.types
-        .iter()
-        .map(|info| ir.strings().resolve(info.name).to_owned())
-        .collect()
-}
-
-/// Returns the shared membership view for this snapshot revision.
-///
-/// Validation probes membership per (rule, property); the snapshot query cache's read
-/// lock and type-erased downcast dominated that path once 13 workers shared it. Each
-/// worker thread memoizes the `Arc` for the revision it is validating — the underlying
-/// map stays a single shared allocation, and a revision change invalidates the slot.
-fn workspace_membership(snapshot: &AnalysisSnapshot) -> Arc<WorkspaceMembership> {
-    thread_local! {
-        static SLOT: SnapshotFastPath<Arc<WorkspaceMembership>> = const { SnapshotFastPath::new() };
-    }
-    let revision = snapshot.revision();
-    if let Some(cached) = SLOT.with(|slot| slot.get_cloned(snapshot, Arc::clone)) {
-        return cached;
-    }
-    let cache_key = "workspace-membership";
-    if let Some(cached) = snapshot
-        .query_cache()
-        .get::<WorkspaceMembership>(revision, cache_key)
-    {
-        return cached;
-    }
-    let mut kinds: rustc_hash::FxHashMap<Box<str>, rustc_hash::FxHashMap<Box<str>, u32>> =
-        rustc_hash::FxHashMap::default();
-    for (definition, active) in snapshot.index().definition_identities() {
-        if !active || !completion_source_file_allowed(snapshot, definition.file_id) {
-            continue;
-        }
-        let folded = snapshot.index().definition_name_key(&definition.name);
-        *kinds
-            .entry(Box::from(definition.kind.as_ref()))
-            .or_default()
-            .entry(Box::from(folded.as_ref()))
-            .or_insert(0) += 1;
-    }
-    let mut suffixes: rustc_hash::FxHashMap<Box<str>, Vec<Box<str>>> =
-        rustc_hash::FxHashMap::default();
-    for rule in &snapshot.game_profile().member_name_suffixes {
-        for kind in &rule.kinds {
-            suffixes
-                .entry(Box::from(kind.to_ascii_lowercase().as_str()))
-                .or_default()
-                .push(Box::from(rule.suffix.as_str()));
-        }
-    }
-    let views = membership_view_type_names(snapshot.ir())
-        .into_iter()
-        .map(|type_name| {
-            let view = MemberKindView::resolve(snapshot.game_profile(), &suffixes, &type_name);
-            (Box::from(type_name.as_str()), Arc::new(view))
-        })
-        .collect();
-    let membership = Arc::new(WorkspaceMembership {
-        kinds,
-        suffixes,
-        views,
-    });
-    snapshot.query_cache().insert(
-        revision,
-        engine::CacheDomain::Index,
-        cache_key.to_owned(),
-        Arc::clone(&membership),
-    );
-    membership
-}
-
-/// The three membership views one `workspace_member` check needs, fetched together.
-///
-/// Validation calls `workspace_member` per (rule, property); fetching all views through
-/// one revision-keyed thread-local slot keeps the check to a single borrow plus `Arc`
-/// clones, with no query-cache lock on the steady-state path. The underlying views stay
-/// single shared allocations stored in the snapshot query cache.
-struct MembershipBundle {
-    membership: Arc<WorkspaceMembership>,
-    hidden: Arc<OverlayHiddenCounts>,
-    members: Arc<OverlayMembers>,
-}
-
-fn membership_bundle(snapshot: &AnalysisSnapshot) -> Arc<MembershipBundle> {
-    thread_local! {
-        static SLOT: SnapshotFastPath<Arc<MembershipBundle>> = const { SnapshotFastPath::new() };
-    }
-    if let Some(cached) = SLOT.with(|slot| slot.get_cloned(snapshot, Arc::clone)) {
-        return cached;
-    }
-    let bundle = Arc::new(MembershipBundle {
-        membership: workspace_membership(snapshot),
-        hidden: overlay_hidden_counts(snapshot),
-        members: overlay_members(snapshot),
-    });
-    SLOT.with(|slot| slot.set(snapshot, Arc::clone(&bundle)));
-    bundle
-}
-
-/// Upper bound on memoized workspace-membership probes per thread. The memo
-/// only trades memory for repeat-probe speed, so clearing it when full loses
-/// no correctness — the next probe of a cleared pair recomputes.
-const WORKSPACE_MEMBER_MEMO_CAP: usize = 1 << 16;
-
-/// type-name -> (lowercase member -> membership answer) for the memo below.
-type WorkspaceMemberMemo = rustc_hash::FxHashMap<Box<str>, rustc_hash::FxHashMap<Box<str>, bool>>;
-
-thread_local! {
-    /// Repeat-probe memo for [`workspace_member`], keyed by host identity and
-    /// snapshot revision. Rule matching probes the same `(type, member)` pairs
-    /// for every property (dynamic keys, scope fields, variable names), and
-    /// answers depend only on the immutable snapshot, so one computation per
-    /// distinct pair per revision is enough. Nested maps keep every probe
-    /// allocation-free for already-lowercase members.
-    static WORKSPACE_MEMBER_MEMO: SnapshotFastPath<WorkspaceMemberMemo> =
-        const { SnapshotFastPath::new() };
-}
-
-pub(crate) fn workspace_member(snapshot: &AnalysisSnapshot, type_name: &str, member: &str) -> bool {
-    let lowered = if member.bytes().any(|byte| byte.is_ascii_uppercase()) {
-        std::borrow::Cow::Owned(member.to_ascii_lowercase())
-    } else {
-        std::borrow::Cow::Borrowed(member)
-    };
-    let memoized = WORKSPACE_MEMBER_MEMO.with(|slot| {
-        slot.with_entry(snapshot, rustc_hash::FxHashMap::default, |memo| {
-            memo.get::<str>(type_name)
-                .and_then(|members| members.get::<str>(lowered.as_ref()))
-                .copied()
-        })
-    });
-    if let Some(answer) = memoized {
-        return answer;
-    }
-    let bundle = membership_bundle(snapshot);
-    let answer =
-        bundle
-            .membership
-            .contains(snapshot, &bundle.hidden, &bundle.members, type_name, member);
-    WORKSPACE_MEMBER_MEMO.with(|slot| {
-        slot.with_entry(snapshot, rustc_hash::FxHashMap::default, |memo| {
-            let members = memo.entry(Box::from(type_name)).or_default();
-            if members.len() < WORKSPACE_MEMBER_MEMO_CAP {
-                members.insert(Box::from(lowered.as_ref()), answer);
-            }
-        })
-    });
-    answer
-}
-
-/// Returns whether an indexed definition's source layer is enabled for completion members.
-/// Resolution, diagnostics, navigation, and hover intentionally continue to see every layer;
-/// this preference only narrows the candidate list offered while typing.
-pub(crate) fn completion_source_file_allowed(
-    snapshot: &AnalysisSnapshot,
-    file_id: SourceFileId,
-) -> bool {
-    let Some(file) = snapshot.source_files().get(&file_id) else {
-        return false;
-    };
-    let Some(root) = snapshot
-        .source_roots()
-        .iter()
-        .find(|root| root.id == file.root_id)
-    else {
-        return false;
-    };
-    snapshot.completion_source_layer_enabled(root.kind)
-}
-
-/// Open overlays are always owned by the Project layer for completion filtering.
-pub(crate) fn completion_overlay_allowed(snapshot: &AnalysisSnapshot) -> bool {
-    snapshot.completion_source_layer_enabled(SourceRootKind::Project)
-}
-
-pub(crate) fn workspace_kind_has_members(snapshot: &AnalysisSnapshot, type_name: &str) -> bool {
-    let kinds = workspace_member_kinds(snapshot, type_name);
-    kinds
-        .iter()
-        .any(|kind| !workspace_member_names_cached(snapshot, kind).is_empty())
-}
-
-/// Lowercased overlay definition identity, built once per snapshot revision and shared by every
-/// workspace-membership check in that revision.
-#[derive(Default)]
-pub(crate) struct OverlayMembers {
-    /// Lowercased `(kind, name)` pairs of every overlay definition.
-    pub(crate) names: HashSet<(String, String)>,
-    /// Lowercased kinds present in any overlay definition.
-    pub(crate) kinds: HashSet<String>,
-}
-
-/// Returns the overlay definition view for this revision, computing it at most once.
-///
-/// Like the membership view, each worker thread memoizes the shared `Arc` for the
-/// revision it observes so membership checks skip the query-cache lock entirely.
-pub(crate) fn overlay_members(snapshot: &AnalysisSnapshot) -> Arc<OverlayMembers> {
-    thread_local! {
-        static SLOT: SnapshotFastPath<Arc<OverlayMembers>> = const { SnapshotFastPath::new() };
-    }
-    let revision = snapshot.revision();
-    if let Some(cached) = SLOT.with(|slot| slot.get_cloned(snapshot, Arc::clone)) {
-        return cached;
-    }
-    let key = "overlay-members";
-    if let Some(cached) = snapshot.query_cache().get::<OverlayMembers>(revision, key) {
-        SLOT.with(|slot| slot.set(snapshot, Arc::clone(&cached)));
-        return cached;
-    }
-    let mut members = OverlayMembers::default();
-    for document in snapshot
-        .documents()
-        .values()
-        .filter(|document| document.source() == DocumentSource::Overlay)
-        .filter_map(|document| document.hir_handle())
-    {
-        for definition in document.definitions() {
-            let kind = definition.kind.to_ascii_lowercase();
-            members.kinds.insert(kind.clone());
-            members
-                .names
-                .insert((kind, definition.name.to_ascii_lowercase()));
-        }
-    }
-    let members = Arc::new(members);
-    snapshot.query_cache().insert(
-        revision,
-        engine::CacheDomain::Documents,
-        key.to_owned(),
-        Arc::clone(&members),
-    );
-    members
-}
-
 #[cfg(test)]
-mod tests {
-    use super::LocalisationKeyIndex;
-
-    #[test]
-    fn localisation_length_candidates_preserve_unique_suggestions() {
-        let names = [
-            "Name",
-            "name",
-            "country_flag",
-            "count",
-            "cat",
-            "bat",
-            "éab",
-            "Éab",
-            "国ab",
-            "é",
-            "a_much_longer_key",
-        ]
-        .map(str::to_owned);
-        let index = LocalisationKeyIndex::new(&names);
-        for query in [
-            "NAME",
-            "naem",
-            "cont",
-            "rat",
-            "éab",
-            "国ab",
-            "Éabc",
-            "country_falg",
-            "missing",
-        ] {
-            assert_eq!(
-                crate::suggest::best_suggestion(query, index.candidates(query, 2)),
-                crate::suggest::best_suggestion(
-                    query,
-                    (0..index.offsets.len() - 1).map(|id| index.key(id))
-                ),
-                "{query}"
-            );
-            assert!(
-                index.candidates(query, 2).all(|name| name
-                    .chars()
-                    .count()
-                    .abs_diff(query.chars().count())
-                    <= 2)
-            );
-        }
-    }
-}
-
-#[cfg(test)]
-mod snippet_cache_tests {
-    use super::*;
-    #[test]
-    fn plans_keep_case_and_survive_unrelated_edits_but_revalidate_definition_changes() {
-        let mut host = engine::AnalysisHost::with_ir(
-            game::eu4::runtime_rules().unwrap(),
-            game::eu4::profile(),
-            game::eu4::first_party_ir().unwrap(),
-        );
-        assert!(
-            definition_snippet_if_present(&host.snapshot(), "scripted_effect", "Sample").is_none()
-        );
-        let id =
-            engine::DocumentId::new("file:///snippet-cache/common/scripted_effects/sample.txt");
-        host.open_document(
-            id.clone(),
-            1,
-            "Sample={ add_stability=$VALUE$ [[FLAG] add_prestige=$EXTRA$ ] }".into(),
-            None,
-        )
-        .unwrap();
-        let old = host.snapshot();
-        prewarm_definition_snippet(&old, "scripted_effect", "Sample");
-        assert!(definition_snippet_if_present(&old, "scripted_effect", "SaMpLe").is_none());
-        assert_eq!(
-            definition_snippet_if_present(&old, "scripted_effect", "Sample").unwrap(),
-            "Sample = {\n\tVALUE = $0\n}"
-        );
-        let plan = definition_snippet_plan(&old, "scripted_effect", "Sample");
-        let event = engine::DocumentId::new("file:///snippet-cache/events/other.txt");
-        host.open_document(
-            event.clone(),
-            1,
-            "country_event={id=other.1 immediate={add_stability=1}}".into(),
-            None,
-        )
-        .unwrap();
-        assert!(Arc::ptr_eq(
-            &plan,
-            &definition_snippet_plan(&host.snapshot(), "scripted_effect", "Sample")
-        ));
-        host.apply_document_changes(
-            &event,
-            2,
-            &[engine::TextChange {
-                range: None,
-                text: "country_event={id=other.1 immediate={add_stability=2}}".into(),
-            }],
-        )
-        .unwrap();
-        assert!(Arc::ptr_eq(
-            &plan,
-            &definition_snippet_plan(&host.snapshot(), "scripted_effect", "Sample")
-        ));
-        host.apply_document_changes(
-            &id,
-            2,
-            &[engine::TextChange {
-                range: None,
-                text: "Sample={ [[VALUE] add_stability=$VALUE$ ] }".into(),
-            }],
-        )
-        .unwrap();
-        assert_eq!(
-            definition_snippet_if_present(&host.snapshot(), "scripted_effect", "Sample").unwrap(),
-            "Sample = {\n\t$0\n}"
-        );
-        assert_eq!(
-            definition_snippet_if_present(&old, "scripted_effect", "Sample").unwrap(),
-            "Sample = {\n\tVALUE = $0\n}"
-        );
-        host.close_document(&id).unwrap();
-        assert!(
-            definition_snippet_if_present(&host.snapshot(), "scripted_effect", "Sample").is_none()
-        );
-    }
-}
+mod snippets;

@@ -91,9 +91,18 @@ impl AnalysisHost {
         files: &BTreeMap<SourceFileId, SourceFile>,
         cached: &BTreeMap<SourceRootId, Vec<String>>,
     ) -> DirectoryOverrides {
+        let mut overrides = self.read_directory_overrides(roots, cached);
+        overrides.bind(roots, files);
+        overrides
+    }
+
+    pub(super) fn read_directory_overrides(
+        &self,
+        roots: &[SourceRoot],
+        cached: &BTreeMap<SourceRootId, Vec<String>>,
+    ) -> DirectoryOverrides {
         let mut overrides = DirectoryOverrides::default();
         let Some(config) = &self.profile.mod_descriptor else {
-            overrides.bind(roots, files);
             return overrides;
         };
         for root in roots {
@@ -108,7 +117,7 @@ impl AnalysisHost {
                         && doc.path().is_some_and(|p| same_path(p, &path))
                 })
                 .reduce(|current, doc| {
-                    if crate::source_resolution::prefer_overlay_document(current.id(), doc.id()) {
+                    if crate::resolution::prefer_overlay_document(current.id(), doc.id()) {
                         doc
                     } else {
                         current
@@ -135,7 +144,6 @@ impl AnalysisHost {
                 overrides.add_cached(root, paths);
             }
         }
-        overrides.bind(roots, files);
         overrides
     }
 
@@ -146,8 +154,13 @@ impl AnalysisHost {
         files: &BTreeMap<SourceFileId, SourceFile>,
     ) -> WorkspaceIndex {
         let overrides = self.directory_overrides(roots, files);
-        WorkspaceIndex::from_shards_in_layers(shards, overrides, &WorkspaceScanToken::new())
-            .expect("an uncancelled index build cannot fail")
+        WorkspaceIndex::from_shards_in_layers_resolved(
+            shards,
+            overrides,
+            &source_priorities(roots, files),
+            &WorkspaceScanToken::new(),
+        )
+        .expect("an uncancelled index build cannot fail")
     }
 
     pub(super) fn rebind_layer_index(&mut self) -> bool {
@@ -155,14 +168,14 @@ impl AnalysisHost {
         if self.index.directory_overrides() == &overrides {
             return false;
         }
-        let mut index = WorkspaceIndex::from_shards_in_layers(
+        let mut index = WorkspaceIndex::from_shards_in_layers_resolved(
             self.index.shards.values().cloned(),
             overrides,
+            &source_priorities(&self.roots, &self.source_files),
             &WorkspaceScanToken::new(),
         )
         .expect("an uncancelled index build cannot fail");
         index.replace_all_position_ranges(self.index.position_ranges().clone());
-        index.resolve_priorities(&source_priorities(&self.roots, &self.source_files));
         self.index = Arc::new(index);
         true
     }

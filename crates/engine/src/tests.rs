@@ -34,9 +34,9 @@ fn temp_root(label: &str) -> std::path::PathBuf {
     root
 }
 
+mod cache;
 mod documents;
 mod index;
-mod index_cache;
 mod localisation;
 mod scan;
 mod texture;

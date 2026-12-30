@@ -18,19 +18,15 @@ const ASSET_EXTENSIONS: &[&str] = &[
 #[must_use]
 pub fn is_asset_path_spelling(token_text: &str) -> bool {
     let inner = unquote(token_text);
-    if inner.is_empty()
-        || inner
-            .chars()
-            .any(|character| character.is_whitespace() || character == '"' || character == '\'')
-    {
+    let Some((_, extension)) = inner.rsplit_once('.') else {
         return false;
-    }
-    match inner.rsplit_once('.') {
-        Some((_, extension)) => ASSET_EXTENSIONS
-            .iter()
-            .any(|known| known.eq_ignore_ascii_case(extension)),
-        None => false,
-    }
+    };
+    ASSET_EXTENSIONS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(extension))
+        && !inner
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '\'')
 }
 
 /// Rewrites every maximal run of `/` and `\` separators to a single `/`.
@@ -38,7 +34,7 @@ pub fn is_asset_path_spelling(token_text: &str) -> bool {
 /// normalization idempotent.
 #[must_use]
 pub fn normalize_asset_path_separators(token_text: &str) -> Cow<'_, str> {
-    if !token_text.contains(['/', '\\']) {
+    if !token_text.contains('\\') && !token_text.contains("//") {
         return Cow::Borrowed(token_text);
     }
     let mut output = String::with_capacity(token_text.len());

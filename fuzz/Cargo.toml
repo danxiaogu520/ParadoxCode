@@ -21,56 +21,56 @@ text = { path = "../crates/text" }
 
 [[bin]]
 name = "parse-script"
-path = "fuzz_targets/parse_script.rs"
+path = "fuzz_targets/script.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
 name = "parse-localisation"
-path = "fuzz_targets/parse_localisation.rs"
+path = "fuzz_targets/localisation.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
 name = "incremental-edits"
-path = "fuzz_targets/incremental_edits.rs"
+path = "fuzz_targets/edits.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
 name = "format-script"
-path = "fuzz_targets/format_script.rs"
+path = "fuzz_targets/format.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
 name = "lower-hir"
-path = "fuzz_targets/lower_hir.rs"
+path = "fuzz_targets/lower.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
 name = "quoted-script"
-path = "fuzz_targets/quoted_script.rs"
+path = "fuzz_targets/quoted.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
 name = "transcode-decode"
-path = "fuzz_targets/transcode_decode.rs"
+path = "fuzz_targets/decode.rs"
 test = false
 doc = false
 bench = false
 
 [[bin]]
 name = "index-cache-load"
-path = "fuzz_targets/index_cache_load.rs"
+path = "fuzz_targets/cache.rs"
 test = false
 doc = false
 bench = false

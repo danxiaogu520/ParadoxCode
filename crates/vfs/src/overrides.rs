@@ -1,20 +1,29 @@
 //! Layer-specific directory replacements declared by mod descriptors.
 use crate::{SourceRoot, root_priority};
 use parser::{CstKind, FileFormat};
+use rustc_hash::FxHashMap;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use text::LogicalPath;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct FileLayer {
+    first: crate::SourceFileId,
+    replacement: Option<u64>,
+}
 
 /// Directory masks apply to lower layers, including files with no same-path winner.
 /// Each prefix contains complete logical path components and no trailing slash.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DirectoryOverrides {
     entries: Vec<(u64, LogicalPath)>,
-    hidden_files: BTreeSet<crate::SourceFileId>,
+    hidden_files: Arc<BTreeSet<crate::SourceFileId>>,
     // Share the same paths with the reverse map and cloned snapshots.
-    paths_by_file: Arc<BTreeMap<crate::SourceFileId, Arc<LogicalPath>>>,
-    file_layers: Arc<BTreeMap<Arc<LogicalPath>, u64>>,
+    paths_by_file: Arc<FxHashMap<crate::SourceFileId, LogicalPath>>,
+    file_layers: Arc<FxHashMap<LogicalPath, FileLayer>>,
+    // Only layered paths pay for another link. Most files are singletons.
+    next_file: Arc<FxHashMap<crate::SourceFileId, crate::SourceFileId>>,
 }
 
 impl DirectoryOverrides {
@@ -106,6 +115,12 @@ impl DirectoryOverrides {
         self.entries == other.entries
     }
 
+    /// Hash the layer-specific masks, including those affecting only assets
+    /// or overlays. The bound path maps are tracked by the source inventory.
+    pub fn hash_directories(&self, state: &mut impl std::hash::Hasher) {
+        std::hash::Hash::hash(&self.entries, state);
+    }
+
     /// Canonical directory names for a single-root cache. Layer order is
     /// always assigned by the consuming workspace.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
@@ -131,29 +146,52 @@ impl DirectoryOverrides {
     pub fn bind(
         &mut self,
         roots: &[SourceRoot],
-        files: &std::collections::BTreeMap<crate::SourceFileId, crate::SourceFile>,
+        files: &BTreeMap<crate::SourceFileId, crate::SourceFile>,
     ) {
-        let mut paths = BTreeMap::new();
-        let mut layers = BTreeMap::<Arc<LogicalPath>, u64>::new();
-        let priorities = crate::scan::source_priorities(roots, files);
+        // Avoid allocating a per-file priorities table: most workspaces have
+        // only a few roots and almost every logical path is unique.
+        let mut priorities = FxHashMap::default();
+        for root in roots {
+            priorities
+                .entry(root.id)
+                .or_insert_with(|| root_priority(root));
+        }
+        let mut paths = FxHashMap::with_capacity_and_hasher(files.len(), Default::default());
+        let mut layers = FxHashMap::with_capacity_and_hasher(files.len(), Default::default());
+        let mut next = FxHashMap::default();
         for file in files.values() {
-            let logical = Arc::new(file.logical_path.clone());
+            let layer = layers
+                .entry(file.logical_path.clone())
+                .or_insert(FileLayer {
+                    first: file.id,
+                    replacement: None,
+                });
+            if layer.first != file.id {
+                next.insert(file.id, layer.first);
+                layer.first = file.id;
+            }
             if file.resolution == rules::FileResolutionPolicy::ReplaceByRelativePath
-                && let Some(&priority) = priorities.get(&file.id)
+                && let Some(&priority) = priorities.get(&file.root_id)
             {
-                let top = layers.entry(Arc::clone(&logical)).or_default();
+                let top = layer.replacement.get_or_insert(priority);
                 *top = (*top).max(priority);
             }
-            paths.insert(file.id, logical);
+            paths.insert(file.id, file.logical_path.clone());
         }
         self.file_layers = Arc::new(layers);
-        self.hidden_files = paths
-            .iter()
-            .filter_map(|(id, path)| {
-                let &priority = priorities.get(id)?;
-                self.file_is_hidden(priority, path).then_some(*id)
-            })
-            .collect();
+        self.next_file = Arc::new(next);
+        self.hidden_files = Arc::new(if self.next_file.is_empty() && self.entries.is_empty() {
+            BTreeSet::new()
+        } else {
+            files
+                .values()
+                .filter_map(|file| {
+                    let &priority = priorities.get(&file.root_id)?;
+                    self.file_is_hidden(priority, &file.logical_path)
+                        .then_some(file.id)
+                })
+                .collect()
+        });
         self.paths_by_file = Arc::new(paths);
     }
 
@@ -162,19 +200,32 @@ impl DirectoryOverrides {
             || self
                 .file_layers
                 .get(path)
-                .is_some_and(|layer| *layer > priority)
+                .and_then(|layer| layer.replacement)
+                .is_some_and(|layer| layer > priority)
     }
 
     /// Visible and masked files both retain their logical registration path.
     #[must_use]
     pub fn logical_path(&self, id: crate::SourceFileId) -> Option<&LogicalPath> {
-        self.paths_by_file.get(&id).map(AsRef::as_ref)
+        self.paths_by_file.get(&id)
     }
 
     /// Whether a new overlay at this logical path can hide an indexed file.
     #[must_use]
     pub fn replaces_file(&self, path: &LogicalPath) -> bool {
-        self.file_layers.contains_key(path)
+        self.file_layers
+            .get(path)
+            .is_some_and(|layer| layer.replacement.is_some())
+    }
+
+    /// All disk candidates registered at a path, including hidden layers.
+    /// The iteration order carries no precedence.
+    pub fn files_at(
+        &self,
+        path: &LogicalPath,
+    ) -> impl Iterator<Item = crate::SourceFileId> + use<'_> {
+        let first = self.file_layers.get(path).map(|layer| layer.first);
+        std::iter::successors(first, |id| self.next_file.get(id).copied())
     }
 
     /// Identities that gained or lost visibility after a layer change.
@@ -199,18 +250,33 @@ impl DirectoryOverrides {
         if self.entries.is_empty() && self.file_layers.is_empty() {
             return false;
         }
-        let Some(path) = path else { return false };
-        let Some(root) = roots
+        Self::overlay_layer(roots, path)
+            .is_some_and(|(priority, logical)| self.file_is_hidden(priority, &logical))
+    }
+
+    /// Logical registration of an editor file that may not yet be on disk.
+    /// A suppressed overlay cannot mask a higher-priority candidate.
+    #[must_use]
+    pub fn visible_overlay_path(
+        &self,
+        roots: &[SourceRoot],
+        path: Option<&Path>,
+    ) -> Option<LogicalPath> {
+        let (priority, logical) = Self::overlay_layer(roots, path)?;
+        (!self.file_is_hidden(priority, &logical)).then_some(logical)
+    }
+
+    fn overlay_layer(roots: &[SourceRoot], path: Option<&Path>) -> Option<(u64, LogicalPath)> {
+        let path = path?;
+        let root = roots
             .iter()
             .filter(|r| path.starts_with(&r.path))
-            .max_by_key(|r| r.path.as_os_str().len())
-        else {
-            return false;
-        };
-        path.strip_prefix(&root.path)
-            .ok()
-            .and_then(|p| LogicalPath::parse(&p.to_string_lossy()).ok())
-            .is_some_and(|logical| self.file_is_hidden(root_priority(root), &logical))
+            .max_by_key(|r| r.path.as_os_str().len())?;
+        let relative = path.strip_prefix(&root.path).ok()?;
+        Some((
+            root_priority(root),
+            LogicalPath::parse(&relative.to_string_lossy()).ok()?,
+        ))
     }
 
     /// Skip mask construction for ordinary workspaces.
@@ -224,6 +290,69 @@ impl DirectoryOverrides {
 mod tests {
     use super::*;
     use crate::{SourceRootId, SourceRootKind};
+    #[test]
+    fn binding_keeps_hidden_and_merged_candidates_across_rebinds() {
+        use crate::{SourceFile, SourceFileId};
+        use rules::FileResolutionPolicy::{Merge, ReplaceByRelativePath};
+
+        let base = std::env::temp_dir();
+        let roots = [3_u32, 1, 2].map(|id| {
+            SourceRoot::new(
+                SourceRootId::new(id),
+                SourceRootKind::Dependency,
+                text::AbsPath::normalize(&base.join(id.to_string())),
+            )
+        });
+        let mut files = BTreeMap::new();
+        let a = LogicalPath::parse("events/one.txt").unwrap();
+        let b = LogicalPath::parse("events/two.txt").unwrap();
+        for (offset, root) in roots.iter().enumerate() {
+            for (slot, logical, resolution) in [(1, &a, ReplaceByRelativePath), (2, &b, Merge)] {
+                let id = SourceFileId::new((2 * offset + slot) as u64);
+                files.insert(
+                    id,
+                    SourceFile {
+                        id,
+                        root_id: root.id,
+                        physical_path: root.path.join_logical(logical),
+                        logical_path: logical.clone(),
+                        category_id: None,
+                        resolution,
+                    },
+                );
+            }
+        }
+        let mut listing = DirectoryOverrides::default();
+        listing.bind(&roots, &files);
+        let id = SourceFileId::new;
+        assert_eq!(
+            listing.files_at(&a).collect::<BTreeSet<_>>(),
+            BTreeSet::from([id(1), id(3), id(5)])
+        );
+        assert!(listing.replaces_file(&a));
+        assert!(!listing.replaces_file(&b));
+        assert_eq!(listing.files_at(&b).count(), 3);
+        assert!(
+            listing
+                .visible_overlay_path(&roots, Some(&roots[1].path.join_logical(&a)))
+                .is_none()
+        );
+        for file in files.values() {
+            assert_eq!(listing.logical_path(file.id), Some(&file.logical_path));
+            assert_eq!(listing.hides_file(file.id), matches!(file.id.get(), 3 | 5));
+        }
+        let previous = listing.clone();
+        files.retain(|_, file| file.root_id == roots[1].id);
+        listing.bind(&roots, &files);
+        assert_eq!(listing.files_at(&a).collect::<Vec<_>>(), [id(3)]);
+        assert_eq!(
+            listing.changed_visibility(&previous).collect::<Vec<_>>(),
+            [id(3), id(5)]
+        );
+        assert!(!listing.hides_file(id(3)));
+        assert!(previous.hides_file(id(3)));
+    }
+
     #[test]
     fn only_complete_top_level_replacements_hide_whole_lower_directories() {
         let root = SourceRoot::new(

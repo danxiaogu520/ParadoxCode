@@ -133,11 +133,14 @@ pub(crate) fn run_dependency_cache_load(
                 config.root.path.display()
             ));
         }
-        let loaded = match IndexCache::load_cancellable_for_install_with_progress(
+        // A successful dependency refresh has always installed all references.
+        // Validate and retain them here too, so a verified cache can be installed
+        // directly without losing non-dynamic references or translation rows.
+        let mut loaded = match IndexCache::load_cancellable_for_install_with_progress(
             &config.index_path,
             cancellation,
             progress,
-            Some(&rules),
+            None,
             preferred_localisation_languages,
         ) {
             Ok(mut loaded) => {
@@ -145,6 +148,9 @@ pub(crate) fn run_dependency_cache_load(
                     .configure_dependency(&config.root)
                     .map_err(|err| err.to_string())?;
                 loaded
+            }
+            Err(engine::IndexCacheError::Cancelled) => {
+                return Err("dependency cache loading was cancelled".to_owned());
             }
             Err(error) => {
                 if let Some(log) = log {
@@ -230,8 +236,25 @@ pub(crate) fn run_dependency_cache_load(
                 config.root.path.display()
             ));
         }
-        match loaded.refresh_with_ir_cancellable(&rules, &profile, &ir, cancellation, progress) {
-            Ok(refreshed) => {
+        match loaded.refresh_if_changed_with_ir(&rules, &profile, &ir, cancellation, progress) {
+            Ok(false) => {
+                if let Some(log) = log {
+                    log(&format!(
+                        "Dependency refresh: {:.1} ms against {} (unchanged)",
+                        refresh_started.elapsed().as_secs_f64() * 1000.0,
+                        config.root.path.display()
+                    ));
+                }
+                Ok((
+                    loaded,
+                    format!(
+                        "Dependency {} symbols verified and loaded from {}",
+                        config.root.path.display(),
+                        config.index_path.display()
+                    ),
+                ))
+            }
+            Ok(true) => {
                 if let Some(log) = log {
                     log(&format!(
                         "Dependency refresh: {:.1} ms against {}",
@@ -239,7 +262,7 @@ pub(crate) fn run_dependency_cache_load(
                         config.root.path.display()
                     ));
                 }
-                let save = refreshed.save_with_progress(&config.index_path, progress);
+                let save = loaded.save_with_progress(&config.index_path, progress);
                 let suffix = match save {
                     Ok(()) => String::new(),
                     Err(error) => format!(
@@ -248,7 +271,7 @@ pub(crate) fn run_dependency_cache_load(
                     ),
                 };
                 Ok((
-                    refreshed,
+                    loaded,
                     format!(
                         "Dependency {} symbols refreshed against {} and loaded from {}{suffix}",
                         config.root.path.display(),
@@ -424,6 +447,95 @@ mod tests {
                 config.root.path.display()
             );
         }
+    }
+
+    #[test]
+    fn verified_dependency_preserves_references_and_does_not_rewrite_the_database() {
+        let container = tempdir().unwrap();
+        let source = container.path().join("dependency");
+        fs::create_dir_all(source.join("events")).unwrap();
+        fs::create_dir_all(source.join("localisation")).unwrap();
+        let event = source.join("events/example.txt");
+        fs::write(&event, "country_event = { id = old.1 title = dep_title }").unwrap();
+        fs::write(
+            source.join("localisation/dep_l_english.yml"),
+            "l_english:\ndep_title:0 \"Hello\"\n",
+        )
+        .unwrap();
+        fs::write(
+            source.join("localisation/dep_l_french.yml"),
+            "l_french:\ndep_title:0 \"Bonjour\"\n",
+        )
+        .unwrap();
+        let config = DependencyIndexCache {
+            root: SourceRoot::new(
+                SourceRootId::new(8),
+                SourceRootKind::Dependency,
+                AbsPath::normalize(&fs::canonicalize(&source).unwrap()),
+            ),
+            index_path: container.path().join("dependency.pdcindex"),
+        };
+        let ir = game::eu4::first_party_ir().unwrap();
+        let rules = rules::RuleSet::from_ir_catalog(&ir);
+        let load = |cancel: &WorkspaceScanToken| {
+            run_dependency_cache_load(
+                &config,
+                rules.clone(),
+                ir.clone(),
+                ir.game.profile.clone(),
+                WorkspaceScanLimits::default(),
+                &[],
+                None,
+                None,
+                cancel,
+            )
+        };
+        let (initial, _) = load(&WorkspaceScanToken::new()).unwrap();
+        let db = rusqlite::Connection::open(&config.index_path).unwrap();
+        let version = || {
+            db.pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        let before = version();
+        let (warm, message) = load(&WorkspaceScanToken::new()).unwrap();
+        assert!(message.contains("verified"), "{message}");
+        assert_eq!(version(), before);
+        assert_eq!(
+            warm.localisation_previews(),
+            initial.localisation_previews()
+        );
+        assert_eq!(warm.localisation_previews().len(), 2);
+        assert!(
+            warm.index()
+                .references_iter()
+                .any(|(_, r)| r.name.as_ref() == "dep_title")
+        );
+        assert_eq!(
+            warm.index().position_ranges(),
+            initial.index().position_ranges()
+        );
+        let cancel = WorkspaceScanToken::new();
+        cancel.cancel();
+        assert!(load(&cancel).is_err());
+        assert_eq!(version(), before);
+        assert!(config.index_path.is_file());
+        let modified = fs::metadata(&event).unwrap().modified().unwrap();
+        fs::write(&event, "country_event = { id = new.2 title = dep_title }").unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&event)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let (changed, _) = load(&WorkspaceScanToken::new()).unwrap();
+        assert_ne!(version(), before);
+        assert_ne!(
+            changed.metadata().source_fingerprint,
+            initial.metadata().source_fingerprint
+        );
+        let saved = IndexCache::load(&config.index_path).unwrap();
+        assert!(saved.index().active_definition("event", "old.1").is_none());
+        assert!(saved.index().active_definition("event", "new.2").is_some());
     }
 
     #[test]

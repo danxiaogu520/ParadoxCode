@@ -46,12 +46,24 @@ impl std::error::Error for InvalidUtf8 {}
 /// nothing is produced for rejected input.
 pub fn encode_text(input: &str, escape_set: EscapeSet) -> Result<String, EncodeError> {
     let mut output = String::with_capacity(input.len() * 3);
+    encode_text_into(input, escape_set, &mut output, 0)?;
+    Ok(output)
+}
+
+/// Append a validated UTF-8 span, keeping error positions relative to the
+/// caller's whole document. On error the caller discards the output.
+pub(super) fn encode_text_into(
+    input: &str,
+    escape_set: EscapeSet,
+    output: &mut String,
+    base: usize,
+) -> Result<(), EncodeError> {
     let mut unencodable = Vec::new();
     for (byte_index, character) in input.char_indices() {
         let code_point = u32::from(character);
         if let Some(kind) = unencodable_kind(code_point) {
             unencodable.push(UnencodableCodePoint {
-                byte_index,
+                byte_index: base + byte_index,
                 code_point,
                 kind,
             });
@@ -62,11 +74,20 @@ pub fn encode_text(input: &str, escape_set: EscapeSet) -> Result<String, EncodeE
             continue;
         }
         let (marker, low, high) = escape_triple(code_point, escape_set);
-        push_char(&mut output, u32::from(marker));
-        push_char(&mut output, cp1252::byte_to_char(low));
-        push_char(&mut output, cp1252::byte_to_char(high));
+        push_char(output, u32::from(marker));
+        push_char(output, cp1252::byte_to_char(low));
+        push_char(output, cp1252::byte_to_char(high));
     }
-    finish(output, unencodable)
+    finish((), unencodable)
+}
+
+/// A short tail is not a partial escape. The scanner still has to visit
+/// any remaining character, including a second orphan marker.
+pub(crate) fn take_payload<I: Iterator + Clone>(input: &mut I) -> Option<(I::Item, I::Item)> {
+    let mut lookahead = input.clone();
+    let pair = (lookahead.next()?, lookahead.next()?);
+    *input = lookahead;
+    Some(pair)
 }
 
 /// Decodes escaped text into readable form (universal over every escape-set variant:
@@ -74,25 +95,21 @@ pub fn encode_text(input: &str, escape_set: EscapeSet) -> Result<String, EncodeE
 /// unchanged, so readable input is a fixed point.
 #[must_use]
 pub fn decode_text(input: &str) -> Decoded {
-    let positions: Vec<(usize, char)> = input.char_indices().collect();
     let mut text = String::with_capacity(input.len());
     let mut broken_sequences = Vec::new();
-    let mut index = 0;
-    while index < positions.len() {
-        let (byte_index, character) = positions[index];
+    let mut chars = input.char_indices();
+    while let Some((byte_index, character)) = chars.next() {
         let code_point = u32::from(character);
-        if is_marker_code_point(code_point) && positions.len() - index >= 3 {
-            let low = cp1252::char_to_byte(u32::from(positions[index + 1].1));
-            let high = cp1252::char_to_byte(u32::from(positions[index + 2].1));
-            push_char(&mut text, reconstruct(code_point, low, high));
-            index += 3;
-            continue;
-        }
         if is_marker_code_point(code_point) {
+            if let Some(((_, low), (_, high))) = take_payload(&mut chars) {
+                let low = cp1252::char_to_byte(u32::from(low));
+                let high = cp1252::char_to_byte(u32::from(high));
+                push_char(&mut text, reconstruct(code_point, low, high));
+                continue;
+            }
             broken_sequences.push(byte_index);
         }
         text.push(character);
-        index += 1;
     }
     Decoded {
         text,
@@ -109,10 +126,9 @@ pub fn decode_text(input: &str) -> Decoded {
 /// readable text and even a one-triple value must decode.
 #[must_use]
 pub fn decode_value(value: &str) -> String {
-    if !value
-        .chars()
-        .any(|character| is_marker_code_point(u32::from(character)))
-    {
+    // The four markers are ASCII bytes and cannot occur inside a
+    // multibyte UTF-8 character.
+    if !value.bytes().any(is_marker_byte) {
         return value.to_owned();
     }
     decode_text(value).text
@@ -305,7 +321,7 @@ pub(crate) fn reconstruct(marker: u32, low: u8, high: u8) -> u32 {
     sp
 }
 
-fn is_marker_code_point(code_point: u32) -> bool {
+pub(crate) fn is_marker_code_point(code_point: u32) -> bool {
     (0x10..=0x13).contains(&code_point)
 }
 

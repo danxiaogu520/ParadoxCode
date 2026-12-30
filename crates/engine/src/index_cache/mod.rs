@@ -18,16 +18,18 @@ use crate::{
 use index::{LocalisationPreviewMap, PositionMap, WorkspaceIndex};
 
 mod codec;
-mod position_codec;
+mod positions;
 mod preview;
 pub(crate) use preview::command_name_ranges;
+mod ranges;
 mod read;
-mod references_store;
+mod references;
 mod refresh;
-mod template_codec;
+mod summaries;
+mod templates;
 mod write;
 
-pub use references_store::ReferenceIndexStore;
+pub use references::ReferenceIndexStore;
 
 const APPLICATION_ID: i32 = 0x5044_5856;
 const MAX_CACHE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -153,23 +155,7 @@ impl IndexCache {
         if snapshot.source_files().len() > MAX_CACHE_FILES {
             return Err(IndexCacheError::LimitExceeded("file", MAX_CACHE_FILES));
         }
-        validate_cache_limits(
-            snapshot.index().definitions_iter().count(),
-            snapshot.index().references_iter().count(),
-            snapshot
-                .index()
-                .shards
-                .values()
-                .map(|shard| shard.dynamic_definitions.len())
-                .sum::<usize>(),
-            snapshot
-                .index()
-                .shards
-                .values()
-                .flat_map(|shard| shard.dynamic_definitions.iter())
-                .map(|summary| summary.parameters.len())
-                .sum::<usize>(),
-        )?;
+        validate_cache_limits(&snapshot.index().shards)?;
         let mut hasher = Sha256::new();
         hasher.update(b"paradoxcode/vanilla-source/v2\0");
         let mut file_fingerprints = BTreeMap::new();
@@ -194,11 +180,7 @@ impl IndexCache {
             file_metadata_fingerprints
                 .insert(*id, source_metadata_fingerprint(&file.physical_path));
         }
-        let source_fingerprint: String = hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        let source_fingerprint: String = fingerprint_hex(hasher.finalize());
         let localisation_previews = preview::collect_localisation_previews(snapshot)?;
         let created_unix_seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -251,6 +233,20 @@ impl IndexCache {
         ir: &RulesIr,
     ) -> Result<Self, IndexCacheError> {
         refresh::refresh_cancellable(self, rules, profile, ir, &WorkspaceScanToken::new(), None)
+    }
+
+    /// Refresh the installation cache in place. Returns true when the
+    /// caller needs to persist new contents. A verified tree only rebinds
+    /// physical archive paths, which are not part of the database format.
+    pub fn refresh_if_changed_with_ir(
+        &mut self,
+        rules: &RuleSet,
+        profile: &GameProfile,
+        ir: &RulesIr,
+        cancellation: &WorkspaceScanToken,
+        progress: Option<&(dyn Fn(usize, usize) + Sync)>,
+    ) -> Result<bool, IndexCacheError> {
+        refresh::refresh_if_changed(self, rules, profile, ir, cancellation, progress)
     }
 
     /// [`Self::refresh`] with cooperative cancellation and per-file `(done, total)` progress.
@@ -516,11 +512,24 @@ fn cache_listing(
 
 /// Shared symbol/file budget checks for full builds and refreshes.
 fn validate_cache_limits(
-    definition_count: usize,
-    reference_count: usize,
-    dynamic_definition_count: usize,
-    dynamic_parameter_count: usize,
+    shards: &BTreeMap<SourceFileId, std::sync::Arc<index::FileIndexShard>>,
 ) -> Result<(), IndexCacheError> {
+    // Every persisted row comes from a shard. Count directly without
+    // resolving hundreds of thousands of name pointers back to their files.
+    let mut definition_count = 0usize;
+    let mut reference_count = 0usize;
+    let mut dynamic_definition_count = 0usize;
+    let mut dynamic_parameter_count = 0usize;
+    for shard in shards.values() {
+        definition_count = definition_count.saturating_add(shard.definitions.len());
+        reference_count = reference_count.saturating_add(shard.references.len());
+        dynamic_definition_count =
+            dynamic_definition_count.saturating_add(shard.dynamic_definitions.len());
+        for definition in &shard.dynamic_definitions {
+            dynamic_parameter_count =
+                dynamic_parameter_count.saturating_add(definition.parameters.len());
+        }
+    }
     for (label, count) in [
         ("definition", definition_count),
         ("reference", reference_count),
@@ -539,12 +548,21 @@ pub(super) fn put_fingerprint_field(hasher: &mut Sha256, value: &[u8]) {
     hasher.update(value);
 }
 
+/// Encode the fixed-width digest without allocating a string per byte.
+fn fingerprint_hex(digest: impl AsRef<[u8]>) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let bytes = digest.as_ref();
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+        encoded.push(char::from(HEX[usize::from(byte & 15)]));
+    }
+    encoded
+}
+
 /// Stable content digest used by the per-file cache and the aggregate source fingerprint.
 pub(super) fn content_fingerprint(source: &str) -> String {
-    Sha256::digest(source.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    fingerprint_hex(Sha256::digest(source.as_bytes()))
 }
 
 /// Compute a conservative, platform-specific fingerprint for a regular source file's metadata.
@@ -584,13 +602,7 @@ pub(super) fn source_metadata_fingerprint(path: &Path) -> Option<String> {
         hasher.update(metadata.last_write_time().to_le_bytes());
         hasher.update(metadata.file_attributes().to_le_bytes());
     }
-    Some(
-        hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
-    )
+    Some(fingerprint_hex(hasher.finalize()))
 }
 
 /// Canonical on-disk spelling of a cached source root kind.

@@ -11,9 +11,18 @@ readme.workspace = true
 publish = false
 
 [dependencies]
+memchr = "2"
 text = { path = "../text" }
 serde = { version = "1", features = ["derive", "rc"] }
 unicode-width = "0.2"
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "script_parsing"
+harness = false
+
+[[bench]]
+name = "quoted_script"
+harness = false

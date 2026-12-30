@@ -13,13 +13,13 @@ pub(crate) use crate::{
 mod support;
 pub(crate) use support::*;
 
-mod debug_trace;
-mod format_command;
+mod conversion;
+mod format;
 mod freshness;
-mod reindex_command;
-mod request_adapter;
-mod transcode_requests;
-mod transport_lifecycle;
-mod workspace_vanilla;
+mod reindex;
+mod requests;
+mod trace;
+mod transport;
+mod vanilla;
 
-mod ir_runtime;
+mod runtime;

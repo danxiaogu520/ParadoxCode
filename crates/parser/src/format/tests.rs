@@ -37,6 +37,94 @@ fn canonical_block_layout_is_recursive_and_idempotent() {
 }
 
 #[test]
+fn whole_file_rewrite_keeps_canonical_and_unsafe_inputs_distinct() {
+    let rewrite = |kind, text: &str| {
+        super::format_text_with_list_layouts(&parse(kind, text), |_| Default::default())
+    };
+    assert_eq!(rewrite(FileFormat::Script, "x = 1\n"), Ok(None));
+    assert_eq!(
+        rewrite(FileFormat::Script, "x = {"),
+        Err(FormatSkipReason::UnsafeSyntax)
+    );
+    for (kind, source) in [
+        (FileFormat::Script, "root={a=\"block={k=港口}\" b=yes}\r\n"),
+        (
+            FileFormat::Localisation,
+            "\u{feff}l_english:\r\n port:0  \"港口 😀\"  # note\r\n",
+        ),
+    ] {
+        let edited = formatted(kind, source);
+        assert_ne!(source, edited);
+        assert_eq!(
+            rewrite(kind, source).unwrap().as_deref(),
+            Some(edited.as_str())
+        );
+        assert_eq!(rewrite(kind, &edited), Ok(None));
+    }
+}
+
+#[test]
+fn edit_validation_rejects_changed_content_even_after_valid_whitespace_edits() {
+    let check = |before: &str, after: &str| {
+        let before = parse(FileFormat::Script, before);
+        let after = parse(FileFormat::Script, after);
+        let mut edits = Vec::new();
+        let with_edits = super::equivalence::validate(&before, &after, 0, Some(&mut edits));
+        assert_eq!(
+            with_edits,
+            super::equivalence::validate(&before, &after, 0, None)
+        );
+        with_edits.map(|()| edits)
+    };
+    let source = r#"root={a="block={k=港口}" b=yes}"#;
+    let expected = "ROOT = {\n\ta = \"block = { k = 港口 }\"\n\tb = yes\n}\n";
+    assert_eq!(apply(source, &check(source, expected).unwrap()), expected);
+    for changed in [
+        expected.replace("港口", "船只"),
+        expected.replace("yes", "no"),
+        expected.replace("b =", "b !="),
+        expected.replace("{ k = 港口 }", "unrelated"),
+    ] {
+        assert!(check(source, &changed).is_none(), "{changed}");
+    }
+}
+
+#[test]
+fn nested_single_properties_expand_the_innermost_sequence_once() {
+    let depth = 36;
+    let source = format!("{}a=1 b=2{}\n", "x={".repeat(depth), "}".repeat(depth));
+    let output = formatted(FileFormat::Script, &source);
+    let mut expected = String::new();
+    for level in 0..depth {
+        expected.push_str(&"\t".repeat(level));
+        expected.push_str("x = {\n");
+    }
+    let indent = "\t".repeat(depth);
+    expected.push_str(&format!("{indent}a = 1\n{indent}b = 2\n"));
+    for level in (0..depth).rev() {
+        expected.push_str(&"\t".repeat(level));
+        expected.push_str("}\n");
+    }
+    assert_eq!(output, expected);
+    assert!(format(&parse(FileFormat::Script, &output)).edits.is_empty());
+}
+
+#[test]
+fn failed_inline_probes_do_not_affect_siblings_or_shorter_inner_lines() {
+    let wide = "w".repeat(115);
+    let source = format!(
+        "a={{b={{c={{first=1 second=2}}}}}}\na={{b={{c={{first=1}}}}}}\n{wide}={{x={{ok=yes}}}}\n"
+    );
+    let result = formatted(FileFormat::Script, &source);
+    assert_eq!(
+        result,
+        format!(
+            "a = {{\n\tb = {{\n\t\tc = {{\n\t\t\tfirst = 1\n\t\t\tsecond = 2\n\t\t}}\n\t}}\n}}\na = {{ b = {{ c = {{ first = 1 }} }} }}\n{wide} = {{\n\tx = {{ ok = yes }}\n}}\n"
+        )
+    );
+}
+
+#[test]
 fn comments_expand_blocks_and_first_leading_comment_joins_opener() {
     let source = "root = {\n\n# header\n# second\nchild=yes # tail\n}\n";
     let expected = "ROOT = { # header\n\t# second\n\tchild = yes # tail\n}\n";
@@ -177,6 +265,18 @@ fn localisation_is_canonical_but_values_remain_opaque() {
     let source = "\u{feff}  l_english:  \r\n\r\n hello:0 \"  text  \"   \r\n# note\r\n";
     let expected = "\u{feff}l_english:\nhello:0 \"  text  \"\n# note\n";
     assert_eq!(formatted(FileFormat::Localisation, source), expected);
+}
+
+#[test]
+fn localisation_keeps_optional_colons_versions_and_inline_comments() {
+    let source = "\u{feff}l_english:\r\n key:   \"text: 0\"   # tail\r\n old   \"abc:0\"\r\n raw:12   value\r\n";
+    let expected = "\u{feff}l_english:\nkey: \"text: 0\" # tail\nold \"abc:0\"\nraw:12 value\n";
+    assert_eq!(formatted(FileFormat::Localisation, source), expected);
+    assert_eq!(
+        formatted(FileFormat::Localisation, "\u{feff}"),
+        "\u{feff}\n"
+    );
+    assert_eq!(formatted(FileFormat::Localisation, ""), "");
 }
 
 #[test]

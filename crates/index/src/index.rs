@@ -1,5 +1,17 @@
 //! Per-file shards and deterministic workspace symbol lookup.
 
+mod names;
+mod positions;
+mod previews;
+mod summaries;
+mod updates;
+
+use names::DefinitionNames;
+
+pub use positions::{PositionMap, PositionMapIter};
+
+pub use previews::{LocalisationPreviewMap, LocalisationPreviewMapIter};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -11,532 +23,18 @@ use vfs::{
     preview_language_is_target,
 };
 
-/// Compact, file-grouped UTF-16 positions for indexed ranges.
-///
-/// A flat `BTreeMap<(SourceFileId, TextRange), PositionRange>` needs one tree node for every
-/// definition and reference.  EU4's Vanilla index contains millions of those entries, so the
-/// node allocator overhead is larger than the position payload itself.  Grouping by file keeps
-/// the same deterministic lookup semantics while storing only one vector allocation per file.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PositionMap {
-    by_file: BTreeMap<SourceFileId, Arc<Vec<(TextRange, PositionRange)>>>,
-    len: usize,
-}
+/// Identity of the ordered names of one exact kind. A weak pointer keeps
+/// allocation identity unique without retaining any old buckets. All writes
+/// use `Arc::make_mut`, so even a sole writer dissociates existing weak handles.
+#[derive(Clone, Debug, Default)]
+pub struct DefinitionNameVersion(std::sync::Weak<DefinitionNames>);
 
-impl PositionMap {
-    /// Creates an empty position map.
+impl DefinitionNameVersion {
+    /// True only for two live views of the same immutable name map.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0) && self.0.strong_count() != 0
     }
-
-    /// Returns the number of indexed ranges.
-    #[must_use]
-    pub const fn len(&self) -> usize {
-        self.len
-    }
-
-    /// Returns whether no indexed ranges are retained.
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// Looks up one file/range pair.
-    #[must_use]
-    pub fn get<K>(&self, key: K) -> Option<&PositionRange>
-    where
-        K: std::borrow::Borrow<(SourceFileId, TextRange)>,
-    {
-        let key = key.borrow();
-        let entries = self.by_file.get(&key.0)?;
-        let index = entries
-            .binary_search_by_key(&key.1, |(range, _)| *range)
-            .ok()?;
-        entries.get(index).map(|(_, position)| position)
-    }
-
-    /// Iterates in stable `(file_id, range)` order.
-    pub fn iter(&self) -> PositionMapIter<'_> {
-        PositionMapIter {
-            outer: self.by_file.iter(),
-            current_file: None,
-            current: None,
-        }
-    }
-
-    /// Replaces all entries belonging to one file.
-    pub fn replace_file(
-        &mut self,
-        file_id: SourceFileId,
-        entries: impl IntoIterator<Item = (TextRange, PositionRange)>,
-    ) {
-        self.remove_file(file_id);
-        let entries = sort_position_entries(entries.into_iter().collect::<Vec<_>>());
-        if entries.is_empty() {
-            return;
-        }
-        self.len = self.len.saturating_add(entries.len());
-        self.by_file.insert(file_id, Arc::new(entries));
-    }
-
-    /// Merges entries, replacing an existing value with the later value for a duplicate range.
-    pub fn extend(
-        &mut self,
-        entries: impl IntoIterator<Item = ((SourceFileId, TextRange), PositionRange)>,
-    ) {
-        let mut grouped = BTreeMap::<SourceFileId, Vec<(TextRange, PositionRange)>>::new();
-        for ((file_id, range), position) in entries {
-            grouped.entry(file_id).or_default().push((range, position));
-        }
-        self.merge_grouped(grouped);
-    }
-
-    /// Merges another map without flattening its already grouped vectors.
-    pub fn merge(&mut self, other: Self) {
-        for (file_id, additions) in other.by_file {
-            if let Some(previous) = self.by_file.remove(&file_id) {
-                let mut merged = Arc::unwrap_or_clone(previous);
-                merged.extend(additions.iter().copied());
-                self.by_file
-                    .insert(file_id, Arc::new(sort_position_entries(merged)));
-            } else {
-                self.by_file.insert(file_id, additions);
-            }
-        }
-        self.recount_len();
-    }
-
-    fn merge_grouped(&mut self, grouped: BTreeMap<SourceFileId, Vec<(TextRange, PositionRange)>>) {
-        for (file_id, additions) in grouped {
-            let mut merged = self
-                .by_file
-                .remove(&file_id)
-                .map(Arc::unwrap_or_clone)
-                .unwrap_or_default();
-            merged.extend(additions);
-            let merged = sort_position_entries(merged);
-            self.by_file.insert(file_id, Arc::new(merged));
-        }
-        self.recount_len();
-    }
-
-    /// Replaces the complete map from a deterministic iterator.
-    pub fn from_entries(
-        entries: impl IntoIterator<Item = ((SourceFileId, TextRange), PositionRange)>,
-    ) -> Self {
-        let mut grouped = BTreeMap::<SourceFileId, Vec<(TextRange, PositionRange)>>::new();
-        for ((file_id, range), position) in entries {
-            grouped.entry(file_id).or_default().push((range, position));
-        }
-        Self::from_grouped(grouped)
-    }
-
-    /// Builds a map from already file-grouped entries without another intermediate grouping.
-    pub fn from_grouped(grouped: BTreeMap<SourceFileId, Vec<(TextRange, PositionRange)>>) -> Self {
-        let mut map = Self {
-            by_file: BTreeMap::new(),
-            len: 0,
-        };
-        for (file_id, entries) in grouped {
-            let entries = sort_position_entries(entries);
-            map.len = map.len.saturating_add(entries.len());
-            if !entries.is_empty() {
-                map.by_file.insert(file_id, Arc::new(entries));
-            }
-        }
-        map
-    }
-
-    /// Removes all entries belonging to one file.
-    pub fn remove_file(&mut self, file_id: SourceFileId) {
-        if let Some(entries) = self.by_file.remove(&file_id) {
-            self.len = self.len.saturating_sub(entries.len());
-        }
-    }
-
-    /// Retains files satisfying `keep`.
-    pub fn retain_files(&mut self, mut keep: impl FnMut(SourceFileId) -> bool) {
-        let removed = self
-            .by_file
-            .keys()
-            .copied()
-            .filter(|file_id| !keep(*file_id))
-            .collect::<Vec<_>>();
-        for file_id in removed {
-            self.remove_file(file_id);
-        }
-    }
-
-    fn recount_len(&mut self) {
-        self.len = self.by_file.values().map(|entries| entries.len()).sum();
-    }
-}
-
-impl From<BTreeMap<(SourceFileId, TextRange), PositionRange>> for PositionMap {
-    fn from(entries: BTreeMap<(SourceFileId, TextRange), PositionRange>) -> Self {
-        Self::from_entries(entries)
-    }
-}
-
-impl<'map> IntoIterator for &'map PositionMap {
-    type Item = ((SourceFileId, TextRange), &'map PositionRange);
-    type IntoIter = PositionMapIter<'map>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
-}
-
-/// Iterator returned by [`PositionMap::iter`].
-pub struct PositionMapIter<'map> {
-    outer:
-        std::collections::btree_map::Iter<'map, SourceFileId, Arc<Vec<(TextRange, PositionRange)>>>,
-    current_file: Option<SourceFileId>,
-    current: Option<std::slice::Iter<'map, (TextRange, PositionRange)>>,
-}
-
-impl<'map> Iterator for PositionMapIter<'map> {
-    type Item = ((SourceFileId, TextRange), &'map PositionRange);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            if let (Some(file_id), Some(entries)) = (self.current_file, self.current.as_mut())
-                && let Some((range, position)) = entries.next()
-            {
-                return Some(((file_id, *range), position));
-            }
-            let (file_id, entries) = self.outer.next()?;
-            self.current_file = Some(*file_id);
-            self.current = Some(entries.iter());
-        }
-    }
-}
-
-/// Compact, file-grouped localisation previews for cache-backed hover results.
-///
-/// A flat `BTreeMap<(SourceFileId, TextRange), LocalisationPreview>` stores one tree entry for
-/// every localisation line. Grouping ranges by file keeps lookup deterministic while avoiding
-/// the per-entry tree-node overhead for the hundreds of thousands of Vanilla previews. Each
-/// file's entries live behind one shared slice so assembling a map from file states copies
-/// handles, not preview text.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct LocalisationPreviewMap {
-    by_file: BTreeMap<SourceFileId, Arc<Vec<(TextRange, LocalisationPreview)>>>,
-    len: usize,
-}
-
-impl LocalisationPreviewMap {
-    /// Creates an empty preview map.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Returns the number of retained previews.
-    #[must_use]
-    pub const fn len(&self) -> usize {
-        self.len
-    }
-
-    /// Returns whether no previews are retained.
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// Looks up one file/range pair.
-    #[must_use]
-    pub fn get<K>(&self, key: K) -> Option<&LocalisationPreview>
-    where
-        K: std::borrow::Borrow<(SourceFileId, TextRange)>,
-    {
-        let key = key.borrow();
-        let entries = self.by_file.get(&key.0)?;
-        let index = entries
-            .binary_search_by_key(&key.1, |(range, _)| *range)
-            .ok()?;
-        entries.get(index).map(|(_, preview)| preview)
-    }
-
-    /// Iterates in stable `(file_id, range)` order.
-    pub fn iter(&self) -> LocalisationPreviewMapIter<'_> {
-        LocalisationPreviewMapIter {
-            outer: self.by_file.iter(),
-            current_file: None,
-            current: None,
-        }
-    }
-
-    /// Returns one file's entries in range order, or an empty slice when the
-    /// file has none retained.
-    #[must_use]
-    pub fn file_entries(&self, file_id: SourceFileId) -> &[(TextRange, LocalisationPreview)] {
-        self.by_file
-            .get(&file_id)
-            .map_or(&[][..], |entries| entries)
-    }
-
-    /// Returns one file's shared entry handle without copying the previews.
-    #[must_use]
-    pub fn file_entries_handle(
-        &self,
-        file_id: SourceFileId,
-    ) -> Option<Arc<Vec<(TextRange, LocalisationPreview)>>> {
-        self.by_file.get(&file_id).map(Arc::clone)
-    }
-
-    /// Replaces all previews belonging to one file.
-    pub fn replace_file(
-        &mut self,
-        file_id: SourceFileId,
-        entries: impl IntoIterator<Item = (TextRange, LocalisationPreview)>,
-    ) {
-        self.remove_file(file_id);
-        let entries = sort_preview_entries(entries.into_iter().collect::<Vec<_>>());
-        if entries.is_empty() {
-            return;
-        }
-        self.len = self.len.saturating_add(entries.len());
-        self.by_file.insert(file_id, Arc::new(entries));
-    }
-
-    /// Replaces one file's previews with an already-extracted, range-sorted
-    /// entry vector without copying the preview text. Passing `None` (or an
-    /// empty vector) removes the file's entries.
-    pub fn replace_file_shared(
-        &mut self,
-        file_id: SourceFileId,
-        entries: Option<Arc<Vec<(TextRange, LocalisationPreview)>>>,
-    ) {
-        self.remove_file(file_id);
-        let Some(entries) = entries.filter(|entries| !entries.is_empty()) else {
-            return;
-        };
-        debug_assert!(
-            entries.windows(2).all(|pair| pair[0].0 < pair[1].0),
-            "shared preview entries must be sorted by range"
-        );
-        self.len = self.len.saturating_add(entries.len());
-        self.by_file.insert(file_id, entries);
-    }
-
-    /// Merges entries, replacing an existing value with the later value for a duplicate range.
-    pub fn extend(
-        &mut self,
-        entries: impl IntoIterator<Item = ((SourceFileId, TextRange), LocalisationPreview)>,
-    ) {
-        let mut grouped = BTreeMap::<SourceFileId, Vec<(TextRange, LocalisationPreview)>>::new();
-        for ((file_id, range), preview) in entries {
-            grouped.entry(file_id).or_default().push((range, preview));
-        }
-        self.merge_grouped(grouped);
-    }
-
-    /// Merges another map without flattening its already grouped vectors.
-    pub fn merge(&mut self, other: Self) {
-        self.merge_shared(other.by_file);
-    }
-
-    fn merge_grouped(
-        &mut self,
-        grouped: BTreeMap<SourceFileId, Vec<(TextRange, LocalisationPreview)>>,
-    ) {
-        let shared = grouped
-            .into_iter()
-            .filter(|(_, entries)| !entries.is_empty())
-            .map(|(file_id, entries)| (file_id, Arc::new(sort_preview_entries(entries))));
-        self.merge_shared(shared.collect());
-    }
-
-    /// Merges per-file shared slices: files present on only one side attach
-    /// their handle without copying; overlapping files materialize once.
-    fn merge_shared(
-        &mut self,
-        additions: BTreeMap<SourceFileId, Arc<Vec<(TextRange, LocalisationPreview)>>>,
-    ) {
-        for (file_id, added) in additions {
-            if let Some(existing) = self.by_file.remove(&file_id) {
-                let mut merged = existing.as_ref().clone();
-                merged.extend(added.iter().cloned());
-                let merged = sort_preview_entries(merged);
-                self.len = self.len.saturating_add(merged.len());
-                self.by_file.insert(file_id, Arc::new(merged));
-            } else {
-                self.len = self.len.saturating_add(added.len());
-                self.by_file.insert(file_id, added);
-            }
-        }
-        self.recount_len();
-    }
-
-    /// Builds a map from a deterministic iterator.
-    #[must_use]
-    pub fn from_entries(
-        entries: impl IntoIterator<Item = ((SourceFileId, TextRange), LocalisationPreview)>,
-    ) -> Self {
-        let mut grouped = BTreeMap::<SourceFileId, Vec<(TextRange, LocalisationPreview)>>::new();
-        for ((file_id, range), preview) in entries {
-            grouped.entry(file_id).or_default().push((range, preview));
-        }
-        Self::from_grouped(grouped)
-    }
-
-    /// Builds a map from already file-grouped entries without another intermediate grouping.
-    pub fn from_grouped(
-        grouped: BTreeMap<SourceFileId, Vec<(TextRange, LocalisationPreview)>>,
-    ) -> Self {
-        let mut map = Self {
-            by_file: BTreeMap::new(),
-            len: 0,
-        };
-        for (file_id, entries) in grouped {
-            let entries = sort_preview_entries(entries);
-            map.len = map.len.saturating_add(entries.len());
-            if !entries.is_empty() {
-                map.by_file.insert(file_id, Arc::new(entries));
-            }
-        }
-        map
-    }
-
-    /// Removes all previews belonging to one file.
-    pub fn remove_file(&mut self, file_id: SourceFileId) {
-        if let Some(entries) = self.by_file.remove(&file_id) {
-            self.len = self.len.saturating_sub(entries.len());
-        }
-    }
-
-    /// Keeps previews whose entry headers match the requested language.
-    pub fn retain_language(&mut self, target: &str) {
-        self.by_file.retain(|_, entries| {
-            Self::retain_file_language(entries, target);
-            !entries.is_empty()
-        });
-        self.recount_len();
-    }
-
-    /// Filters one file's entries, preserving the shared vector when all entries match.
-    pub fn retain_file_language(
-        entries: &mut Arc<Vec<(TextRange, LocalisationPreview)>>,
-        target: &str,
-    ) {
-        let keep = |(_, preview): &(TextRange, LocalisationPreview)| {
-            preview_language_is_target(preview.language.as_deref(), target)
-        };
-        if entries.iter().all(keep) {
-            return;
-        }
-        if let Some(owned) = Arc::get_mut(entries) {
-            owned.retain(keep);
-        } else {
-            *entries = Arc::new(
-                entries
-                    .iter()
-                    .filter(|entry| keep(entry))
-                    .cloned()
-                    .collect(),
-            );
-        }
-    }
-
-    /// Retains files satisfying `keep`.
-    pub fn retain_files(&mut self, mut keep: impl FnMut(SourceFileId) -> bool) {
-        let removed = self
-            .by_file
-            .keys()
-            .copied()
-            .filter(|file_id| !keep(*file_id))
-            .collect::<Vec<_>>();
-        for file_id in removed {
-            self.remove_file(file_id);
-        }
-    }
-
-    fn recount_len(&mut self) {
-        self.len = self.by_file.values().map(|entries| entries.len()).sum();
-    }
-}
-
-impl<'map> IntoIterator for &'map LocalisationPreviewMap {
-    type Item = ((SourceFileId, TextRange), &'map LocalisationPreview);
-    type IntoIter = LocalisationPreviewMapIter<'map>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
-}
-
-impl From<BTreeMap<(SourceFileId, TextRange), LocalisationPreview>> for LocalisationPreviewMap {
-    fn from(entries: BTreeMap<(SourceFileId, TextRange), LocalisationPreview>) -> Self {
-        Self::from_entries(entries)
-    }
-}
-
-/// Iterator returned by [`LocalisationPreviewMap::iter`].
-pub struct LocalisationPreviewMapIter<'map> {
-    outer: std::collections::btree_map::Iter<
-        'map,
-        SourceFileId,
-        Arc<Vec<(TextRange, LocalisationPreview)>>,
-    >,
-    current_file: Option<SourceFileId>,
-    current: Option<std::slice::Iter<'map, (TextRange, LocalisationPreview)>>,
-}
-
-impl<'map> Iterator for LocalisationPreviewMapIter<'map> {
-    type Item = ((SourceFileId, TextRange), &'map LocalisationPreview);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            if let (Some(file_id), Some(entries)) = (self.current_file, self.current.as_mut())
-                && let Some((range, preview)) = entries.next()
-            {
-                return Some(((file_id, *range), preview));
-            }
-            let (file_id, entries) = self.outer.next()?;
-            self.current_file = Some(*file_id);
-            self.current = Some(entries.iter());
-        }
-    }
-}
-
-fn sort_preview_entries(
-    mut entries: Vec<(TextRange, LocalisationPreview)>,
-) -> Vec<(TextRange, LocalisationPreview)> {
-    entries.sort_by_key(|(range, _)| *range);
-    let mut write = 0;
-    for read in 0..entries.len() {
-        if write > 0 && entries[write - 1].0 == entries[read].0 {
-            entries[write - 1] = entries[read].clone();
-        } else {
-            entries.swap(write, read);
-            write += 1;
-        }
-    }
-    entries.truncate(write);
-    entries.shrink_to_fit();
-    entries
-}
-
-fn sort_position_entries(
-    mut entries: Vec<(TextRange, PositionRange)>,
-) -> Vec<(TextRange, PositionRange)> {
-    entries.sort_by_key(|(range, _)| *range);
-    let mut write = 0;
-    for read in 0..entries.len() {
-        if write > 0 && entries[write - 1].0 == entries[read].0 {
-            entries[write - 1] = entries[read];
-        } else {
-            entries.swap(write, read);
-            write += 1;
-        }
-    }
-    entries.truncate(write);
-    // These vectors stay resident for the session; drop the growth doubling's
-    // spare capacity so the workspace position table does not carry ~2x slack.
-    entries.shrink_to_fit();
-    entries
 }
 
 /// One parameter in the template signature of a dynamic definition definition.
@@ -633,12 +131,31 @@ pub enum FlagWriteMembership {
 /// same view.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct FlagWriteIndex {
-    /// Lowercased literal write names.
-    literals: BTreeSet<Box<str>>,
-    /// Lowercased literal segments around the `$param$` spans of write names.
-    patterns: BTreeSet<(Box<str>, Box<str>)>,
-    /// Whether a fully parameterized write exists for the kind.
-    open: bool,
+    // Count sites, not files. Removing one shard must leave duplicate
+    // literals and equivalent parameterized names from other shards intact.
+    literals: BTreeMap<Box<str>, usize>,
+    patterns: BTreeMap<(Box<str>, Box<str>), usize>,
+    open: usize,
+}
+
+enum WriteName<'a> {
+    Literal(std::borrow::Cow<'a, str>),
+    Pattern((Box<str>, Box<str>)),
+    Open,
+}
+
+fn write_name(name: &str) -> WriteName<'_> {
+    let lowered = WorkspaceIndex::lookup_name(name);
+    let Some((prefix, rest)) = lowered.split_once('$') else {
+        return WriteName::Literal(lowered);
+    };
+    let suffix = rest.rsplit('$').next().unwrap_or_default();
+    if prefix.is_empty() && suffix.is_empty() {
+        // A fully parameterized name makes every member reachable.
+        WriteName::Open
+    } else {
+        WriteName::Pattern((Box::from(prefix), Box::from(suffix)))
+    }
 }
 
 impl FlagWriteIndex {
@@ -647,18 +164,14 @@ impl FlagWriteIndex {
     /// analysis layer folds from open overlays.
     #[must_use]
     pub fn membership(&self, member: &str) -> FlagWriteMembership {
-        if self.open {
+        if self.open != 0 {
             return FlagWriteMembership::Open;
         }
-        let lowered = if member.bytes().any(|byte| byte.is_ascii_uppercase()) {
-            std::borrow::Cow::Owned(member.to_ascii_lowercase())
-        } else {
-            std::borrow::Cow::Borrowed(member)
-        };
-        if self.literals.contains(lowered.as_ref()) {
+        let lowered = WorkspaceIndex::lookup_name(member);
+        if self.literals.contains_key(lowered.as_ref()) {
             return FlagWriteMembership::Literal;
         }
-        if self.patterns.iter().any(|(prefix, suffix)| {
+        if self.patterns.keys().any(|(prefix, suffix)| {
             lowered.len() >= prefix.len() + suffix.len()
                 && lowered.starts_with(prefix.as_ref())
                 && lowered.ends_with(suffix.as_ref())
@@ -670,30 +183,46 @@ impl FlagWriteIndex {
 
     /// Folds one write-site name (literal or `$param$` template) into the view.
     pub fn record(&mut self, name: &str) {
-        let lowered = name.to_ascii_lowercase();
-        if !lowered.contains('$') {
-            self.literals.insert(Box::from(lowered));
-            return;
+        match write_name(name) {
+            WriteName::Literal(key) => {
+                *self
+                    .literals
+                    .entry(key.into_owned().into_boxed_str())
+                    .or_default() += 1
+            }
+            WriteName::Pattern(key) => *self.patterns.entry(key).or_default() += 1,
+            WriteName::Open => self.open += 1,
         }
-        let mut segments = lowered.split('$');
-        let prefix = segments.next().unwrap_or_default();
-        let suffix = segments.next_back().unwrap_or_default();
-        if prefix.is_empty() && suffix.is_empty() {
-            // `$PARAM$`: every name is reachable through the parameter, so
-            // membership is undecidable from write sites alone. Multi-span
-            // names whose whole literal middle is empty land here too;
-            // over-accepting beats rejecting a reachable name.
-            self.open = true;
-        } else {
-            self.patterns.insert((Box::from(prefix), Box::from(suffix)));
+    }
+
+    fn remove(&mut self, name: &str) {
+        fn decrement<K: Ord + std::borrow::Borrow<Q>, Q: Ord + ?Sized>(
+            counts: &mut BTreeMap<K, usize>,
+            key: &Q,
+        ) {
+            if let Some(count) = counts.get_mut(key) {
+                *count -= 1;
+                if *count == 0 {
+                    counts.remove(key);
+                }
+            }
         }
+        match write_name(name) {
+            WriteName::Literal(key) => decrement(&mut self.literals, key.as_ref()),
+            WriteName::Pattern(key) => decrement(&mut self.patterns, &key),
+            WriteName::Open => self.open = self.open.saturating_sub(1),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.open == 0 && self.literals.is_empty() && self.patterns.is_empty()
     }
 
     /// Lowercased literal write names recorded for this kind, in lexical
     /// order. Pattern templates render at runtime and cannot be enumerated;
     /// callers that need those spellings should complete the prefix instead.
     pub fn literal_names(&self) -> impl Iterator<Item = &str> {
-        self.literals.iter().map(Box::as_ref)
+        self.literals.keys().map(Box::as_ref)
     }
 }
 
@@ -734,57 +263,99 @@ impl FileIndexShard {
             && self.flag_writes == other.flag_writes
     }
 
-    /// Hash of everything this file contributes to *other* files' diagnostics:
-    /// definition identities (kind, name, active), dynamic-definition
-    /// signatures and templates, retained attribute summaries, and flag
-    /// writes. Source ranges are excluded (own-file positions); references are
-    /// excluded because forward diagnostics never read them. The workspace
-    /// context fingerprint for the diagnostics cache is built from these —
-    /// a missing input family here would surface as stale cross-file
-    /// diagnostics, so extend this hash whenever the shard grows a field
-    /// that diagnostics of another file can observe.
+    /// State exported to other files' diagnostics. Keep the fields here
+    /// aligned with the overlay projection in `contribution_from_hir`.
+    /// References, file IDs and ordinary definition positions are local.
+    #[must_use]
     pub fn contribution_fingerprint(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        for definition in &self.definitions {
-            definition.kind.hash(&mut hasher);
-            definition.name.hash(&mut hasher);
-            definition.active.hash(&mut hasher);
+        hash_contribution(
+            self.definitions
+                .iter()
+                .map(|d| (d.kind.as_ref(), d.name.as_ref(), d.active)),
+            &self.dynamic_definitions,
+            &self.definition_attributes,
+            self.scope_dispatches.as_deref().map(<[_]>::iter),
+            self.flag_writes
+                .iter()
+                .map(|w| (w.kind.as_ref(), w.name.as_ref())),
+        )
+    }
+}
+
+// Both resident shards and overlays feed this function. Some inputs
+// are filtered streams: include their length without collecting them.
+pub(crate) fn hash_contribution<'a>(
+    definitions: impl Iterator<Item = (&'a str, &'a str, bool)>,
+    dynamic_definitions: &[DynamicDefinitionSummary],
+    attributes: &[DefinitionAttributes],
+    dispatches: Option<impl Iterator<Item = &'a rules::ir::ScopeDispatch>>,
+    writes: impl Iterator<Item = (&'a str, &'a str)>,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    fn hash_rows<T: Hash>(rows: impl Iterator<Item = T>, hasher: &mut impl Hasher) {
+        let mut count = 0usize;
+        for row in rows {
+            row.hash(hasher);
+            count += 1;
         }
-        for dynamic in &self.dynamic_definitions {
-            dynamic.kind.hash(&mut hasher);
-            dynamic.name.hash(&mut hasher);
-            for parameter in &dynamic.parameters {
-                parameter.name.hash(&mut hasher);
-                parameter.required.hash(&mut hasher);
-            }
-            if let Some(template) = &dynamic.template {
-                format!("{template:?}").hash(&mut hasher);
-            }
+        count.hash(hasher);
+    }
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    hash_rows(definitions, &mut hasher);
+    dynamic_definitions.len().hash(&mut hasher);
+    for dynamic in dynamic_definitions {
+        dynamic.kind.hash(&mut hasher);
+        dynamic.name.hash(&mut hasher);
+        dynamic.parameters.len().hash(&mut hasher);
+        for parameter in &dynamic.parameters {
+            parameter.name.hash(&mut hasher);
+            parameter.required.hash(&mut hasher);
         }
-        for attributes in &self.definition_attributes {
-            format!("{attributes:?}").hash(&mut hasher);
+        // Include both representations, even for trees without source text.
+        dynamic.template.hash(&mut hasher);
+    }
+    attributes.hash(&mut hasher);
+    dispatches.is_some().hash(&mut hasher);
+    if let Some(dispatches) = dispatches {
+        hash_rows(dispatches, &mut hasher);
+    }
+    hash_rows(writes, &mut hasher);
+    hasher.finish()
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct DefinitionPointer {
+    file_id: SourceFileId,
+    /// The low bit stores live activity without adding a padded word to
+    /// every pointer. Ordinals index a Vec<Definition>, whose allocation
+    /// is limited to isize::MAX bytes, and Definition is non-zero-sized.
+    slot: usize,
+}
+
+impl DefinitionPointer {
+    fn new(file_id: SourceFileId, ordinal: usize, active: bool) -> Self {
+        debug_assert!(ordinal <= isize::MAX as usize);
+        Self {
+            file_id,
+            slot: (ordinal << 1) | usize::from(active),
         }
-        self.scope_dispatches.hash(&mut hasher);
-        for write in &self.flag_writes {
-            write.kind.hash(&mut hasher);
-            write.name.hash(&mut hasher);
-        }
-        hasher.finish()
+    }
+
+    fn ordinal(self) -> usize {
+        self.slot >> 1
+    }
+
+    fn active(self) -> bool {
+        self.slot & 1 != 0
+    }
+
+    fn set_active(&mut self, active: bool) {
+        self.slot = (self.slot & !1) | usize::from(active);
     }
 }
 
 /// Workspace-wide symbol index made from immutable file shards.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct DefinitionPointer {
-    file_id: SourceFileId,
-    ordinal: usize,
-    /// Priority-resolution result for this entry, tracked on the pointer so
-    /// shards stay immutable and can be shared by `Arc` between the index and
-    /// file states. Initialized from the shard definition's own flag.
-    active: bool,
-}
-
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkspaceIndex {
     // Keep masked shards for cache reuse and descriptor changes, but do not
@@ -793,10 +364,13 @@ pub struct WorkspaceIndex {
     pub shards: BTreeMap<SourceFileId, Arc<FileIndexShard>>,
     /// Nested so lookups probe with borrowed strings: kind spellings as written, folded
     /// names inside. Nested BTree iteration preserves the previous `(kind, name)` order.
-    definitions: BTreeMap<Box<str>, BTreeMap<Box<str>, Vec<DefinitionPointer>>>,
+    /// A disk candidate shares unchanged kinds with the reader's snapshot. Updating
+    /// an event must not copy all localisation names or their priority information.
+    definitions: BTreeMap<Box<str>, Arc<DefinitionNames>>,
     /// Only buckets containing generated names; membership probes avoid a full index walk.
     pattern_keys: BTreeSet<(Box<str>, Box<str>)>,
     dispatches: DispatchIndex,
+    summaries: summaries::SummaryOrders,
     /// Lowercased dynamic kind -> write-site view for flag-style membership.
     flag_writes: BTreeMap<Box<str>, FlagWriteIndex>,
     /// Cached UTF-16 positions for files whose source text is not retained, such as Vanilla.
@@ -816,10 +390,17 @@ impl DispatchIndex {
             return;
         };
         for (ordinal, site) in sites.iter().enumerate() {
-            self.sites
-                .entry(site.target.clone())
-                .or_default()
-                .push((shard.file_id, ordinal));
+            let sites = self.sites.entry(site.target.clone()).or_default();
+            // In a bulk build shards arrive in file order. Replaying a
+            // lower-numbered file must preserve that same caller order,
+            // including multiple calls from a single source.
+            let entry = (shard.file_id, ordinal);
+            if sites.last().is_some_and(|&(id, _)| id > shard.file_id) {
+                let at = sites.partition_point(|&(id, _)| id <= shard.file_id);
+                sites.insert(at, entry);
+            } else {
+                sites.push(entry);
+            }
         }
     }
 
@@ -827,7 +408,9 @@ impl DispatchIndex {
         self.unavailable.remove(&shard.file_id);
         for site in shard.scope_dispatches.iter().flatten() {
             if let Some(sites) = self.sites.get_mut(&site.target) {
-                sites.retain(|(id, _)| *id != shard.file_id);
+                let start = sites.partition_point(|&(id, _)| id < shard.file_id);
+                let count = sites[start..].partition_point(|&(id, _)| id == shard.file_id);
+                sites.drain(start..start + count);
                 if sites.is_empty() {
                     self.sites.remove(&site.target);
                 }
@@ -868,11 +451,7 @@ impl WorkspaceIndex {
             }
         }
         for file in overlays {
-            result.extend(
-                file.scope_dispatches()
-                    .filter(|s| s.target == target)
-                    .cloned(),
-            );
+            result.extend(file.scope_dispatches_for(&target).cloned());
         }
         Some(result)
     }
@@ -909,8 +488,8 @@ impl WorkspaceIndex {
         &self.overrides
     }
 
-    /// Refresh the registration paths after a targeted file addition or
-    /// removal. Rebuild the lookup buckets only for a visibility change.
+    /// Refresh registration paths after a file addition, removal or mask
+    /// change. Layer priorities for existing files must remain unchanged.
     pub fn rebind_sources(
         &mut self,
         overrides: vfs::DirectoryOverrides,
@@ -921,10 +500,10 @@ impl WorkspaceIndex {
             .overrides
             .changed_visibility(&overrides)
             .collect::<Vec<_>>();
+        cancellation.checkpoint()?;
         self.overrides = overrides;
         if !changed.is_empty() {
-            self.rebuild_maps_cancellable(cancellation)?;
-            self.resolve_priorities_cancellable(priorities, cancellation)?;
+            self.update_visibility(&changed, priorities, cancellation)?;
         }
         Ok(changed)
     }
@@ -933,6 +512,26 @@ impl WorkspaceIndex {
     pub fn from_shards_in_layers(
         shards: impl IntoIterator<Item: Into<Arc<FileIndexShard>>>,
         overrides: vfs::DirectoryOverrides,
+        cancellation: &WorkspaceScanToken,
+    ) -> Result<Self, WorkspaceError> {
+        Self::build_shards(shards, overrides, None, cancellation)
+    }
+
+    /// Install visible definitions with the final layer priorities. The
+    /// input flags still determine the order of ties within a single file.
+    pub fn from_shards_in_layers_resolved(
+        shards: impl IntoIterator<Item: Into<Arc<FileIndexShard>>>,
+        overrides: vfs::DirectoryOverrides,
+        priorities: &BTreeMap<SourceFileId, u64>,
+        cancellation: &WorkspaceScanToken,
+    ) -> Result<Self, WorkspaceError> {
+        Self::build_shards(shards, overrides, Some(priorities), cancellation)
+    }
+
+    fn build_shards(
+        shards: impl IntoIterator<Item: Into<Arc<FileIndexShard>>>,
+        overrides: vfs::DirectoryOverrides,
+        priorities: Option<&BTreeMap<SourceFileId, u64>>,
         cancellation: &WorkspaceScanToken,
     ) -> Result<Self, WorkspaceError> {
         let mut index = Self {
@@ -944,7 +543,7 @@ impl WorkspaceIndex {
             let shard = shard.into();
             index.shards.insert(shard.file_id, shard);
         }
-        index.rebuild_maps_cancellable(cancellation)?;
+        index.rebuild_maps_cancellable(priorities, cancellation)?;
         Ok(index)
     }
 
@@ -965,7 +564,7 @@ impl WorkspaceIndex {
             .iter()
             .filter_map(|pointer| {
                 self.definition_at(*pointer)
-                    .map(|definition| (definition, pointer.active))
+                    .map(|definition| (definition, pointer.active()))
             })
     }
 
@@ -974,7 +573,7 @@ impl WorkspaceIndex {
         self.definitions
             .get(kind)
             .and_then(|by_name| by_name.get(Self::lookup_name(name).as_ref()))
-            .map_or(&[][..], |bucket| bucket.as_slice())
+            .unwrap_or_default()
     }
 
     /// Returns all retained definitions for a kind/name, including shadowed ones.
@@ -1017,6 +616,54 @@ impl WorkspaceIndex {
         self.definitions.keys().map(AsRef::as_ref)
     }
 
+    /// Per-kind identities for validating derived name lists after disk edits.
+    pub fn definition_name_versions(&self) -> impl Iterator<Item = (&str, DefinitionNameVersion)> {
+        self.definitions
+            .iter()
+            .map(|(kind, names)| (kind.as_ref(), DefinitionNameVersion(Arc::downgrade(names))))
+    }
+
+    /// Counts published declarations, including duplicates and shadowed files,
+    /// without dereferencing every pointer into the source-file map. Directory
+    /// overrides have already been applied when constructing these buckets.
+    pub fn definition_counts(&self) -> impl Iterator<Item = (&str, usize)> {
+        self.definitions
+            .iter()
+            .map(|(kind, names)| (kind.as_ref(), names.count()))
+    }
+
+    /// Ascending, ASCII-folded names of one exact kind, starting at a folded
+    /// lower bound. Each bucket appears once, regardless of how many files
+    /// or languages define it. Reading names does not touch the file shards.
+    pub fn definition_names_from<'a>(
+        &'a self,
+        kind: &str,
+        lower: &str,
+    ) -> impl Iterator<Item = &'a str> + 'a {
+        self.definition_groups_from(kind, lower)
+            .map(|(name, _)| name)
+    }
+
+    /// As in [`Self::definition_names_from`], with the original spellings and
+    /// declarations available on demand. Skipping a name never loads its shards.
+    pub fn definition_groups_from<'a>(
+        &'a self,
+        kind: &str,
+        lower: &str,
+    ) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a Definition> + 'a)> + 'a {
+        self.definitions
+            .get(kind)
+            .map(|names| names.range_from(lower))
+            .into_iter()
+            .flatten()
+            .map(|(name, pointers)| {
+                let definitions = pointers
+                    .iter()
+                    .filter_map(|pointer| self.definition_at(*pointer));
+                (name, definitions)
+            })
+    }
+
     /// Iterates every retained definition pointer together with its resolution activity.
     ///
     /// Lets analysis layers build their own membership views (for example a per-revision
@@ -1029,7 +676,7 @@ impl WorkspaceIndex {
             .flatten()
             .filter_map(|pointer| {
                 self.definition_at(*pointer)
-                    .map(|definition| (definition, pointer.active))
+                    .map(|definition| (definition, pointer.active()))
             })
     }
 
@@ -1054,11 +701,10 @@ impl WorkspaceIndex {
         &'index self,
         kind: &str,
     ) -> impl Iterator<Item = &'index Definition> {
-        let kind_bound: Box<str> = Box::from(kind);
         self.definitions
-            .range(kind_bound..)
-            .take_while(move |(candidate_kind, _)| candidate_kind.as_ref() == kind)
-            .flat_map(|(_, by_name)| by_name.values())
+            .get(kind)
+            .into_iter()
+            .flat_map(|by_name| by_name.values())
             .flatten()
             .filter_map(|pointer| self.definition_at(*pointer))
     }
@@ -1070,15 +716,14 @@ impl WorkspaceIndex {
         &'index self,
         kind: &str,
     ) -> impl Iterator<Item = (&'index Definition, bool)> {
-        let kind_bound: Box<str> = Box::from(kind);
         self.definitions
-            .range(kind_bound..)
-            .take_while(move |(candidate_kind, _)| candidate_kind.as_ref() == kind)
-            .flat_map(|(_, by_name)| by_name.values())
+            .get(kind)
+            .into_iter()
+            .flat_map(|by_name| by_name.values())
             .flatten()
             .filter_map(|pointer| {
                 self.definition_at(*pointer)
-                    .map(|definition| (definition, pointer.active))
+                    .map(|definition| (definition, pointer.active()))
             })
     }
 
@@ -1098,8 +743,8 @@ impl WorkspaceIndex {
                     let active = self
                         .definition_bucket(&definition.kind, &definition.name)
                         .iter()
-                        .find(|pointer| pointer.file_id == file_id && pointer.ordinal == ordinal)
-                        .is_some_and(|pointer| pointer.active);
+                        .find(|pointer| pointer.file_id == file_id && pointer.ordinal() == ordinal)
+                        .is_some_and(|pointer| pointer.active());
                     (definition, active)
                 })
         })
@@ -1129,14 +774,9 @@ impl WorkspaceIndex {
         name: &str,
     ) -> Option<&DynamicDefinitionSummary> {
         let definition = self.active_definition(kind, name)?;
-        self.shards
-            .get(&definition.file_id)?
-            .dynamic_definitions
-            .iter()
+        self.templates_at(self.shards.get(&definition.file_id)?, definition.range)
             .find(|summary| {
-                summary.definition_range == definition.range
-                    && summary.kind.eq_ignore_ascii_case(kind)
-                    && summary.name.eq_ignore_ascii_case(name)
+                summary.kind.eq_ignore_ascii_case(kind) && summary.name.eq_ignore_ascii_case(name)
             })
     }
 
@@ -1149,13 +789,9 @@ impl WorkspaceIndex {
         name: &str,
     ) -> Option<&DefinitionAttributes> {
         let definition = self.active_definition(kind, name)?;
-        self.shards
-            .get(&definition.file_id)?
-            .definition_attributes
-            .iter()
+        self.attributes_at(self.shards.get(&definition.file_id)?, definition.range)
             .find(|attributes| {
-                attributes.definition_range == definition.range
-                    && attributes.kind.eq_ignore_ascii_case(kind)
+                attributes.kind.eq_ignore_ascii_case(kind)
                     && attributes.name.eq_ignore_ascii_case(name)
             })
     }
@@ -1228,281 +864,7 @@ impl WorkspaceIndex {
         self.shards
             .get(&pointer.file_id)?
             .definitions
-            .get(pointer.ordinal)
-    }
-
-    /// Replaces one shard and updates only lookup buckets touched by that file.
-    pub fn replace_shard(&mut self, shard: FileIndexShard) {
-        self.replace_shard_entries(Arc::new(shard));
-    }
-
-    /// Removes a file shard and updates only lookup buckets touched by that file.
-    pub fn remove_shard(&mut self, file_id: SourceFileId) {
-        let affected = self.remove_shard_entries(file_id);
-        self.sort_definition_buckets(&affected);
-    }
-
-    pub fn remove_shard_resolved(
-        &mut self,
-        file_id: SourceFileId,
-        priorities: &BTreeMap<SourceFileId, u64>,
-    ) {
-        let affected = self.remove_shard_entries(file_id);
-        self.resolve_definition_buckets(&affected, priorities);
-    }
-
-    pub fn resolve_priorities(&mut self, priorities: &BTreeMap<SourceFileId, u64>) {
-        match self.resolve_priorities_cancellable(priorities, &WorkspaceScanToken::new()) {
-            Ok(()) => {}
-            Err(WorkspaceError::Cancelled) => {
-                unreachable!("a fresh workspace scan token cannot be cancelled")
-            }
-            Err(_) => unreachable!("priority resolution has no other fallible operation"),
-        }
-    }
-
-    pub fn resolve_priorities_cancellable(
-        &mut self,
-        priorities: &BTreeMap<SourceFileId, u64>,
-        cancellation: &WorkspaceScanToken,
-    ) -> Result<(), WorkspaceError> {
-        for by_name in self.definitions.values_mut() {
-            for values in by_name.values_mut() {
-                cancellation.checkpoint()?;
-                Self::resolve_pointer_bucket(values, &self.shards, priorities);
-            }
-        }
-        Ok(())
-    }
-
-    pub fn replace_shard_resolved(
-        &mut self,
-        shard: Arc<FileIndexShard>,
-        priorities: &BTreeMap<SourceFileId, u64>,
-    ) {
-        let affected = self.replace_shard_entries(shard);
-        self.resolve_definition_buckets(&affected, priorities);
-    }
-
-    /// Applies a symbol-fact replay with unchanged file priorities.
-    /// Reference-only changes preserve resolved definition buckets; changed
-    /// symbol facts update only their buckets and rebuild the flag-write view.
-    pub fn replace_replayed_shards_cancellable(
-        &mut self,
-        shards: impl IntoIterator<Item = Arc<FileIndexShard>>,
-        priorities: &BTreeMap<SourceFileId, u64>,
-        cancellation: &WorkspaceScanToken,
-    ) -> Result<(), WorkspaceError> {
-        let mut flags_changed = false;
-        for shard in shards {
-            cancellation.checkpoint()?;
-            let previous = self.shards.get(&shard.file_id);
-            if previous.is_some_and(|previous| Arc::ptr_eq(previous, &shard)) {
-                continue;
-            }
-            flags_changed |=
-                previous.is_none_or(|previous| previous.flag_writes != shard.flag_writes);
-            if previous.is_some_and(|previous| previous.same_symbol_facts(&shard)) {
-                // Definition ordinals and resolved activity remain valid.
-                self.remove_position_ranges(shard.file_id);
-                self.shards.insert(shard.file_id, shard);
-            } else {
-                self.replace_shard_resolved(shard, priorities);
-            }
-        }
-        if flags_changed {
-            self.flag_writes.clear();
-            for shard in self.shards.values() {
-                cancellation.checkpoint()?;
-                if self.overrides.hides_file(shard.file_id) {
-                    continue;
-                }
-                for write in &shard.flag_writes {
-                    self.flag_writes
-                        .entry(Box::from(write.kind.to_ascii_lowercase()))
-                        .or_default()
-                        .record(&write.name);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn replace_shard_entries(&mut self, shard: Arc<FileIndexShard>) -> Vec<(Box<str>, Box<str>)> {
-        let file_id = shard.file_id;
-        let mut affected = self.remove_shard_entries(file_id);
-        if self.overrides.hides_file(file_id) {
-            self.shards.insert(file_id, shard);
-            return affected;
-        }
-        self.dispatches.insert(&shard);
-        for (ordinal, definition) in shard.definitions.iter().enumerate() {
-            let key = self.definition_key(definition);
-            if definition.name.contains('$') {
-                self.pattern_keys.insert(key.clone());
-            }
-            self.definitions
-                .entry(key.0.clone())
-                .or_default()
-                .entry(key.1.clone())
-                .or_default()
-                .push(DefinitionPointer {
-                    file_id,
-                    ordinal,
-                    active: definition.active,
-                });
-            affected.push(key);
-        }
-        self.shards.insert(file_id, shard);
-        affected.sort();
-        affected.dedup();
-        self.sort_definition_buckets(&affected);
-        affected
-    }
-
-    fn remove_shard_entries(&mut self, file_id: SourceFileId) -> Vec<(Box<str>, Box<str>)> {
-        self.remove_position_ranges(file_id);
-        let Some(previous) = self.shards.remove(&file_id) else {
-            return Vec::new();
-        };
-        self.dispatches.remove(&previous);
-        let mut affected = previous
-            .definitions
-            .iter()
-            .map(|definition| self.definition_key(definition))
-            .collect::<Vec<_>>();
-        affected.sort();
-        affected.dedup();
-        for key in &affected {
-            let remove_bucket = self
-                .definitions
-                .get_mut(key.0.as_ref())
-                .and_then(|by_name| by_name.get_mut(key.1.as_ref()))
-                .is_some_and(|definitions| {
-                    definitions.retain(|definition| definition.file_id != file_id);
-                    definitions.is_empty()
-                });
-            if remove_bucket && let Some(by_name) = self.definitions.get_mut(key.0.as_ref()) {
-                by_name.remove(key.1.as_ref());
-                self.pattern_keys.remove(key);
-                if by_name.is_empty() {
-                    self.definitions.remove(key.0.as_ref());
-                }
-            }
-        }
-        affected
-    }
-
-    fn resolve_definition_buckets(
-        &mut self,
-        keys: &[(Box<str>, Box<str>)],
-        priorities: &BTreeMap<SourceFileId, u64>,
-    ) {
-        for key in keys {
-            if let Some(values) = self
-                .definitions
-                .get_mut(key.0.as_ref())
-                .and_then(|by_name| by_name.get_mut(key.1.as_ref()))
-            {
-                Self::resolve_pointer_bucket(values, &self.shards, priorities);
-            }
-        }
-    }
-
-    fn resolve_pointer_bucket(
-        values: &mut [DefinitionPointer],
-        shards: &BTreeMap<SourceFileId, Arc<FileIndexShard>>,
-        priorities: &BTreeMap<SourceFileId, u64>,
-    ) {
-        // Most symbols have one owner. No priority comparison or allocation
-        // is needed for that bucket, even when the index has millions of names.
-        if let [pointer] = values {
-            if shards
-                .get(&pointer.file_id)
-                .and_then(|shard| shard.definitions.get(pointer.ordinal))
-                .is_some()
-            {
-                pointer.active = true;
-            }
-            return;
-        }
-        let Some(highest) = values
-            .iter()
-            .map(|pointer| priorities.get(&pointer.file_id).copied().unwrap_or(0))
-            .max()
-        else {
-            return;
-        };
-        for pointer in values.iter_mut() {
-            if shards
-                .get(&pointer.file_id)
-                .and_then(|shard| shard.definitions.get(pointer.ordinal))
-                .is_some()
-            {
-                pointer.active = priorities.get(&pointer.file_id).copied().unwrap_or(0) == highest;
-            }
-        }
-        values.sort_by_key(|pointer| (!pointer.active, pointer.file_id));
-    }
-
-    fn sort_definition_buckets(&mut self, keys: &[(Box<str>, Box<str>)]) {
-        for key in keys {
-            if let Some(values) = self
-                .definitions
-                .get_mut(key.0.as_ref())
-                .and_then(|by_name| by_name.get_mut(key.1.as_ref()))
-            {
-                values.sort_by_key(|pointer| (!pointer.active, pointer.file_id));
-            }
-        }
-    }
-
-    fn rebuild_maps_cancellable(
-        &mut self,
-        cancellation: &WorkspaceScanToken,
-    ) -> Result<(), WorkspaceError> {
-        self.definitions.clear();
-        self.pattern_keys.clear();
-        self.dispatches = DispatchIndex::default();
-        self.flag_writes.clear();
-        for (file_id, shard) in &self.shards {
-            cancellation.checkpoint()?;
-            if self.overrides.hides_file(*file_id) {
-                continue;
-            }
-            self.dispatches.insert(shard);
-            for (ordinal, definition) in shard.definitions.iter().enumerate() {
-                cancellation.checkpoint()?;
-                let (kind_key, name_key) = self.definition_key(definition);
-                if definition.name.contains('$') {
-                    self.pattern_keys
-                        .insert((kind_key.clone(), name_key.clone()));
-                }
-                self.definitions
-                    .entry(kind_key)
-                    .or_default()
-                    .entry(name_key)
-                    .or_default()
-                    .push(DefinitionPointer {
-                        file_id: *file_id,
-                        ordinal,
-                        active: definition.active,
-                    });
-            }
-            for write in &shard.flag_writes {
-                self.flag_writes
-                    .entry(Box::from(write.kind.to_ascii_lowercase()))
-                    .or_default()
-                    .record(&write.name);
-            }
-        }
-        for by_name in self.definitions.values_mut() {
-            for values in by_name.values_mut() {
-                cancellation.checkpoint()?;
-                values.sort_by_key(|pointer| (!pointer.active, pointer.file_id));
-            }
-        }
-        Ok(())
+            .get(pointer.ordinal())
     }
 
     /// Returns how a name relates to one dynamic kind's indexed write sites.
@@ -1512,8 +874,7 @@ impl WorkspaceIndex {
     /// engine-defined flag whitelist) before rejecting a name.
     #[must_use]
     pub fn flag_write_membership(&self, kind: &str, member: &str) -> FlagWriteMembership {
-        self.flag_writes
-            .get(kind.to_ascii_lowercase().as_str())
+        self.flag_write_index(kind)
             .map_or(FlagWriteMembership::Unknown, |view| view.membership(member))
     }
 
@@ -1521,12 +882,12 @@ impl WorkspaceIndex {
     /// (completion) instead of probing one member's membership.
     #[must_use]
     pub fn flag_write_index(&self, kind: &str) -> Option<&FlagWriteIndex> {
-        self.flag_writes.get(kind.to_ascii_lowercase().as_str())
+        self.flag_writes.get(Self::lookup_name(kind).as_ref())
     }
 }
 
 impl WorkspaceIndex {
-    fn lookup_name(name: &str) -> std::borrow::Cow<'_, str> {
+    pub(crate) fn lookup_name(name: &str) -> std::borrow::Cow<'_, str> {
         if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         } else {
@@ -1538,7 +899,7 @@ impl WorkspaceIndex {
         let folded = Self::lookup_name(&definition.name);
         (
             Box::from(definition.kind.as_ref()),
-            Box::from(folded.as_ref()),
+            folded.into_owned().into_boxed_str(),
         )
     }
 }
@@ -1572,7 +933,120 @@ mod pattern_tests {
             reference_coverage_known: true,
         }
     }
+
+    #[test]
+    fn contribution_tracks_source_less_templates_and_scope_captures() {
+        use rules::template::{TemplateFragment, TemplateItem, TemplateToken};
+        let mut file = shard(1, &[]);
+        let range = TextRange::empty(0);
+        let template = Template {
+            source: "".into(),
+            kind: "effect".into(),
+            name: "test".into(),
+            definition_range: range,
+            body_range: range,
+            items: Arc::from([]),
+            program: Arc::default(),
+        };
+        file.dynamic_definitions.push(DynamicDefinitionSummary {
+            kind: template.kind.clone(),
+            name: template.name.clone(),
+            definition_range: range,
+            parameters: Vec::new(),
+            template: Some(Arc::new(template)),
+        });
+        let empty = file.contribution_fingerprint();
+        let body = Arc::make_mut(file.dynamic_definitions[0].template.as_mut().unwrap());
+        body.items = Arc::from([TemplateItem::BareValue(TemplateToken {
+            range,
+            quoted: false,
+            fragments: vec![TemplateFragment::Literal("yes".into())],
+        })]);
+        let tree = file.contribution_fingerprint();
+        assert_ne!(tree, empty);
+        let body = Arc::make_mut(file.dynamic_definitions[0].template.as_mut().unwrap());
+        Arc::make_mut(&mut body.program)
+            .parameters
+            .insert("param".into());
+        assert_ne!(file.contribution_fingerprint(), tree);
+
+        file.definition_attributes.push(DefinitionAttributes {
+            kind: "target".into(),
+            name: "test".into(),
+            definition_range: range,
+            attribute_keys: Vec::new(),
+            subtypes: Vec::new(),
+            capture: None,
+        });
+        let before = file.contribution_fingerprint();
+        file.definition_attributes[0].capture = Some(Arc::new(rules::ir::ScopeCapture {
+            scope: "country".into(),
+            receiver: None,
+        }));
+        assert_ne!(file.contribution_fingerprint(), before);
+        assert_eq!(
+            file.contribution_fingerprint(),
+            file.clone().contribution_fingerprint()
+        );
+    }
+
+    #[test]
+    fn summary_ranges_match_linear_search_across_replacements_and_ties() {
+        let mut index = WorkspaceIndex::empty();
+        for (len, shuffled) in [(96, true), (64, false), (7, true), (0, false), (80, true)] {
+            let mut file = shard(3, &[]);
+            for i in 0..len {
+                let offset = if shuffled { (i * 13) % len } else { i };
+                let range = TextRange::empty(2 * (offset / 3));
+                file.definition_attributes.push(DefinitionAttributes {
+                    kind: "event".into(),
+                    name: i.to_string(),
+                    definition_range: range,
+                    attribute_keys: Vec::new(),
+                    subtypes: Vec::new(),
+                    capture: None,
+                });
+                file.dynamic_definitions.push(DynamicDefinitionSummary {
+                    kind: "effect".into(),
+                    name: i.to_string(),
+                    definition_range: range,
+                    parameters: Vec::new(),
+                    template: None,
+                });
+            }
+            let rebuilt = WorkspaceIndex::from_shards([file.clone()]);
+            index.replace_shard(file.clone());
+            assert_eq!(index, rebuilt);
+            let current = index.shard(file.file_id).unwrap();
+            for offset in 0..=len {
+                let range = TextRange::empty(offset);
+                assert!(
+                    index.attributes_at(current, range).eq(file
+                        .definition_attributes
+                        .iter()
+                        .filter(|a| a.definition_range == range))
+                );
+                assert!(
+                    index.templates_at(current, range).eq(file
+                        .dynamic_definitions
+                        .iter()
+                        .filter(|a| a.definition_range == range))
+                );
+            }
+        }
+        index.remove_shard(SourceFileId::new(3));
+        assert_eq!(index, WorkspaceIndex::empty());
+    }
+
     fn assert_equivalent(index: &WorkspaceIndex) {
+        let mut counts = BTreeMap::new();
+        for definition in index.definitions_iter() {
+            *counts.entry(definition.kind.as_ref()).or_insert(0usize) += 1;
+        }
+        assert_eq!(
+            index.definition_counts().collect::<BTreeMap<_, _>>(),
+            counts
+        );
         let expected = index
             .definition_identities()
             .filter(|(d, _)| d.name.contains('$'))
@@ -1582,12 +1056,227 @@ mod pattern_tests {
             expected
         );
     }
+
+    #[test]
+    fn active_name_groups_match_sorted_spellings_with_filtered_and_inactive_sources() {
+        let mut first = shard(3, &["Ab", "ab", "0", "a", "A", "Ab", "中文", "ß", "Ä"]);
+        first.definitions[2].active = false;
+        let second = shard(9, &["AB", "A", "a", "AA", "中文", "ä", "AB", "a\0", "🙂"]);
+        let index = WorkspaceIndex::from_shards([first, second]);
+        for hidden in [None, Some(3), Some(9)] {
+            for sensitive in [false, true] {
+                let visible = |id: SourceFileId| Some(id.get()) != hidden;
+                let mut expected = index
+                    .definitions_for_kind_with_state("flag")
+                    .filter(|(d, live)| *live && visible(d.file_id))
+                    .map(|(d, _)| d.name.as_ref())
+                    .collect::<Vec<&str>>();
+                if sensitive {
+                    expected.sort_by_key(|s| (s.to_ascii_lowercase(), *s));
+                    expected.dedup();
+                } else {
+                    expected.sort_by_key(|s| s.to_ascii_lowercase());
+                    expected.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+                }
+                let mut visited = BTreeSet::new();
+                let actual = index.active_definition_names("flag", sensitive, |id| {
+                    assert!(visited.insert(id), "a source was checked twice");
+                    visible(id)
+                });
+                assert_eq!(actual, expected);
+            }
+        }
+        assert!(
+            index
+                .active_definition_names("absent", true, |_| unreachable!())
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn changing_activity_never_changes_the_shard_ordinal() {
+        for ordinal in [
+            0,
+            1,
+            65_536,
+            (isize::MAX as usize) / size_of::<Definition>(),
+        ] {
+            let mut pointer = DefinitionPointer::new(SourceFileId::new(42), ordinal, false);
+            assert!(!pointer.active());
+            for state in [true, true, false, false, true] {
+                pointer.set_active(state);
+                assert_eq!(pointer.active(), state);
+                assert_eq!(pointer.ordinal(), ordinal);
+            }
+        }
+    }
+
+    #[test]
+    fn resolved_bulk_build_preserves_bucket_order_activity_and_cancellation() {
+        let shards = (0..15)
+            .rev()
+            .map(|file| {
+                let mut shard = shard(
+                    file,
+                    &["xx", "XX", "xX", "yy", "a_$DEF$", "xx", "YY", "中文"],
+                );
+                for (i, definition) in shard.definitions.iter_mut().enumerate() {
+                    definition.active = !(i as u64 + file).is_multiple_of(3);
+                    if i == 3 || i == 5 {
+                        definition.kind = "event".into();
+                    }
+                }
+                Arc::new(shard)
+            })
+            .collect::<Vec<_>>();
+        let listing = vfs::DirectoryOverrides::default();
+        for priorities in [
+            BTreeMap::new(),
+            (0..12).map(|i| (SourceFileId::new(i), i % 4)).collect(),
+            BTreeMap::from([(SourceFileId::new(2), 1), (SourceFileId::new(13), 1)]),
+        ] {
+            let mut original = WorkspaceIndex::from_shards(shards.iter().cloned());
+            original.resolve_priorities(&priorities);
+            let combined = WorkspaceIndex::from_shards_in_layers_resolved(
+                shards.iter().cloned(),
+                listing.clone(),
+                &priorities,
+                &WorkspaceScanToken::new(),
+            )
+            .unwrap();
+            assert_eq!(combined, original);
+            assert_equivalent(&combined);
+            assert!(matches!(
+                WorkspaceIndex::from_shards_in_layers_resolved(
+                    shards.iter().cloned(),
+                    listing.clone(),
+                    &priorities,
+                    &WorkspaceScanToken::cancel_after(20)
+                ),
+                Err(WorkspaceError::Cancelled)
+            ));
+        }
+    }
+
+    #[test]
+    fn replayed_callers_have_the_same_order_as_a_fresh_build() {
+        let caller = |id, count| {
+            let mut file = shard(id, &["owner"]);
+            let call = rules::ir::ScopeDispatch {
+                target: ("event".into(), "called.1".into()),
+                subtype: None,
+                root: rules::ir::CallerRoot::Unknown,
+            };
+            file.scope_dispatches = Some(vec![call; count].into_boxed_slice());
+            Arc::new(file)
+        };
+        let mut index = WorkspaceIndex::from_shards([caller(4, 3), caller(1, 1), caller(2, 2)]);
+        let before = index.clone();
+        let priorities = BTreeMap::new();
+        index
+            .replace_replayed_shards_cancellable(
+                [caller(2, 1), caller(1, 4)],
+                &priorities,
+                &WorkspaceScanToken::new(),
+            )
+            .unwrap();
+        assert_eq!(
+            index,
+            WorkspaceIndex::from_shards([caller(1, 4), caller(2, 1), caller(4, 3)])
+        );
+        assert_eq!(
+            before,
+            WorkspaceIndex::from_shards([caller(1, 1), caller(2, 2), caller(4, 3)])
+        );
+        index.remove_shard(SourceFileId::new(1));
+        assert_eq!(
+            index,
+            WorkspaceIndex::from_shards([caller(2, 1), caller(4, 3)])
+        );
+    }
+
+    #[test]
+    fn definition_names_are_sorted_unique_and_start_at_a_folded_bound() {
+        let index = WorkspaceIndex::from_shards([
+            shard(1, &["ALPHA", "BETA", "beta", "中文"]),
+            shard(2, &["Alpha", "BETTER", "Gamma"]),
+        ]);
+        let names = |start: &str| {
+            index
+                .definition_names_from("flag", start)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(""), ["alpha", "beta", "better", "gamma", "中文"]);
+        assert_eq!(names("beta"), ["beta", "better", "gamma", "中文"]);
+        assert_eq!(names("betb"), ["better", "gamma", "中文"]);
+        assert_eq!(index.definition_names_from("other", "").count(), 0);
+        assert_eq!(index.definition_counts().collect::<Vec<_>>(), [("flag", 7)]);
+    }
+
+    #[test]
+    fn disk_candidates_share_untouched_kinds_and_isolate_priority_updates() {
+        let mut events = shard(2, &["e.1"]);
+        events.definitions[0].kind = "event".into();
+        let mut other_events = shard(3, &["E.1"]);
+        other_events.definitions[0].kind = "event".into();
+        let mut index = WorkspaceIndex::from_shards([shard(1, &["old"]), events, other_events]);
+        let previous = index.clone();
+        let priorities = BTreeMap::from([(SourceFileId::new(3), 2)]);
+
+        index.replace_shard_resolved(Arc::new(shard(1, &["new"])), &priorities);
+        assert!(Arc::ptr_eq(
+            &index.definitions["event"],
+            &previous.definitions["event"]
+        ));
+        assert!(!Arc::ptr_eq(
+            &index.definitions["flag"],
+            &previous.definitions["flag"]
+        ));
+        assert_eq!(
+            index
+                .definitions_for_kind("flag")
+                .next()
+                .unwrap()
+                .name
+                .as_ref(),
+            "new"
+        );
+        assert_eq!(
+            previous
+                .definitions_for_kind("flag")
+                .next()
+                .unwrap()
+                .name
+                .as_ref(),
+            "old"
+        );
+        let active_events = |index: &WorkspaceIndex| {
+            index
+                .definitions_for_kind_with_state("event")
+                .filter(|(_, active)| *active)
+                .map(|(d, _)| d.file_id)
+                .collect::<Vec<_>>()
+        };
+        index.resolve_priorities(&priorities);
+        assert_eq!(active_events(&index), [SourceFileId::new(3)]);
+        let resolved = index.clone();
+        index.remove_shard_resolved(SourceFileId::new(3), &priorities);
+        assert_eq!(active_events(&index), [SourceFileId::new(2)]);
+        assert_eq!(active_events(&resolved), [SourceFileId::new(3)]);
+        assert_eq!(
+            active_events(&previous),
+            [SourceFileId::new(2), SourceFileId::new(3)]
+        );
+    }
+
     #[test]
     fn generated_buckets_follow_replacement_removal_and_priority_resolution() {
         let mut index = WorkspaceIndex::from_shards([
-            shard(1, &["plain", "FLAG_$who$", "last"]),
+            shard(1, &["plain", "FLAG_$who$", "flag_$WHO$", "last"]),
             shard(2, &["flag_$who$", "other_$id$"]),
         ]);
+        assert_eq!(index.definition_counts().collect::<Vec<_>>(), [("flag", 6)]);
+        let original = index.clone();
         let priorities = BTreeMap::from([(SourceFileId::new(1), 1), (SourceFileId::new(2), 2)]);
         assert_equivalent(&index);
         index.resolve_priorities(&priorities);
@@ -1599,5 +1288,164 @@ mod pattern_tests {
         index.replace_shard(shard(2, &["ordinary"]));
         assert_equivalent(&index);
         assert!(index.pattern_definition_identities().next().is_none());
+        assert_eq!(index.definition_counts().collect::<Vec<_>>(), [("flag", 1)]);
+        assert_eq!(
+            original.definition_counts().collect::<Vec<_>>(),
+            [("flag", 6)]
+        );
+    }
+
+    #[test]
+    fn visibility_updates_match_rebuild_and_keep_masked_positions() {
+        use text::{AbsPath, LogicalPath, Position};
+        use vfs::{DirectoryOverrides, SourceFile, SourceRoot, SourceRootId, SourceRootKind};
+        let root = |id, kind| {
+            SourceRoot::new(
+                SourceRootId::new(id),
+                kind,
+                AbsPath::normalize(&std::env::temp_dir().join(format!("layer-{id}"))),
+            )
+        };
+        let roots = [
+            root(1, SourceRootKind::Vanilla),
+            root(2, SourceRootKind::Project),
+        ];
+        let mut files = BTreeMap::new();
+        let mut shards = Vec::new();
+        let mut positions = PositionMap::new();
+        for (slot, dir) in ["alpha", "beta", "beta", "broad"].into_iter().enumerate() {
+            let mut file = shard(slot as u64, &["Same", "same", "tag_$key$", "中"]);
+            file.definitions[0].active = false;
+            let call = rules::ir::ScopeDispatch {
+                target: ("event".into(), "x.1".into()),
+                subtype: None,
+                root: rules::ir::CallerRoot::Unknown,
+            };
+            file.scope_dispatches = (slot != 1).then(|| vec![call; 2].into_boxed_slice());
+            file.flag_writes = vec![
+                FlagWrite {
+                    kind: "flag".into(),
+                    name: "tag_$key$".into(),
+                    range: TextRange::empty(0)
+                };
+                if dir == "broad" { 4100 } else { 1 }
+            ];
+            let path = format!("{dir}/{slot}.txt");
+            let id = file.file_id;
+            files.insert(
+                id,
+                SourceFile {
+                    id,
+                    root_id: roots[0].id,
+                    physical_path: AbsPath::normalize(&roots[0].path.join(&path)),
+                    logical_path: LogicalPath::parse(&path).unwrap(),
+                    category_id: None,
+                    resolution: rules::FileResolutionPolicy::ReplaceByRelativePath,
+                },
+            );
+            let pos = Position::new(slot as u32, 7);
+            positions.replace_file(id, [(TextRange::empty(0), PositionRange::new(pos, pos))]);
+            shards.push(Arc::new(file));
+        }
+        let priorities = vfs::scan::source_priorities(&roots, &files);
+        let listing = |mask: &[&str]| {
+            let mut listing = DirectoryOverrides::default();
+            listing.add_cached(
+                &roots[1],
+                &mask.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            );
+            listing.bind(&roots, &files);
+            listing
+        };
+        let token = WorkspaceScanToken::new();
+        let rebuild = |listing| {
+            let mut index = WorkspaceIndex::from_shards_in_layers_resolved(
+                shards.iter().cloned(),
+                listing,
+                &priorities,
+                &token,
+            )
+            .unwrap();
+            index.replace_all_position_ranges(positions.clone());
+            index
+        };
+        let initial = rebuild(listing(&[]));
+        let mut index = initial.clone();
+        for mask in [
+            &["alpha"][..],
+            &["beta"],
+            &["alpha", "beta"],
+            &[],
+            &["broad"],
+            &[],
+        ] {
+            let next = listing(mask);
+            let expected = rebuild(next.clone());
+            index.rebind_sources(next, &priorities, &token).unwrap();
+            assert_eq!(index, expected, "mask {mask:?}");
+        }
+        let cancelled = WorkspaceScanToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            index.rebind_sources(listing(&["beta"]), &priorities, &cancelled),
+            Err(WorkspaceError::Cancelled)
+        ));
+        assert_eq!(index, initial);
+    }
+
+    #[test]
+    fn targeted_flag_updates_match_rebuild_with_multiple_writers() {
+        let writer = |id: u64, names: &[&str]| {
+            let mut file = shard(id, &[]);
+            file.flag_writes = names
+                .iter()
+                .map(|name| FlagWrite {
+                    kind: if id == 1 { "Flag" } else { "flag" }.into(),
+                    name: (*name).into(),
+                    range: TextRange::empty(0),
+                })
+                .collect();
+            file
+        };
+        let verify = |index: &WorkspaceIndex| {
+            assert_eq!(
+                index,
+                &WorkspaceIndex::from_shards(index.shards.values().cloned())
+            );
+        };
+        let mut index = WorkspaceIndex::from_shards([
+            writer(1, &["DUP", "dup", "a_$p$_B", "$OPEN$"]),
+            writer(2, &["dup", "A_$q$_b", "$other$"]),
+        ]);
+        index.remove_shard_resolved(SourceFileId::new(1), &BTreeMap::new());
+        verify(&index);
+        assert_eq!(
+            index.flag_write_membership("Flag", "missing"),
+            FlagWriteMembership::Open
+        );
+        index.replace_shard(writer(1, &["Dup", "a_$arg$_b"]));
+        index.replace_shard_resolved(Arc::new(writer(2, &["new"])), &BTreeMap::new());
+        verify(&index);
+        assert_eq!(
+            index.flag_write_membership("Flag", "missing"),
+            FlagWriteMembership::Unknown
+        );
+        assert_eq!(
+            index.flag_write_membership("flag", "a_match_b"),
+            FlagWriteMembership::Pattern
+        );
+        assert_eq!(
+            index
+                .flag_write_index("Flag")
+                .unwrap()
+                .literal_names()
+                .collect::<Vec<_>>(),
+            ["dup", "new"]
+        );
+        index.remove_shard(SourceFileId::new(1));
+        verify(&index);
+        index.remove_shard(SourceFileId::new(2));
+        verify(&index);
+        assert!(index.flag_write_index("flag").is_none());
     }
 }

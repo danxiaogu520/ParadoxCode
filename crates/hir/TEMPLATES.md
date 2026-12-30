@@ -27,14 +27,16 @@ checked together, including field counts and complete block forms. Display-only
 containers retain syntax and symbol facts without treating their contents as
 executed commands.
 
-[template_scope.rs](src/template_scope.rs) projects entry requirements from the
+[template/scope.rs](src/template/scope.rs) projects entry requirements from the
 same program using explicit Any/All continuations and concrete binding/scope
 states. Unknown guards remain conditional. Runtime `OR` still checks every child
 for static legality. Unresolved script prefixes prevent the projection from
 assuming that the suffix keeps its original lexical or scope context.
 
-The IDE projects presence in `template_presence`, scope in `template_contracts`,
-recursion coverage in `template_recursion` and quoted-carrier parsing in `template_parse`.
+The IDE projects presence in [template/presence.rs](../ide/src/template/presence.rs),
+scope in [template/contracts.rs](../ide/src/template/contracts.rs), recursion coverage
+in [template/recursion.rs](../ide/src/template/recursion.rs) and quoted-carrier
+parsing in [template/parse.rs](../ide/src/template/parse.rs).
 A parameter's script consumption domain is `Domain::Template`.
 
 IDE diagnostics, hover and completion request entry scopes for the definitions
@@ -44,21 +46,21 @@ for the definitions in that document. Interactive queries do not build a report
 for every workspace Template; the shared program and exact environment memo
 still provide the same per-definition evidence and invalidation.
 
-[block_checking.rs](src/block_checking.rs) checks each overloaded schema against
+[checking/blocks.rs](src/checking/blocks.rs) checks each overloaded schema against
 one complete container before choosing it. A proved choice retains its own scope
 and symbol namespace. Unresolved alternatives retain possible schema contexts;
 only common symbol, reference and scope facts enter the authoritative HIR. A
 failure reports the whole overload requirement, rather than combining different
 children's successful alternatives into a fictitious valid block.
 
-[template_relations.rs](src/template_relations.rs) inverts finite strings into
+[template/relations.rs](src/template/relations.rs) inverts finite strings into
 binding rows. Repeated parameter occurrences share one value. Relations are
 joined before projecting a focused completion value, so separate usages cannot
 choose incompatible values for another parameter. Search work is bounded and
 cancellable. Open scalar domains provide concrete checking and supported
 suggestions; a finite suggestion list is not an exhaustive language definition.
 
-[template_text.rs](src/template_text.rs) keeps generated ranges, definition
+[template/text/mod.rs](src/template/text/mod.rs) keeps generated ranges, definition
 origins, root binding dependencies and exact byte maps where recoverable. The
 map composes across forwarded quoted arguments. Diagnostics may fall back to the
 whole argument when a precise projection is unavailable; edit consumers must not
@@ -98,7 +100,7 @@ from the actual trial instance, and whether that interpretation remains conditio
 Unresolved callees retain an opaque argument map and a coverage
 limit, never a statement schema guessed from their bindings.
 
-[template_instance.rs](src/template_instance.rs) owns complete-container specialization
+[template/instance.rs](src/template/instance.rs) owns complete-container specialization
 for both index discovery and IDE queries. Navigation, references, coloring and scope
 hints project that same instance through exact root byte maps. A generated name
 spanning multiple bindings cannot become an edit of an arbitrary argument. Rename
@@ -114,13 +116,13 @@ Limited parses return a frontier instead of publishing budget damage as user syn
 errors. Inserted markers carry local text-interpretation uncertainty; independent
 sibling rejection evidence remains available.
 
-[index fact discovery](../index/src/fact_stabilization.rs) records positive and
+[index fact discovery](../index/src/stabilization.rs) records positive and
 negative lookups per file. Rounds read immutable candidates, and only readers of
 changed facts enter subsequent rounds. Disk edits rebuild their transitive reader
 component from base declarations before solving, including outgoing generated facts.
 This prevents deleted seeds from sustaining cycles. Oscillation compares exact fact
 contents and aborts the transaction; histories and work are bounded. Persistent
-refresh uses the same mechanism. [Overlay discovery](../index/src/overlay_facts.rs)
+refresh uses the same mechanism. [Overlay discovery](../index/src/overlay/facts.rs)
 uses the same immutable-round and reader scheduling contract. It reuses syntax,
 rebuilds dependent declarations from base input, and atomically publishes the
 solved documents. Oscillation, work limits and cancellation discard speculative

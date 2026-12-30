@@ -309,26 +309,69 @@ fn search_except(
     primitive: &mut impl FnMut(MatcherId, &str) -> Option<bool>,
     excluded: Option<&[(MatcherId, usize, usize)]>,
 ) -> SearchResult {
+    let result = |matched| SearchResult {
+        matched,
+        holes: Vec::new(),
+    };
     if !budget.charge(parts.len(), parts.len()) {
-        return SearchResult {
-            matched: None,
-            holes: Vec::new(),
-        };
+        return result(None);
     }
-    let mut count = 0;
-    let ordinals = parts
-        .iter()
-        .map(|part| {
-            let ordinal = count;
-            if matches!(part, PatternPart::Hole(_)) {
-                count += 1;
-            }
-            ordinal
-        })
-        .collect::<Vec<_>>();
+    // No alternative can reach an earlier literal. Consume this prefix
+    // without a work list or visited set, charging exactly the same states,
+    // bytes and checkpoints as the general search. Offsets stay absolute.
+    let mut rest = parts;
+    let mut offset = 0;
+    while let [PatternPart::Text(symbol), tail @ ..] = rest {
+        let text = ir.strings.resolve(*symbol);
+        if !budget.charge(1, 1) || !budget.charge(text.len(), 0) {
+            return result(None);
+        }
+        if !value[offset..]
+            .get(..text.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(text))
+        {
+            return result(Some(false));
+        }
+        offset += text.len();
+        rest = tail;
+    }
+    if rest.is_empty() {
+        // An entirely literal pattern has exactly one (empty) hole route.
+        return result(
+            budget
+                .charge(1, 1)
+                .then_some(offset == value.len() && excluded.is_none()),
+        );
+    }
+    search_from(
+        ir, rest, value, offset, budget, context, primitive, excluded,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_from(
+    ir: &RulesIr,
+    parts: &[PatternPart],
+    value: &str,
+    offset: usize,
+    budget: &mut SearchBudget<'_>,
+    context: &impl QueryContext,
+    primitive: &mut impl FnMut(MatcherId, &str) -> Option<bool>,
+    excluded: Option<&[(MatcherId, usize, usize)]>,
+) -> SearchResult {
+    // Only a second search for a distinct witness compares hole positions.
+    let mut ordinals = Vec::new();
+    if excluded.is_some() {
+        let mut count = 0;
+        ordinals.reserve(parts.len());
+        for part in parts {
+            ordinals.push(count);
+            count += usize::from(matches!(part, PatternPart::Hole(_)));
+        }
+    }
     let mut pending = vec![Task::At {
         part: 0,
-        offset: 0,
+        offset,
         route: None,
         unknown: false,
         different: false,
@@ -493,6 +536,105 @@ mod tests {
         });
         assert_eq!(found.matched, Some(true));
         assert_eq!(found.holes, vec![(scalar, 0, 4), (scalar, 5, 6)]);
+    }
+
+    #[test]
+    fn literal_prefix_preserves_general_search_routes_limits_and_checkpoints() {
+        let mut ir = RulesIr::empty();
+        let scalar = MatcherId(ir.matchers.len() as u32);
+        ir.matchers.push(Matcher::Scalar);
+        let hole = PatternPart::Hole(scalar);
+        let head = PatternPart::Text(ir.strings.intern_verbatim("Ab"));
+        let mid = PatternPart::Text(ir.strings.intern_verbatim("é"));
+        let empty = PatternPart::Text(ir.strings.intern_verbatim(""));
+        let cases: &[&[PatternPart]] = &[
+            &[],
+            &[empty],
+            &[head],
+            &[head, mid],
+            &[head, empty, mid, hole],
+            &[head, hole, hole],
+            &[empty, hole, mid, hole],
+            &[mid, hole, head],
+        ];
+        let skip = [(scalar, 2, 4), (scalar, 4, 5)];
+        for &parts in cases {
+            for value in [
+                "",
+                "a",
+                "ab",
+                "ABé",
+                "abéx",
+                "ab😀_中",
+                "éxAb",
+                "xé?",
+                "AX?",
+            ] {
+                for excluded in [None, Some(&[][..]), Some(&skip[..])] {
+                    for (work, states, stop) in [
+                        (128, 128, 128),
+                        (6, 128, 128),
+                        (128, 6, 128),
+                        (128, 128, 3),
+                        (128, 128, 6),
+                    ] {
+                        let run = |fast| {
+                            let mut calls = 0;
+                            let mut cancel = || {
+                                calls += 1;
+                                calls == stop
+                            };
+                            let mut budget = SearchBudget::new(
+                                SearchLimits {
+                                    work,
+                                    states,
+                                    ..Default::default()
+                                },
+                                &mut cancel,
+                            );
+                            let mut primitive =
+                                |_, value: &str| (value != "?").then_some(value != "x");
+                            let answer = if fast {
+                                search_except(
+                                    &ir,
+                                    parts,
+                                    value,
+                                    &mut budget,
+                                    &NoQueryContext,
+                                    &mut primitive,
+                                    excluded,
+                                )
+                            } else if budget.charge(parts.len(), parts.len()) {
+                                search_from(
+                                    &ir,
+                                    parts,
+                                    value,
+                                    0,
+                                    &mut budget,
+                                    &NoQueryContext,
+                                    &mut primitive,
+                                    excluded,
+                                )
+                            } else {
+                                SearchResult {
+                                    matched: None,
+                                    holes: Vec::new(),
+                                }
+                            };
+                            (
+                                answer.matched,
+                                answer.holes,
+                                budget.limit,
+                                budget.remaining.work,
+                                budget.remaining.states,
+                                calls,
+                            )
+                        };
+                        assert_eq!(run(true), run(false), "{parts:?} {value:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

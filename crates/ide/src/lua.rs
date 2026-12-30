@@ -162,7 +162,7 @@ impl Document<'_> {
             }));
         };
         if let FieldValue::Scalar(matcher) = field.value {
-            model.push_section(code_span(&crate::ir_semantic::describe(self.ir, matcher)));
+            model.push_section(code_span(&crate::ir::semantic::describe(self.ir, matcher)));
         }
         if let Some(text) = self.documentation(field, &path) {
             model.push_documentation(&text);

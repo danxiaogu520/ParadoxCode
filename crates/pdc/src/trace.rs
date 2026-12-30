@@ -66,7 +66,11 @@ fn truncate_preview(value: &str) -> String {
     if value.len() <= PREVIEW_LIMIT {
         return value.to_owned();
     }
-    let mut truncated = value[..PREVIEW_LIMIT].to_owned();
+    let mut end = PREVIEW_LIMIT;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut truncated = value[..end].to_owned();
     truncated.push('…');
     truncated
 }
@@ -196,6 +200,32 @@ pub(crate) fn frame(outgoing: bool, message: &Value, size: usize) {
     }
 }
 
+/// Ordinary tracing only needs the id and the actual length of the wire body.
+pub(crate) fn encoded_response(id: &Value, body: &[u8]) {
+    if let Some(state) = trace_state() {
+        let preview = if state.full {
+            #[derive(serde::Deserialize)]
+            struct Response<'a> {
+                #[serde(borrow)]
+                result: &'a serde_json::value::RawValue,
+            }
+            serde_json::from_slice::<Response<'_>>(body)
+                .ok()
+                .map(|message| truncate_preview(message.result.get()))
+        } else {
+            None
+        };
+        let _ = state.sender.send(FrameRecord {
+            outgoing: true,
+            method: None,
+            id: Some(id.to_string()),
+            size: body.len(),
+            at: Instant::now(),
+            preview,
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,6 +285,15 @@ mod tests {
             10,
         ));
         assert!(late.is_none());
+    }
+
+    #[test]
+    fn preview_ends_before_a_partial_utf8_character() {
+        let prefix = "a".repeat(PREVIEW_LIMIT - 1);
+        assert_eq!(
+            truncate_preview(&format!("{prefix}🌐")),
+            format!("{prefix}…")
+        );
     }
 
     #[test]

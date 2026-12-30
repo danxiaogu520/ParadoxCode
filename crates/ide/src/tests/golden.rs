@@ -370,7 +370,7 @@ fn golden_dynamic_scope_contracts() {
     assert_golden("dynamic_scope_contracts", text, &analyze_text(&host, &id));
     let snapshot = host.snapshot();
     // The inferred contracts behind those diagnostics, via the hover view.
-    use crate::template_contracts::{ScopeContract, contract_hover_line, template_contract};
+    use crate::template::contracts::{ScopeContract, contract_hover_line, template_contract};
     assert_eq!(
         template_contract(&snapshot, "scripted_effect", "clash"),
         Some(ScopeContract::Empty)

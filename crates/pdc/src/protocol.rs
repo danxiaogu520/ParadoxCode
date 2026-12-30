@@ -14,8 +14,7 @@ use lsp_types::{
     Range as LspRange, ShowMessageParams, SymbolKind, Uri,
 };
 use rules::RulesError;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use text::{LineIndex, PositionRange, TextRange};
 
@@ -293,8 +292,20 @@ pub(crate) fn diagnostic_values_for_text_with_ignored_and_overrides(
         ignored,
         overrides,
     );
+    filtered_diagnostic_values(diagnostics, snapshot, line_index, text)
+}
+
+/// Render already-filtered results without re-reading source directives or
+/// reapplying settings to each code action and workspace publication.
+pub(crate) fn filtered_diagnostic_values(
+    diagnostics: Vec<Diagnostic>,
+    snapshot: Option<&AnalysisSnapshot>,
+    line_index: &LineIndex,
+    text: &str,
+) -> Vec<LspDiagnostic> {
     let (retained, omitted) =
         diagnostic_result_counts(diagnostics.len(), MAX_PUBLISHED_DIAGNOSTICS);
+    let mut locations = snapshot.map(LocationRenderer::new);
     let mut values = diagnostics
         .into_iter()
         .take(retained)
@@ -328,7 +339,8 @@ pub(crate) fn diagnostic_values_for_text_with_ignored_and_overrides(
                 message.push('\n');
                 message.push_str(note);
             }
-            let related_information = related_information_for(snapshot, &diagnostic.related);
+            let related_information =
+                related_information_for(locations.as_mut(), &diagnostic.related);
             let mut value = LspDiagnostic::new(
                 range_to_lsp(line_index, text, diagnostic.range),
                 severity,
@@ -338,7 +350,7 @@ pub(crate) fn diagnostic_values_for_text_with_ignored_and_overrides(
                 related_information,
                 None,
             );
-            value.code_description = code_description_for(diagnostic.code.as_str());
+            value.code_description = code_description_for(diagnostic.code);
             value.tags = lsp_tags(&diagnostic.tags);
             // Certainty is current client-facing metadata; internal rule provenance never
             // crosses the LSP boundary.
@@ -375,15 +387,15 @@ pub(crate) fn diagnostic_values_for_text_with_ignored_and_overrides(
 /// locations (no snapshot, or an indexed file without a URI) are dropped so
 /// the diagnostic still publishes.
 fn related_information_for(
-    snapshot: Option<&AnalysisSnapshot>,
+    locations: Option<&mut LocationRenderer<'_>>,
     related: &[RelatedLocation],
 ) -> Option<Vec<lsp_types::DiagnosticRelatedInformation>> {
-    let snapshot = snapshot?;
+    let locations = locations?;
     let values = related
         .iter()
         .filter_map(|item| {
             Some(lsp_types::DiagnosticRelatedInformation {
-                location: location_to_lsp(snapshot, &item.location)?,
+                location: locations.render(&item.location)?,
                 message: item.message.clone(),
             })
         })
@@ -397,11 +409,23 @@ const DIAGNOSTIC_DOCS_URL: &str =
     "https://github.com/danxiaogu520/ParadoxCode/blob/main/crates/ide/DIAGNOSTICS.md";
 
 /// Returns the documentation link editors show next to the diagnostic code.
-fn code_description_for(code: &str) -> Option<lsp_types::CodeDescription> {
-    let href = format!("{DIAGNOSTIC_DOCS_URL}#{}", code.to_ascii_lowercase())
-        .parse::<Uri>()
-        .ok()?;
-    Some(lsp_types::CodeDescription { href })
+fn code_description_for(code: DiagnosticCode) -> Option<lsp_types::CodeDescription> {
+    static LINKS: std::sync::LazyLock<HashMap<DiagnosticCode, lsp_types::CodeDescription>> =
+        std::sync::LazyLock::new(|| {
+            DiagnosticCode::ALL
+                .iter()
+                .filter_map(|&code| {
+                    let href = format!(
+                        "{DIAGNOSTIC_DOCS_URL}#{}",
+                        code.as_str().to_ascii_lowercase()
+                    )
+                    .parse::<Uri>()
+                    .ok()?;
+                    Some((code, lsp_types::CodeDescription { href }))
+                })
+                .collect()
+        });
+    LINKS.get(&code).cloned()
 }
 
 /// Converts editor-neutral tags to their wire representation.
@@ -426,29 +450,62 @@ pub(crate) fn filter_diagnostics_with_ignored_and_overrides(
     ignored: &HashSet<String>,
     overrides: &BTreeMap<String, Option<Severity>>,
 ) -> Vec<Diagnostic> {
-    let inline_ignored = extract_inline_ignored_codes(text);
+    let filter = DiagnosticFilter::new(line_index, text, ignored, overrides);
     diagnostics
         .into_iter()
-        .filter_map(|diagnostic| {
-            if ignored.contains(diagnostic.code.as_str()) {
-                return None;
-            }
-            let Some(inline_ignored) = inline_ignored.as_ref() else {
-                return apply_severity_override(diagnostic, overrides);
-            };
-            let Some(line) = line_index
-                .position(text, diagnostic.range.start())
-                .map(|position| position.line.saturating_add(1))
-            else {
-                return apply_severity_override(diagnostic, overrides);
-            };
-            if inline_diagnostic_suppressed(inline_ignored, line, diagnostic.code.as_str()) {
-                None
-            } else {
-                apply_severity_override(diagnostic, overrides)
-            }
-        })
+        .filter_map(|d| filter.apply(d))
         .collect()
+}
+
+type InlineIgnores = HashMap<u32, HashSet<DiagnosticCode>>;
+
+/// Reuse the same directive scan across diagnostics from the same source.
+/// Empty batches and globally ignored codes never need the source scan.
+pub(crate) struct DiagnosticFilter<'a> {
+    line_index: &'a LineIndex,
+    text: &'a str,
+    ignored: &'a HashSet<String>,
+    overrides: &'a BTreeMap<String, Option<Severity>>,
+    inline: std::cell::OnceCell<Option<InlineIgnores>>,
+}
+
+impl<'a> DiagnosticFilter<'a> {
+    pub(crate) fn new(
+        line_index: &'a LineIndex,
+        text: &'a str,
+        ignored: &'a HashSet<String>,
+        overrides: &'a BTreeMap<String, Option<Severity>>,
+    ) -> Self {
+        Self {
+            line_index,
+            text,
+            ignored,
+            overrides,
+            inline: std::cell::OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn apply(&self, diagnostic: Diagnostic) -> Option<Diagnostic> {
+        if self.ignored.contains(diagnostic.code.as_str()) {
+            return None;
+        }
+        let diagnostic = apply_severity_override(diagnostic, self.overrides)?;
+        if let Some(directives) = self
+            .inline
+            .get_or_init(|| extract_inline_ignored_codes(self.text))
+            && let Some(position) = self
+                .line_index
+                .position(self.text, diagnostic.range.start())
+            && inline_diagnostic_suppressed(
+                directives,
+                position.line.saturating_add(1),
+                diagnostic.code,
+            )
+        {
+            return None;
+        }
+        Some(diagnostic)
+    }
 }
 
 fn apply_severity_override(
@@ -469,15 +526,9 @@ fn apply_severity_override(
 const INLINE_IGNORE_DIRECTIVE: &str = "cwtools-ignore";
 
 /// Extracts one-based source-line directives without requiring comments to survive parsing.
-/// `None` is returned for the common case where the directive substring is absent, avoiding a
-/// per-diagnostic allocation on ordinary files.
-fn extract_inline_ignored_codes(text: &str) -> Option<HashMap<u32, HashSet<String>>> {
-    let needle = INLINE_IGNORE_DIRECTIVE.as_bytes();
-    if !text
-        .as_bytes()
-        .windows(needle.len())
-        .any(|window| window.eq_ignore_ascii_case(needle))
-    {
+/// Check directive names only at comment markers, including multiple markers on a line.
+fn extract_inline_ignored_codes(text: &str) -> Option<InlineIgnores> {
+    if !text.contains('#') {
         return None;
     }
     let mut directives = HashMap::new();
@@ -507,9 +558,7 @@ fn extract_inline_ignored_codes(text: &str) -> Option<HashMap<u32, HashSet<Strin
                 .next()
                 .unwrap_or_default()
                 .split_whitespace()
-                .filter_map(|value| {
-                    DiagnosticCode::parse_name(value).map(|code| code.as_str().to_ascii_lowercase())
-                })
+                .filter_map(DiagnosticCode::parse_name)
                 .collect::<HashSet<_>>();
             codes = Some(values);
             break;
@@ -523,20 +572,16 @@ fn extract_inline_ignored_codes(text: &str) -> Option<HashMap<u32, HashSet<Strin
             );
         }
     }
-    Some(directives)
+    (!directives.is_empty()).then_some(directives)
 }
 
 /// A directive on a line suppresses the named category on that line and its immediate neighbours.
 /// This supports both trailing comments and a standalone comment beside the offending line.
 fn inline_diagnostic_suppressed(
-    directives: &HashMap<u32, HashSet<String>>,
+    directives: &InlineIgnores,
     line: u32,
-    code: &str,
+    code: DiagnosticCode,
 ) -> bool {
-    if line == 0 || code.is_empty() {
-        return false;
-    }
-    let code = code.to_ascii_lowercase();
     let start = line.saturating_sub(1);
     let end = line.saturating_add(1);
     let mut candidate = start;
@@ -555,16 +600,25 @@ fn inline_diagnostic_suppressed(
     false
 }
 
+// json! serializes embedded Values into new trees. Move large payloads into
+// their envelopes so the transport thread does not copy every leaf.
+pub(crate) fn success_response(id: Value, result: Value) -> Value {
+    let mut response = json!({"jsonrpc": JSON_RPC_VERSION, "id": id});
+    response["result"] = result;
+    response
+}
+
 pub(crate) fn diagnostics_notification(uri: &str, values: Value, version: Option<i64>) -> Value {
-    let mut params = json!({"uri": uri, "diagnostics": values});
-    if let Some(version) = version {
-        params["version"] = json!(version);
-    }
-    json!({
+    let mut message = json!({
         "jsonrpc": JSON_RPC_VERSION,
         "method": "textDocument/publishDiagnostics",
-        "params": params,
-    })
+        "params": {"uri": uri},
+    });
+    message["params"]["diagnostics"] = values;
+    if let Some(version) = version {
+        message["params"]["version"] = json!(version);
+    }
+    message
 }
 
 /// Same wire shape as [`diagnostics_notification`] for workspace publications
@@ -662,21 +716,7 @@ pub(crate) fn cached_position_range_to_lsp(range: PositionRange) -> LspRange {
 }
 
 pub(crate) fn location_range_to_lsp(snapshot: &AnalysisSnapshot, location: &Location) -> LspRange {
-    if let Some(document) = location.document.as_ref()
-        && let Some(document) = snapshot.document(document)
-    {
-        return range_to_lsp(document.line_index(), document.text(), location.range);
-    }
-    if let Some(file) = location.file.and_then(|file| snapshot.source_text(file)) {
-        let index = LineIndex::new(file);
-        return range_to_lsp(&index, file, location.range);
-    }
-    if let Some(file) = location.file
-        && let Some(range) = snapshot.index().position_for(file, location.range)
-    {
-        return cached_position_range_to_lsp(range);
-    }
-    LspRange::default()
+    range_to_lsp_for_location(snapshot, location, location.range)
 }
 
 pub(crate) fn range_to_lsp_for_location(
@@ -701,11 +741,8 @@ pub(crate) fn range_to_lsp_for_location(
     LspRange::default()
 }
 
-pub(crate) fn location_to_lsp(
-    snapshot: &AnalysisSnapshot,
-    location: &Location,
-) -> Option<LspLocation> {
-    let uri = if let Some(document) = location.document.as_ref() {
+pub(crate) fn location_uri(snapshot: &AnalysisSnapshot, location: &Location) -> Option<Uri> {
+    Some(if let Some(document) = location.document.as_ref() {
         document.as_str().parse::<Uri>().ok()?
     } else if let Some(file) = location
         .file
@@ -724,11 +761,72 @@ pub(crate) fn location_to_lsp(
             .ok()?
     } else {
         return None;
-    };
+    })
+}
+
+pub(crate) fn location_to_lsp(
+    snapshot: &AnalysisSnapshot,
+    location: &Location,
+) -> Option<LspLocation> {
     Some(LspLocation::new(
-        uri,
+        location_uri(snapshot, location)?,
         location_range_to_lsp(snapshot, location),
     ))
+}
+
+/// Consecutive references and edits usually target one disk file. Keep just
+/// that file's URI and line starts for this response, never across revisions.
+pub(crate) struct LocationRenderer<'a> {
+    snapshot: &'a AnalysisSnapshot,
+    disk: Option<DiskLocations<'a>>,
+}
+
+struct DiskLocations<'a> {
+    id: engine::SourceFileId,
+    uri: Uri,
+    source: &'a str,
+    lines: LineIndex,
+}
+
+impl<'a> LocationRenderer<'a> {
+    pub(crate) fn new(snapshot: &'a AnalysisSnapshot) -> Self {
+        Self {
+            snapshot,
+            disk: None,
+        }
+    }
+
+    pub(crate) fn render(&mut self, location: &Location) -> Option<LspLocation> {
+        if location.document.is_none()
+            && let Some(id) = location.file
+        {
+            if let Some(disk) = &self.disk
+                && disk.id == id
+            {
+                return Some(LspLocation::new(
+                    disk.uri.clone(),
+                    range_to_lsp(&disk.lines, disk.source, location.range),
+                ));
+            }
+            if let Some(source) = self.snapshot.source_text(id)
+                && self.snapshot.source_files().contains_key(&id)
+            {
+                let uri = location_uri(self.snapshot, location)?;
+                let lines = LineIndex::new(source);
+                let range = range_to_lsp(&lines, source, location.range);
+                self.disk = Some(DiskLocations {
+                    id,
+                    uri: uri.clone(),
+                    source,
+                    lines,
+                });
+                return Some(LspLocation::new(uri, range));
+            }
+        }
+        // Overlays already carry a line index. Textless dependencies use
+        // persisted positions and path-only locations retain their fallback.
+        location_to_lsp(self.snapshot, location)
+    }
 }
 
 pub(crate) fn document_error(error: DocumentError) -> RpcError {
@@ -756,11 +854,11 @@ pub(crate) fn rename_failure(error: RenameFailure) -> RpcError {
     }
 }
 
-pub(crate) fn typed_params<T: DeserializeOwned>(
-    params: Option<&Value>,
+pub(crate) fn typed_params<'a, T: Deserialize<'a>>(
+    params: Option<&'a Value>,
     context: &'static str,
 ) -> Result<T, RpcError> {
-    serde_json::from_value(params.cloned().unwrap_or(Value::Null)).map_err(|error| RpcError {
+    T::deserialize(params.unwrap_or(&Value::Null)).map_err(|error| RpcError {
         code: INVALID_PARAMS,
         message: format!("invalid {context} params: {error}"),
     })
@@ -797,7 +895,7 @@ pub(crate) fn parse_file_uri_str(uri: &str) -> Result<PathBuf, RpcError> {
 /// Builds the serialized `file://` URI of a scanned source file.
 pub(crate) fn disk_file_uri(path: &Path) -> Result<String, RpcError> {
     FileUri::from_path(path)
-        .map(|uri| uri.as_str().to_owned())
+        .map(FileUri::into_string)
         .map_err(|error| {
             RpcError::new(
                 INTERNAL_ERROR,
@@ -824,344 +922,4 @@ impl RpcError {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::{BTreeMap, HashSet};
-
-    use super::{
-        LineIndex, completion_kind, diagnostic_values_for_text,
-        diagnostic_values_for_text_with_ignored,
-        diagnostic_values_for_text_with_ignored_and_overrides, is_snapshot_request,
-    };
-    use engine::DocumentId;
-    use ide::{
-        CompletionKind, Diagnostic, DiagnosticCode, DiagnosticProvenance, DiagnosticTag, Location,
-        QuickFix, RelatedLocation, Severity,
-    };
-    use lsp_types::request::Request;
-    use lsp_types::request::{
-        CodeActionRequest, Completion, DocumentSymbolRequest, Formatting, GotoDefinition,
-        HoverRequest, PrepareRenameRequest, References, Rename, ResolveCompletionItem,
-        SemanticTokensFullDeltaRequest, SemanticTokensFullRequest, SemanticTokensRangeRequest,
-        WorkspaceSymbolRequest,
-    };
-    use lsp_types::{CompletionItemKind, NumberOrString};
-    use text::TextRange;
-
-    use super::diagnostics_notification;
-
-    /// The snapshot-request routing table must agree with the wire method names the
-    /// real protocol library uses. Hardcoding a wrong spelling here silently breaks
-    /// real clients (`textDocument/semanticTokens` vs the real
-    /// `textDocument/semanticTokens/full`), so pin the routing strings to the
-    /// protocol constants instead of trusting hand-written copies.
-    #[test]
-    fn snapshot_routing_matches_protocol_method_names() {
-        for method in [
-            Completion::METHOD,
-            ResolveCompletionItem::METHOD,
-            SemanticTokensFullRequest::METHOD,
-            SemanticTokensFullDeltaRequest::METHOD,
-            SemanticTokensRangeRequest::METHOD,
-            HoverRequest::METHOD,
-            GotoDefinition::METHOD,
-            References::METHOD,
-            PrepareRenameRequest::METHOD,
-            Rename::METHOD,
-            CodeActionRequest::METHOD,
-            DocumentSymbolRequest::METHOD,
-            Formatting::METHOD,
-            WorkspaceSymbolRequest::METHOD,
-        ] {
-            assert!(
-                is_snapshot_request(method),
-                "snapshot route missing {method}"
-            );
-        }
-        // The bare, non-spec request name must not be mistaken for the full-token request.
-        assert!(!is_snapshot_request("textDocument/semanticTokens"));
-        assert!(!is_snapshot_request("textDocument/inlayHint"));
-    }
-
-    #[test]
-    fn completion_kinds_preserve_semantic_icon_categories() {
-        assert_eq!(
-            completion_kind(CompletionKind::Key),
-            CompletionItemKind::PROPERTY
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::Command),
-            CompletionItemKind::METHOD
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::DynamicDefinition),
-            CompletionItemKind::FUNCTION
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::Value),
-            CompletionItemKind::VALUE
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::EnumMember),
-            CompletionItemKind::ENUM_MEMBER
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::Scope),
-            CompletionItemKind::VARIABLE
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::Symbol),
-            CompletionItemKind::FUNCTION
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::Localisation),
-            CompletionItemKind::REFERENCE
-        );
-        assert_eq!(
-            completion_kind(CompletionKind::DynamicParameter),
-            CompletionItemKind::VARIABLE
-        );
-    }
-
-    #[test]
-    fn lsp_diagnostics_render_notes_expected_and_related_information() {
-        let diagnostic = Diagnostic::new(
-            DiagnosticCode::InvalidValue,
-            Severity::Error,
-            TextRange::new(0, 1).expect("range"),
-            "value is off".to_owned(),
-        )
-        .with_expected("a number between 1 and 5".to_owned())
-        .with_note("the game clamps this to the nearest column".to_owned())
-        .with_related(RelatedLocation {
-            location: Location {
-                document: Some(DocumentId::new("file:///tmp/missions/a.txt")),
-                file: None,
-                path: None,
-                range: TextRange::new(2, 6).expect("related range"),
-            },
-            message: "earlier definition".to_owned(),
-        });
-        let values = diagnostic_values_for_text(vec![diagnostic], &LineIndex::new("x"), "x");
-        let value = serde_json::to_value(&values[0]).expect("diagnostic JSON");
-
-        assert_eq!(
-            value["message"],
-            "value is off
-expected a number between 1 and 5
-the game clamps this to the nearest column"
-        );
-        // Without a snapshot the related location cannot resolve to a URI and
-        // is dropped instead of breaking publication.
-        assert!(value.get("relatedInformation").is_none());
-    }
-
-    #[test]
-    fn lsp_diagnostics_carry_tags_and_code_description() {
-        let diagnostic = Diagnostic::new(
-            DiagnosticCode::Cardinality,
-            Severity::Warning,
-            TextRange::new(0, 1).expect("range"),
-            "over quota".to_owned(),
-        )
-        .with_tag(DiagnosticTag::Unnecessary);
-        let values = diagnostic_values_for_text(vec![diagnostic], &LineIndex::new("x"), "x");
-        let value = serde_json::to_value(&values[0]).expect("diagnostic JSON");
-
-        assert_eq!(value["tags"], serde_json::json!([1]));
-        assert_eq!(
-            value["codeDescription"]["href"],
-            "https://github.com/danxiaogu520/ParadoxCode/blob/main/crates/ide/DIAGNOSTICS.md#cardinality"
-        );
-
-        // Untagged diagnostics omit the field entirely.
-        let plain = Diagnostic::new(
-            DiagnosticCode::UnknownKey,
-            Severity::Error,
-            TextRange::new(0, 1).expect("range"),
-            "unknown key".to_owned(),
-        );
-        let values = diagnostic_values_for_text(vec![plain], &LineIndex::new("x"), "x");
-        let value = serde_json::to_value(&values[0]).expect("diagnostic JSON");
-        assert!(value.get("tags").is_none());
-        assert_eq!(
-            value["codeDescription"]["href"],
-            "https://github.com/danxiaogu520/ParadoxCode/blob/main/crates/ide/DIAGNOSTICS.md#unknownkey"
-        );
-    }
-
-    #[test]
-    fn publish_diagnostics_notification_carries_document_version() {
-        let notification =
-            diagnostics_notification("file:///tmp/a.txt", serde_json::json!([]), Some(7));
-        assert_eq!(notification["params"]["version"], serde_json::json!(7));
-        let versionless =
-            diagnostics_notification("file:///tmp/a.txt", serde_json::json!([]), None);
-        assert!(versionless["params"].get("version").is_none());
-    }
-
-    #[test]
-    fn lsp_diagnostics_do_not_expose_internal_rule_provenance() {
-        let diagnostic = Diagnostic::new(
-            DiagnosticCode::UnknownKey,
-            Severity::Error,
-            TextRange::new(0, 1).expect("range"),
-            "unknown key".to_owned(),
-        )
-        .with_fix(QuickFix::replace(
-            "Rename key".to_owned(),
-            TextRange::new(0, 1).expect("fix range"),
-            "known_key".to_owned(),
-        ))
-        .with_provenance(DiagnosticProvenance {
-            rule_id: Some("internal:rule".to_owned()),
-            context: Some("internal-context".to_owned()),
-            source_file: Some("internal.json".to_owned()),
-            source_line: Some(7),
-            source_pointer: None,
-        });
-        let values = diagnostic_values_for_text(vec![diagnostic], &LineIndex::new("x"), "x");
-        let value = serde_json::to_value(&values[0]).expect("diagnostic JSON");
-
-        assert_eq!(value["data"]["certainty"], "certain");
-        assert_eq!(value["data"]["fixes"][0]["title"], "Rename key");
-        assert_eq!(value["data"]["fixes"][0]["newText"], "known_key");
-        assert!(value["data"].get("legacyCode").is_none());
-        assert!(value["data"].get("provenance").is_none());
-        let serialized = value.to_string();
-        assert!(!serialized.contains("ruleId"));
-        assert!(!serialized.contains("internal.json"));
-    }
-
-    #[test]
-    fn ignored_diagnostic_codes_are_filtered_before_publication_limits() {
-        let ignored = HashSet::from(["UnknownKey".to_owned()]);
-        let diagnostics = vec![
-            Diagnostic::new(
-                DiagnosticCode::UnknownKey,
-                Severity::Error,
-                TextRange::new(0, 1).expect("range"),
-                "hidden".to_owned(),
-            ),
-            Diagnostic::new(
-                DiagnosticCode::InvalidValue,
-                Severity::Error,
-                TextRange::new(0, 1).expect("range"),
-                "visible".to_owned(),
-            ),
-        ];
-        let values = diagnostic_values_for_text_with_ignored(
-            diagnostics,
-            &LineIndex::new("x"),
-            "x",
-            &ignored,
-        );
-        assert_eq!(values.len(), 1);
-        assert_eq!(
-            values[0].code,
-            Some(NumberOrString::String("InvalidValue".to_owned()))
-        );
-    }
-
-    #[test]
-    fn severity_overrides_remap_and_suppress_before_lsp_conversion() {
-        let diagnostics = vec![
-            Diagnostic::new(
-                DiagnosticCode::WrongScope,
-                Severity::Error,
-                TextRange::new(0, 1).expect("range"),
-                "downgraded".to_owned(),
-            ),
-            Diagnostic::new(
-                DiagnosticCode::UnknownKey,
-                Severity::Error,
-                TextRange::new(1, 2).expect("range"),
-                "hidden".to_owned(),
-            ),
-        ];
-        let overrides = BTreeMap::from([
-            ("WrongScope".to_owned(), Some(Severity::Warning)),
-            ("UnknownKey".to_owned(), None),
-        ]);
-        let values = diagnostic_values_for_text_with_ignored_and_overrides(
-            diagnostics,
-            None,
-            &LineIndex::new("xy"),
-            "xy",
-            &HashSet::new(),
-            &overrides,
-        );
-        assert_eq!(values.len(), 1);
-        assert_eq!(
-            values[0].severity,
-            Some(lsp_types::DiagnosticSeverity::WARNING)
-        );
-        assert_eq!(
-            values[0].code,
-            Some(NumberOrString::String("WrongScope".to_owned()))
-        );
-    }
-
-    #[test]
-    fn inline_cwtools_ignore_covers_adjacent_lines_and_known_codes_only() {
-        let text =
-            "scope = nowhere\n😀 # cwtools-ignore WrongScope UnknownKey # note\nother = value\n";
-        let directive = u32::try_from(text.find("# cwtools-ignore").expect("directive"))
-            .expect("directive offset");
-        let below = u32::try_from(text.find("other").expect("below line")).expect("below offset");
-        let diagnostics = vec![
-            Diagnostic::new(
-                DiagnosticCode::WrongScope,
-                Severity::Error,
-                TextRange::new(0, 5).expect("range"),
-                "above".to_owned(),
-            ),
-            Diagnostic::new(
-                DiagnosticCode::WrongScope,
-                Severity::Error,
-                TextRange::new(directive, directive + 1).expect("range"),
-                "same".to_owned(),
-            ),
-            Diagnostic::new(
-                DiagnosticCode::UnknownKey,
-                Severity::Error,
-                TextRange::new(below, below + 5).expect("range"),
-                "below".to_owned(),
-            ),
-            Diagnostic::new(
-                DiagnosticCode::InvalidValue,
-                Severity::Error,
-                TextRange::new(below, below + 5).expect("range"),
-                "visible".to_owned(),
-            ),
-        ];
-        let values = diagnostic_values_for_text_with_ignored(
-            diagnostics,
-            &LineIndex::new(text),
-            text,
-            &HashSet::new(),
-        );
-        assert_eq!(values.len(), 1);
-        assert_eq!(
-            values[0].code,
-            Some(NumberOrString::String("InvalidValue".to_owned()))
-        );
-    }
-
-    #[test]
-    fn inline_cwtools_ignore_does_not_match_partial_directive_words() {
-        let text = "scope = nowhere # cwtools-ignore-typo WrongScope\n";
-        let diagnostics = vec![Diagnostic::new(
-            DiagnosticCode::WrongScope,
-            Severity::Error,
-            TextRange::new(0, 5).expect("range"),
-            "visible".to_owned(),
-        )];
-        let values = diagnostic_values_for_text_with_ignored(
-            diagnostics,
-            &LineIndex::new(text),
-            text,
-            &HashSet::new(),
-        );
-        assert_eq!(values.len(), 1);
-    }
-}
+mod tests;

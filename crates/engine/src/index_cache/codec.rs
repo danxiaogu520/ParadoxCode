@@ -17,8 +17,8 @@ pub(super) fn decode_range(start: i64, end: i64) -> Result<TextRange, IndexCache
         .ok_or_else(|| IndexCacheError::InvalidData("range end precedes start".to_owned()))
 }
 
-pub(super) fn encode_file_id(id: SourceFileId) -> Vec<u8> {
-    id.get().to_be_bytes().to_vec()
+pub(super) fn encode_file_id(id: SourceFileId) -> [u8; 8] {
+    id.get().to_be_bytes()
 }
 
 pub(super) fn decode_file_id(bytes: &[u8]) -> Result<SourceFileId, IndexCacheError> {

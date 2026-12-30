@@ -9,25 +9,33 @@ use rules::{GameProfile, RuleSet};
 use text::LogicalPath;
 
 pub mod analysis;
+#[path = "checking/blocks.rs"]
 pub mod block_checking;
 pub mod cardinality;
 pub mod checking;
 mod collector;
 mod incremental;
-mod ir_lowering;
 pub mod localisation;
-pub use incremental::{rebase_ignored_quoted_edit, rebase_ignored_quoted_scalar};
-mod memo_facts;
+mod lowering;
+pub use incremental::{
+    rebase_ignored_quoted_edit, rebase_ignored_quoted_scalar, rebase_ignored_token_edit,
+    rebase_script_value_edit,
+};
+mod memo;
+pub use memo::SymbolReadSnapshot;
 mod model;
 mod parameters;
 pub mod query;
 pub mod reader;
 mod scope;
 pub mod template;
+#[path = "template/instance.rs"]
 pub mod template_instance;
-mod template_lowering;
+#[path = "template/relations.rs"]
 pub mod template_relations;
+#[path = "template/scope.rs"]
 pub mod template_scope;
+#[path = "template/text/mod.rs"]
 pub mod template_text;
 
 pub use model::*;
@@ -149,19 +157,19 @@ pub fn transition_ir_scope(
     effect: Option<&rules::ir::ScopeEffect>,
     key: &str,
 ) -> ScopeState {
-    ir_lowering::transition_state(ir, state, effect, key)
+    lowering::transition_state(ir, state, effect, key)
 }
 
 /// Recognizes a declared register chain or scope-link pattern.
 #[must_use]
 pub fn is_ir_scope_link(ir: &rules::ir::RulesIr, key: &str) -> bool {
-    ir_lowering::link_or_register_matches(ir, key)
+    lowering::link_or_register_matches(ir, key)
 }
 
 /// Whether this spelling is valid as a scope block key, independent of input scope.
 #[must_use]
 pub fn is_ir_scope_key(ir: &rules::ir::RulesIr, key: &str) -> bool {
-    ir_lowering::link_key_matches(ir, key)
+    lowering::link_key_matches(ir, key)
 }
 
 /// Reads the state slot selected by a declared register spelling or chain.
@@ -172,7 +180,15 @@ pub fn ir_scope_register_value<'a>(
     key: &str,
 ) -> Option<&'a ScopeValue> {
     let (register, depth) = ir.scopes.register(ir.strings(), key)?;
-    match register.role {
+    register_value(state, register.role, depth)
+}
+
+fn register_value(
+    state: &ScopeState,
+    role: rules::source::RegisterRole,
+    depth: usize,
+) -> Option<&ScopeValue> {
+    match role {
         rules::source::RegisterRole::Root => Some(&state.root),
         rules::source::RegisterRole::Current => state.current.first(),
         rules::source::RegisterRole::Previous => state.previous.get(depth - 1),
@@ -267,9 +283,9 @@ pub(crate) fn lower_ir_schema_collected_with_memo(
     range: Option<text::TextRange>,
     holes: &[text::TextRange],
     collected: collector::CollectedFacts,
-    prefix_memo: &mut Option<ir_lowering::PrefixMemo>,
+    prefix_memo: &mut Option<lowering::PrefixMemo>,
 ) -> HirFile {
-    let mut ir_facts = ir_lowering::lower_schema_fragment(
+    let mut ir_facts = lowering::lower_schema_fragment(
         ir,
         &syntax,
         &collected.properties,
@@ -291,59 +307,50 @@ pub(crate) fn lower_ir_schema_collected_with_memo(
                 .template_kinds
                 .contains(&definition.kind.to_ascii_lowercase())
         })
-        .cloned()
         .collect::<Vec<_>>();
-    let (parameter_definitions, parameter_references) = parameters::lower_parameters(
+    let (parameter_definitions, parameter_references) = (Vec::new(), Vec::new());
+    let dynamic_templates = template::lowering::lower_dynamic_templates_ir(
         &syntax,
-        &collected.properties,
-        &collected.parameter_conditionals,
-        None,
-        &RuleSet::empty(),
-        None,
-        Some(&template_definitions),
-    );
-    let dynamic_templates = template_lowering::lower_dynamic_templates_ir(
-        &syntax,
-        &ir_facts.definitions,
+        &template_definitions,
         &collected.parameter_conditionals,
         &parameter_references,
-        &ir_facts.template_kinds,
     );
     let mut analysis_coverage = ir_facts.analysis_coverage.clone();
-    if template_definitions.iter().any(|definition| {
-        !dynamic_templates
-            .iter()
-            .any(|template| template.definition_range == definition.range)
-    }) {
+    if template::lowering::missing_template(&template_definitions, &dynamic_templates) {
         analysis_coverage
             .limits
             .insert(analysis::AnalysisLimit::UnavailableTemplate);
     }
     HirFile {
+        facts: Arc::new(model::SemanticFacts {
+            overload_facts: ir_facts.overload_facts,
+            definitions: ir_facts.definitions,
+            references: ir_facts.references,
+            scope_facts: ir_facts.scope_facts,
+            schema_facts: ir_facts.schema_facts,
+            field_facts: ir_facts.field_facts,
+            parameter_definitions,
+            parameter_references,
+            dynamic_templates,
+            definition_attributes: ir_facts.definition_attributes,
+            binding_references: ir_facts.binding_references,
+            runtime_parameter_guards: ir_facts.runtime_parameter_guards,
+        }),
         logical_path: None,
+        definition_order: Default::default(),
+        dispatch_order: Default::default(),
+        root_inputs: None,
         symbol_reads: None,
         analysis_coverage,
-        overload_facts: ir_facts.overload_facts,
         syntax,
         scope: Scope::Unknown,
         properties: collected.properties,
         localisation_entries: collected.localisation_entries,
         bare_values: collected.bare_values,
-        definitions: ir_facts.definitions,
-        references: ir_facts.references,
-        scope_facts: ir_facts.scope_facts,
-        schema_facts: ir_facts.schema_facts,
-        field_facts: ir_facts.field_facts,
         unknown_constructs: collected.unknown_constructs,
         parameter_conditionals: collected.parameter_conditionals,
-        parameter_definitions,
-        parameter_references,
-        dynamic_templates,
-        definition_attributes: ir_facts.definition_attributes,
         uses_ir: true,
         symbol_facts_dependency: ir_facts.symbol_facts_dependency.get(),
-        binding_references: ir_facts.binding_references,
-        runtime_parameter_guards: ir_facts.runtime_parameter_guards,
     }
 }
 
@@ -365,46 +372,25 @@ fn lower_shared_impl(
         symbol_facts,
         retain_validation_facts,
         collected,
+        None,
     )
 }
 
-fn lower_shared_recorded(
-    syntax: Arc<ParsedFile>,
-    logical_path: Option<&LogicalPath>,
-    profile: Option<&GameProfile>,
-    ir: Option<&rules::ir::RulesIr>,
-    facts: Option<&dyn rules::ir::SymbolFacts>,
-    retain_validation_facts: bool,
-    collected: collector::CollectedFacts,
-) -> HirFile {
-    if let Some(facts) = facts {
-        let recorded = memo_facts::RecordingFacts::new(facts);
-        let mut hir = lower_shared_collected_impl(
-            syntax,
-            logical_path,
-            profile,
-            ir,
-            Some(&recorded),
-            retain_validation_facts,
-            collected,
-        );
-        hir.symbol_reads = Some(Arc::new(recorded.finish()));
-        hir
-    } else {
-        lower_shared_collected_impl(
-            syntax,
-            logical_path,
-            profile,
-            ir,
-            None,
-            retain_validation_facts,
-            collected,
-        )
+impl HirFile {
+    fn collected_facts(&self) -> collector::CollectedFacts {
+        collector::CollectedFacts {
+            properties: self.properties.clone(),
+            localisation_entries: self.localisation_entries.clone(),
+            bare_values: self.bare_values.clone(),
+            unknown_constructs: self.unknown_constructs.clone(),
+            parameter_conditionals: self.parameter_conditionals.clone(),
+        }
     }
 }
 
-/// Reuses only lexical facts belonging to the identical immutable syntax tree.
-/// All scope, symbol, template and reference facts are recomputed.
+/// Reuses lexical facts only for the identical immutable syntax tree.
+/// With a complete workspace and a proven independent file schema, roots
+/// that could not have consulted any names can also retain semantic facts.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn relower_shared_with_ir(
@@ -415,17 +401,8 @@ pub fn relower_shared_with_ir(
     ir: &rules::ir::RulesIr,
     facts: Option<&dyn rules::ir::SymbolFacts>,
 ) -> HirFile {
-    let collected = if let Some(previous) = previous.filter(|p| Arc::ptr_eq(&p.syntax, &syntax)) {
-        collector::CollectedFacts {
-            properties: previous.properties.clone(),
-            localisation_entries: previous.localisation_entries.clone(),
-            bare_values: previous.bare_values.clone(),
-            unknown_constructs: previous.unknown_constructs.clone(),
-            parameter_conditionals: previous.parameter_conditionals.clone(),
-        }
-    } else {
-        collector::collect(&syntax)
-    };
+    let previous = previous.filter(|p| Arc::ptr_eq(&p.syntax, &syntax));
+    let collected = previous.map_or_else(|| collector::collect(&syntax), HirFile::collected_facts);
     lower_shared_recorded(
         syntax,
         Some(logical_path),
@@ -434,22 +411,38 @@ pub fn relower_shared_with_ir(
         facts,
         true,
         collected,
+        previous.map(Reuse::Workspace),
     )
 }
 
-fn lower_shared_collected_impl(
+enum Reuse<'a> {
+    Workspace(&'a HirFile),
+    Edit(lowering::replay::Plan<'a>),
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_shared_recorded(
     syntax: Arc<ParsedFile>,
     logical_path: Option<&LogicalPath>,
     profile: Option<&GameProfile>,
     ir: Option<&rules::ir::RulesIr>,
-    symbol_facts: Option<&dyn rules::ir::SymbolFacts>,
+    facts: Option<&dyn rules::ir::SymbolFacts>,
     retain_validation_facts: bool,
     collected: collector::CollectedFacts,
+    reuse: Option<Reuse<'_>>,
 ) -> HirFile {
-    let empty = rules::ir::RulesIr::empty();
-    let selected = ir.unwrap_or(&empty);
+    let recorded = facts.map(memo::RecordingFacts::for_file);
+    let symbol_facts = recorded.as_ref().map(|r| r as &dyn rules::ir::SymbolFacts);
+    let fallback_ir = std::cell::LazyCell::new(rules::ir::RulesIr::empty);
+    let selected = ir.unwrap_or_else(|| &fallback_ir);
     let anonymous = LogicalPath::parse("anonymous.txt").expect("logical path");
-    let mut facts = ir_lowering::lower(
+    let replay = reuse.and_then(|source| match source {
+        Reuse::Workspace(base) => {
+            lowering::replay::Plan::workspace(base, selected, logical_path?, symbol_facts?)
+        }
+        Reuse::Edit(plan) => Some(plan),
+    });
+    let mut facts = lowering::lower(
         selected,
         logical_path.unwrap_or(&anonymous),
         &collected.properties,
@@ -457,100 +450,103 @@ fn lower_shared_collected_impl(
         &syntax,
         symbol_facts,
         retain_validation_facts,
+        replay,
     );
+    let root_inputs = facts.root_inputs(selected, collected.properties.len());
+    let base_reads = facts.finish_base_reads();
     if syntax.format() == parser::FileFormat::Localisation {
         localisation::collect_references(&syntax, selected, &mut facts.references);
     }
-    facts.definitions.extend(
-        collected
-            .localisation_entries
-            .iter()
-            .map(|entry| HirDefinition {
-                kind: "localisation".into(),
-                name: entry.name.clone(),
-                range: entry.range,
-                selection_range: entry.name_range,
-            }),
-    );
-    let mut seen = facts
-        .references
-        .drain(..)
-        .map(|reference| (reference.kind.to_ascii_lowercase(), reference))
-        .collect::<Vec<_>>();
+    if !collected.localisation_entries.is_empty() {
+        let kind = vfs::intern_shard_string("localisation");
+        facts
+            .definitions
+            .extend(
+                collected
+                    .localisation_entries
+                    .iter()
+                    .map(|entry| HirDefinition {
+                        kind: Arc::clone(&kind),
+                        name: entry.name.clone(),
+                        range: entry.range,
+                        selection_range: entry.name_range,
+                    }),
+            );
+    }
+    let mut references = std::mem::take(&mut facts.references);
     // Preserve HirFile::references' source-order contract through deduplication.
-    // Range-bounded queries partition on the start offset of a declaration.
-    seen.sort_by(|left, right| {
-        left.1
-            .range
-            .cmp(&right.1.range)
-            .then_with(|| left.0.cmp(&right.0))
-            .then_with(|| left.1.name.cmp(&right.1.name))
+    // Only equal ranges require a case-insensitive comparison of the kinds.
+    references.sort_by(|left, right| {
+        left.range
+            .cmp(&right.range)
+            .then_with(|| {
+                left.kind
+                    .bytes()
+                    .map(|byte| byte.to_ascii_lowercase())
+                    .cmp(right.kind.bytes().map(|byte| byte.to_ascii_lowercase()))
+            })
+            .then_with(|| left.name.cmp(&right.name))
     });
-    seen.dedup_by(|left, right| {
-        left.0 == right.0 && left.1.name == right.1.name && left.1.range == right.1.range
+    references.dedup_by(|left, right| {
+        left.range == right.range
+            && left.name == right.name
+            && left.kind.eq_ignore_ascii_case(&right.kind)
     });
-    let references = seen.into_iter().map(|(_, reference)| reference).collect();
     let template_definitions = facts
         .definitions
         .iter()
-        .filter(|definition| {
-            facts
-                .template_kinds
-                .contains(&definition.kind.to_ascii_lowercase())
-        })
-        .cloned()
+        .filter(|definition| facts.is_template_kind(&definition.kind))
         .collect::<Vec<_>>();
     let (parameter_definitions, parameter_references) = parameters::lower_parameters(
         &syntax,
         &collected.properties,
         &collected.parameter_conditionals,
         logical_path,
-        &RuleSet::empty(),
         profile,
-        Some(&template_definitions),
+        &template_definitions,
     );
-    let dynamic_templates = template_lowering::lower_dynamic_templates_ir(
+    let dynamic_templates = template::lowering::lower_dynamic_templates_ir(
         &syntax,
-        &facts.definitions,
+        &template_definitions,
         &collected.parameter_conditionals,
         &parameter_references,
-        &facts.template_kinds,
     );
     let mut analysis_coverage = facts.analysis_coverage.clone();
-    if template_definitions.iter().any(|definition| {
-        !dynamic_templates
-            .iter()
-            .any(|template| template.definition_range == definition.range)
-    }) {
+    if template::lowering::missing_template(&template_definitions, &dynamic_templates) {
         analysis_coverage
             .limits
             .insert(analysis::AnalysisLimit::UnavailableTemplate);
     }
     HirFile {
+        facts: Arc::new(model::SemanticFacts {
+            overload_facts: facts.overload_facts,
+            definitions: facts.definitions,
+            references,
+            scope_facts: facts.scope_facts,
+            parameter_definitions,
+            parameter_references,
+            dynamic_templates,
+            definition_attributes: facts.definition_attributes,
+            schema_facts: facts.schema_facts,
+            field_facts: facts.field_facts,
+            runtime_parameter_guards: facts.runtime_parameter_guards,
+            binding_references: facts.binding_references,
+        }),
         logical_path: logical_path.cloned(),
-        symbol_reads: None,
+        definition_order: Default::default(),
+        dispatch_order: Default::default(),
+        root_inputs,
+        symbol_reads: recorded.map(|r| Arc::new(r.finish())).or(base_reads),
         analysis_coverage,
-        overload_facts: facts.overload_facts,
         syntax,
         scope: Scope::Unknown,
         properties: collected.properties,
         localisation_entries: collected.localisation_entries,
         bare_values: collected.bare_values,
-        definitions: facts.definitions,
-        references,
-        scope_facts: facts.scope_facts,
         unknown_constructs: collected.unknown_constructs,
         parameter_conditionals: collected.parameter_conditionals,
-        parameter_definitions,
-        parameter_references,
-        dynamic_templates,
-        definition_attributes: facts.definition_attributes,
         uses_ir: ir.is_some_and(|ir| !ir.schemas.is_empty()),
         symbol_facts_dependency: facts.symbol_facts_dependency.get(),
-        schema_facts: facts.schema_facts,
-        field_facts: facts.field_facts,
-        runtime_parameter_guards: facts.runtime_parameter_guards,
-        binding_references: facts.binding_references,
     }
 }
 

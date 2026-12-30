@@ -3,6 +3,7 @@
 //! Producers live in responsibility modules (`symbol`, `rules`, `template`) and all return
 //! [`HoverModel`] values; Markdown rendering is owned by [`render`].
 
+pub(crate) mod card;
 mod localisation;
 mod render;
 mod rules;
@@ -10,7 +11,7 @@ mod symbol;
 mod template;
 
 pub(crate) use self::render::{HoverModel, code_span};
-use crate::resolution::{local_parameter_target, semantic_data};
+use crate::resolution::{local_parameter_target, shared_semantic_data};
 use crate::support::{contains, input_for_document, word_range};
 use crate::types::{CancellationToken, Cancelled, Hover, uncancelled};
 use engine::{AnalysisSnapshot, DocumentId};
@@ -47,7 +48,7 @@ pub fn hover_with_cancellation(
     };
     if let Some((definition, reference)) = local_parameter_target(&input, position) {
         // The owner name lives directly on the HIR definition with the same range; going through
-        // `semantic_data` here would lower the whole file just to recover one spelling.
+        // A semantic projection here would lower the whole file just to recover one spelling.
         let owner = input.hir.as_deref().and_then(|hir| {
             hir.definitions()
                 .iter()
@@ -148,22 +149,22 @@ pub fn hover_with_cancellation(
     if word.is_empty() {
         return Ok(None);
     }
-    let semantic = semantic_data(snapshot, &input);
+    let semantic = shared_semantic_data(snapshot, &input, cancellation)?;
     // A generated binding may share a definition's selection range. Hovering
     // the declaration still describes its owning type and all its bindings.
     if let Some(definition) = semantic.definitions.iter().find(|definition| {
-        definition.document.as_ref() == Some(document)
-            && (contains(definition.symbol.selection_range, position)
+        definition.location.document.as_ref() == Some(document)
+            && (contains(definition.selection_range, position)
                 || (definition.kind == "event"
-                    && definition.symbol.location.range.start() == range.start()))
+                    && definition.location.range.start() == range.start()))
     }) {
         let mut model = symbol::hover_for_symbol(
             snapshot,
             &definition.kind,
             &definition.name,
             Some(crate::resolution::ResolutionDefinition {
-                location: definition.symbol.location.clone(),
-                selection_range: definition.symbol.selection_range,
+                location: definition.location.clone(),
+                selection_range: definition.selection_range,
                 priority: 0,
             }),
             cancellation,
@@ -185,7 +186,7 @@ pub fn hover_with_cancellation(
         && crate::mission::is_mission_path(&input.profile, input.path.as_ref())
         && let Some(hir) = input.hir.as_deref()
         && hir.properties().iter().any(|p| {
-            p.key == spec.node_fields.required_missions
+            p.key.as_ref() == spec.node_fields.required_missions
                 && p.path.len() == 3
                 && p.value_range.is_some_and(|r| contains(r, position))
         })

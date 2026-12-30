@@ -41,9 +41,3 @@ pub use profile::{
     ProfileTextMatcher, ProfileTokenDefinitionRule, ProfileValueDefinitionRule, SourceEncoding,
 };
 pub use runtime::{RuleSet, RulesError};
-
-#[cfg(test)]
-mod catalog_tests;
-
-#[cfg(test)]
-mod query_tests;

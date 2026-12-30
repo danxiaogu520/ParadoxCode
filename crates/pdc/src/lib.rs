@@ -14,6 +14,7 @@ mod text;
 mod trace;
 mod transport;
 mod uri;
+mod validation_workers;
 mod vanilla;
 mod workspace;
 

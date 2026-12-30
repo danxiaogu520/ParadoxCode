@@ -50,15 +50,15 @@ impl FileMatcher {
                 return false;
             }
         }
+        if let Some(prefix) = &self.path_prefix
+            && !directory_prefix_matches(candidate, prefix, self.case_sensitive)
+        {
+            return false;
+        }
         if self
             .path_exclude_prefixes
             .iter()
             .any(|prefix| directory_prefix_matches(candidate, prefix, self.case_sensitive))
-        {
-            return false;
-        }
-        if let Some(prefix) = &self.path_prefix
-            && !directory_prefix_matches(candidate, prefix, self.case_sensitive)
         {
             return false;
         }
@@ -92,19 +92,16 @@ impl FileMatcher {
 }
 
 fn directory_prefix_matches(candidate: &str, prefix: &str, case_sensitive: bool) -> bool {
-    if case_sensitive {
-        candidate == prefix
-            || candidate
-                .strip_prefix(prefix)
-                .is_some_and(|remainder| remainder.starts_with('/'))
-    } else {
-        candidate.len() == prefix.len() && candidate.eq_ignore_ascii_case(prefix)
-            || candidate.len() > prefix.len()
-                && candidate
-                    .get(..prefix.len())
-                    .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-                && candidate.as_bytes().get(prefix.len()) == Some(&b'/')
+    if candidate.len() != prefix.len() && candidate.as_bytes().get(prefix.len()) != Some(&b'/') {
+        return false;
     }
+    candidate.get(..prefix.len()).is_some_and(|head| {
+        if case_sensitive {
+            head == prefix
+        } else {
+            head.eq_ignore_ascii_case(prefix)
+        }
+    })
 }
 
 /// Script dates can predate the common era, including historical monuments.

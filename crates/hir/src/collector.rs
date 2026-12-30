@@ -16,8 +16,15 @@ pub(super) struct CollectedFacts {
     pub(super) parameter_conditionals: Arc<Vec<HirParameterConditional>>,
 }
 
+// A document with mostly distinct names should not build a second
+// property-sized index. After this many paths, only reuse earlier ones.
+const MAX_SHARED_PATHS: usize = 1024;
+
 struct FactCollector<'syntax> {
     syntax: &'syntax ParsedFile,
+    // Index the first occurrence of each path by its canonical parent
+    // and exact spelling. Never share ranges, operators or values.
+    paths: rustc_hash::FxHashMap<(Option<usize>, &'syntax str), usize>,
     properties: Vec<HirProperty>,
     localisation_entries: Vec<HirLocalisationEntry>,
     bare_values: Vec<HirScalar>,
@@ -29,6 +36,7 @@ impl<'syntax> FactCollector<'syntax> {
     fn new(syntax: &'syntax ParsedFile) -> Self {
         Self {
             syntax,
+            paths: Default::default(),
             properties: Vec::new(),
             localisation_entries: Vec::new(),
             bare_values: Vec::new(),
@@ -42,7 +50,7 @@ impl<'syntax> FactCollector<'syntax> {
         node: CstNode<'_>,
         top_level: bool,
         inside_key: bool,
-        parent_path: &[String],
+        parent: Option<usize>,
     ) {
         if node.kind() == CstKind::Error {
             self.unknown_constructs.push(HirUnknownConstruct {
@@ -132,16 +140,20 @@ impl<'syntax> FactCollector<'syntax> {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
         {
-            self.bare_values.push(HirScalar {
-                value: if node.kind() == CstKind::QuotedString {
-                    parser::decode_quoted_script(value)
-                        .map_or_else(|| value.trim_matches('"').to_owned(), |(text, _)| text)
-                } else {
-                    value.to_owned()
-                },
-                range: node.range(),
-                quoted: node.kind() == CstKind::QuotedString,
-            });
+            // A directly assigned value is also a bare-value fact. Reuse
+            // its decoded spelling, including recovery for an unclosed quote.
+            let assigned = self
+                .properties
+                .last()
+                .and_then(|p| p.scalar.as_ref())
+                .filter(|s| {
+                    s.range == node.range() && s.quoted == (node.kind() == CstKind::QuotedString)
+                });
+            self.bare_values.push(
+                assigned
+                    .cloned()
+                    .unwrap_or_else(|| scalar_fact(node, value)),
+            );
         }
         // A prefix inside an assigned value (e.g. `color = rgb { ... }`)
         // belongs to that value. It is neither a list item nor a new key.
@@ -150,7 +162,7 @@ impl<'syntax> FactCollector<'syntax> {
             && header.kind() == CstKind::HeaderBlock
             && let Some(block) = header.child(1)
         {
-            self.collect(block, false, inside_key, parent_path);
+            self.collect(block, false, inside_key, parent);
             return;
         }
         // Keep the owner of `key { ... }` even without an operator. Otherwise
@@ -164,10 +176,26 @@ impl<'syntax> FactCollector<'syntax> {
                 .map(str::trim)
                 .filter(|key| !key.is_empty())
         {
-            let mut path = parent_path.to_vec();
-            path.push(key.to_owned());
+            let next = self.properties.len();
+            let first = if self.paths.len() < MAX_SHARED_PATHS {
+                *self.paths.entry((parent, key)).or_insert(next)
+            } else {
+                self.paths.get(&(parent, key)).copied().unwrap_or(next)
+            };
+            let (key, path) = if let Some(previous) = self.properties.get(first) {
+                (Arc::clone(&previous.key), Arc::clone(&previous.path))
+            } else {
+                let key = Arc::<str>::from(key);
+                let prefix = parent.map_or(&[][..], |i| self.properties[i].path.as_ref());
+                let path = prefix
+                    .iter()
+                    .cloned()
+                    .chain(std::iter::once(Arc::clone(&key)))
+                    .collect();
+                (key, path)
+            };
             self.properties.push(HirProperty {
-                key: key.to_owned(),
+                key,
                 key_range: key_node.range(),
                 range: node.range(),
                 operator: node
@@ -176,8 +204,11 @@ impl<'syntax> FactCollector<'syntax> {
                     .and_then(|operator| self.syntax.text(operator.range()))
                     .map(str::trim)
                     .filter(|operator| !operator.is_empty())
-                    .map(str::to_owned),
-                path: path.clone(),
+                    .map(|op| match op {
+                        "=" => std::borrow::Cow::Borrowed("="),
+                        _ => std::borrow::Cow::Owned(op.to_owned()),
+                    }),
+                path,
                 top_level,
                 value_range: node
                     .child(if header { 1 } else { 2 })
@@ -185,7 +216,7 @@ impl<'syntax> FactCollector<'syntax> {
                 scalar: direct_scalar(self.syntax, node),
             });
             for child in node.children().skip(usize::from(header)) {
-                self.collect(child, false, inside_key, &path);
+                self.collect(child, false, inside_key, Some(first));
             }
             return;
         }
@@ -194,7 +225,7 @@ impl<'syntax> FactCollector<'syntax> {
                 child,
                 top_level && node.kind() == CstKind::Document,
                 inside_key || node.kind() == CstKind::Key,
-                parent_path,
+                parent,
             );
         }
     }
@@ -208,22 +239,26 @@ fn direct_scalar(syntax: &ParsedFile, node: CstNode<'_>) -> Option<HirScalar> {
         .children()
         .find(|child| matches!(child.kind(), CstKind::BareValue | CstKind::QuotedString))?;
     let raw = syntax.text(scalar.range())?.trim();
+    Some(scalar_fact(scalar, raw))
+}
+
+fn scalar_fact(scalar: CstNode<'_>, raw: &str) -> HirScalar {
     let value = if scalar.kind() == CstKind::QuotedString {
-        parser::decode_quoted_script(raw)
-            .map_or_else(|| raw.trim_matches('"').to_owned(), |(text, _)| text)
+        parser::decode_quoted_script_text(raw)
+            .map_or_else(|| Arc::from(raw.trim_matches('"')), Arc::from)
     } else {
-        raw.to_owned()
+        Arc::from(raw)
     };
-    Some(HirScalar {
+    HirScalar {
         value,
         range: scalar.range(),
         quoted: scalar.kind() == CstKind::QuotedString,
-    })
+    }
 }
 
 pub(super) fn collect(syntax: &ParsedFile) -> CollectedFacts {
     let mut collector = FactCollector::new(syntax);
-    collector.collect(syntax.root(), true, false, &[]);
+    collector.collect(syntax.root(), true, false, None);
     CollectedFacts {
         properties: Arc::new(collector.properties),
         localisation_entries: Arc::new(collector.localisation_entries),
@@ -231,4 +266,82 @@ pub(super) fn collect(syntax: &ParsedFile) -> CollectedFacts {
         unknown_constructs: Arc::new(collector.unknown_constructs),
         parameter_conditionals: Arc::new(collector.parameter_conditionals),
     }
+}
+
+#[test]
+fn paths_compare_the_complete_spelling_without_sharing_occurrence_data() {
+    let syntax = parser::parse(
+        parser::FileFormat::Script,
+        "a = { x = first } a = { x != second } b = { x = third } b = { X = last }",
+    );
+    let facts = collect(&syntax);
+    let parts = &facts.properties;
+    assert_eq!(parts.len(), 8);
+    assert!(Arc::ptr_eq(&parts[0].path[0], &parts[1].path[0]));
+    assert_eq!(parts[1].path, parts[3].path);
+    assert!(Arc::ptr_eq(&parts[1].path, &parts[3].path));
+    assert!(Arc::ptr_eq(&parts[1].key, &parts[3].key));
+    assert!(!Arc::ptr_eq(&parts[1].path, &parts[5].path));
+    assert!(!Arc::ptr_eq(&parts[5].path, &parts[7].path));
+    assert_ne!(parts[1].range, parts[3].range);
+    assert_eq!(parts[1].operator.as_deref(), Some("="));
+    assert_eq!(parts[3].operator.as_deref(), Some("!="));
+    assert_eq!(parts[3].scalar.as_ref().unwrap().value.as_ref(), "second");
+    for (index, expected) in [
+        (1, ["a", "x"]),
+        (3, ["a", "x"]),
+        (5, ["b", "x"]),
+        (7, ["b", "X"]),
+    ] {
+        assert!(parts[index].path.iter().map(AsRef::as_ref).eq(expected));
+    }
+}
+
+#[test]
+fn path_table_saturation_preserves_new_and_repeated_subtrees() {
+    use std::fmt::Write;
+    let mut source = String::from("first = { x = 1 }\n");
+    for i in 0..MAX_SHARED_PATHS {
+        writeln!(source, "entry_{i} = 2").unwrap();
+    }
+    source.push_str("last = { x = 3 } first = { x = 4 }");
+    let syntax = parser::parse(parser::FileFormat::Script, &source);
+    let mut collector = FactCollector::new(&syntax);
+    collector.collect(syntax.root(), true, false, None);
+    assert_eq!(collector.paths.len(), MAX_SHARED_PATHS);
+    let parts = collector.properties;
+    let last = &parts[parts.len() - 3];
+    assert!(last.path.iter().map(AsRef::as_ref).eq(["last", "x"]));
+    let repeated = parts.last().unwrap();
+    assert!(Arc::ptr_eq(&parts[1].path, &repeated.path));
+    assert_eq!(repeated.scalar.as_ref().unwrap().value.as_ref(), "4");
+}
+
+#[test]
+fn assigned_and_list_values_keep_distinct_ranges_and_decode_once() {
+    let syntax = parser::parse(
+        parser::FileFormat::Script,
+        r#"a = "a\"b\\c\q[[tag]ok]" list = { "a\"b" x "" } z = "unfinished"#,
+    );
+    let facts = collect(&syntax);
+    let values = &facts.bare_values;
+    assert_eq!(values.len(), 5);
+    let first = facts.properties[0].scalar.as_ref().unwrap();
+    assert_eq!(first, &values[0]);
+    assert!(Arc::ptr_eq(&first.value, &values[0].value));
+    assert_eq!(values[0].value.as_ref(), r#"a"b\c\q[[tag]ok]"#);
+    assert_eq!(facts.parameter_conditionals.len(), 1);
+    assert_eq!(facts.parameter_conditionals[0].name, "tag");
+    assert_eq!(values[1].value.as_ref(), "a\"b");
+    assert_eq!(values[2].value.as_ref(), "x");
+    assert!(!values[2].quoted);
+    assert!(values[3].quoted);
+    assert!(values[3].value.is_empty());
+    assert_eq!(facts.properties[2].scalar.as_ref(), Some(&values[4]));
+    assert_eq!(values[4].value.as_ref(), "unfinished");
+    assert!(
+        values
+            .windows(2)
+            .all(|w| w[0].range.end() <= w[1].range.start())
+    );
 }

@@ -17,7 +17,7 @@ pub(crate) fn template_consumption_hover(
     cancellation: &CancellationToken,
 ) -> Result<Option<HoverModel>, Cancelled> {
     let Some(projection) =
-        crate::ir_template::consumption_at(snapshot, input, position, cancellation)?
+        crate::ir::template::consumption_at(snapshot, input, position, cancellation)?
     else {
         return Ok(None);
     };
@@ -49,7 +49,7 @@ pub(crate) fn template_consumption_hover(
                 context.schema,
                 context.subtypes.clone(),
                 context.state.clone(),
-                &crate::ir_semantic::WorkspaceFacts { snapshot },
+                &crate::ir::semantic::WorkspaceFacts { snapshot },
                 context.range,
             );
             let mut fragment = input.clone();
@@ -120,7 +120,7 @@ pub(super) fn documented_value_at<'a>(
     {
         let fact = hir.field_fact_at(property.key_range)?;
         return fact.fields.iter().find_map(|id| {
-            crate::ir_semantic::value_documentation(ir, ir.field(*id), &scalar.value)
+            crate::ir::semantic::value_documentation(ir, ir.field(*id), &scalar.value)
                 .map(|doc| (scalar.range, doc))
         });
     }
@@ -212,12 +212,12 @@ pub(crate) fn query_source_hover(
     let key = contains(property.key_range, position);
     let context = hir::query::PropertyQueryContext::for_property(hir.properties(), property);
     let spelling = if key {
-        property.key.as_str()
+        property.key.as_ref()
     } else {
         property
             .scalar
             .as_ref()
-            .map_or(word, |scalar| scalar.value.as_str())
+            .map_or(word, |scalar| scalar.value.as_ref())
     };
     let ir = snapshot.ir();
     let projected = fact.fields.iter().any(|id| {
@@ -231,7 +231,7 @@ pub(crate) fn query_source_hover(
             }
         };
         matcher.is_some_and(|matcher| {
-            crate::ir_semantic::projected_source(ir, matcher, spelling, snapshot, &context)
+            crate::ir::semantic::projected_source(ir, matcher, spelling, snapshot, &context)
                 .is_some()
         })
     });
@@ -320,7 +320,7 @@ fn ir_field_hover(
             && hir
                 .properties()
                 .iter()
-                .any(|p| contains(p.key_range, position) && p.key == word)
+                .any(|p| contains(p.key_range, position) && p.key.as_ref() == word)
         {
             let mut model = HoverModel::new(format!("### {}", code_span(word)));
             model.push_documentation(doc);
@@ -339,23 +339,25 @@ fn ir_field_hover(
                     .as_ref()
                     .is_some_and(|scalar| contains(scalar.range, position))
             })
-            .map_or(word, |property| property.key.as_str())
+            .map_or(word, |property| property.key.as_ref())
     };
     let is_exact = |id: &FieldId| {
         matches!(ir.matcher(ir.field(*id).key), Matcher::Literal(value)
             if ir.strings().resolve(*value).eq_ignore_ascii_case(property_key))
     };
-    let mut fields = ir
+    let exact_fields = ir
         .lookup(
             fact.schema,
             property_key,
             ir.shape(fact.fields[0]).unwrap_or(rules::ir::Shape::Scalar),
         )
         .filter(is_exact)
-        .collect::<Vec<_>>();
-    if fields.is_empty() {
-        fields = fact.fields.clone();
-    }
+        .collect::<rules::ir::FieldIds>();
+    let fields = if exact_fields.is_empty() {
+        &fact.fields
+    } else {
+        &exact_fields
+    };
     let schema_name = ir.strings().resolve(ir.schema(fact.schema).name);
     let context = schema_name.split("__").next().unwrap_or(schema_name);
     let context = context
@@ -398,14 +400,14 @@ fn ir_field_hover(
             current.is_none_or(|current| {
                 ir.field(*id).scope.as_ref().is_none_or(|scope| {
                     scope.scopes_in.is_empty()
-                        || crate::ir_semantic::scope_allows(ir, current, &scope.scopes_in)
+                        || crate::ir::semantic::scope_allows(ir, current, &scope.scopes_in)
                 })
             })
         })
         .collect::<Vec<_>>();
     let mut documents = Vec::new();
     let mut display_keys = BTreeSet::new();
-    for id in &fields {
+    for id in fields {
         cancellation.checkpoint()?;
         let field = ir.field(*id);
         display_keys.extend(ir.field_localisation_keys(*id, key, word));
@@ -464,7 +466,7 @@ fn ir_field_hover(
                         child,
                         &property.key,
                         inputs,
-                        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+                        &crate::ir::queries::SnapshotSymbolFacts { snapshot },
                     )
                 });
                 if let Some(summary) =
@@ -483,7 +485,7 @@ fn ir_field_hover(
                     let read = ir.read_scalar(
                         *id,
                         &*block,
-                        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+                        &crate::ir::queries::SnapshotSymbolFacts { snapshot },
                     );
                     if let (
                         Some(rules::ir::ScalarOrigin::Default(_)),
@@ -502,15 +504,15 @@ fn ir_field_hover(
                 }
             }
             let spelling = if key {
-                property.key.as_str()
+                property.key.as_ref()
             } else {
                 property
                     .scalar
                     .as_ref()
-                    .map_or(word, |scalar| scalar.value.as_str())
+                    .map_or(word, |scalar| scalar.value.as_ref())
             };
             if let Some(source) = query_matcher.and_then(|matcher| {
-                crate::ir_semantic::projected_source(
+                crate::ir::semantic::projected_source(
                     ir,
                     matcher,
                     spelling,
@@ -527,7 +529,7 @@ fn ir_field_hover(
         let member = if key {
             ir.member_doc(field.key, word)
         } else {
-            crate::ir_semantic::value_documentation(ir, field, word)
+            crate::ir::semantic::value_documentation(ir, field, word)
         };
         if let Some(doc) = member {
             model.push_documentation(doc);
@@ -541,7 +543,7 @@ fn ir_field_hover(
                 .iter()
                 .filter_map(|property| property.scalar.as_ref())
                 .find(|scalar| contains(scalar.range, position))
-                .map_or(word, |scalar| scalar.value.as_str());
+                .map_or(word, |scalar| scalar.value.as_ref());
             let category = category.map_or("", |id| ir.strings().resolve(id));
             model.push_section(texture_resolution_section(
                 snapshot,
@@ -578,20 +580,20 @@ fn ir_field_hover(
             .iter()
             .any(|id| match ir.field(*id).value {
                 FieldValue::Scalar(matcher) => match state {
-                    Some(state) => crate::ir_semantic::matcher_matches_with_state(
+                    Some(state) => crate::ir::semantic::matcher_matches_with_state(
                         snapshot,
                         ir,
                         matcher,
                         &scalar.value,
-                        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+                        &crate::ir::queries::SnapshotSymbolFacts { snapshot },
                         state,
                     ),
-                    None => crate::ir_semantic::matcher_matches_in_snapshot(
+                    None => crate::ir::semantic::matcher_matches_in_snapshot(
                         snapshot,
                         ir,
                         matcher,
                         &scalar.value,
-                        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+                        &crate::ir::queries::SnapshotSymbolFacts { snapshot },
                     ),
                 },
                 _ => true,
@@ -600,7 +602,7 @@ fn ir_field_hover(
         let expected = applicable_fields
             .iter()
             .filter_map(|id| match ir.field(*id).value {
-                FieldValue::Scalar(matcher) => Some(crate::ir_semantic::describe(ir, matcher)),
+                FieldValue::Scalar(matcher) => Some(crate::ir::semantic::describe(ir, matcher)),
                 _ => None,
             })
             .collect::<BTreeSet<_>>()
@@ -619,7 +621,7 @@ fn ir_field_hover(
     });
     let displayed_fields = match key_fields.as_deref() {
         Some(exact) if !exact.is_empty() => exact,
-        _ if key || applicable_fields.is_empty() => &fields,
+        _ if key || applicable_fields.is_empty() => fields,
         _ => &applicable_fields,
     };
     model
@@ -734,7 +736,7 @@ fn value_label(ir: &RulesIr, matcher: MatcherId) -> String {
             ..
         }) => code_span(ir.strings().resolve(ir.type_info(*type_id).name)),
         _ => {
-            let label = crate::ir_semantic::describe(ir, matcher);
+            let label = crate::ir::semantic::describe(ir, matcher);
             label
                 .strip_prefix("an ")
                 .or_else(|| label.strip_prefix("a "))

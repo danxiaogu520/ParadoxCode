@@ -1,6 +1,9 @@
 //! Protocol boundary for the editor search panel; external-client requests retain their contracts.
+
+mod definitions;
+
 use super::*;
-use ide::search::{editor_definitions, editor_localisations_with_epoch, editor_name_score};
+use ide::search::{EditorDefinitionGroups, EditorNameQuery, editor_localisations_with_epoch};
 
 const PAGE_SIZE: usize = 50;
 const MAX_QUERY_CHARS: usize = 1024;
@@ -157,45 +160,15 @@ impl SnapshotRequestContext {
                 json!({"revision":self.snapshot.revision(),"groups":[],"loaded":0,"totalGroups":0,"totalMatches":0,"nextOffset":null,"limitations":[]}),
             );
         }
-        let accepts_root = |root: Option<engine::SourceRootId>| {
-            root.is_some_and(|root| {
-                params
-                    .roots
-                    .as_ref()
-                    .is_none_or(|roots| roots.contains(&root.get()))
-            })
-        };
         let mut groups: BTreeMap<String, Vec<Value>> = BTreeMap::new();
         let mut limitations = Vec::new();
-        let mut corpus_generation = None;
         let languages = ide::search::editor_known_localisation_languages(&self.snapshot);
         match params.tab {
             SearchTab::Localisation => {
                 return self.editor_localisation_page(&params, query);
             }
             SearchTab::Definitions => {
-                if self.snapshot.scan_report().skipped_entries > 0
-                    || !self.snapshot.scan_report().issues.is_empty()
-                {
-                    limitations.push("Workspace discovery reported missing or recovered source data; semantic search coverage may be incomplete.".to_owned());
-                }
-                for entry in editor_definitions(&self.snapshot, &self.cancellation)
-                    .map_err(cancelled_error)?
-                    .iter()
-                {
-                    self.ensure_active()?;
-                    let Some(score) = editor_name_score(&entry.name, query) else {
-                        continue;
-                    };
-                    if !accepts_root(entry.root)
-                        || !params.status.accepts(entry.active)
-                        || params.kind.as_ref().is_some_and(|kind| kind != &entry.kind)
-                    {
-                        continue;
-                    }
-                    let id = definition_id(entry);
-                    groups.entry(format!("{}\u{0}{}",entry.kind,entry.name.to_ascii_lowercase())).or_default().push(json!({"id":id,"name":entry.name,"kind":entry.kind,"rootId":entry.root.map(|root|root.get()),"active":entry.active,"version":entry.version,"location":self.definition_search_location(entry)?,"score":score}));
-                }
+                return self.editor_definition_page(&params, query, languages);
             }
             SearchTab::Rules => {
                 for rule in ide::search::editor_rule_search(
@@ -260,7 +233,7 @@ impl SnapshotRequestContext {
                         })
                     })
                     .collect::<Result<Vec<_>, RpcError>>()?;
-                let data = ide::search::editor_text_search_query(
+                let data = ide::search::editor_text_matches(
                     &self.snapshot,
                     &ide::search::EditorTextQuery {
                         query,
@@ -274,39 +247,7 @@ impl SnapshotRequestContext {
                     &self.cancellation,
                 )
                 .map_err(cancelled_error)?;
-                limitations = data.limitations;
-                corpus_generation = Some(data.generation);
-                let mut line_indices = HashMap::new();
-                let mut line_anchors = HashMap::new();
-                for hit in data.hits {
-                    self.ensure_active()?;
-                    let uri = hit
-                        .document
-                        .as_ref()
-                        .map(|document| document.as_str().to_owned())
-                        .or_else(|| {
-                            FileUri::from_path(&hit.physical_path)
-                                .ok()
-                                .map(|uri| uri.as_str().to_owned())
-                        });
-                    let Some(uri) = uri else {
-                        continue;
-                    };
-                    let index = line_indices
-                        .entry((hit.root, hit.path.clone()))
-                        .or_insert_with(|| LineIndex::new(&hit.text));
-                    let range = range_to_lsp(index, &hit.text, hit.range);
-                    let anchor = *line_anchors
-                        .entry((hit.root, hit.path.clone(), range.start.line))
-                        .or_insert_with(|| line_anchor(&hit.text, index, range.start.line));
-                    let id = format!(
-                        "text:{}:{}:{}",
-                        hit.root.get(),
-                        hit.path.as_str(),
-                        hit.range.start()
-                    );
-                    groups.entry(format!("{}:{}",hit.root.get(),hit.path.as_str())).or_default().push(json!({"id":id,"name":hit.path.as_str(),"kind":"text","text":hit.preview,"context":hit.context,"rootId":hit.root.get(),"version":hit.version,"location":{"uri":uri,"path":hit.path.as_str(),"range":range,"expectedText":source_fragment(&hit.text,hit.range),"lineAnchor":anchor,"sourceLines":index.line_count()}}));
-                }
+                return self.editor_text_page(params, data, languages);
             }
         }
         let mut signature = params.clone();
@@ -315,11 +256,7 @@ impl SnapshotRequestContext {
         signature.snapshot = None;
         let signature = serde_json::to_string(&signature)
             .map_err(|error| RpcError::new(crate::INTERNAL_ERROR, error.to_string()))?;
-        let query_snapshot = search_snapshot(
-            &groups,
-            &self.snapshot,
-            &format!("{signature}:{corpus_generation:?}"),
-        );
+        let query_snapshot = search_snapshot(&groups, &self.snapshot, &signature);
         if params.offset > 0 && params.snapshot.as_deref() != Some(&query_snapshot) {
             return Err(RpcError::new(
                 -32801,
@@ -327,22 +264,10 @@ impl SnapshotRequestContext {
             ));
         }
         let total_matches: usize = groups.values().map(Vec::len).sum();
-        let mut groups = groups
-            .into_iter()
-            .map(|(id, mut versions)| {
-                versions.sort_by_key(|entry| {
-                    (
-                        !entry["active"].as_bool().unwrap_or(true),
-                        entry["rootId"].as_u64(),
-                        entry["id"].as_str().unwrap_or("").to_owned(),
-                    )
-                });
-                (id, versions)
-            })
-            .collect::<Vec<_>>();
-        groups.sort_by_key(|(id, versions)| {
+        // Rule IDs are unique, with one version per group.
+        let mut groups = groups.into_iter().collect::<Vec<_>>();
+        groups.sort_by_cached_key(|(id, versions)| {
             (
-                versions[0]["score"].as_u64().unwrap_or(0),
                 versions[0]["name"]
                     .as_str()
                     .unwrap_or("")
@@ -351,34 +276,191 @@ impl SnapshotRequestContext {
             )
         });
         let total_groups = groups.len();
-        let mut page = search_page(groups, params.offset, &mut limitations)?;
-        if params.tab == SearchTab::Definitions {
-            for group in &mut page {
-                if let Some(versions) = group["versions"].as_array_mut() {
-                    for entry in versions {
-                        if let (Some(kind), Some(name)) =
-                            (entry["kind"].as_str(), entry["name"].as_str())
-                        {
-                            entry["title"] = json!(
-                                ide::search::editor_definition_title(
-                                    &self.snapshot,
-                                    kind,
-                                    name,
-                                    &self.cancellation
-                                )
-                                .map_err(cancelled_error)?
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        let page = search_page(groups, params.offset, &mut limitations)?;
         let loaded = params.offset.saturating_add(page.len());
         self.ensure_active()?;
         cap_limitations(&mut limitations);
         Ok(
             json!({"revision":self.snapshot.revision(),"snapshot":query_snapshot,"groups":page,"loaded":loaded,"totalGroups":total_groups,"totalMatches":total_matches,"languages":languages,"nextOffset":(loaded < total_groups).then_some(loaded),"limitations":limitations}),
         )
+    }
+
+    fn editor_definition_page(
+        &self,
+        params: &EditorSearchParams,
+        query: &str,
+        languages: Vec<String>,
+    ) -> Result<Value, RpcError> {
+        // Definition ownership and all source ranges are immutable for the
+        // host revision. Validate the query before walking the definitions.
+        let mut signature = params.clone();
+        signature.offset = 0;
+        signature.revision = None;
+        signature.snapshot = None;
+        let signature = serde_json::to_string(&signature)
+            .map_err(|error| RpcError::new(crate::INTERNAL_ERROR, error.to_string()))?;
+        let query_snapshot = search_snapshot(&BTreeMap::new(), &self.snapshot, &signature);
+        if params.offset > 0 && params.snapshot.as_deref() != Some(&query_snapshot) {
+            return Err(RpcError::new(
+                -32801,
+                "search snapshot changed; restart the search",
+            ));
+        }
+        let mut limitations = Vec::new();
+        if self.snapshot.scan_report().skipped_entries > 0
+            || !self.snapshot.scan_report().issues.is_empty()
+        {
+            limitations.push("Workspace discovery reported missing or recovered source data; semantic search coverage may be incomplete.".to_owned());
+        }
+        let catalog = EditorDefinitionGroups::for_snapshot(&self.snapshot, &self.cancellation)
+            .map_err(cancelled_error)?;
+        let result =
+            definitions::DefinitionPage::for_request(self, &catalog, params, query, &signature)?;
+        let total_matches = result.total_matches;
+        let total_groups = result.total_groups;
+        let mut locations = LocationRenderer::new(&self.snapshot);
+        let page = render_groups(
+            result.groups.into_iter().map(|(id, score, entries)| {
+                (id, entries.into_iter().map(move |entry| (entry, score)))
+            }),
+            0,
+            &mut limitations,
+            |(version, score)| {
+                self.ensure_active()?;
+                let entry = version.materialize();
+                let location = self.definition_search_location(&mut locations, &entry)?;
+                let title = ide::search::editor_definition_title(
+                    &self.snapshot,
+                    &entry.kind,
+                    &entry.name,
+                    &self.cancellation,
+                )
+                .map_err(cancelled_error)?;
+                Ok(json!({
+                    "id":definition_id(version), "name":entry.name, "kind":entry.kind,
+                    "rootId":entry.root.map(|root|root.get()), "active":entry.active,
+                    "version":entry.version, "location":location, "score":score, "title":title,
+                }))
+            },
+        )?;
+        let loaded = params.offset + page.len();
+        self.ensure_active()?;
+        cap_limitations(&mut limitations);
+        let mut response = json!({
+            "revision":self.snapshot.revision(), "snapshot":query_snapshot,
+            "loaded":loaded, "totalGroups":total_groups, "totalMatches":total_matches,
+            "languages":languages, "nextOffset":(loaded < total_groups).then_some(loaded),
+            "limitations":limitations,
+        });
+        response["groups"] = Value::Array(page);
+        Ok(response)
+    }
+
+    fn editor_text_page(
+        &self,
+        mut params: EditorSearchParams,
+        data: ide::search::EditorTextMatches,
+        languages: Vec<String>,
+    ) -> Result<Value, RpcError> {
+        // The corpus generation fixes the disk inputs. The host revision and
+        // request (including inline buffers) fix the overlay inputs.
+        let offset = std::mem::take(&mut params.offset);
+        let previous = params.snapshot.take();
+        params.revision = None;
+        let signature = serde_json::to_string(&params)
+            .map_err(|error| RpcError::new(crate::INTERNAL_ERROR, error.to_string()))?;
+        let query_snapshot = search_snapshot(
+            &BTreeMap::new(),
+            &self.snapshot,
+            &format!("{signature}:text:{}", data.generation),
+        );
+        if offset > 0 && previous.as_deref() != Some(&query_snapshot) {
+            return Err(RpcError::new(
+                -32801,
+                "search snapshot changed; restart the search",
+            ));
+        }
+
+        let mut limitations = data.limitations;
+        let mut groups = Vec::new();
+        // The IDE orders hits by root and logical path. Resolve the URI once
+        // per source and defer UTF-16 conversion and JSON until after paging.
+        for hits in data
+            .hits
+            .chunk_by(|a, b| std::ptr::eq(a.source(), b.source()))
+        {
+            self.ensure_active()?;
+            let first = hits[0].source();
+            let uri = first
+                .document
+                .as_ref()
+                .map(|id| id.as_str().to_owned())
+                .or_else(|| {
+                    FileUri::from_path(&first.physical_path)
+                        .ok()
+                        .map(|uri| uri.as_str().to_owned())
+                });
+            if let Some(uri) = uri {
+                let id = format!("{}:{}", first.root.get(), first.path.as_str());
+                groups.push((first.path.as_str().to_ascii_lowercase(), id, uri, hits));
+            }
+        }
+        groups.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+        let total_groups = groups.len();
+        let total_matches: usize = groups.iter().map(|group| group.3.len()).sum();
+        if offset > total_groups {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                "search offset exceeds the result count",
+            ));
+        }
+        let mut page = Vec::new();
+        let mut entries = 0;
+        for (_, id, uri, hits) in groups.into_iter().skip(offset).take(PAGE_SIZE) {
+            let match_count = hits.len();
+            let Some(count) = page_entry_count(match_count, entries, &mut limitations) else {
+                break;
+            };
+            entries += count;
+            let source = hits[0].source();
+            let index = LineIndex::new(&source.text);
+            let mut anchors = HashMap::new();
+            let mut excerpts = HashMap::new();
+            // Preserve the panel's lexicographic ID ordering, even when the
+            // decimal offsets have different widths.
+            let mut ordered = hits.iter().collect::<Vec<_>>();
+            ordered.sort_by_cached_key(|hit| hit.range().start().to_string());
+            let mut versions = Vec::with_capacity(count);
+            for hit in ordered.into_iter().take(count) {
+                self.ensure_active()?;
+                let range = range_to_lsp(&index, &source.text, hit.range());
+                let anchor = *anchors
+                    .entry(range.start.line)
+                    .or_insert_with(|| line_anchor(&source.text, &index, range.start.line));
+                let (preview, context) = excerpts
+                    .entry((range.start.line, range.end.line))
+                    .or_insert_with(|| hit.excerpt());
+                versions.push(json!({
+                    "id": format!("text:{id}:{}", hit.range().start()),
+                    "name": source.path.as_str(), "kind": "text", "text": preview,
+                    "context": context, "rootId": source.root.get(), "version": source.version,
+                    "location": {"uri": uri, "path": source.path.as_str(), "range": range,
+                        "expectedText": source_fragment(&source.text, hit.range()),
+                        "lineAnchor": anchor, "sourceLines": index.line_count()}
+                }));
+            }
+            page.push(search_group(id, versions, match_count));
+        }
+        self.ensure_active()?;
+        cap_limitations(&mut limitations);
+        let loaded = offset + page.len();
+        let mut response = json!({
+            "revision": self.snapshot.revision(), "snapshot": query_snapshot, "loaded": loaded,
+            "totalGroups": total_groups, "totalMatches": total_matches, "languages": languages,
+            "nextOffset": (loaded < total_groups).then_some(loaded), "limitations": limitations
+        });
+        response["groups"] = Value::Array(page);
+        Ok(response)
     }
 
     /// Count and order immutable matches first; only the requested page needs positions and JSON.
@@ -394,35 +476,30 @@ impl SnapshotRequestContext {
         )
         .map_err(cancelled_error)?;
         let matcher = ide::search::LocalisationQuery::new(query);
-        let mut matching =
-            BTreeMap::<(&str, &str), Vec<&ide::search::EditorLocalisationEntry>>::new();
-        for entry in &data.entries {
-            self.ensure_active()?;
-            if entry.root().is_none_or(|root| {
-                params
-                    .roots
-                    .as_ref()
-                    .is_some_and(|roots| !roots.contains(&root.get()))
-            }) || !params.status.accepts(entry.active)
-                || params
-                    .language
-                    .as_ref()
-                    .is_some_and(|language| language != entry.language())
-                || !matcher.matches(if params.search_keys {
-                    entry.key()
-                } else {
-                    entry.value()
-                })
-            {
-                continue;
-            }
-            matching
-                .entry((entry.normalised_key(), entry.language()))
-                .or_default()
-                .push(entry);
-        }
-        let total_groups = matching.len();
-        let total_matches: usize = matching.values().map(Vec::len).sum();
+        let ide::search::EditorLocalisationPage {
+            total_groups,
+            total_matches,
+            groups,
+        } = data
+            .search_page(
+                &matcher,
+                params.search_keys,
+                params.offset..params.offset.saturating_add(PAGE_SIZE),
+                |entry| {
+                    entry.root().is_some_and(|root| {
+                        params
+                            .roots
+                            .as_ref()
+                            .is_none_or(|roots| roots.contains(&root.get()))
+                    }) && params.status.accepts(entry.active)
+                        && params
+                            .language
+                            .as_ref()
+                            .is_none_or(|language| language == entry.language())
+                },
+                &self.cancellation,
+            )
+            .map_err(cancelled_error)?;
         if params.offset > total_groups {
             return Err(RpcError::new(INVALID_PARAMS, "invalid search offset"));
         }
@@ -449,23 +526,24 @@ impl SnapshotRequestContext {
         let mut line_anchors = HashMap::new();
         let mut page = Vec::new();
         let mut rendered_count = 0;
-        for ((key, language), mut versions) in
-            matching.into_iter().skip(params.offset).take(PAGE_SIZE)
+        for ide::search::EditorLocalisationGroup {
+            key,
+            language,
+            mut versions,
+        } in groups
         {
             self.ensure_active()?;
             versions
                 .sort_by_cached_key(|entry| (!entry.active, entry.root(), localisation_id(entry)));
             let match_count = versions.len();
-            if match_count > 100 {
-                limitations.push(format!("A result group has {match_count} confirmed matches; showing 100. Narrow the query or source selection to inspect the remaining matches."));
-            }
-            let version_count = match_count.min(100);
-            if rendered_count + version_count > 200 && !page.is_empty() {
+            let Some(version_count) =
+                page_entry_count(match_count, rendered_count, &mut limitations)
+            else {
                 break;
-            }
+            };
             rendered_count += version_count;
             let mut rendered = Vec::new();
-            for entry in versions.into_iter().take(100) {
+            for entry in versions.into_iter().take(version_count) {
                 self.ensure_active()?;
                 let source_location = entry.location();
                 let precise_location = if params.search_keys {
@@ -474,7 +552,8 @@ impl SnapshotRequestContext {
                     ide::search::editor_localisation_match_location(entry, query)
                 };
                 let chosen = precise_location.as_ref().unwrap_or(&source_location);
-                let mut location = self.search_location(chosen)?;
+                let uri = crate::protocol::location_uri(&self.snapshot, chosen)
+                    .ok_or_else(missing_search_location)?;
                 let line_index = line_indices
                     .entry((entry.document().cloned(), entry.file()))
                     .or_insert_with(|| LineIndex::new(entry.source()));
@@ -482,16 +561,21 @@ impl SnapshotRequestContext {
                 let anchor = line_anchors
                     .entry((entry.document().cloned(), entry.file(), range.start.line))
                     .or_insert_with(|| line_anchor(entry.source(), line_index, range.start.line));
-                location["lineAnchor"] = json!(*anchor);
-                location["sourceLines"] = json!(line_index.line_count());
-                location["range"] = json!(range);
-                location["expectedText"] = json!(source_fragment(entry.source(), chosen.range));
+                let location = json!({
+                    "uri":uri, "path":chosen.path.as_ref().map(LogicalPath::as_str), "range":range,
+                    "lineAnchor":*anchor, "sourceLines":line_index.line_count(),
+                    "expectedText":source_fragment(entry.source(), chosen.range),
+                });
                 rendered.push(json!({"id":localisation_id(entry),"name":entry.key(),"kind":"localisation","text":search_excerpt(entry.value(),query),
                     "hasFullText":entry.full_value_available() && entry.value().chars().count()>1000,"fullValueAvailable":entry.full_value_available(),
                     "corpusGeneration":data.generation,"language":entry.language(),"rootId":entry.root().map(|root|root.get()),"active":entry.active,
                     "version":entry.version(),"location":location,"precision":if precise_location.is_some() {"match"}else{"entry"}}));
             }
-            page.push(json!({"id":format!("{key}\u{0}{language}"),"versions":rendered,"matchCount":match_count}));
+            page.push(search_group(
+                format!("{key}\u{0}{language}"),
+                rendered,
+                match_count,
+            ));
         }
         let loaded = params.offset.saturating_add(page.len());
         self.ensure_active()?;
@@ -503,17 +587,24 @@ impl SnapshotRequestContext {
         )
     }
 
-    fn search_location(&self, location: &ide::Location) -> Result<Value, RpcError> {
-        let lsp = location_to_lsp(&self.snapshot, location).ok_or_else(|| {
-            RpcError::new(
-                crate::INTERNAL_ERROR,
-                "search result has no opening location",
-            )
-        })?;
+    fn search_location(
+        locations: &mut LocationRenderer<'_>,
+        location: &ide::Location,
+    ) -> Result<Value, RpcError> {
+        let lsp = locations
+            .render(location)
+            .ok_or_else(missing_search_location)?;
         Ok(
             json!({"uri":lsp.uri,"range":lsp.range,"path":location.path.as_ref().map(LogicalPath::as_str)}),
         )
     }
+}
+
+fn missing_search_location() -> RpcError {
+    RpcError::new(
+        crate::INTERNAL_ERROR,
+        "search result has no opening location",
+    )
 }
 
 #[derive(Debug, Deserialize)]
@@ -546,22 +637,32 @@ impl SnapshotRequestContext {
         }
         validate_roots(&self.snapshot, params.roots.as_deref())?;
         let active = if params.kind == "localisation" {
-            editor_localisations_with_epoch(&self.snapshot, params.corpus_epoch, &self.cancellation)
-                .map_err(cancelled_error)?
-                .entries
-                .iter()
-                .find(|entry| localisation_id(entry) == params.id && entry.key() == params.name)
+            let data = editor_localisations_with_epoch(
+                &self.snapshot,
+                params.corpus_epoch,
+                &self.cancellation,
+            )
+            .map_err(cancelled_error)?;
+            localisation_for_id(&data, &params.id, Some(&params.name), &self.cancellation)?
                 .map(|entry| entry.active)
         } else {
-            editor_definitions(&self.snapshot, &self.cancellation)
-                .map_err(cancelled_error)?
-                .iter()
-                .find(|entry| {
-                    definition_id(entry) == params.id
-                        && entry.name == params.name
-                        && entry.kind == params.kind
-                })
-                .map(|entry| entry.active)
+            let catalog = EditorDefinitionGroups::for_snapshot(&self.snapshot, &self.cancellation)
+                .map_err(cancelled_error)?;
+            let matches = |entry: &&ide::search::EditorDefinitionVersion| {
+                entry.name.as_ref() == params.name
+                    && entry.kind.as_ref() == params.kind
+                    && definition_id(entry) == params.id
+            };
+            // Unrooted buffers share the legacy zero-root spelling and are
+            // absent from browser pages. Preserve their registration order.
+            if params.id.starts_with("def:0:") {
+                catalog.versions().iter().find(matches)
+            } else {
+                catalog
+                    .named_group(&params.kind, &params.name)
+                    .and_then(|group| group.entries().find(matches))
+            }
+            .map(|entry| entry.active)
         }
         .ok_or_else(|| {
             RpcError::new(
@@ -576,7 +677,7 @@ impl SnapshotRequestContext {
             .collect::<HashSet<_>>();
         let mut limitations = Vec::new();
         limitations.extend(cache_issues.into_iter().map(|(_, issue)| issue));
-        let mut files: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        let mut files = BTreeMap::new();
         if !active && params.kind != "localisation" {
             limitations.push("This definition version is overridden. References resolving to the active version are not attributed to it; use full-text search for name occurrences.".to_owned());
         } else if let Some((_, references)) = symbol_references_with_cancellation(
@@ -619,24 +720,15 @@ impl SnapshotRequestContext {
                 {
                     continue;
                 }
-                let lsp = self.search_location(&location)?;
-                let id = format!(
-                    "ref:{}:{}:{}",
-                    root.map_or(0, |root| root.get()),
-                    location.path.as_ref().map_or("", LogicalPath::as_str),
-                    location.range.start()
-                );
                 let group = format!(
                     "{}:{}",
                     root.map_or(0, |root| root.get()),
                     location.path.as_ref().map_or("", LogicalPath::as_str)
                 );
-                let version = location
-                    .document
-                    .as_ref()
-                    .and_then(|id| self.snapshot.document(id))
-                    .and_then(|document| document.version());
-                files.entry(group).or_default().push(json!({"id":id,"name":params.name,"kind":params.kind,"rootId":root.map(|root|root.get()),"version":version,"location":lsp}));
+                files
+                    .entry(group)
+                    .or_insert_with(Vec::new)
+                    .push((root, location));
             }
         } else {
             limitations.push("The semantic target cannot currently be resolved; no text occurrences have been counted as confirmed references.".to_owned());
@@ -644,12 +736,23 @@ impl SnapshotRequestContext {
         let notes = vec![
             "Only references known to the analyser are counted. Runtime-computed names may require full-text search.",
         ];
+        // Lazy reference sources can become unavailable at the same revision.
+        // Fingerprint the ordered locations, including any coverage changes,
+        // without materializing or serializing the entire result as JSON.
+        use std::hash::{Hash, Hasher};
+        let mut digest = std::collections::hash_map::DefaultHasher::new();
+        files.hash(&mut digest);
         let query_snapshot = search_snapshot(
-            &files,
+            &BTreeMap::new(),
             &self.snapshot,
             &format!(
-                "{}:{}:{}:{:?}:{}",
-                params.id, params.kind, params.name, params.roots, params.corpus_epoch
+                "{:?}:{:?}:{:?}:{:?}:{}:{:016x}",
+                params.id,
+                params.kind,
+                params.name,
+                params.roots,
+                params.corpus_epoch,
+                digest.finish()
             ),
         );
         if params.offset > 0 && params.snapshot.as_deref() != Some(&query_snapshot) {
@@ -660,13 +763,69 @@ impl SnapshotRequestContext {
         }
         let total_groups = files.len();
         let total_matches: usize = files.values().map(Vec::len).sum();
-        let page = search_page(files.into_iter().collect(), params.offset, &mut limitations)?;
+        let mut locations = LocationRenderer::new(&self.snapshot);
+        let page = render_groups(
+            files
+                .into_iter()
+                .map(|(id, entries)| (id, entries.into_iter())),
+            params.offset,
+            &mut limitations,
+            |(root, location)| {
+                self.ensure_active()?;
+                let lsp = Self::search_location(&mut locations, &location)?;
+                let id = format!(
+                    "ref:{}:{}:{}",
+                    root.map_or(0, |root| root.get()),
+                    location.path.as_ref().map_or("", LogicalPath::as_str),
+                    location.range.start()
+                );
+                let version = location
+                    .document
+                    .as_ref()
+                    .and_then(|id| self.snapshot.document(id))
+                    .and_then(|document| document.version());
+                Ok(json!({
+                    "id": id, "name": params.name, "kind": params.kind,
+                    "rootId": root.map(|root| root.get()), "version": version,
+                    "location": lsp,
+                }))
+            },
+        )?;
         cap_limitations(&mut limitations);
         let loaded = params.offset + page.len();
-        Ok(
-            json!({"revision":self.snapshot.revision(),"snapshot":query_snapshot,"groups":page,"loaded":loaded,"totalGroups":total_groups,"totalMatches":total_matches,"languages":ide::search::editor_known_localisation_languages(&self.snapshot),"nextOffset":(loaded<total_groups).then_some(loaded),"limitations":limitations,"notes":notes}),
-        )
+        let mut response = json!({
+            "revision": self.snapshot.revision(), "snapshot": query_snapshot,
+            "loaded": loaded, "totalGroups": total_groups, "totalMatches": total_matches,
+            "languages": ide::search::editor_known_localisation_languages(&self.snapshot),
+            "nextOffset": (loaded < total_groups).then_some(loaded),
+            "limitations": limitations, "notes": notes,
+        });
+        response["groups"] = Value::Array(page);
+        Ok(response)
     }
+}
+
+fn localisation_for_id<'a>(
+    data: &'a ide::search::EditorLocalisations,
+    id: &str,
+    name: Option<&str>,
+    cancellation: &CancellationToken,
+) -> Result<Option<&'a ide::search::EditorLocalisationEntry>, RpcError> {
+    // Header names cannot contain a colon. Split from the right so a
+    // document path may contain colons without changing the wire format.
+    let Some((root, path, start, language)) = id.strip_prefix("loc:").and_then(|tail| {
+        let (root, tail) = tail.split_once(':')?;
+        let (tail, language) = tail.rsplit_once(':')?;
+        let (path, start) = tail.rsplit_once(':')?;
+        Some((root.parse().ok()?, path, start.parse().ok()?, language))
+    }) else {
+        return Ok(None);
+    };
+    let entry = data
+        .entry_at(root, path, start, language, name, cancellation)
+        .map_err(cancelled_error)?;
+    // Reject non-canonical numbers just as an exact string match would.
+    Ok(entry.filter(|entry| localisation_id(entry) == id))
 }
 
 fn localisation_id(entry: &ide::search::EditorLocalisationEntry) -> String {
@@ -679,12 +838,12 @@ fn localisation_id(entry: &ide::search::EditorLocalisationEntry) -> String {
     )
 }
 
-fn definition_id(entry: &ide::search::EditorDefinition) -> String {
+fn definition_id(entry: &ide::search::EditorDefinitionVersion) -> String {
     format!(
         "def:{}:{}:{}:{}",
         entry.root.map_or(0, |root| root.get()),
-        entry.location.path.as_ref().map_or("", LogicalPath::as_str),
-        entry.location.range.start(),
+        entry.path().map_or("", LogicalPath::as_str),
+        entry.selection().start(),
         entry.kind
     )
 }
@@ -751,11 +910,7 @@ impl SnapshotRequestContext {
                 "value snapshot changed; restart the search",
             ));
         }
-        if let Some(entry) = data
-            .entries
-            .iter()
-            .find(|entry| localisation_id(entry) == params.id)
-        {
+        if let Some(entry) = localisation_for_id(&data, &params.id, None, &self.cancellation)? {
             if !entry.full_value_available() {
                 return Err(RpcError::new(
                     -32803,
@@ -835,10 +990,46 @@ fn source_fragment(source: &str, range: TextRange) -> Option<&str> {
         .filter(|text| text.len() <= 8192)
 }
 
+fn page_entry_count(
+    matches: usize,
+    rendered: usize,
+    limitations: &mut Vec<String>,
+) -> Option<usize> {
+    if matches > 100 {
+        limitations.push(format!("A result group has {matches} confirmed matches; showing 100. Narrow the query or source selection to inspect the remaining matches."));
+    }
+    let count = matches.min(100);
+    (rendered + count <= 200).then_some(count)
+}
+
+fn search_group(id: String, versions: Vec<Value>, match_count: usize) -> Value {
+    let mut group = json!({"id":id,"matchCount":match_count});
+    group["versions"] = Value::Array(versions);
+    group
+}
+
 fn search_page(
     groups: Vec<(String, Vec<Value>)>,
     offset: usize,
     limitations: &mut Vec<String>,
+) -> Result<Vec<Value>, RpcError> {
+    render_groups(
+        groups
+            .into_iter()
+            .map(|(id, items)| (id, items.into_iter())),
+        offset,
+        limitations,
+        Ok,
+    )
+}
+
+/// Preserve the confirmed totals and per-page limits before resolving any
+/// disk positions, titles or other data needed only for visible entries.
+fn render_groups<T, I: ExactSizeIterator<Item = T>>(
+    groups: impl ExactSizeIterator<Item = (String, I)>,
+    offset: usize,
+    limitations: &mut Vec<String>,
+    mut render: impl FnMut(T) -> Result<Value, RpcError>,
 ) -> Result<Vec<Value>, RpcError> {
     if offset > groups.len() {
         return Err(RpcError::new(
@@ -848,17 +1039,17 @@ fn search_page(
     }
     let mut page = Vec::new();
     let mut entries = 0;
-    for (id, mut versions) in groups.into_iter().skip(offset).take(PAGE_SIZE) {
+    for (id, versions) in groups.skip(offset).take(PAGE_SIZE) {
         let match_count = versions.len();
-        if match_count > 100 {
-            limitations.push(format!("A result group has {match_count} confirmed matches; showing 100. Narrow the query or source selection to inspect the remaining matches."));
-            versions.truncate(100);
-        }
-        if entries + versions.len() > 200 && !page.is_empty() {
+        let Some(count) = page_entry_count(match_count, entries, limitations) else {
             break;
-        }
-        entries += versions.len();
-        page.push(json!({"id":id,"versions":versions,"matchCount":match_count}));
+        };
+        let versions = versions
+            .take(count)
+            .map(&mut render)
+            .collect::<Result<Vec<_>, _>>()?;
+        entries += count;
+        page.push(search_group(id, versions, match_count));
     }
     Ok(page)
 }
@@ -866,9 +1057,10 @@ fn search_page(
 impl SnapshotRequestContext {
     fn definition_search_location(
         &self,
+        locations: &mut LocationRenderer<'_>,
         entry: &ide::search::EditorDefinition,
     ) -> Result<Value, RpcError> {
-        let mut location = self.search_location(&entry.location)?;
+        let mut location = Self::search_location(locations, &entry.location)?;
         let source = entry
             .location
             .document
@@ -908,297 +1100,4 @@ fn line_anchor(source: &str, index: &LineIndex, line: u32) -> u32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tests::{first_party_host, temp_workspace_dir};
-    use engine::{SourceRoot, SourceRootId, WorkspaceChange};
-    use text::AbsPath;
-
-    fn context(host: &engine::AnalysisHost) -> SnapshotRequestContext {
-        SnapshotRequestContext::new(
-            host.snapshot(),
-            CancellationToken::new(),
-            Default::default(),
-            Arc::new(HashSet::new()),
-            Arc::new(BTreeMap::new()),
-            Arc::new(GlobIncludePatterns::default()),
-            Arc::new(SemanticTokensCache::default()),
-        )
-    }
-
-    #[test]
-    fn editor_search_pages_keep_snapshot_and_source_filter_does_not_promote_old_versions() {
-        let (root, _) = temp_workspace_dir();
-        let mut roots = Vec::new();
-        for (id, name, kind) in [
-            (1, "dependency", SourceRootKind::Dependency),
-            (2, "mod", SourceRootKind::Project),
-        ] {
-            let path = root.join(name);
-            // A different ordinary file with a higher root order alone does
-            // not guarantee the shared key wins the native value sort.
-            let loc = path.join(if kind == SourceRootKind::Project {
-                "localisation/replace"
-            } else {
-                "localisation"
-            });
-            std::fs::create_dir_all(&loc).unwrap();
-            let mut source = format!("l_english:\nshared:0 \"{name} needle\"\n");
-            for index in 0..63 {
-                source.push_str(&format!("key_{index:03}:0 \"needle\"\n"));
-            }
-            std::fs::write(loc.join(format!("{name}_l_english.yml")), source).unwrap();
-            roots.push(SourceRoot::new(
-                SourceRootId::new(id),
-                kind,
-                AbsPath::normalize(&path),
-            ));
-        }
-        let mut host = first_party_host();
-        host.apply_change(WorkspaceChange::SetSourceRoots(roots));
-        host.refresh_source_roots().unwrap();
-        let adapter = context(&host);
-        let first = adapter
-            .editor_search(Some(&json!({"tab":"localisation","query":"needle"})))
-            .unwrap();
-        let next=adapter.editor_search(Some(&json!({"tab":"localisation","query":"needle","offset":first["nextOffset"],"revision":first["revision"],"snapshot":first["snapshot"]}))).unwrap();
-        assert_eq!(next["loaded"], 64);
-        assert!(next["nextOffset"].is_null());
-        let first_ids = first["groups"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|group| group["id"].as_str().unwrap())
-            .collect::<HashSet<_>>();
-        assert!(
-            next["groups"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|group| !first_ids.contains(group["id"].as_str().unwrap()))
-        );
-        let old = adapter
-            .editor_search(Some(
-                &json!({"tab":"localisation","query":"dependency","roots":[1]}),
-            ))
-            .unwrap();
-        assert_eq!(old["totalMatches"], 1);
-        assert_eq!(old["groups"][0]["versions"][0]["active"], false);
-        let active = adapter
-            .editor_search(Some(
-                &json!({"tab":"localisation","query":"needle","roots":[1],"status":"active"}),
-            ))
-            .unwrap();
-        assert_eq!(
-            active["totalMatches"], 0,
-            "hiding the Mod cannot promote dependency translations"
-        );
-        let overridden = adapter
-            .editor_search(Some(
-                &json!({"tab":"localisation","query":"needle","roots":[1],"status":"overridden"}),
-            ))
-            .unwrap();
-        assert_eq!(overridden["totalMatches"], 64);
-        let absent_language = adapter
-            .editor_search(Some(
-                &json!({"tab":"localisation","query":"needle","language":"french"}),
-            ))
-            .unwrap();
-        assert_eq!(
-            absent_language["totalMatches"], 0,
-            "a missing selected language cannot match English fallback text"
-        );
-        let wrong=adapter.editor_search(Some(&json!({"tab":"localisation","query":"needle","offset":50,"revision":first["revision"],"snapshot":"unrelated query"})));
-        assert!(wrong.is_err());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn editor_search_reference_view_does_not_attribute_active_uses_to_old_definition() {
-        let (root, _) = temp_workspace_dir();
-        let mut roots = Vec::new();
-        for (id, name, kind) in [
-            (1, "dependency", SourceRootKind::Dependency),
-            (2, "mod", SourceRootKind::Project),
-        ] {
-            let path = root.join(name);
-            std::fs::create_dir_all(path.join("common/scripted_effects")).unwrap();
-            std::fs::write(
-                path.join(format!("common/scripted_effects/{name}.txt")),
-                "search_effect = { add_prestige = 1 }\n",
-            )
-            .unwrap();
-            roots.push(SourceRoot::new(
-                SourceRootId::new(id),
-                kind,
-                AbsPath::normalize(&path),
-            ));
-        }
-        std::fs::create_dir_all(root.join("mod/events")).unwrap();
-        std::fs::write(root.join("mod/events/uses.txt"),"country_event = { id = search.1 immediate = { search_effect = yes } }\n# search_effect\n").unwrap();
-        let mut host = first_party_host();
-        host.apply_change(WorkspaceChange::SetSourceRoots(roots));
-        host.refresh_source_roots().unwrap();
-        let adapter = context(&host);
-        let result = adapter
-            .editor_search(Some(&json!({"tab":"definitions","query":"search_effect"})))
-            .unwrap();
-        let versions = result["groups"][0]["versions"].as_array().unwrap();
-        assert_eq!(versions.len(), 2);
-        for entry in versions {
-            let references=adapter.editor_search_references(Some(&json!({"id":entry["id"],"name":entry["name"],"kind":entry["kind"],"revision":result["revision"]}))).unwrap();
-            assert_eq!(
-                references["totalMatches"],
-                if entry["active"] == true { 1 } else { 0 }
-            );
-        }
-        std::fs::remove_dir_all(root).unwrap();
-    }
-    #[test]
-    fn editor_search_cache_values_keep_exact_ranges_and_offline_coverage_is_explicit() {
-        let (root, _) = temp_workspace_dir();
-        let source = root.join("game");
-        std::fs::create_dir_all(source.join("localisation")).unwrap();
-        let path = source.join("localisation/cached_l_english.yml");
-        std::fs::write(
-            &path,
-            format!("l_english:\nkey:0 \"{} needle\"\n", "a".repeat(1500)),
-        )
-        .unwrap();
-        let mut builder = first_party_host();
-        builder.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
-            SourceRootId::new(0),
-            SourceRootKind::Vanilla,
-            AbsPath::normalize(&source),
-        )]));
-        builder.refresh_source_roots().unwrap();
-        let cache_path = root.join("cache.pdcindex");
-        engine::IndexCache::from_snapshot(&builder.snapshot())
-            .unwrap()
-            .save(&cache_path)
-            .unwrap();
-        let mut host = first_party_host();
-        host.install_index_cache(engine::IndexCache::load(&cache_path).unwrap())
-            .unwrap();
-        assert!(
-            host.snapshot()
-                .source_files()
-                .keys()
-                .all(|id| host.snapshot().source_text(*id).is_none())
-        );
-        let result = context(&host)
-            .editor_search(Some(&json!({"tab":"localisation","query":"needle"})))
-            .unwrap();
-        let entry = &result["groups"][0]["versions"][0];
-        assert_eq!(entry["location"]["range"]["start"]["line"], 1);
-        assert!(
-            entry["location"]["range"]["start"]["character"]
-                .as_u64()
-                .unwrap()
-                > 1500
-        );
-        assert_eq!(entry["location"]["expectedText"], "needle");
-        let revision = host.snapshot().revision();
-        std::fs::write(&path, "l_english:\nkey:0 \"updated needle\"\n").unwrap();
-        let changed = context(&host)
-            .editor_search(Some(
-                &json!({"tab":"localisation","query":"updated","corpusEpoch":1}),
-            ))
-            .unwrap();
-        assert_eq!(changed["totalMatches"], 1);
-        assert_eq!(host.snapshot().revision(), revision);
-        std::fs::remove_dir_all(&source).unwrap();
-        let mut offline = first_party_host();
-        offline
-            .install_index_cache(engine::IndexCache::load(&cache_path).unwrap())
-            .unwrap();
-        let result = context(&offline)
-            .editor_search(Some(&json!({"tab":"localisation","query":"needle"})))
-            .unwrap();
-        assert_eq!(result["totalMatches"], 0);
-        assert!(!result["limitations"].as_array().unwrap().is_empty());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn editor_search_output_budgets_keep_confirmed_counts_and_reject_invalid_offsets() {
-        let groups = vec![(
-            "large-file".to_owned(),
-            (0..350).map(|id| json!({"id":id})).collect(),
-        )];
-        let mut limitations = Vec::new();
-        let page = search_page(groups, 0, &mut limitations).unwrap();
-        assert_eq!(page[0]["matchCount"], 350);
-        assert_eq!(page[0]["versions"].as_array().unwrap().len(), 100);
-        assert!(!limitations.is_empty());
-        assert!(search_page(Vec::new(), usize::MAX, &mut Vec::new()).is_err());
-    }
-
-    #[test]
-    fn localisation_pages_preserve_the_total_entry_budget_with_many_versions() {
-        let (root, _) = temp_workspace_dir();
-        std::fs::create_dir_all(root.join("localisation")).unwrap();
-        let mut source = String::from("l_english:\n");
-        for group in 0..9 {
-            for version in 0..30 {
-                source.push_str(&format!("key_{group}:0 \"needle {version}\"\n"));
-            }
-        }
-        std::fs::write(root.join("localisation/owned.yml"), source).unwrap();
-        let mut host = first_party_host();
-        host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
-            SourceRootId::new(1),
-            SourceRootKind::Project,
-            AbsPath::normalize(&root),
-        )]));
-        host.refresh_source_roots().unwrap();
-        let adapter = context(&host);
-        let first = adapter
-            .editor_search(Some(&json!({"tab":"localisation","query":"needle"})))
-            .unwrap();
-        assert_eq!(first["totalGroups"], 9);
-        assert_eq!(first["totalMatches"], 270);
-        assert_eq!(first["groups"].as_array().unwrap().len(), 6);
-        assert_eq!(first["nextOffset"], 6);
-        let second = adapter
-            .editor_search(Some(&json!({"tab":"localisation","query":"needle",
-            "offset":6,"revision":first["revision"],"snapshot":first["snapshot"]})))
-            .unwrap();
-        assert_eq!(second["loaded"], 9);
-        assert!(second["nextOffset"].is_null());
-        assert_eq!(second["groups"].as_array().unwrap().len(), 3);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-    #[test]
-    fn editor_search_inline_buffer_transport_preserves_snapshot_and_document_identity() {
-        let (root, _) = temp_workspace_dir();
-        std::fs::create_dir_all(root.join("notes")).unwrap();
-        let path = root.join("notes/readme.md");
-        std::fs::write(&path, "disk text").unwrap();
-        let uri = crate::tests::file_uri_string(&path);
-        let mut host = first_party_host();
-        host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
-            SourceRootId::new(1),
-            SourceRootKind::Project,
-            AbsPath::normalize(&root),
-        )]));
-        host.refresh_source_roots().unwrap();
-        let adapter = context(&host);
-        let query = json!({"tab":"text","query":"needle","buffers":[{"uri":uri,"version":4,"text":"unsaved needle"}]});
-        let result = adapter.editor_search(Some(&query)).unwrap();
-        assert_eq!(result["totalMatches"], 1);
-        assert_eq!(result["groups"][0]["versions"][0]["version"], 4);
-        assert_eq!(result["groups"][0]["versions"][0]["location"]["uri"], uri);
-        let mut wrong = query.clone();
-        wrong["offset"] = json!(1);
-        wrong["revision"] = result["revision"].clone();
-        wrong["snapshot"] = result["snapshot"].clone();
-        wrong["corpusEpoch"] = json!(1);
-        assert!(adapter.editor_search(Some(&wrong)).is_err());
-        let mut invalid = query.clone();
-        invalid["buffers"][0]["uri"] = json!("https://example.invalid/buffer");
-        assert!(adapter.editor_search(Some(&invalid)).is_err());
-        assert_eq!(std::fs::read_to_string(path).unwrap(), "disk text");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-}
+mod tests;

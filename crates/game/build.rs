@@ -21,25 +21,31 @@ fn watch(directory: &Path) {
 fn main() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rules/eu4");
     watch(&source);
-    let baked =
-        rules::bake::compile(&source).expect("first-party rule checks must pass before embedding");
-    let profile = rules::bundle::load_directory(&source)
-        .expect("first-party game configuration")
-        .game
-        .profile;
+    let ir = rules::bake::compile_arena(&source)
+        .expect("first-party rule checks must pass before embedding");
+    let profile = &ir.game.profile;
     let install = profile
         .install
         .as_ref()
         .expect("game.json must declare install data");
     let output = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
-    std::fs::write(output.join("eu4.ir.hash"), baked.ir.rule_hash().as_bytes())
+    std::fs::write(output.join("eu4.ir.hash"), ir.rule_hash().as_bytes())
         .expect("write compiled rule identity");
-    std::fs::write(output.join("eu4.ir.json"), baked.bytes).expect("write compiled arena");
     std::fs::write(
         output.join("eu4.install.rs"),
         install_declaration(&profile.game_id, install),
     )
     .expect("write installation descriptor");
+    let parts = ir.into_embedded_parts().expect("encode built-in arena");
+    for (name, bytes) in [
+        ("fields", parts.fields),
+        ("schemas", parts.schemas),
+        ("strings", parts.strings),
+        ("catalog", parts.catalog),
+    ] {
+        std::fs::write(output.join(format!("eu4.ir.{name}.json")), bytes)
+            .expect("write compiled arena");
+    }
 }
 
 fn install_declaration(game_id: &str, install: &rules::ProfileInstallSpec) -> String {

@@ -56,28 +56,34 @@ pub fn convert_editor_buffer(
     profile: Profile,
     direction: Direction,
 ) -> Result<Vec<u8>, FileConversionError> {
+    convert_parallel(input, |part| convert(part, profile, direction))
+}
+
+fn convert_parallel(
+    input: &[u8],
+    transform: impl Fn(&[u8]) -> Result<Vec<u8>, FileConversionError> + Sync,
+) -> Result<Vec<u8>, FileConversionError> {
     const MIN_BYTES_PER_WORKER: usize = 256 * 1024;
     const MAX_WORKERS: usize = 4;
     let groups = (input.len() / MIN_BYTES_PER_WORKER).min(MAX_WORKERS);
     if groups < 2 {
-        return convert(input, profile, direction);
+        return transform(input);
     }
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(groups));
     if workers > 1
-        && let Some(output) = convert_lines(input, profile, direction, workers)
+        && let Some(output) = convert_lines(input, workers, &transform)
     {
         return Ok(output);
     }
     // Failures are uncommon. Replaying once preserves global UTF-8 validation precedence
     // and the full list of unencodable characters in the original, possibly multi-line run.
-    convert(input, profile, direction)
+    transform(input)
 }
 
 fn convert_lines(
     input: &[u8],
-    profile: Profile,
-    direction: Direction,
     workers: usize,
+    transform: &(impl Fn(&[u8]) -> Result<Vec<u8>, FileConversionError> + Sync),
 ) -> Option<Vec<u8>> {
     // A literal LF is never legal inside an EU4 escape or a UTF-8 scalar. Include it in the
     // previous slice so a malformed trailing marker is rejected there as well.
@@ -107,12 +113,12 @@ fn convert_lines(
         for &chunk in &chunks[1..] {
             handles.push(
                 std::thread::Builder::new()
-                    .spawn_scoped(scope, move || convert(chunk, profile, direction))
+                    .spawn_scoped(scope, move || transform(chunk))
                     .ok()?,
             );
         }
         let mut outputs = Vec::with_capacity(chunks.len());
-        outputs.push(convert(chunks[0], profile, direction).ok()?);
+        outputs.push(transform(chunks[0]).ok()?);
         for handle in handles {
             outputs.push(handle.join().ok()?.ok()?);
         }
@@ -134,7 +140,9 @@ fn convert(
 /// # Errors
 /// Invalid UTF-8 cannot be displayed losslessly.
 pub fn read_localisation_view(input: &[u8]) -> Result<Vec<u8>, FileConversionError> {
-    convert_inner(input, Profile::Localisation, Direction::Decode, true)
+    convert_parallel(input, |part| {
+        convert_inner(part, Profile::Localisation, Direction::Decode, true)
+    })
 }
 
 fn convert_inner(
@@ -143,14 +151,17 @@ fn convert_inner(
     direction: Direction,
     recover: bool,
 ) -> Result<Vec<u8>, FileConversionError> {
-    if profile == Profile::Localisation && std::str::from_utf8(input).is_err() {
-        return Err(FileConversionError::InvalidUtf8);
-    }
+    let source = match profile {
+        Profile::Localisation => EscapeSource::Localisation(
+            std::str::from_utf8(input).map_err(|_| FileConversionError::InvalidUtf8)?,
+        ),
+        Profile::Script => EscapeSource::Script(input),
+    };
     let mut output = Vec::with_capacity(input.len());
     let mut index = 0;
     while index < input.len() {
         if (0x10..=0x13).contains(&input[index]) {
-            let (next, character) = match escape_at(input, index, input.len(), profile) {
+            let (next, character) = match escape_at(source, index) {
                 Err(_) if recover => {
                     output.push(input[index]);
                     index += 1;
@@ -188,125 +199,6 @@ fn convert_inner(
     Ok(output)
 }
 
-/// An existing exception belongs to one localisation entry. Match a damaged
-/// marker together with its potential payload, never just the control byte.
-fn exceptions(text: &str) -> impl Iterator<Item = (usize, &str, &str)> {
-    let mut base = 0;
-    text.split_inclusive('\n').flat_map(move |line| {
-        let start = base;
-        base += line.len();
-        let line = line.trim_end_matches(['\r', '\n']);
-        let entry = line.trim_start_matches('\u{feff}').trim_start();
-        let key = if entry.starts_with('#') {
-            "#"
-        } else {
-            entry.split_once(':').map_or("", |(name, _)| name)
-        };
-        line.char_indices().filter_map(move |(i, ch)| {
-            let width = if matches!(ch, '\x10'..='\x13') {
-                line[i..]
-                    .char_indices()
-                    .nth(3)
-                    .map_or(line.len() - i, |(n, _)| n)
-            } else if crate::unencodable_kind(u32::from(ch)).is_some() {
-                ch.len_utf8()
-            } else {
-                return None;
-            };
-            Some((start + i, key, &line[i..i + width]))
-        })
-    })
-}
-
-/// Save an edited transparent view, retaining only exceptions already present
-/// in the backing file. The ordinary whole-file encoder remains strict.
-///
-/// # Errors
-/// Rejects invalid UTF-8, new exceptions and edits that change how a damaged
-/// marker would be interpreted when the saved file is opened again.
-pub fn save_localisation_view(
-    original: &[u8],
-    edited: &[u8],
-) -> Result<Vec<u8>, FileConversionError> {
-    let old = read_localisation_view(original)?;
-    if old == edited {
-        return Ok(original.to_vec());
-    }
-    let old = std::str::from_utf8(&old).map_err(|_| FileConversionError::InvalidUtf8)?;
-    let text = std::str::from_utf8(edited).map_err(|_| FileConversionError::InvalidUtf8)?;
-    let mut remaining = std::collections::HashMap::new();
-    for (_, key, token) in exceptions(old) {
-        *remaining.entry((key, token)).or_insert(0usize) += 1;
-    }
-    let mut output = Vec::with_capacity(edited.len());
-    let mut cursor = 0;
-    let mut marker = None;
-    let encode = |start, end, out: &mut Vec<u8>| {
-        encode_run(
-            &edited[start..end],
-            Profile::Localisation,
-            EscapeSet::Paratranz,
-            start,
-            out,
-        )
-    };
-    for (index, key, token) in exceptions(text) {
-        let count = remaining.entry((key, token)).or_default();
-        let damaged = matches!(token.as_bytes()[0], 0x10..=0x13);
-        if *count == 0 {
-            if damaged {
-                return Err(FileConversionError::BrokenEscape { byte_index: index });
-            }
-            let code_point = u32::from(token.chars().next().expect("nonempty exception"));
-            return Err(FileConversionError::Unencodable {
-                error: EncodeError {
-                    unencodable: vec![crate::UnencodableCodePoint {
-                        byte_index: index,
-                        code_point,
-                        kind: crate::unencodable_kind(code_point).expect("unencodable scalar"),
-                    }],
-                },
-            });
-        }
-        *count -= 1;
-        if damaged {
-            marker.get_or_insert(index);
-        }
-        if index >= cursor {
-            encode(cursor, index, &mut output)?;
-            output.extend_from_slice(token.as_bytes());
-            cursor = index + token.len();
-        }
-    }
-    encode(cursor, edited.len(), &mut output)?;
-    // Avoid normalising unrelated EDG escape variants or raw comment text
-    // when editing a file with exceptions. Escapes never span an LF.
-    let mut unchanged = std::collections::HashMap::new();
-    for (line, raw) in old
-        .split_inclusive('\n')
-        .zip(original.split_inclusive(|&b| b == b'\n'))
-    {
-        unchanged
-            .entry(line)
-            .or_insert_with(std::collections::VecDeque::new)
-            .push_back(raw);
-    }
-    let mut preserved = Vec::with_capacity(output.len());
-    for (line, encoded) in text
-        .split_inclusive('\n')
-        .zip(output.split_inclusive(|&b| b == b'\n'))
-    {
-        let raw = unchanged.get_mut(line).and_then(|lines| lines.pop_front());
-        preserved.extend_from_slice(raw.unwrap_or(encoded));
-    }
-    if read_localisation_view(&preserved)? != edited {
-        return Err(FileConversionError::BrokenEscape {
-            byte_index: marker.unwrap_or(0),
-        });
-    }
-    Ok(preserved)
-}
-
 fn decode_run(mut input: &[u8], output: &mut Vec<u8>) {
     while !input.is_empty() {
         match std::str::from_utf8(input) {
@@ -337,14 +229,15 @@ fn decode_run(mut input: &[u8], output: &mut Vec<u8>) {
 /// is valid. This never decodes a document or constructs replacement text.
 #[must_use]
 pub fn broken_script_escape(text: &str) -> Option<usize> {
-    fn first_error(bytes: &[u8], profile: Profile) -> Option<usize> {
+    fn first_error(source: EscapeSource<'_>) -> Option<usize> {
+        let bytes = source.bytes();
         let mut index = 0;
         while let Some(offset) = bytes[index..]
             .iter()
             .position(|byte| (0x10..=0x13).contains(byte))
         {
             let start = index + offset;
-            let Ok((next, _)) = escape_at(bytes, start, bytes.len(), profile) else {
+            let Ok((next, _)) = escape_at(source, start) else {
                 return Some(start);
             };
             index = next;
@@ -352,46 +245,63 @@ pub fn broken_script_escape(text: &str) -> Option<usize> {
         None
     }
 
-    let bytes = text.as_bytes();
-    let projected = first_error(bytes, Profile::Localisation)?;
-    let raw = first_error(bytes, Profile::Script)?;
+    let projected = first_error(EscapeSource::Localisation(text))?;
+    let raw = first_error(EscapeSource::Script(text.as_bytes()))?;
     // Do not point at an earlier marker known to be valid in one reading.
     Some(projected.max(raw))
 }
 
-fn escape_at(
-    input: &[u8],
-    start: usize,
-    end: usize,
-    profile: Profile,
-) -> Result<(usize, char), FileConversionError> {
+// A projected escape carries two Unicode scalars, a raw one two bytes.
+// Keep the validated string so each payload can use the UTF-8 iterator.
+#[derive(Clone, Copy)]
+enum EscapeSource<'a> {
+    Script(&'a [u8]),
+    Localisation(&'a str),
+}
+
+impl<'a> EscapeSource<'a> {
+    fn bytes(self) -> &'a [u8] {
+        match self {
+            Self::Script(bytes) => bytes,
+            Self::Localisation(text) => text.as_bytes(),
+        }
+    }
+}
+
+fn escape_at(source: EscapeSource<'_>, start: usize) -> Result<(usize, char), FileConversionError> {
     let broken = || FileConversionError::BrokenEscape { byte_index: start };
-    let (triple_end, low, high) = match profile {
-        Profile::Script => {
-            if end - start < 3 {
+    let (triple_end, low, high) = match source {
+        EscapeSource::Script(bytes) => {
+            if bytes.len() - start < 3 {
                 return Err(broken());
             }
-            (start + 3, input[start + 1], input[start + 2])
+            (start + 3, bytes[start + 1], bytes[start + 2])
         }
-        Profile::Localisation => {
-            let (low_end, low) = payload_character(input, start + 1, end).ok_or_else(broken)?;
-            let (high_end, high) = payload_character(input, low_end, end).ok_or_else(broken)?;
-            (high_end, low, high)
+        EscapeSource::Localisation(text) => {
+            // Markers are single-byte ASCII, so the next byte always
+            // begins a scalar or ends the buffer.
+            let mut chars = text[start + 1..].chars();
+            let low = chars.next().and_then(payload_byte).ok_or_else(broken)?;
+            let high = chars.next().and_then(payload_byte).ok_or_else(broken)?;
+            (text.len() - chars.as_str().len(), low, high)
         }
     };
+    let marker = source.bytes()[start];
     // The input escape set is not a blacklist of output bytes: compensating
     // low 0x2F produces '=' (e.g. 是), and the historical 0x21 variant produces
     // '/'. EDG localisation also stores literal '#' and '/' without low
     // compensation (责 and 是). Keep high-byte and script validation unchanged.
-    let allowed_low = match input[start] {
+    let allowed_low = match marker {
         0x11 | 0x13 => matches!(low, b'=' | b'/'),
-        0x10 | 0x12 => profile == Profile::Localisation && matches!(low, b'#' | b'/'),
+        0x10 | 0x12 => {
+            matches!(source, EscapeSource::Localisation(_)) && matches!(low, b'#' | b'/')
+        }
         _ => false,
     };
     if (EscapeSet::Paratranz.contains(low) && !allowed_low) || EscapeSet::Paratranz.contains(high) {
         return Err(broken());
     }
-    let code_point = crate::escape::reconstruct(u32::from(input[start]), low, high);
+    let code_point = crate::escape::reconstruct(u32::from(marker), low, high);
     // Escape triples represent four-digit code points; ASCII/Latin-1 and
     // lower-plane characters cannot legitimately be emitted as these triples.
     if !(0x1000..=0xFFFF).contains(&code_point) {
@@ -401,30 +311,13 @@ fn escape_at(
     Ok((triple_end, character))
 }
 
-fn payload_character(input: &[u8], start: usize, end: usize) -> Option<(usize, u8)> {
-    let first = *input.get(start).filter(|_| start < end)?;
-    let width = match first {
-        0..=0x7F => return Some((start + 1, first)),
-        0xC2..=0xDF => 2,
-        0xE0..=0xEF => 3,
-        0xF0..=0xF4 => 4,
-        _ => return None,
-    };
-    let next = start + width;
-    if next > end {
-        return None;
-    }
-    let character = std::str::from_utf8(&input[start..next])
-        .ok()?
-        .chars()
-        .next()?;
+fn payload_byte(character: char) -> Option<u8> {
     let code_point = u32::from(character);
-    let byte = if code_point < 0x100 {
-        code_point as u8
+    if code_point < 0x100 {
+        Some(code_point as u8)
     } else {
-        cp1252::mapped_byte(code_point)?
-    };
-    Some((next, byte))
+        cp1252::mapped_byte(code_point)
+    }
 }
 
 fn encode_run(
@@ -508,7 +401,8 @@ mod tests {
                 let expected = convert(&input, profile, direction).unwrap();
                 for workers in [2, 4] {
                     assert_eq!(
-                        convert_lines(&input, profile, direction, workers).unwrap(),
+                        convert_lines(&input, workers, &|part| convert(part, profile, direction))
+                            .unwrap(),
                         expected
                     );
                 }
@@ -551,15 +445,34 @@ mod tests {
     }
 
     #[test]
+    fn recovered_chunks_preserve_truncated_markers_before_newlines() {
+        let mut input = "key: \x10/f \x12 T\x12TR\x10\n# \x13X\n# 文\r\n"
+            .repeat(30000)
+            .into_bytes();
+        input.extend_from_slice(b"tail\x10");
+        let recover =
+            |bytes: &[u8]| convert_inner(bytes, Profile::Localisation, Direction::Decode, true);
+        let expected = recover(&input).unwrap();
+        for workers in [2, 3, 4] {
+            assert_eq!(convert_lines(&input, workers, &recover).unwrap(), expected);
+        }
+        assert_eq!(read_localisation_view(&input).unwrap(), expected);
+        input.push(0xff);
+        assert_eq!(
+            read_localisation_view(&input),
+            Err(FileConversionError::InvalidUtf8)
+        );
+    }
+
+    #[test]
     fn unbroken_lines_stay_serial() {
         let input = "长".repeat(200_000);
         assert!(
-            convert_lines(
-                input.as_bytes(),
+            convert_lines(input.as_bytes(), 4, &|part| convert(
+                part,
                 Profile::Localisation,
-                Direction::Decode,
-                4
-            )
+                Direction::Decode
+            ))
             .is_none()
         );
         assert_eq!(
@@ -647,67 +560,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn view_recovers_around_damage_and_retains_only_existing_exceptions() {
-        let original = "\u{feff}a: \"\x10/f\x12 T\x12TR˜\"\r\n# ˜\r\n";
-        let view = "\u{feff}a: \"是\x12 T孔˜\"\r\n# ˜\r\n";
-        assert!(decode_buffer(original.as_bytes(), Profile::Localisation).is_err());
-        assert_eq!(
-            read_localisation_view(original.as_bytes()).unwrap(),
-            view.as_bytes()
-        );
-        let edited = view.replace('是', "新增");
-        let saved = save_localisation_view(original.as_bytes(), edited.as_bytes()).unwrap();
-        assert!(saved.windows(3).any(|bytes| bytes == b"\x12 T"));
-        assert_eq!(read_localisation_view(&saved).unwrap(), edited.as_bytes());
-        for bad in [
-            view.replace("孔", "孔˜"),
-            view.replace("a:", "b:"),
-            view.replace(" T", " X"),
-            view.replace("# ", "# 😀"),
-        ] {
-            assert!(save_localisation_view(original.as_bytes(), bad.as_bytes()).is_err());
-        }
-        let clean = "a: \"修复\"\n";
-        let fixed = save_localisation_view(original.as_bytes(), clean.as_bytes()).unwrap();
-        assert_eq!(
-            decode_buffer(&fixed, Profile::Localisation).unwrap(),
-            clean.as_bytes()
-        );
-    }
-
-    #[test]
-    fn exceptional_saves_preserve_unchanged_lines_even_with_duplicate_display_text() {
-        let raw = "# ˜\r\na: \x10/f\r\na: \x11=f\r\n";
-        let view = read_localisation_view(raw.as_bytes()).unwrap();
-        assert_eq!(
-            save_localisation_view(raw.as_bytes(), &view).unwrap(),
-            raw.as_bytes()
-        );
-        let edited = [view.as_slice(), b"# edit\r\n"].concat();
-        let saved = save_localisation_view(raw.as_bytes(), &edited).unwrap();
-        assert_eq!(saved, format!("{raw}# edit\r\n").as_bytes());
-    }
-
-    #[test]
-    fn recovery_never_consumes_a_line_break_or_accepts_invalid_utf8() {
-        let original = b"# \x10\r\n\x10/f\n\x11";
-        let view = read_localisation_view(original).unwrap();
-        assert_eq!(view, "# \x10\r\n是\n\x11".as_bytes());
-        let saved = save_localisation_view(original, &view).unwrap();
-        assert_eq!(read_localisation_view(&saved).unwrap(), view);
-        assert_eq!(
-            read_localisation_view(b"\x10\xff"),
-            Err(FileConversionError::InvalidUtf8)
-        );
-        assert!(save_localisation_view(b"", b"\x10/f").is_err());
-        let err = save_localisation_view("a: ˜".as_bytes(), "a: ˜😀".as_bytes()).unwrap_err();
-        let FileConversionError::Unencodable { error } = err else {
-            panic!("expected refusal")
-        };
-        assert_eq!(error.unencodable[0].byte_index, "a: ˜".len());
     }
 
     #[test]

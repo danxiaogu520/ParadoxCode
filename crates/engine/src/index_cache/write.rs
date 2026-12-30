@@ -1,16 +1,16 @@
 //! Transactional Vanilla cache writes.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use rusqlite::{Connection, Transaction, params};
-use text::{PositionRange, TextRange};
 
 use super::codec::{encode_file_id, encode_path, resolution_name};
 use super::{APPLICATION_ID, IndexCache, IndexCacheError};
-use super::{position_codec, read::validate_database_identity, template_codec};
-use crate::SourceFileId;
+use super::{positions, read::validate_database_identity, templates};
+
+mod bulk;
+use bulk::FileInsert;
 
 pub(super) fn save(cache: &IndexCache, path: &Path) -> Result<(), IndexCacheError> {
     save_with_progress(cache, path, None)
@@ -42,6 +42,12 @@ pub(super) fn save_with_progress(
     if existed && existing_len > 0 {
         validate_database_identity(&connection)?;
     } else {
+        // Large symbol tables are read and written in file order. Larger
+        // pages reduce page traffic without growing small dependency caches
+        // or changing the page format of existing files.
+        if cache.index.position_ranges().len() >= 64 * 1024 {
+            connection.pragma_update(None, "page_size", 16 * 1024)?;
+        }
         // Fresh databases are created in incremental auto-vacuum mode so repeated rebuilds
         // reclaim dropped pages with a cheap `incremental_vacuum` instead of growing the file.
         connection.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
@@ -84,6 +90,9 @@ fn write_cache(
     cache: &IndexCache,
     progress: Option<&(dyn Fn(usize, usize) + Sync)>,
 ) -> Result<(), IndexCacheError> {
+    // The high-volume tables are inserted and consumed in primary-key
+    // order. Store their data in that tree instead of keeping a duplicate
+    // row-id tree. Existing row-id caches use the same columns and queries.
     transaction.execute_batch(
         "DROP TABLE IF EXISTS dynamic_parameters;
          DROP TABLE IF EXISTS definition_attributes;
@@ -119,7 +128,7 @@ fn write_cache(
              selection_end INTEGER NOT NULL,
              active INTEGER NOT NULL CHECK(active IN (0, 1)),
              PRIMARY KEY(file_id, ordinal)
-         );
+         ) WITHOUT ROWID;
          CREATE TABLE flag_writes(
              file_id BLOB NOT NULL REFERENCES source_files(file_id),
              ordinal INTEGER NOT NULL,
@@ -128,7 +137,7 @@ fn write_cache(
              range_start INTEGER NOT NULL,
              range_end INTEGER NOT NULL,
              PRIMARY KEY(file_id, ordinal)
-         );
+         ) WITHOUT ROWID;
         CREATE TABLE dynamic_definitions(
              file_id BLOB NOT NULL REFERENCES source_files(file_id),
              ordinal INTEGER NOT NULL,
@@ -148,7 +157,7 @@ fn write_cache(
              PRIMARY KEY(file_id, dynamic_ordinal, ordinal),
              FOREIGN KEY(file_id, dynamic_ordinal)
                  REFERENCES dynamic_definitions(file_id, ordinal)
-         );
+         ) WITHOUT ROWID;
          CREATE TABLE definition_attributes(
             file_id BLOB NOT NULL REFERENCES source_files(file_id),
             ordinal INTEGER NOT NULL,
@@ -160,7 +169,7 @@ fn write_cache(
             subtypes TEXT NOT NULL,
             scope_capture TEXT,
             PRIMARY KEY(file_id, ordinal)
-        );
+        ) WITHOUT ROWID;
         CREATE TABLE symbol_references(
              file_id BLOB NOT NULL REFERENCES source_files(file_id),
              ordinal INTEGER NOT NULL,
@@ -169,7 +178,7 @@ fn write_cache(
              range_start INTEGER NOT NULL,
              range_end INTEGER NOT NULL,
              PRIMARY KEY(file_id, ordinal)
-         );
+         ) WITHOUT ROWID;
          CREATE TABLE navigation_positions(
              file_id BLOB PRIMARY KEY REFERENCES source_files(file_id),
              payload BLOB NOT NULL
@@ -181,7 +190,7 @@ fn write_cache(
              language TEXT,
              value TEXT NOT NULL,
              PRIMARY KEY(file_id, range_start, range_end)
-         );",
+         ) WITHOUT ROWID;",
     )?;
     transaction.pragma_update(None, "application_id", APPLICATION_ID)?;
     // Clear the retired schema counter when replacing an older cache.
@@ -237,13 +246,16 @@ fn write_cache(
         "INSERT INTO source_files(file_id, logical_path, category_id, resolution, syntax_error_count, fingerprint, metadata_fingerprint, reference_coverage_known, scope_dispatches)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
-    let mut insert_definition = transaction.prepare(
-        "INSERT INTO definitions(file_id, ordinal, kind, name, range_start, range_end, selection_start, selection_end, active)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+    let bulk = cache.index.position_ranges().len() >= 4096;
+    let mut insert_definition = FileInsert::<8>::prepare(
+        transaction,
+        "INSERT INTO definitions(file_id, ordinal, kind, name, range_start, range_end, selection_start, selection_end, active)",
+        bulk,
     )?;
-    let mut insert_reference = transaction.prepare(
-        "INSERT INTO symbol_references(file_id, ordinal, kind, name, range_start, range_end)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    let mut insert_reference = FileInsert::<5>::prepare(
+        transaction,
+        "INSERT INTO symbol_references(file_id, ordinal, kind, name, range_start, range_end)",
+        bulk,
     )?;
     let mut insert_flag_write = transaction.prepare(
         "INSERT INTO flag_writes(file_id, ordinal, kind, name, range_start, range_end)
@@ -262,6 +274,7 @@ fn write_cache(
          VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
     let mut files_written = 0usize;
+    let mut owners = super::summaries::SummaryOwners::default();
     for (id, file) in &cache.source_files {
         let shard = cache.index.shard(*id).ok_or_else(|| {
             IndexCacheError::InvalidData(format!(
@@ -301,29 +314,37 @@ fn write_cache(
                     "scope dispatches are not encodable".into()
                 ))?,
         ])?;
-        for (ordinal, definition) in shard.definitions.iter().enumerate() {
-            insert_definition.execute(params![
-                encode_file_id(*id),
-                i64::try_from(ordinal).unwrap_or(i64::MAX),
-                definition.kind,
-                definition.name,
-                i64::from(definition.range.start()),
-                i64::from(definition.range.end()),
-                i64::from(definition.selection_range.start()),
-                i64::from(definition.selection_range.end()),
-                i64::from(definition.active)
-            ])?;
-        }
-        for (ordinal, reference) in shard.references.iter().enumerate() {
-            insert_reference.execute(params![
-                encode_file_id(*id),
-                i64::try_from(ordinal).unwrap_or(i64::MAX),
-                reference.kind,
-                reference.name,
-                i64::from(reference.range.start()),
-                i64::from(reference.range.end())
-            ])?;
-        }
+        insert_definition.write(
+            encode_file_id(*id),
+            &shard.definitions,
+            |symbol| symbol.kind.len() + symbol.name.len(),
+            |ordinal, definition| {
+                [
+                    i64::try_from(ordinal).unwrap_or(i64::MAX).into(),
+                    definition.kind.as_ref().into(),
+                    definition.name.as_ref().into(),
+                    definition.range.start().into(),
+                    definition.range.end().into(),
+                    definition.selection_range.start().into(),
+                    definition.selection_range.end().into(),
+                    definition.active.into(),
+                ]
+            },
+        )?;
+        insert_reference.write(
+            encode_file_id(*id),
+            &shard.references,
+            |symbol| symbol.kind.len() + symbol.name.len(),
+            |ordinal, reference| {
+                [
+                    i64::try_from(ordinal).unwrap_or(i64::MAX).into(),
+                    reference.kind.as_ref().into(),
+                    reference.name.as_ref().into(),
+                    reference.range.start().into(),
+                    reference.range.end().into(),
+                ]
+            },
+        )?;
         for (ordinal, write) in shard.flag_writes.iter().enumerate() {
             insert_flag_write.execute(params![
                 encode_file_id(*id),
@@ -334,12 +355,19 @@ fn write_cache(
                 i64::from(write.range.end())
             ])?;
         }
+        if !shard.definition_attributes.is_empty() || !shard.dynamic_definitions.is_empty() {
+            owners.reset(&shard.definitions);
+        }
         for (ordinal, attributes) in shard.definition_attributes.iter().enumerate() {
-            if !shard.definitions.iter().any(|definition| {
-                definition.kind.eq_ignore_ascii_case(&attributes.kind)
-                    && definition.name.eq_ignore_ascii_case(&attributes.name)
-                    && definition.range == attributes.definition_range
-            }) {
+            if owners
+                .owner(
+                    &shard.definitions,
+                    attributes.definition_range,
+                    &attributes.kind,
+                    &attributes.name,
+                )
+                .is_none()
+            {
                 return Err(IndexCacheError::InvalidData(format!(
                     "attribute summary {} `{}` has no matching definition",
                     attributes.kind, attributes.name
@@ -401,29 +429,13 @@ fn write_cache(
             ])?;
         }
         for (dynamic_ordinal, summary) in shard.dynamic_definitions.iter().enumerate() {
-            if shard.dynamic_definitions[..dynamic_ordinal]
-                .iter()
-                .any(|candidate| {
-                    candidate.kind.eq_ignore_ascii_case(&summary.kind)
-                        && candidate.name.eq_ignore_ascii_case(&summary.name)
-                        && candidate.definition_range == summary.definition_range
-                })
-            {
-                return Err(IndexCacheError::InvalidData(format!(
-                    "duplicate dynamic definition summary {} `{}`",
-                    summary.kind, summary.name
-                )));
-            }
-            if !shard.definitions.iter().any(|definition| {
-                definition.kind.eq_ignore_ascii_case(&summary.kind)
-                    && definition.name.eq_ignore_ascii_case(&summary.name)
-                    && definition.range == summary.definition_range
-            }) {
-                return Err(IndexCacheError::InvalidData(format!(
-                    "dynamic definition summary {} `{}` has no matching definition",
-                    summary.kind, summary.name
-                )));
-            }
+            owners.validate(
+                &shard.definitions,
+                summary.definition_range,
+                &summary.kind,
+                &summary.name,
+                "dynamic definition",
+            )?;
             let template_payload = summary
                 .template
                 .as_ref()
@@ -437,7 +449,7 @@ fn write_cache(
                             summary.kind, summary.name
                         )));
                     }
-                    template_codec::encode(template)
+                    templates::encode(template)
                 })
                 .transpose()?;
             insert_dynamic.execute(params![
@@ -478,22 +490,20 @@ fn write_cache(
     drop(insert_reference);
     drop(insert_dynamic);
     drop(insert_dynamic_parameter);
-    let mut by_file: BTreeMap<SourceFileId, Vec<(TextRange, PositionRange)>> = BTreeMap::new();
-    for ((file_id, range), position) in cache.index.position_ranges() {
+    drop(insert_flag_write);
+    drop(insert_definition_attributes);
+    let mut insert_position = transaction
+        .prepare("INSERT INTO navigation_positions(file_id, payload) VALUES (?1, ?2)")?;
+    for (file_id, entries) in cache.index.position_ranges().file_groups() {
         if !cache.source_files.contains_key(&file_id) {
             return Err(IndexCacheError::InvalidData(format!(
                 "navigation position references unknown file {}",
                 file_id.get()
             )));
         }
-        by_file.entry(file_id).or_default().push((range, *position));
-    }
-    let mut insert_position = transaction
-        .prepare("INSERT INTO navigation_positions(file_id, payload) VALUES (?1, ?2)")?;
-    for (file_id, entries) in by_file {
         insert_position.execute(params![
             encode_file_id(file_id),
-            position_codec::encode(&entries)?
+            positions::encode(entries)?
         ])?;
     }
     drop(insert_position);
@@ -501,7 +511,8 @@ fn write_cache(
         "INSERT INTO localisation_previews(file_id, range_start, range_end, language, value)
          VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
-    for ((file_id, range), preview) in &cache.localisation_previews {
+    let mut ranges = super::ranges::RangeCursor::default();
+    for (file_id, previews) in cache.localisation_previews.file_groups() {
         let Some(file) = cache.source_files.get(&file_id) else {
             return Err(IndexCacheError::InvalidData(format!(
                 "localisation preview references unknown file {}",
@@ -514,22 +525,29 @@ fn write_cache(
                 file.logical_path.as_str()
             )));
         };
-        if !shard.definitions.iter().any(|definition| {
-            definition.range == range && definition.kind.eq_ignore_ascii_case("localisation")
-        }) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "localisation preview range {}..{} is not a localisation definition",
-                range.start(),
-                range.end()
-            )));
+        ranges.localisation(shard);
+        let encoded = encode_file_id(file_id);
+        for (range, preview) in previews {
+            if !ranges.contains_sorted(*range) {
+                return Err(IndexCacheError::InvalidData(
+                    "localisation preview range is not a localisation definition".to_owned(),
+                ));
+            }
+            insert_preview.execute(params![
+                encoded,
+                i64::from(range.start()),
+                i64::from(range.end()),
+                preview.language,
+                preview.value,
+            ])?;
         }
-        insert_preview.execute(params![
-            encode_file_id(file_id),
-            i64::from(range.start()),
-            i64::from(range.end()),
-            preview.language,
-            preview.value,
-        ])?;
     }
+    drop(insert_preview);
+    // Installed caches are read-only. Build the lookup after bulk insertion
+    // so a first find-references request can use the index immediately.
+    transaction.execute_batch(
+        "CREATE INDEX idx_symbol_references_kind_name
+         ON symbol_references(kind COLLATE NOCASE, name COLLATE NOCASE);",
+    )?;
     Ok(())
 }

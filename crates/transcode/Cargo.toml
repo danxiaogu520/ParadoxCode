@@ -14,3 +14,7 @@ publish = false
 
 [lints]
 workspace = true
+
+[[bench]]
+name = "localisation"
+harness = false

@@ -587,7 +587,7 @@ pub struct ResolvedCandidate {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalisationPreview {
     /// The most recent language header preceding the entry, when one was present.
-    pub language: Option<String>,
+    pub language: Option<Arc<str>>,
     /// The bounded display value.
     pub value: String,
 }
@@ -608,6 +608,30 @@ pub fn preview_language_is_target(language: Option<&str>, target: &str) -> bool 
 /// vanilla event and description texts in full.
 const MAX_LOCALISATION_PREVIEW_CHARS: usize = 1000;
 
+/// Decode an unquoted localisation value for a bounded hover preview.
+/// Each output scalar consumes at most one escape triple. An extra triple
+/// distinguishes an exact fit from an overflow, even in a damaged value.
+#[must_use]
+pub fn localisation_preview_value(value: &str) -> String {
+    const INPUT_CHARS: usize = (MAX_LOCALISATION_PREVIEW_CHARS + 1) * 3;
+    let prefix = if value.len() > INPUT_CHARS
+        && let Some((end, _)) = value.char_indices().nth(INPUT_CHARS)
+    {
+        &value[..end]
+    } else {
+        value
+    };
+    let mut decoded = transcode::decode_value(prefix);
+    if decoded.len() > MAX_LOCALISATION_PREVIEW_CHARS
+        && let Some((end, _)) = decoded.char_indices().nth(MAX_LOCALISATION_PREVIEW_CHARS)
+    {
+        decoded.truncate(end);
+        decoded.push('…');
+        decoded.shrink_to_fit();
+    }
+    decoded
+}
+
 pub fn localisation_previews_from_parsed(
     parsed: &ParsedFile,
 ) -> Vec<(TextRange, LocalisationPreview)> {
@@ -623,8 +647,9 @@ pub fn localisation_previews_from_parsed(
                     .children()
                     .find(|child| child.kind() == CstKind::LocalisationKey)
                     .and_then(|child| parsed.text(child.range()))
-                    .map(|value| value.trim().to_owned())
-                    .filter(|value| !value.is_empty());
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(Arc::<str>::from);
             }
             CstKind::LocalisationEntry => {
                 let Some(value_node) = node.children().find(|child| {
@@ -646,15 +671,7 @@ pub fn localisation_previews_from_parsed(
                 // escape triples; decode before bounding so the preview shows the
                 // readable text the game renders. Readable values contain no escape
                 // markers and pass through unchanged.
-                let decoded = transcode::decode_value(value);
-                let truncated = decoded.chars().count() > MAX_LOCALISATION_PREVIEW_CHARS;
-                let mut value = decoded
-                    .chars()
-                    .take(MAX_LOCALISATION_PREVIEW_CHARS)
-                    .collect::<String>();
-                if truncated {
-                    value.push('…');
-                }
+                let value = localisation_preview_value(value);
                 if !value.is_empty() {
                     previews.push((
                         node.range(),
@@ -868,6 +885,33 @@ impl std::error::Error for WorkspaceError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_prefix_matches_full_decode_then_truncate() {
+        let escaped = transcode::encode_text("文", transcode::EscapeSet::Paratranz).unwrap();
+        for unit in [
+            "a",
+            "中",
+            "😀",
+            escaped.as_str(),
+            "\x10\x10U",
+            "\x12\x10😀é",
+        ] {
+            for count in [0, 333, 999, 1000, 1001, 1002, 3000, 30_000] {
+                let mut input = unit.repeat(count);
+                for tail in ["", "\x10", "\x13", "\x12A"] {
+                    input.push_str(tail);
+                    let decoded = transcode::decode_value(&input);
+                    let mut expected = decoded.chars().take(1000).collect::<String>();
+                    if decoded.chars().count() > 1000 {
+                        expected.push('…');
+                    }
+                    assert_eq!(localisation_preview_value(&input), expected);
+                    input.truncate(input.len() - tail.len());
+                }
+            }
+        }
+    }
 
     fn patterns(values: &[&str]) -> GlobIncludePatterns {
         GlobIncludePatterns::new(values.iter().map(|value| (*value).to_owned()).collect())

@@ -366,6 +366,35 @@ fn duplicate_scripted_effects_check_the_first_visible_signature() {
 }
 
 #[test]
+fn releasing_worker_views_drops_the_previous_overlays() {
+    let hir = {
+        let mut host = eu4_host(game::eu4::runtime_rules().unwrap());
+        let id = DocumentId::new("file:///common/scripted_effects/worker.txt");
+        host.open_document(
+            id.clone(),
+            1,
+            "my_worker_effect = { add_prestige = 1 }\n".to_owned(),
+            None,
+        )
+        .unwrap();
+        let snapshot = host.snapshot();
+        let ty = snapshot.ir().type_by_name("scripted_effect").unwrap();
+        let facts = crate::ir::queries::SnapshotSymbolFacts {
+            snapshot: &snapshot,
+        };
+        assert!(facts.has_definition(ty, "my_worker_effect"));
+        let hir = snapshot.document(&id).unwrap().hir_handle().unwrap();
+        std::sync::Arc::downgrade(&hir)
+    };
+    assert!(
+        hir.upgrade().is_some(),
+        "thread-local view still owns the HIR"
+    );
+    crate::release_worker_views();
+    assert!(hir.upgrade().is_none());
+}
+
+#[test]
 fn membership_caches_do_not_leak_across_hosts_with_equal_revisions() {
     // 两个 host 各自的 revision 计数独立, 恰好在相同 revision 上查询时,
     // thread-local 快路径必须按 host 身份区分, 否则第二个 host 会读到
@@ -443,4 +472,95 @@ fn membership_caches_do_not_leak_across_hosts_with_equal_revisions() {
         "host_b's own definitions must resolve even when another host \
          reached the same revision first: {unknown:?}"
     );
+}
+
+#[test]
+fn a_new_overlay_path_masks_cached_templates_from_a_lower_layer() {
+    let root = temp_root("template-shadow");
+    let project = root.join("project");
+    let dependency = root.join("dependency");
+    let relative = "common/scripted_effects/defs.txt";
+    for dir in [&project, &dependency] {
+        std::fs::create_dir_all(dir.join("common/scripted_effects")).unwrap();
+    }
+    std::fs::write(
+        dependency.join(relative),
+        "base_call = { add_prestige = $AMOUNT$ }",
+    )
+    .unwrap();
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![
+        SourceRoot::new(
+            SourceRootId::new(1),
+            SourceRootKind::Dependency,
+            AbsPath::normalize(&dependency),
+        ),
+        SourceRoot::new(
+            SourceRootId::new(2),
+            SourceRootKind::Project,
+            AbsPath::normalize(&project),
+        ),
+    ]));
+    host.refresh_source_roots().unwrap();
+    let present = |snapshot: &AnalysisSnapshot| {
+        crate::semantic::resolve_dynamic_definition(snapshot, "scripted_effect", "base_call")
+            .is_some()
+    };
+    let previous = host.snapshot();
+    assert!(present(&previous));
+    let id = DocumentId::new("file:///project/common/scripted_effects/defs.txt");
+    host.stage_open_document(
+        id.clone(),
+        1,
+        String::new(),
+        Some(AbsPath::normalize(&project.join(relative))),
+    )
+    .unwrap();
+    let staged = host.snapshot();
+    let fresh = staged.with_transient_document(staged.document(&id).unwrap().clone());
+    assert!(!present(&fresh), "the empty overlay owns the logical path");
+    assert_eq!(
+        present(&staged),
+        present(&fresh),
+        "the old template cannot survive staging"
+    );
+    assert!(host.commit_prepared_document(staged.prepare_document(&id).unwrap()));
+    assert!(!present(&host.snapshot()));
+    host.close_document(&id).unwrap();
+    assert!(present(&host.snapshot()));
+    assert!(present(&previous));
+    assert!(!present(&staged));
+    let project_path = AbsPath::normalize(&project.join(relative));
+    host.open_document(id.clone(), 2, String::new(), Some(project_path))
+        .unwrap();
+    assert!(!present(&host.snapshot()));
+    host.close_document_with_lazy_restore(&id).unwrap();
+    assert!(present(&host.snapshot()));
+
+    let lower = DocumentId::new("file:///dependency/common/scripted_effects/unsaved.txt");
+    let upper = DocumentId::new("file:///project/common/scripted_effects/unsaved.txt");
+    let unsaved = "common/scripted_effects/unsaved.txt";
+    host.open_document(
+        lower,
+        1,
+        "live_only = { add_prestige = $AMOUNT$ }".to_owned(),
+        Some(AbsPath::normalize(&dependency.join(unsaved))),
+    )
+    .unwrap();
+    let live = |snapshot: &AnalysisSnapshot| {
+        crate::semantic::resolve_dynamic_definition(snapshot, "scripted_effect", "live_only")
+            .is_some()
+    };
+    assert!(live(&host.snapshot()));
+    host.stage_open_document(
+        upper.clone(),
+        1,
+        String::new(),
+        Some(AbsPath::normalize(&project.join(unsaved))),
+    )
+    .unwrap();
+    assert!(!live(&host.snapshot()));
+    host.close_document(&upper).unwrap();
+    assert!(live(&host.snapshot()));
+    std::fs::remove_dir_all(root).unwrap();
 }

@@ -64,3 +64,6 @@ pub struct FileCategory {
     /// Path matcher.
     pub matcher: FileMatcher,
 }
+
+#[cfg(test)]
+mod tests;

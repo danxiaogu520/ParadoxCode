@@ -47,7 +47,7 @@ impl Argument<'_> {
             .scalar
             .as_ref()
             .filter(|s| contains(s.range, position))
-            .map(|s| s.value.as_str());
+            .map(|s| s.value.as_ref());
         ir.parameter_doc(
             &self.reference.kind,
             &self.reference.name,
@@ -74,7 +74,7 @@ pub(super) fn push_argument_doc(
         && summary
             .parameters
             .iter()
-            .any(|p| p.name == arg.property.key)
+            .any(|p| p.name == arg.property.key.as_ref())
     {
         model.push_documentation(note);
     }
@@ -107,7 +107,7 @@ pub(crate) fn ir_invocation_parameter_hover(
     let Some(parameter) = summary
         .parameters
         .iter()
-        .find(|parameter| parameter.name == argument.key)
+        .find(|parameter| parameter.name == argument.key.as_ref())
     else {
         return Ok(None);
     };
@@ -121,13 +121,14 @@ pub(crate) fn ir_invocation_parameter_hover(
     }
     let mut section = format!(
         "- Presence: `{}`",
-        if crate::template_presence::parameter_effectively_required(snapshot, &summary, parameter) {
+        if crate::template::presence::parameter_effectively_required(snapshot, &summary, parameter)
+        {
             "required"
         } else {
             "optional"
         }
     );
-    let sites = crate::ir_template::parameter_sites_at(
+    let sites = crate::ir::template::parameter_sites_at(
         snapshot,
         hir,
         invocation,
@@ -147,7 +148,7 @@ pub(crate) fn ir_invocation_parameter_hover(
             .any(|site| !site.accepts(snapshot, &parameter.name, &scalar.value));
         let witness =
             std::collections::BTreeMap::from([(parameter.name.clone(), scalar.value.to_string())]);
-        let body = crate::ir_template::validate_candidate(
+        let body = crate::ir::template::validate_candidate(
             snapshot,
             hir,
             invocation,
@@ -200,7 +201,7 @@ pub(crate) fn template_parameter_contract_lines(
     let Some(summary) = summary else {
         return Ok(None);
     };
-    let sites = crate::ir_template::definition_parameter_sites(
+    let sites = crate::ir::template::definition_parameter_sites(
         snapshot,
         &summary.kind,
         owner_name,
@@ -225,9 +226,9 @@ fn ir_parameter_contract_lines(
     snapshot: &AnalysisSnapshot,
     summary: &engine::DynamicDefinitionSummary,
     parameter: &str,
-    sites: &[crate::ir_template::ParameterSite],
+    sites: &[crate::ir::template::ParameterSite],
 ) -> Option<String> {
-    use crate::ir_template::Domain;
+    use crate::ir::template::Domain;
     summary
         .parameters
         .iter()
@@ -312,7 +313,7 @@ fn ir_parameter_value_label(ir: &rules::ir::RulesIr, id: rules::ir::MatcherId) -
             .map(|id| ir_parameter_value_label(ir, *id))
             .collect::<Vec<_>>()
             .join(" or "),
-        _ => crate::ir_semantic::describe(ir, id),
+        _ => crate::ir::semantic::describe(ir, id),
     }
 }
 
@@ -427,7 +428,7 @@ pub(crate) fn template_signature_hover(
         _ => "named parameter block".to_owned(),
     };
     let required_presence = |parameter: &engine::DynamicParameterSignature| {
-        crate::template_presence::parameter_effectively_required(snapshot, summary, parameter)
+        crate::template::presence::parameter_effectively_required(snapshot, summary, parameter)
     };
     let required = summary
         .parameters
@@ -468,7 +469,7 @@ pub(crate) fn parameter_presence_required(
         .summary
         .template;
     let template = template.as_ref()?;
-    Some(!crate::template_presence::parameter_is_activation_scoped(
+    Some(!crate::template::presence::parameter_is_activation_scoped(
         snapshot, template, parameter,
     ))
 }
