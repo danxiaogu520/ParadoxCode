@@ -45,7 +45,7 @@ See [setup and troubleshooting](editors/vscode/GUIDE.md#setup) for VSIX installa
 - **Find text by what players see.** Search for a translated phrase, open its localisation key and follow references back to the script.
 - **Explore mission trees.** Hover a prerequisite in `required_missions` and choose **Locate in Mission Tree** to centre the tree on that mission.
 
-> **[New in 0.8.0](CHANGELOG.md)** · Hover over EU4 script parameters to see how they work, check scope errors across scripted calls and search the new offline EU4 modding guide in Chinese.
+> **[New in 0.9.0](CHANGELOG.md)** · Large EU4 projects open faster and use less memory. Completions and diagnostics arrive sooner after edits, and formatting large files takes less time.
 
 ## Documentation
 
