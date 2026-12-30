@@ -1,8 +1,8 @@
 //! Check executable fragments only. Prose, runtime placeholders and caller-provided
 //! targets have no closed vocabulary. Never diagnose them as missing static symbols.
 use super::DiagnosticCollector;
+use crate::localisation::content::{Commands, name_commands};
 use crate::localisation::scripted_localisation_names_cached_with_cancellation;
-use crate::localisation_text::{Commands, name_commands};
 use crate::messages::did_you_mean;
 use crate::support::{ParsedContent, ParsedInput};
 use crate::types::{

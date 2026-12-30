@@ -7,7 +7,7 @@
 mod format;
 pub mod mission;
 
-pub use format::format_document;
+pub use format::{format_document, format_document_text};
 
 use std::sync::OnceLock;
 
@@ -48,8 +48,13 @@ pub fn runtime_rules() -> Result<RuleSet, rules::RulesError> {
 }
 
 fn source_ir() -> Result<Arc<RulesIr>, rules::RulesError> {
-    let ir = RulesIr::from_embedded(
-        include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.json")),
+    let ir = RulesIr::from_embedded_parts(
+        rules::ir::EmbeddedParts {
+            fields: include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.fields.json")),
+            schemas: include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.schemas.json")),
+            strings: include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.strings.json")),
+            catalog: include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.catalog.json")),
+        },
         rules::RuleHash::from_bytes(*include_bytes!(concat!(env!("OUT_DIR"), "/eu4.ir.hash"))),
     )
     .map_err(|error| rules::RulesError::Source(error.to_string()))?;

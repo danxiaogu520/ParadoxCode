@@ -464,16 +464,28 @@ fn build_cache(
     let ir = game::eu4::first_party_ir()?;
     let rules = rules::RuleSet::from_ir_catalog(&ir);
     let profile = ir.game.profile.clone();
-    // An existing validated cache is refreshed in place: only files whose content fingerprint
-    // changed are reindexed. Any load or refresh failure (missing file, stale rules, corrupt
-    // data) falls back to a full scan and rebuild.
+    // A verified cache for the requested root needs no rewrite. Changed
+    // symbol graphs are recomputed as a whole. A different output owner,
+    // failed validation or unavailable cache requires a fresh scan.
     let refresh_started = Instant::now();
-    if let Ok(existing) =
+    if let Ok(mut existing) =
         IndexCache::load_cancellable_for_install(output, &WorkspaceScanToken::new())
-        && let Ok(cache) = existing.refresh_with_ir(&rules, &profile, &ir)
+        && existing.source_root().id == root.id
+        && existing.source_root().kind == root.kind
+        && existing.source_root().path == root.path
+        && let Ok(refreshed) = existing.refresh_if_changed_with_ir(
+            &rules,
+            &profile,
+            &ir,
+            &WorkspaceScanToken::new(),
+            None,
+        )
     {
+        let cache = existing;
         let save_started = Instant::now();
-        cache.save(output)?;
+        if refreshed {
+            cache.save(output)?;
+        }
         let save_elapsed = save_started.elapsed();
         return Ok(format!(
             "{label} cache refreshed from {}\nindexed files: {}\ncache load and refresh: {} ms\ncache save: {} ms\ntotal time: {} ms\nsource fingerprint: {}\nrules hash: {}",
@@ -790,6 +802,36 @@ mod tests {
             first_cache.metadata().source_fingerprint
         );
         fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn reusing_an_output_path_checks_the_requested_source() {
+        let (root, output, mut args) = index_fixture("other-source", "vanilla", "first.1", None);
+        execute(&args).expect("first build");
+        let other = root.join("other");
+        fs::create_dir_all(other.join("events")).unwrap();
+        fs::write(
+            other.join("events/definitions.txt"),
+            "country_event = { id = other.1 }\n",
+        )
+        .unwrap();
+        let slot = args.iter().position(|arg| arg == "--source").unwrap() + 1;
+        args[slot] = other.display().to_string();
+        execute(&args).expect("rebuild for different source");
+        let cache = IndexCache::load(&output).unwrap();
+        assert!(
+            cache
+                .index()
+                .active_definition("event", "other.1")
+                .is_some()
+        );
+        assert!(
+            cache
+                .index()
+                .active_definition("event", "first.1")
+                .is_none()
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

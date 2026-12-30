@@ -120,6 +120,43 @@ pub trait QueryContext {
     }
 }
 
+/// A rule can inspect its context on demand. Plain scalar and literal
+/// matchers do not need to materialize siblings or resolve their ranges.
+impl<C: QueryContext, F: FnOnce() -> C> QueryContext for std::cell::LazyCell<C, F> {
+    fn sibling(&self, name: &str) -> SiblingValue<'_> {
+        Self::force(self).sibling(name)
+    }
+
+    fn repeated_sibling(
+        &self,
+        name: &str,
+        policy: crate::source::RepeatPolicy,
+    ) -> SiblingValue<'_> {
+        Self::force(self).repeated_sibling(name, policy)
+    }
+
+    fn scalar_input(
+        &self,
+        name: &str,
+        repeat: Option<crate::source::RepeatPolicy>,
+    ) -> (SiblingValue<'_>, Option<text::TextRange>) {
+        Self::force(self).scalar_input(name, repeat)
+    }
+
+    fn check_call_arguments(&self) -> bool {
+        Self::force(self).check_call_arguments()
+    }
+
+    fn template_accepts_no_arguments(
+        &self,
+        type_id: crate::ir::TypeId,
+        name: &str,
+        checkpoint: &mut dyn FnMut() -> bool,
+    ) -> Option<bool> {
+        Self::force(self).template_accepts_no_arguments(type_id, name, checkpoint)
+    }
+}
+
 /// Navigation/provenance projection only: retain normal dispatch, metadata and
 /// membership while preserving a known target with invalid call arguments.
 /// Never use this context for validation, diagnostics, or completion eligibility.
@@ -520,3 +557,6 @@ impl RulesIr {
         )
     }
 }
+
+#[cfg(test)]
+mod tests;

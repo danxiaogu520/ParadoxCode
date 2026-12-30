@@ -1,8 +1,8 @@
 //! Complete only a parsed inline slot. Never replace a neighbouring scope, delimiter or comment.
-use crate::localisation::scripted_localisation_names_cached_with_cancellation;
-use crate::localisation_text::{
+use crate::localisation::content::{
     Cursor, colour_doc, colours, cursor, document_language, name_commands,
 };
+use crate::localisation::scripted_localisation_names_cached_with_cancellation;
 use crate::semantic::workspace_member_names_cached;
 use crate::support::{ParsedInput, ascii_case_cmp};
 use crate::types::{

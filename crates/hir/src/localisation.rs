@@ -205,7 +205,7 @@ fn collect_fragment(words: Vocabulary<'_>, fragment: Fragment<'_>, out: &mut Vec
         if !part.text.is_empty() {
             out.push(HirReference {
                 dispatch: None,
-                kind: kind.into(),
+                kind: vfs::intern_shard_string(kind),
                 name: part.text.to_owned(),
                 range: part.range,
                 origin: if kind == "localisation" {

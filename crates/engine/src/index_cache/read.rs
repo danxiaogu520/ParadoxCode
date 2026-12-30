@@ -1,31 +1,84 @@
 //! Read, validate, and decode Vanilla cache databases.
 
-use rustc_hash::FxHashSet;
+mod navigation;
+mod symbols;
+mod template_batch;
+
+use navigation::{load_definitions, load_flag_writes, load_navigation_positions, load_references};
+use symbols::{load_definition_attributes, load_dynamic_definitions, load_localisation_previews};
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use text::{AbsPath, LogicalPath, PositionRange, TextRange};
+use text::{AbsPath, LogicalPath};
 
-use crate::{SourceFile, SourceFileId, SourceRoot, SourceRootId, WorkspaceScanToken};
-use hir::DefinitionAttributes;
-use index::{
-    Definition, DynamicDefinitionSummary, DynamicParameterSignature, FileIndexShard, FlagWrite,
-    LocalisationPreviewMap, PositionMap, Reference, WorkspaceIndex,
-};
-use vfs::LocalisationPreview;
+use crate::{SourceFile, SourceRoot, SourceRootId, WorkspaceScanToken};
+use index::{FileIndexShard, WorkspaceIndex};
 use vfs::scan::stable_file_id;
 
 use super::codec::{decode_file_id, decode_path, decode_range, parse_resolution};
-use super::position_codec;
-use super::template_codec;
+use super::positions;
+use super::templates;
 use super::{
     APPLICATION_ID, IndexCache, IndexCacheError, IndexCacheMetadata, LoadedIndex, MAX_CACHE_BYTES,
     MAX_CACHE_FILES, MAX_CACHE_SYMBOLS, MAX_POSITION_PAYLOAD_BYTES, MAX_TEXT_FIELD_BYTES,
     parse_root_kind,
 };
+
+// Only borrow a SQLite column while the row is current. Report the same
+// column index, type and UTF-8 errors as Row::get::<String/Vec<u8>>.
+fn invalid_column(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+    value: rusqlite::types::ValueRef<'_>,
+) -> rusqlite::Error {
+    rusqlite::Error::InvalidColumnType(
+        index,
+        row.as_ref()
+            .column_name(index)
+            .unwrap_or_default()
+            .to_owned(),
+        value.data_type(),
+    )
+}
+
+fn text_column<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<&'a str> {
+    match row.get_ref(index)? {
+        rusqlite::types::ValueRef::Text(bytes) => {
+            std::str::from_utf8(bytes).map_err(|error| rusqlite::Error::Utf8Error(index, error))
+        }
+        value => Err(invalid_column(row, index, value)),
+    }
+}
+
+/// Match SQLite length(TEXT), including its handling of non-ASCII values
+/// and embedded NUL. Normal symbol names need only the cheap byte test.
+fn check_text_limit(value: &str) -> Result<(), IndexCacheError> {
+    if value.len() > MAX_TEXT_FIELD_BYTES
+        && value
+            .split_once('\0')
+            .map_or(value, |(prefix, _)| prefix)
+            .chars()
+            .count()
+            > MAX_TEXT_FIELD_BYTES
+    {
+        return Err(IndexCacheError::LimitExceeded(
+            "text field byte",
+            MAX_TEXT_FIELD_BYTES,
+        ));
+    }
+    Ok(())
+}
+
+fn blob_column<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> rusqlite::Result<&'a [u8]> {
+    match row.get_ref(index)? {
+        rusqlite::types::ValueRef::Blob(bytes) => Ok(bytes),
+        value => Err(invalid_column(row, index, value)),
+    }
+}
 
 /// Row-count and text-length limits per table, in validation order.
 const TABLE_LIMITS: [(&str, usize, &str); 8] = [
@@ -108,10 +161,14 @@ fn load_cancellable_with(
         return Err(IndexCacheError::Cancelled);
     }
     let mut connection = open_connection(path)?;
-    let cancellation = cancellation.clone();
-    connection.progress_handler(1_000, Some(move || cancellation.is_cancelled()))?;
+    let sql_cancellation = cancellation.clone();
+    connection.progress_handler(1_000, Some(move || sql_cancellation.is_cancelled()))?;
+    // Keep validation, index discovery and all subsequent reads on one
+    // SQLite snapshot, including the separate seeks for reference kinds.
+    let view = connection.transaction()?;
     load_connection(
-        &connection,
+        &view,
+        cancellation,
         build_lookup_maps,
         progress,
         rules,
@@ -166,6 +223,7 @@ fn read_source_root(connection: &Connection) -> Result<SourceRoot, IndexCacheErr
 #[allow(clippy::too_many_arguments)]
 fn load_connection(
     connection: &Connection,
+    cancellation: &WorkspaceScanToken,
     build_lookup_maps: bool,
     progress: Option<&(dyn Fn(usize, usize) + Sync)>,
     rules: Option<&rules::RuleSet>,
@@ -179,17 +237,16 @@ fn load_connection(
             active: crate::LSP_VERSION.to_owned(),
         });
     }
-    let table_counts = validate_table_limits(connection)?;
-    // Every loaded row plus the derived cross-table validation work: the known-range set
-    // holds one entry per definition and reference, and every navigation position and
-    // localisation preview is checked once against it.
+    let table_counts = validate_table_limits(connection, rules.is_some())?;
+    // Include the cross-table ownership checks in the work estimate. The
+    // symbol groups for each file are now visited alongside its rows.
     let [
         files,
         definitions,
         references,
         dynamic_definitions,
-        dynamic_parameters,
         definition_attributes,
+        dynamic_parameters,
         positions,
         previews,
     ] = table_counts;
@@ -206,6 +263,7 @@ fn load_connection(
         + positions
         + previews;
     let mut progress = LoadProgress {
+        cancellation,
         callback: progress,
         total,
         done: 0,
@@ -326,6 +384,7 @@ fn metadata_text(connection: &Connection, key: &'static str) -> Result<String, I
 
 /// Shared row-progress accounting for one cache load.
 struct LoadProgress<'a> {
+    cancellation: &'a WorkspaceScanToken,
     callback: Option<&'a (dyn Fn(usize, usize) + Sync)>,
     total: usize,
     done: usize,
@@ -341,39 +400,48 @@ impl LoadProgress<'_> {
     }
 }
 
-fn validate_table_limits(connection: &Connection) -> Result<[usize; 8], IndexCacheError> {
-    // One scan per table returns both the row count and the longest text field, so the
-    // bounds checks never rescan a table. The order matches TABLE_LIMITS so failures can
-    // name the offending table statically. Navigation payloads have their own budget.
+fn validate_table_limits(
+    connection: &Connection,
+    lazy: bool,
+) -> Result<[usize; 8], IndexCacheError> {
+    // Count every row, including in single-column tables. A byte-length
+    // probe can rule out oversized values without decoding text. On large
+    // values retain SQLite length() semantics for existing multibyte caches.
     let mut counts = [0usize; 8];
-    for (index, (table, limit, fields)) in TABLE_LIMITS.iter().enumerate() {
-        let (count, max) = if fields.is_empty() {
+    for (index, &(table, limit, fields)) in TABLE_LIMITS.iter().enumerate() {
+        // A bare COUNT(*) can count B-tree entries without decoding every
+        // column. Tables read in full below check these fields before copying
+        // them. Lazy reference and preview loads must check skipped rows too.
+        let checked_on_read = matches!(
+            table,
+            "definitions" | "definition_attributes" | "dynamic_definitions" | "dynamic_parameters"
+        ) || (!lazy
+            && matches!(table, "symbol_references" | "localisation_previews"));
+        let (count, oversized) = if fields.is_empty() || checked_on_read {
             let count =
                 connection.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                     row.get::<_, i64>(0)
                 })?;
-            (count, 0i64)
+            (count, false)
         } else {
-            let fields = fields
+            let checks = fields
                 .split(", ")
-                .map(|field| format!("COALESCE(length({field}), 0)"))
+                .map(|field| format!("(octet_length({field}) > ?1 AND length({field}) > ?1)"))
                 .collect::<Vec<_>>()
-                .join(", ");
-            let query = format!(
-                "SELECT count(*), COALESCE(MAX(max_length), 0) FROM (SELECT max({fields}) AS max_length FROM {table})"
-            );
-            connection.query_row(&query, [], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+                .join(" OR ");
+            let sql = format!("SELECT count(*), COUNT(*) FILTER (WHERE {checks}) FROM {table}");
+            let max_length = i64::try_from(MAX_TEXT_FIELD_BYTES).expect("text limit fits SQLite");
+            connection.query_row(&sql, [max_length], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? != 0))
             })?
         };
-        let limit = *limit;
-        if count < 0 || usize::try_from(count).map_or(true, |count| count > limit) {
-            return Err(IndexCacheError::LimitExceeded(TABLE_LIMITS[index].0, limit));
+        let count =
+            usize::try_from(count).map_err(|_| IndexCacheError::LimitExceeded(table, limit))?;
+        if count > limit {
+            return Err(IndexCacheError::LimitExceeded(table, limit));
         }
-        counts[index] = usize::try_from(count).map_err(|_| {
-            IndexCacheError::InvalidData("table row count exceeds platform usize".to_owned())
-        })?;
-        if max < 0 || usize::try_from(max).map_or(true, |max| max > MAX_TEXT_FIELD_BYTES) {
+        counts[index] = count;
+        if oversized {
             return Err(IndexCacheError::LimitExceeded(
                 "text field byte",
                 MAX_TEXT_FIELD_BYTES,
@@ -556,7 +624,7 @@ fn load_index(
     progress.report(source_files.len());
     let definition_count = load_definitions(connection, &mut shards)?;
     progress.report(definition_count);
-    let dynamic_count = load_dynamic_definitions(connection, &mut shards)?;
+    let dynamic_count = load_dynamic_definitions(connection, &mut shards, progress.cancellation)?;
     progress.report(dynamic_count);
     let attribute_count = load_definition_attributes(connection, &mut shards)?;
     progress.report(attribute_count);
@@ -564,66 +632,36 @@ fn load_index(
     progress.report(reference_count);
     let flag_write_count = load_flag_writes(connection, &mut shards)?;
     progress.report(flag_write_count);
-    // Membership sets replace per-position linear scans of a shard's symbol vectors, which
-    // are quadratic for files with tens of thousands of symbols (the EU4 localisation
-    // files). Validation semantics are identical: a position range must belong to a
-    // definition or reference of the same file, and a preview range must belong to a
-    // localisation definition of the same file.
-    // Lazy-reference installation cannot validate position membership because
-    // it intentionally omits most reference rows. Do not construct or probe
-    // the million-entry strict-validation set in that mode.
-    let mut known_ranges = FxHashSet::default();
-    if rules.is_none() {
-        known_ranges.reserve(definition_count.saturating_add(reference_count));
-    }
-    let mut localisation_ranges =
-        FxHashSet::with_capacity_and_hasher(definition_count, Default::default());
-    for shard in shards.values() {
-        for definition in &shard.definitions {
-            if rules.is_none() {
-                known_ranges.insert((definition.file_id, definition.range));
-            }
-            if definition.kind.eq_ignore_ascii_case("localisation") {
-                localisation_ranges.insert((definition.file_id, definition.range));
-            }
-        }
-        if rules.is_none() {
-            for reference in &shard.references {
-                known_ranges.insert((shard.file_id, reference.range));
-            }
-        }
-    }
+    // Keep reporting the same progress milestones as older caches. Range
+    // validation uses the shard vectors directly at the following two stages.
     progress.report(definition_count.saturating_add(reference_count));
-    let localisation_previews = load_localisation_previews(
-        connection,
-        &shards,
-        &localisation_ranges,
-        rules,
-        preferred_localisation_languages,
-    )?;
-    drop(localisation_ranges);
+    let localisation_previews =
+        load_localisation_previews(connection, &shards, rules, preferred_localisation_languages)?;
     progress.report(localisation_previews.len());
     let positions = load_navigation_positions(connection)?;
     progress.report(positions.len());
-    for ((file_id, range), position) in &positions {
-        if rules.is_none() && !known_ranges.contains(&(file_id, range)) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "navigation position references unknown range {}..{}",
-                range.start(),
-                range.end()
-            )));
-            // Lazy-reference mode deliberately skips this membership check:
-            // the non-dynamic reference rows the position may belong to were
-            // not materialized, and the cache was validated strictly at
-            // build time.
+    // Lazy installation omits non-dynamic references, so only strict loads
+    // can validate navigation ownership. Position order is always checked.
+    let mut known = super::ranges::RangeCursor::default();
+    for (file_id, positions) in positions.file_groups() {
+        if rules.is_none() {
+            known.navigation(shards.get(&file_id).map(Arc::as_ref));
         }
-        if position.start > position.end {
-            return Err(IndexCacheError::InvalidData(
-                "navigation position end precedes start".to_owned(),
-            ));
+        for &(range, position) in positions {
+            if rules.is_none() && !known.contains_sorted(range) {
+                return Err(IndexCacheError::InvalidData(format!(
+                    "navigation position references unknown range {}..{}",
+                    range.start(),
+                    range.end()
+                )));
+            }
+            if position.start > position.end {
+                return Err(IndexCacheError::InvalidData(
+                    "navigation position end precedes start".to_owned(),
+                ));
+            }
         }
     }
-    drop(known_ranges);
     progress.report(positions.len());
     // The loaded shard vectors stay resident for the session; exact-fit them
     // so row-push growth doubling does not leave ~2x slack per file.
@@ -656,610 +694,4 @@ fn load_index(
         file_fingerprints,
         file_metadata_fingerprints,
     ))
-}
-
-fn load_definition_attributes(
-    connection: &Connection,
-    shards: &mut BTreeMap<SourceFileId, Arc<FileIndexShard>>,
-) -> Result<usize, IndexCacheError> {
-    let mut rows_loaded = 0usize;
-    // Old development caches have no handoff evidence. Leave these saves
-    // untyped until the source is reindexed.
-    let has_captures: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('definition_attributes') WHERE name = 'scope_capture')",
-        [], |row| row.get(0))?;
-    let captures = if has_captures {
-        "scope_capture"
-    } else {
-        "NULL"
-    };
-    let mut statement = connection.prepare(&format!(
-        "SELECT file_id, ordinal, kind, name, definition_range_start, definition_range_end, attribute_keys, subtypes, {captures}
-         FROM definition_attributes ORDER BY file_id, ordinal"
-    ))?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, Vec<u8>>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, i64>(4)?,
-            row.get::<_, i64>(5)?,
-            row.get::<_, String>(6)?,
-            row.get::<_, String>(7)?,
-            row.get::<_, Option<String>>(8)?,
-        ))
-    })?;
-    for row in rows {
-        let (file_id, ordinal, kind, name, start, end, keys_payload, subtypes_payload, capture) =
-            row?;
-        let file_id = decode_file_id(&file_id)?;
-        let ordinal = usize::try_from(ordinal).map_err(|_| {
-            IndexCacheError::InvalidData("negative attribute summary ordinal".to_owned())
-        })?;
-        let definition_range = decode_range(start, end)?;
-        let shard = shards.get_mut(&file_id).map(Arc::make_mut).ok_or_else(|| {
-            IndexCacheError::InvalidData(format!(
-                "attribute summary references unknown file {}",
-                file_id.get()
-            ))
-        })?;
-        if ordinal != shard.definition_attributes.len() {
-            return Err(IndexCacheError::InvalidData(
-                "attribute summary ordinals are not contiguous".to_owned(),
-            ));
-        }
-        if shard.definition_attributes.iter().any(|summary| {
-            summary.kind.eq_ignore_ascii_case(&kind)
-                && summary.name.eq_ignore_ascii_case(&name)
-                && summary.definition_range == definition_range
-        }) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "duplicate attribute summary {kind} `{name}`"
-            )));
-        }
-        if !shard.definitions.iter().any(|definition| {
-            definition.kind.eq_ignore_ascii_case(&kind)
-                && definition.name.eq_ignore_ascii_case(&name)
-                && definition.range == definition_range
-        }) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "attribute summary {kind} `{name}` has no matching definition"
-            )));
-        }
-        let attribute_keys: Vec<String> = serde_json::from_str(&keys_payload).map_err(|_| {
-            IndexCacheError::InvalidData("attribute keys are not decodable".to_owned())
-        })?;
-        if attribute_keys.iter().any(|key| key.is_empty()) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "attribute summary {kind} `{name}` retains an empty key"
-            )));
-        }
-        let subtypes: Vec<String> = serde_json::from_str(&subtypes_payload).map_err(|_| {
-            IndexCacheError::InvalidData("attribute subtypes are not decodable".to_owned())
-        })?;
-        if subtypes.iter().enumerate().any(|(index, subtype)| {
-            subtype.is_empty()
-                || subtypes[..index]
-                    .iter()
-                    .any(|candidate| candidate.eq_ignore_ascii_case(subtype))
-        }) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "attribute summary {kind} `{name}` contains an empty or duplicate subtype"
-            )));
-        }
-        let capture = capture
-            .as_deref()
-            .map(serde_json::from_str::<rules::ir::ScopeCapture>)
-            .transpose()
-            .map_err(|_| IndexCacheError::InvalidData("scope capture is not decodable".into()))?;
-        if capture.as_ref().is_some_and(|site| {
-            site.scope.is_empty()
-                || site
-                    .receiver
-                    .as_ref()
-                    .is_some_and(|(kind, id)| kind.is_empty() || id.is_empty())
-        }) {
-            return Err(IndexCacheError::InvalidData(
-                "empty scope capture field".into(),
-            ));
-        }
-        shard.definition_attributes.push(DefinitionAttributes {
-            capture: capture.map(Arc::new),
-            kind: vfs::intern_shard_string(&kind),
-            name,
-            definition_range,
-            attribute_keys: attribute_keys
-                .into_iter()
-                .map(|key| vfs::intern_shard_string(&key))
-                .collect(),
-            subtypes: subtypes
-                .into_iter()
-                .map(|subtype| vfs::intern_shard_string(&subtype))
-                .collect(),
-        });
-        rows_loaded = rows_loaded.saturating_add(1);
-    }
-    Ok(rows_loaded)
-}
-
-fn load_dynamic_definitions(
-    connection: &Connection,
-    shards: &mut BTreeMap<SourceFileId, Arc<FileIndexShard>>,
-) -> Result<usize, IndexCacheError> {
-    let mut rows_loaded = 0usize;
-    let mut statement = connection.prepare(
-        "SELECT file_id, ordinal, kind, name, definition_range_start, definition_range_end, template_payload
-         FROM dynamic_definitions ORDER BY file_id, ordinal",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, Vec<u8>>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, i64>(4)?,
-            row.get::<_, i64>(5)?,
-            row.get::<_, Option<Vec<u8>>>(6)?,
-        ))
-    })?;
-    for row in rows {
-        let (file_id, ordinal, kind, name, start, end, template_payload) = row?;
-        let file_id = decode_file_id(&file_id)?;
-        let ordinal = usize::try_from(ordinal)
-            .map_err(|_| IndexCacheError::InvalidData("negative dynamic ordinal".to_owned()))?;
-        let definition_range = decode_range(start, end)?;
-        let shard = shards.get_mut(&file_id).map(Arc::make_mut).ok_or_else(|| {
-            IndexCacheError::InvalidData(format!(
-                "dynamic definition references unknown file {}",
-                file_id.get()
-            ))
-        })?;
-        if ordinal != shard.dynamic_definitions.len() {
-            return Err(IndexCacheError::InvalidData(
-                "dynamic definition ordinals are not contiguous".to_owned(),
-            ));
-        }
-        if shard.dynamic_definitions.iter().any(|summary| {
-            summary.kind.eq_ignore_ascii_case(&kind)
-                && summary.name.eq_ignore_ascii_case(&name)
-                && summary.definition_range == definition_range
-        }) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "duplicate dynamic definition summary {kind} `{name}`"
-            )));
-        }
-        if !shard.definitions.iter().any(|definition| {
-            definition.kind.eq_ignore_ascii_case(&kind)
-                && definition.name.eq_ignore_ascii_case(&name)
-                && definition.range == definition_range
-        }) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "dynamic definition summary {kind} `{name}` has no matching definition"
-            )));
-        }
-        let template = template_payload
-            .as_deref()
-            .map(|payload| template_codec::decode(payload, &kind, &name, definition_range))
-            .transpose()?;
-        shard.dynamic_definitions.push(DynamicDefinitionSummary {
-            kind: vfs::intern_shard_string(&kind),
-            name,
-            definition_range,
-            parameters: Vec::new(),
-            template: template.map(Arc::new),
-        });
-        rows_loaded = rows_loaded.saturating_add(1);
-    }
-    drop(statement);
-
-    let mut statement = connection.prepare(
-        "SELECT file_id, dynamic_ordinal, ordinal, name, required
-         FROM dynamic_parameters ORDER BY file_id, dynamic_ordinal, ordinal",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, Vec<u8>>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, String>(3)?,
-            row.get::<_, i64>(4)?,
-        ))
-    })?;
-    for row in rows {
-        let (file_id, dynamic_ordinal, ordinal, name, required) = row?;
-        let file_id = decode_file_id(&file_id)?;
-        let dynamic_ordinal = usize::try_from(dynamic_ordinal)
-            .map_err(|_| IndexCacheError::InvalidData("negative dynamic ordinal".to_owned()))?;
-        let ordinal = usize::try_from(ordinal).map_err(|_| {
-            IndexCacheError::InvalidData("negative dynamic parameter ordinal".to_owned())
-        })?;
-        let required = match required {
-            0 => false,
-            1 => true,
-            _ => {
-                return Err(IndexCacheError::InvalidData(
-                    "dynamic parameter required flag is not boolean".to_owned(),
-                ));
-            }
-        };
-        let summary = shards
-            .get_mut(&file_id)
-            .and_then(|shard| {
-                Arc::make_mut(shard)
-                    .dynamic_definitions
-                    .get_mut(dynamic_ordinal)
-            })
-            .ok_or_else(|| {
-                IndexCacheError::InvalidData("dynamic parameter has no owner".to_owned())
-            })?;
-        if ordinal != summary.parameters.len() {
-            return Err(IndexCacheError::InvalidData(
-                "dynamic parameter ordinals are not contiguous".to_owned(),
-            ));
-        }
-        if name.is_empty()
-            || summary
-                .parameters
-                .iter()
-                .any(|parameter| parameter.name.eq_ignore_ascii_case(&name))
-        {
-            return Err(IndexCacheError::InvalidData(
-                "dynamic parameter name is empty or duplicated".to_owned(),
-            ));
-        }
-        summary
-            .parameters
-            .push(DynamicParameterSignature { name, required });
-        rows_loaded = rows_loaded.saturating_add(1);
-    }
-    Ok(rows_loaded)
-}
-
-fn load_localisation_previews(
-    connection: &Connection,
-    shards: &BTreeMap<SourceFileId, Arc<FileIndexShard>>,
-    localisation_ranges: &FxHashSet<(SourceFileId, TextRange)>,
-    rules: Option<&rules::RuleSet>,
-    preferred_localisation_languages: &[String],
-) -> Result<LocalisationPreviewMap, IndexCacheError> {
-    let lazy_mode = rules.is_some();
-    // In lazy mode the target-language filter the install would apply anyway
-    // moves into SQL, so every other language's rows (EU4 vanilla stores four
-    // languages) are never read — only the first configured preference loads,
-    // English by default. Row languages are the YAML headers verbatim
-    // (`l_english`); strip the prefix for comparison.
-    let kept_languages: Vec<String> = if lazy_mode {
-        vec![
-            crate::snapshot::localisation_preview_target_language(preferred_localisation_languages)
-                .to_ascii_lowercase(),
-        ]
-    } else {
-        Vec::new()
-    };
-    let sql = if lazy_mode {
-        let placeholders = kept_languages
-            .iter()
-            .map(|_| "?")
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(
-            "SELECT file_id, range_start, range_end, language, value
-             FROM localisation_previews
-             WHERE language IS NULL OR language = ''
-                OR substr(language, 1, 2) <> 'l_'
-                OR lower(substr(language, 3)) IN ({placeholders})
-             ORDER BY file_id, range_start, range_end"
-        )
-    } else {
-        "SELECT file_id, range_start, range_end, language, value
-         FROM localisation_previews ORDER BY file_id, range_start, range_end"
-            .to_owned()
-    };
-    let mut statement = connection.prepare(&sql)?;
-    let rows = statement.query_map(rusqlite::params_from_iter(kept_languages.iter()), |row| {
-        Ok((
-            row.get::<_, Vec<u8>>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, Option<String>>(3)?,
-            row.get::<_, String>(4)?,
-        ))
-    })?;
-    let mut grouped = BTreeMap::<SourceFileId, Vec<(TextRange, LocalisationPreview)>>::new();
-    let mut rows_loaded = 0usize;
-    for row in rows {
-        let (file_id, start, end, language, value) = row?;
-        let file_id = decode_file_id(&file_id)?;
-        let range = decode_range(start, end)?;
-        if shards.get(&file_id).is_none() {
-            return Err(IndexCacheError::InvalidData(format!(
-                "localisation preview references unknown file {}",
-                file_id.get()
-            )));
-        }
-        if !localisation_ranges.contains(&(file_id, range)) {
-            return Err(IndexCacheError::InvalidData(format!(
-                "localisation preview range {}..{} is not a localisation definition",
-                range.start(),
-                range.end()
-            )));
-        }
-        if value.is_empty() {
-            return Err(IndexCacheError::InvalidData(
-                "localisation preview value is empty".to_owned(),
-            ));
-        }
-        grouped
-            .entry(file_id)
-            .or_default()
-            .push((range, LocalisationPreview { language, value }));
-        rows_loaded = rows_loaded.saturating_add(1);
-    }
-    let mut previews = LocalisationPreviewMap::from_grouped(grouped);
-    if previews.len() != rows_loaded {
-        return Err(IndexCacheError::InvalidData(
-            "duplicate localisation preview".to_owned(),
-        ));
-    }
-    // The primary key allows a few exact lookups for translated commands without
-    // loading all the other languages into a single-language preview cache.
-    if let Some(rules) = rules {
-        let mut lookup = connection.prepare(
-            "SELECT language, value FROM localisation_previews
-             WHERE file_id = ?1 AND range_start = ?2 AND range_end = ?3",
-        )?;
-        let mut extra = Vec::new();
-        for (file, range) in super::command_name_ranges(shards, rules) {
-            let key = (file, range);
-            if previews.get(key).is_some() {
-                continue;
-            }
-            let params = rusqlite::params![
-                super::codec::encode_file_id(file),
-                range.start(),
-                range.end()
-            ];
-            if let Some(preview) = lookup
-                .query_row(params, |row| {
-                    Ok(LocalisationPreview {
-                        language: row.get(0)?,
-                        value: row.get(1)?,
-                    })
-                })
-                .optional()?
-            {
-                if preview.value.is_empty() {
-                    return Err(IndexCacheError::InvalidData(
-                        "localisation preview value is empty".to_owned(),
-                    ));
-                }
-                extra.push((key, preview));
-            }
-        }
-        previews.extend(extra);
-    }
-    Ok(previews)
-}
-
-fn load_definitions(
-    connection: &Connection,
-    shards: &mut BTreeMap<SourceFileId, Arc<FileIndexShard>>,
-) -> Result<usize, IndexCacheError> {
-    let mut rows_loaded = 0usize;
-    let mut statement = connection.prepare(
-        "SELECT file_id, kind, name, range_start, range_end, selection_start, selection_end, active
-         FROM definitions ORDER BY file_id, ordinal",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, Vec<u8>>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, i64>(4)?,
-            row.get::<_, i64>(5)?,
-            row.get::<_, i64>(6)?,
-            row.get::<_, i64>(7)?,
-        ))
-    })?;
-    for row in rows {
-        let (file_id, kind, name, start, end, selection_start, selection_end, active) = row?;
-        let file_id = decode_file_id(&file_id)?;
-        let range = decode_range(start, end)?;
-        let selection_range = decode_range(selection_start, selection_end)?;
-        let active = match active {
-            0 => false,
-            1 => true,
-            _ => {
-                return Err(IndexCacheError::InvalidData(
-                    "definition active flag is not boolean".to_owned(),
-                ));
-            }
-        };
-        shards
-            .get_mut(&file_id)
-            .ok_or_else(|| {
-                IndexCacheError::InvalidData(format!(
-                    "definition references unknown file {}",
-                    file_id.get()
-                ))
-            })
-            .map(Arc::make_mut)?
-            .definitions
-            .push(Definition {
-                kind: vfs::intern_shard_string(&kind),
-                name: vfs::intern_shard_string(&name),
-                file_id,
-                range,
-                selection_range,
-                active,
-            });
-        rows_loaded = rows_loaded.saturating_add(1);
-    }
-    Ok(rows_loaded)
-}
-
-fn load_references(
-    connection: &Connection,
-    shards: &mut BTreeMap<SourceFileId, Arc<FileIndexShard>>,
-    rules: Option<&rules::RuleSet>,
-) -> Result<usize, IndexCacheError> {
-    // With rules available, only dynamic-definition-kind references are
-    // loaded: the dynamic call graph consumes exactly those, and every other
-    // kind is served lazily from the cache file by `ReferenceIndexStore`.
-    // Without rules (build-tool verification) everything loads as before.
-    let dynamic_kinds: Option<Vec<String>> = match rules {
-        Some(rules) => {
-            let mut kinds: Vec<String> = Vec::new();
-            for kind in connection
-                .prepare("SELECT DISTINCT kind FROM symbol_references")?
-                .query_map([], |row| row.get::<_, String>(0))?
-            {
-                let kind = kind?;
-                if rules.dynamic_definition_context(&kind).is_some() {
-                    kinds.push(kind);
-                }
-            }
-            Some(kinds)
-        }
-        None => None,
-    };
-    let mut rows_loaded = 0usize;
-    type ReferenceRow = Result<(Vec<u8>, String, String, i64, i64), rusqlite::Error>;
-    let rows: Box<dyn Iterator<Item = ReferenceRow>> = match &dynamic_kinds {
-        Some(kinds) if kinds.is_empty() => return Ok(0),
-        Some(kinds) => {
-            let placeholders = kinds.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
-            let sql = format!(
-                "SELECT file_id, kind, name, range_start, range_end
-                     FROM symbol_references WHERE kind IN ({placeholders})
-                     ORDER BY file_id, ordinal"
-            );
-            let mut statement = connection.prepare(&sql)?;
-            let mapped = statement
-                .query_map(rusqlite::params_from_iter(kinds.iter()), |row| {
-                    Ok((
-                        row.get::<_, Vec<u8>>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
-                        row.get::<_, i64>(4)?,
-                    ))
-                })?
-                .collect::<Vec<_>>()
-                .into_iter();
-            Box::new(mapped)
-        }
-        None => {
-            let mut statement = connection.prepare(
-                "SELECT file_id, kind, name, range_start, range_end
-                     FROM symbol_references ORDER BY file_id, ordinal",
-            )?;
-            let mapped = statement
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, Vec<u8>>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, i64>(3)?,
-                        row.get::<_, i64>(4)?,
-                    ))
-                })?
-                .collect::<Vec<_>>()
-                .into_iter();
-            Box::new(mapped)
-        }
-    };
-    for row in rows {
-        let (file_id, kind, name, start, end) = row?;
-        let file_id = decode_file_id(&file_id)?;
-        let range = decode_range(start, end)?;
-        shards
-            .get_mut(&file_id)
-            .ok_or_else(|| {
-                IndexCacheError::InvalidData(format!(
-                    "reference targets unknown file {}",
-                    file_id.get()
-                ))
-            })
-            .map(Arc::make_mut)?
-            .references
-            .push(Reference {
-                kind: vfs::intern_shard_string(&kind),
-                name: vfs::intern_shard_string(&name),
-                range,
-            });
-        rows_loaded = rows_loaded.saturating_add(1);
-    }
-    Ok(rows_loaded)
-}
-
-fn load_flag_writes(
-    connection: &Connection,
-    shards: &mut BTreeMap<SourceFileId, Arc<FileIndexShard>>,
-) -> Result<usize, IndexCacheError> {
-    let mut rows_loaded = 0usize;
-    let mut statement = connection.prepare(
-        "SELECT file_id, kind, name, range_start, range_end
-         FROM flag_writes ORDER BY file_id, ordinal",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, Vec<u8>>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, i64>(4)?,
-        ))
-    })?;
-    for row in rows {
-        let (file_id, kind, name, start, end) = row?;
-        let file_id = decode_file_id(&file_id)?;
-        let range = decode_range(start, end)?;
-        shards
-            .get_mut(&file_id)
-            .ok_or_else(|| {
-                IndexCacheError::InvalidData(format!(
-                    "flag write targets unknown file {}",
-                    file_id.get()
-                ))
-            })
-            .map(Arc::make_mut)?
-            .flag_writes
-            .push(FlagWrite {
-                kind: vfs::intern_shard_string(&kind),
-                name: vfs::intern_shard_string(&name),
-                range,
-            });
-        rows_loaded = rows_loaded.saturating_add(1);
-    }
-    Ok(rows_loaded)
-}
-
-fn load_navigation_positions(connection: &Connection) -> Result<PositionMap, IndexCacheError> {
-    let mut statement =
-        connection.prepare("SELECT file_id, payload FROM navigation_positions ORDER BY file_id")?;
-    let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, Vec<u8>>(1)?))
-    })?;
-    let mut grouped = BTreeMap::<SourceFileId, Vec<(TextRange, PositionRange)>>::new();
-    for row in rows {
-        let (file_id, payload) = row?;
-        let file_id = decode_file_id(&file_id)?;
-        grouped
-            .entry(file_id)
-            .or_default()
-            .extend(position_codec::decode(&payload)?);
-    }
-    let expected = grouped.values().map(Vec::len).sum::<usize>();
-    let positions = PositionMap::from_grouped(grouped);
-    // `PositionMap` keeps the last value when a duplicate range is supplied. A duplicate is
-    // malformed cache data, so compare the compacted count with the decoded row count.
-    if positions.len() != expected {
-        return Err(IndexCacheError::InvalidData(
-            "duplicate navigation position".to_owned(),
-        ));
-    }
-    Ok(positions)
 }

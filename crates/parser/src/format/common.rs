@@ -38,24 +38,30 @@ pub(super) fn skipped(reason: FormatSkipReason) -> FormatResult {
     }
 }
 
-pub(super) fn indent(depth: usize) -> String {
-    "\t".repeat(depth)
-}
-
 pub(super) fn fits_line(line: &str) -> bool {
-    !contains_line_break(line) && display_width(line) <= LINE_WIDTH
+    fitting_column(0, line).is_some()
 }
 
-fn display_width(text: &str) -> usize {
-    text.chars().fold(0_usize, |column, character| {
-        if character == '\t' {
-            column.saturating_add(TAB_WIDTH - column % TAB_WIDTH)
-        } else {
-            column.saturating_add(UnicodeWidthChar::width(character).unwrap_or(0))
+/// Continue measuring the row from a previously measured column. A tab
+/// moves to the next stop, so widths cannot simply be added.
+pub(super) fn fitting_column(mut column: usize, line: &str) -> Option<usize> {
+    if column > LINE_WIDTH {
+        return None;
+    }
+    for c in line.chars() {
+        column += match c {
+            '\r' | '\n' => return None,
+            '\t' => TAB_WIDTH - column % TAB_WIDTH,
+            ' '..='~' => 1,
+            _ => UnicodeWidthChar::width(c).unwrap_or(0),
+        };
+        if column > LINE_WIDTH {
+            return None;
         }
-    })
+    }
+    Some(column)
 }
 
 pub(super) fn contains_line_break(text: &str) -> bool {
-    text.contains(['\r', '\n'])
+    memchr::memchr2(b'\r', b'\n', text.as_bytes()).is_some()
 }

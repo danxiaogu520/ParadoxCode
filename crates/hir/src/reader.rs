@@ -330,7 +330,7 @@ pub fn read_block<'a>(
                 }
                 if let Some(m) = multiples.iter().find(|m| m.field == id) {
                     selected = id;
-                    multiple = Some((item.key.as_str(), m.multiplier));
+                    multiple = Some((item.key.as_ref(), m.multiplier));
                     break;
                 }
             }
@@ -421,7 +421,7 @@ pub fn read_block<'a>(
                     if ir.lookup_exact(schema, &item.key, Shape::Scalar).next() != Some(*mode) {
                         continue;
                     }
-                    let raw = item.scalar.as_ref()?.value.as_str();
+                    let raw = item.scalar.as_ref()?.value.as_ref();
                     if (raw.eq_ignore_ascii_case(distinct) || raw.eq_ignore_ascii_case(repeating))
                         && accepts(*mode, raw)
                     {

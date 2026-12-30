@@ -1,3 +1,12 @@
+mod documents;
+mod interactive;
+mod jobs;
+mod tokens;
+mod transport;
+mod workers;
+
+pub(crate) use tokens::{SemanticTokensCache, TokenBaseline};
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{self, BufReader, Read, Write};
 use std::path::PathBuf;
@@ -5,6 +14,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
+
+use interactive::InteractiveWorkers;
 
 use engine::{
     AnalysisHost, AnalysisSnapshot, DiskFileChange, DiskFileChangeKind, DocumentId, DocumentSource,
@@ -31,16 +42,15 @@ use crate::initialize::{
 };
 use crate::protocol::{
     LspError, RequestId, RpcError, cancel_initialize_from_notification,
-    cancel_request_from_notification, diagnostic_values_for_text_with_ignored_and_overrides,
-    diagnostic_values_with_ignored_and_overrides, diagnostics_notification, document_error,
-    filter_diagnostics_with_ignored_and_overrides, is_execute_command_message,
-    is_exit_notification, is_initialize_control_message, is_snapshot_request,
-    is_snapshot_request_message, log_message_notification, parse_file_uri_str,
-    raw_diagnostics_notification, request_id_from_lsp, show_info_notification,
-    show_warning_notification, typed_params,
+    cancel_request_from_notification, diagnostic_values_with_ignored_and_overrides,
+    diagnostics_notification, document_error, filter_diagnostics_with_ignored_and_overrides,
+    filtered_diagnostic_values, is_execute_command_message, is_exit_notification,
+    is_initialize_control_message, is_snapshot_request, is_snapshot_request_message,
+    log_message_notification, parse_file_uri_str, raw_diagnostics_notification,
+    request_id_from_lsp, show_info_notification, show_warning_notification, typed_params,
 };
 use crate::requests::{CompletionPreferences, SnapshotRequestContext};
-use crate::text::{apply_text_change, changed_document_len, lsp_range_to_text_range};
+use crate::text::{apply_document_changes, changed_document_len};
 use crate::transport::{read_message, write_message};
 use crate::uri::FileUri;
 use crate::vanilla::{IndexCacheLoadRequest, run_index_cache_load};
@@ -61,9 +71,7 @@ pub(crate) const WATCHED_FILE_DEBOUNCE: Duration = Duration::from_millis(500);
 /// storm from filling the event loop with hundreds of workers.
 pub(crate) const WATCHED_BULK_CAP: usize = 200;
 
-mod document_events;
-mod event_loop;
-mod workers;
+pub(crate) use jobs::*;
 
 /// Monotonic nonce for work-done-progress tokens and their create-request ids.
 fn progress_nonce() -> u128 {
@@ -215,103 +223,6 @@ struct PendingParse {
     version: i64,
 }
 
-/// One immutable semantic-token result retained for LSP `full/delta` requests.
-#[derive(Clone, Debug)]
-pub(crate) struct SemanticTokensCacheEntry {
-    pub(crate) revision: u64,
-    pub(crate) result_id: String,
-    pub(crate) data: Vec<lsp_types::SemanticToken>,
-}
-
-/// Bounded protocol cache shared by snapshot workers and owned by the event-loop server.
-///
-/// Entries are keyed by URI but tagged with the immutable workspace revision that produced them.
-/// A worker finishing for an older snapshot can therefore never satisfy a delta request against a
-/// newer host revision. The cache is intentionally small and is cleared wholesale at its bound;
-/// semantic tokens are cheap to recompute and stale cache state must not grow with a workspace.
-#[derive(Debug)]
-pub(crate) struct SemanticTokensCache {
-    entries: std::sync::Mutex<BTreeMap<String, SemanticTokensCacheEntry>>,
-    next_result_id: AtomicU64,
-}
-
-impl SemanticTokensCache {
-    pub(crate) const MAX_ENTRIES: usize = 1_024;
-
-    pub(crate) fn new() -> Self {
-        Self {
-            entries: std::sync::Mutex::new(BTreeMap::new()),
-            next_result_id: AtomicU64::new(0),
-        }
-    }
-
-    pub(crate) fn next_result_id(&self) -> String {
-        self.next_result_id
-            .fetch_add(1, Ordering::Relaxed)
-            .saturating_add(1)
-            .to_string()
-    }
-
-    pub(crate) fn get(&self, uri: &str, revision: u64) -> Option<SemanticTokensCacheEntry> {
-        self.entries
-            .lock()
-            .expect("semantic token cache lock poisoned")
-            .get(uri)
-            .filter(|entry| entry.revision == revision)
-            .cloned()
-    }
-
-    pub(crate) fn insert(
-        &self,
-        uri: String,
-        revision: u64,
-        result_id: String,
-        data: Vec<lsp_types::SemanticToken>,
-    ) {
-        let mut entries = self
-            .entries
-            .lock()
-            .expect("semantic token cache lock poisoned");
-        if entries
-            .get(&uri)
-            .is_some_and(|entry| entry.revision > revision)
-        {
-            return;
-        }
-        if entries.len() >= Self::MAX_ENTRIES && !entries.contains_key(&uri) {
-            entries.clear();
-        }
-        entries.insert(
-            uri,
-            SemanticTokensCacheEntry {
-                revision,
-                result_id,
-                data,
-            },
-        );
-    }
-
-    pub(crate) fn remove(&self, uri: &str) {
-        self.entries
-            .lock()
-            .expect("semantic token cache lock poisoned")
-            .remove(uri);
-    }
-
-    pub(crate) fn clear(&self) {
-        self.entries
-            .lock()
-            .expect("semantic token cache lock poisoned")
-            .clear();
-    }
-}
-
-impl Default for SemanticTokensCache {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[derive(Debug)]
 struct InFlightParse {
     version: i64,
@@ -337,364 +248,6 @@ pub(crate) struct DiagnosticsResult {
     uri: String,
     version: i64,
     values: Option<Value>,
-}
-
-#[derive(Debug)]
-pub(crate) struct InFlightRequest {
-    pub(crate) cancellation: CancellationToken,
-}
-
-#[derive(Debug)]
-pub(crate) struct InFlightInitialize {
-    pub(crate) request_id: RequestId,
-    pub(crate) cancellation: WorkspaceScanToken,
-}
-
-#[derive(Debug)]
-pub(crate) struct InitializeTaskResult {
-    request_id: RequestId,
-    id: Value,
-    result: Result<PreparedInitialize, RpcError>,
-}
-
-#[derive(Debug)]
-pub(crate) struct PreparedInitialize {
-    pub(crate) host: AnalysisHost,
-    pub(crate) result: Value,
-    pub(crate) warnings: Vec<String>,
-    pub(crate) auto_vanilla: Option<AutoVanillaConfiguration>,
-    pub(crate) index_cache: Option<PathBuf>,
-    /// Dependencies configured with persistent index caches, loaded in the background after
-    /// the initialize response is sent.
-    pub(crate) dependency_caches: Vec<DependencyIndexCache>,
-    /// Whether the initial workspace scan still needs to run as a background
-    /// worker after the initialize response is sent.
-    pub(crate) scan_pending: bool,
-    pub(crate) watcher_registration: Option<Value>,
-    pub(crate) client_work_done_progress: bool,
-    pub(crate) completion_preferences: CompletionPreferences,
-    /// Optional quiet workspace re-scan cadence selected from editor initialization options.
-    pub(crate) background_reindex_interval_minutes: u64,
-    /// User-idle window required before a quiet workspace re-scan.
-    pub(crate) background_reindex_idle_seconds: u64,
-    /// Canonical diagnostic categories omitted from LSP output.
-    pub(crate) ignored_diagnostic_codes: Vec<String>,
-    /// Per-category severity remapping applied before publication and workspace aggregation.
-    pub(crate) diagnostic_severity_overrides: BTreeMap<String, Option<Severity>>,
-    /// Include globs deciding transparent-localisation script eligibility.
-    pub(crate) transparent_script_globs: GlobIncludePatterns,
-    /// Whether automatic and explicit workspace refreshes publish diagnostics for closed Current
-    /// Mod files.
-    pub(crate) workspace_wide_diagnostics: bool,
-}
-
-#[derive(Debug)]
-pub(crate) struct IndexSetupResult {
-    result: Result<(IndexCache, String), String>,
-}
-
-#[derive(Debug)]
-pub(crate) struct DependencySetupResult {
-    pub(crate) results: Vec<DependencySetupOutcome>,
-}
-
-/// One `$/progress` workDoneProgress payload emitted by a background worker.
-pub(crate) struct Progress {
-    params: Value,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct IndexSetupCancellation {
-    pub(crate) discovery: DiscoveryToken,
-    pub(crate) workspace: WorkspaceScanToken,
-}
-
-impl IndexSetupCancellation {
-    pub(crate) fn new() -> Self {
-        Self {
-            discovery: DiscoveryToken::new(),
-            workspace: WorkspaceScanToken::new(),
-        }
-    }
-
-    pub(crate) fn cancel(&self) {
-        self.discovery.cancel();
-        self.workspace.cancel();
-    }
-}
-
-#[derive(Debug)]
-pub(crate) struct SnapshotRequestResult {
-    request_id: RequestId,
-    id: Value,
-    result: Result<Value, RpcError>,
-}
-
-#[derive(Debug)]
-pub(crate) struct InFlightDiskChanges {
-    base_revision: u64,
-    cancellation: WorkspaceScanToken,
-}
-
-#[derive(Debug)]
-pub(crate) struct InFlightBackgroundReindex {
-    pub(crate) base_revision: u64,
-    pub(crate) cancellation: WorkspaceScanToken,
-}
-
-#[derive(Debug)]
-pub(crate) struct InFlightWorkspaceDiagnostics {
-    pub(crate) base_revision: u64,
-    pub(crate) cancellation: WorkspaceScanToken,
-}
-
-#[derive(Debug)]
-/// In-flight Vanilla cache worker slot. `is_load` distinguishes the bounded
-/// cache-load flavor (snapshot requests wait for complete answers) from an
-/// unbounded background rebuild (requests are served from partial state).
-pub(crate) struct InFlightIndexSlot {
-    pub(crate) cancellation: IndexSetupCancellation,
-    pub(crate) is_load: bool,
-}
-
-/// In-flight dependency cache worker slot. Dependency installs always load or
-/// build bounded caches before installing in place.
-pub(crate) struct InFlightDependencySlot {
-    pub(crate) cancellation: WorkspaceScanToken,
-}
-
-/// Cache workers started by one `spawn_background_cache_workers` call.
-pub(crate) struct CacheWorkersSpawned {
-    pub(crate) index: Option<InFlightIndexSlot>,
-    pub(crate) index_progress_token: Option<String>,
-    pub(crate) dependency: Option<InFlightDependencySlot>,
-    pub(crate) dependency_progress_token: Option<String>,
-}
-
-/// Cache setup events (Vanilla/dependency installs) whose worker finished
-/// before the initial scan committed; replayed through the transport channel
-/// once the scan reaches a terminal outcome, so installs never race the
-/// scan's host commit.
-#[derive(Default)]
-pub(crate) struct DeferredSetupEvents {
-    pub(crate) events: Vec<TransportEvent>,
-}
-
-impl std::fmt::Debug for DeferredSetupEvents {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // 载荷（IndexCache 等）没有 Debug；对 LspServer 的 Debug 输出而言数量足够
-        write!(f, "DeferredSetupEvents({})", self.events.len())
-    }
-}
-
-/// In-flight initial background workspace scan.
-pub(crate) struct InFlightScan {
-    pub(crate) base_revision: u64,
-    pub(crate) cancellation: WorkspaceScanToken,
-    /// Progress token created for this scan, when the client supports
-    /// `window.workDoneProgress`; the event loop ends it on completion.
-    pub(crate) progress_token: Option<String>,
-}
-
-/// Test-only seam invoked by a background scan worker once its scan has fully
-/// completed but before the completion is reported to the event loop. In-crate
-/// shutdown-race regression tests use it to pin exact interleavings — events
-/// processed while the scan is verifiably still in flight — deterministically
-/// instead of racing wall-clock time. Production servers never configure a
-/// gate, and a configured gate must be guaranteed to release.
-#[derive(Clone)]
-pub(crate) struct ScanGate(Arc<dyn Fn() + Send + Sync>);
-
-impl ScanGate {
-    /// Parks the calling scan worker until the gate releases it.
-    pub(crate) fn hold(&self) {
-        (self.0)();
-    }
-}
-
-impl std::fmt::Debug for ScanGate {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("ScanGate")
-    }
-}
-
-pub(crate) struct InFlightReindexCommand {
-    pub(crate) request_id: RequestId,
-    pub(crate) base_revision: u64,
-    pub(crate) command: WorkspaceCommand,
-    pub(crate) cancellation: WorkspaceScanToken,
-}
-
-/// An in-flight `pdc/formatWorkspace` command. Unlike the reindex commands this
-/// worker writes files straight to disk, so completion never swaps the host and
-/// a revision mismatch cannot invalidate the summary; the token only exists so
-/// `$/cancelRequest` and `exit` can stop the walk between files.
-pub(crate) struct InFlightFormatCommand {
-    pub(crate) request_id: RequestId,
-    pub(crate) cancellation: WorkspaceScanToken,
-    pub(crate) progress_token: Option<String>,
-}
-
-/// Aggregate outcome of one `pdc/formatWorkspace` pass over the Project.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct WorkspaceFormatSummary {
-    pub(crate) total_files: usize,
-    pub(crate) formatted_files: usize,
-    pub(crate) unchanged_files: usize,
-    pub(crate) skipped_unsafe_files: usize,
-    pub(crate) skipped_legacy_encoding_files: usize,
-    pub(crate) failed_files: usize,
-}
-
-/// Explicit workspace command executed by the single serialized scan worker.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum WorkspaceCommand {
-    Reindex,
-    Validate,
-}
-
-/// Aggregate diagnostics returned by `validateWorkspace`.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct WorkspaceValidationSummary {
-    pub(crate) total_files: usize,
-    pub(crate) validated_files: usize,
-    pub(crate) files_with_errors: usize,
-    pub(crate) total_errors: usize,
-    pub(crate) total_warnings: usize,
-    pub(crate) total_infos: usize,
-    pub(crate) total_hints: usize,
-}
-
-#[derive(Debug)]
-pub(crate) struct WorkspaceDiagnosticPublication {
-    pub(crate) uri: String,
-    /// Pre-serialized diagnostics payload plus its hash. Serializing once in
-    /// the worker lets the publish loop skip files whose payload hash matches
-    /// the last published one and embeds the remaining bytes via `RawValue`,
-    /// so unchanged files never rebuild or re-serialize a `Value` tree.
-    pub(crate) payload: std::sync::Arc<serde_json::value::RawValue>,
-    pub(crate) hash: u64,
-}
-
-/// Post-filter per-file diagnostic counts, kept so a cache hit can
-/// contribute to `WorkspaceValidationSummary` without recomputation.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DiagnosticCounts {
-    pub(crate) errors: usize,
-    pub(crate) warnings: usize,
-    pub(crate) infos: usize,
-    pub(crate) hints: usize,
-    pub(crate) has_error: bool,
-}
-
-/// One file's computed workspace diagnostics, reusable by a later pass when
-/// the file's own content hash, the workspace context fingerprint, and the
-/// diagnostics-filter fingerprint all still match. The serialized payload is
-/// present only when the file entered the publication prefix; a payload-less
-/// entry still reuses the summary counts, and the pass's budget check keeps
-/// such files unpublished exactly as the compute path would.
-#[derive(Clone, Debug)]
-pub(crate) struct CachedWorkspaceDiagnostics {
-    pub(crate) content: u64,
-    pub(crate) context: u64,
-    pub(crate) filters: u64,
-    pub(crate) counts: DiagnosticCounts,
-    pub(crate) payload: Option<(std::sync::Arc<serde_json::value::RawValue>, u64)>,
-}
-
-/// Per-file workspace diagnostics cache shared with validation workers.
-pub(crate) type WorkspaceDiagnosticsCache =
-    std::sync::RwLock<std::collections::BTreeMap<engine::SourceFileId, CachedWorkspaceDiagnostics>>;
-
-#[derive(Debug)]
-pub(crate) struct WorkspaceValidationResult {
-    pub(crate) summary: WorkspaceValidationSummary,
-    /// Notifications for the bounded prefix of closed Project files. Files beyond the
-    /// publication budget remain represented by `current_uris` so previously published entries
-    /// can be retained rather than flooding the client with clears.
-    pub(crate) publications: Vec<WorkspaceDiagnosticPublication>,
-    pub(crate) current_uris: Vec<String>,
-    /// Whether this validation walked the whole Project. A full walk
-    /// answers the queued post-ready pass; an incremental watched-file batch
-    /// covers only the files it touched and must leave that pass queued.
-    pub(crate) full_workspace: bool,
-    /// Freshly computed and actually published diagnostics to merge into the
-    /// workspace diagnostics cache.
-    pub(crate) cache_updates: Vec<(engine::SourceFileId, CachedWorkspaceDiagnostics)>,
-    /// How many files this pass reused from the diagnostics cache.
-    pub(crate) reused_files: usize,
-}
-
-#[derive(Debug)]
-pub(crate) struct ReindexCommandResult {
-    pub(crate) request_id: RequestId,
-    pub(crate) id: Value,
-    pub(crate) base_revision: u64,
-    pub(crate) command: WorkspaceCommand,
-    pub(crate) result: Result<(AnalysisHost, Option<WorkspaceValidationResult>), WorkspaceError>,
-}
-
-#[derive(Debug)]
-pub(crate) struct FormatCommandResult {
-    pub(crate) request_id: RequestId,
-    pub(crate) id: Value,
-    pub(crate) result: Result<WorkspaceFormatSummary, WorkspaceError>,
-}
-
-#[derive(Debug)]
-pub(crate) struct DiskChangesResult {
-    base_texture_generation: u64,
-    base_revision: u64,
-    changes: Vec<DiskFileChange>,
-    result: Result<(AnalysisHost, Option<WorkspaceValidationResult>), WorkspaceError>,
-}
-
-#[derive(Debug)]
-pub(crate) struct BackgroundReindexResult {
-    pub(crate) base_revision: u64,
-    pub(crate) result: Result<(AnalysisHost, Option<WorkspaceValidationResult>), WorkspaceError>,
-}
-
-#[derive(Debug)]
-pub(crate) struct WorkspaceDiagnosticsResult {
-    pub(crate) base_revision: u64,
-    pub(crate) result: Result<WorkspaceValidationResult, WorkspaceError>,
-}
-
-/// Background initial workspace scan completion. The worker refreshes a host
-/// clone; the event loop commits it only when the live revision still matches.
-#[derive(Debug)]
-pub(crate) struct ScanSetupResult {
-    pub(crate) base_revision: u64,
-    pub(crate) result: Result<(AnalysisHost, WorkspaceScanReport), WorkspaceError>,
-}
-
-pub(crate) enum TransportEvent {
-    Input(Result<Option<Value>, LspError>),
-    Initialize(Box<InitializeTaskResult>),
-    Parse(ParseResult),
-    Diagnostics(DiagnosticsResult),
-    Request(SnapshotRequestResult),
-    VanillaSetup(IndexSetupResult),
-    DependencySetup(DependencySetupResult),
-    ScanSetup(ScanSetupResult),
-    CompletionPrepared {
-        memo: Arc<rules::template::TemplateMemo>,
-        result: Result<usize, WorkspaceError>,
-    },
-    BackgroundReindex(BackgroundReindexResult),
-    ReindexCommand(ReindexCommandResult),
-    FormatCommand(FormatCommandResult),
-    /// A server-side `window/logMessage` notification produced by a worker.
-    Log(Value),
-    Progress(Progress),
-    DiskChanges(DiskChangesResult),
-    WorkspaceDiagnostics(WorkspaceDiagnosticsResult),
-    /// Loop heartbeat synthesized when `recv_timeout` expires. Carries no
-    /// payload: its only job is to route control flow through the end-of-loop
-    /// shutdown-drain/reader-arm block, which `continue` on timeout would
-    /// otherwise starve when no worker or timer will ever fire again.
-    Tick,
 }
 
 /// An LSP server with a single event-loop-owned workspace host.
@@ -1009,29 +562,29 @@ impl LspServer {
             self.workspace_published_diagnostics
                 .insert(publication.uri.clone(), publication.hash);
         }
-        // Merge freshly computed entries into the diagnostics cache; on a
-        // full pass also drop entries for files that left the workspace.
-        if !result.cache_updates.is_empty() || result.full_workspace {
-            let live = result.full_workspace.then(|| {
-                self.host
-                    .snapshot()
-                    .source_files()
-                    .keys()
-                    .copied()
-                    .collect::<std::collections::BTreeSet<_>>()
-            });
-            let mut cache = self
-                .workspace_diagnostics_cache
-                .write()
-                .expect("workspace diagnostics cache lock");
-            for (id, entry) in &result.cache_updates {
-                cache.insert(*id, entry.clone());
-            }
-            if let Some(live) = live {
-                cache.retain(|id, _| live.contains(id));
-            }
-        }
+        self.cache_workspace_diagnostics(result);
         Ok(())
+    }
+
+    /// An accepted manual validation can reuse counts even with notifications
+    /// disabled. Never merge candidate results until their revision is accepted.
+    fn cache_workspace_diagnostics(&self, result: &WorkspaceValidationResult) {
+        if result.cache_updates.is_empty() && !result.full_workspace {
+            return;
+        }
+        let live = result
+            .full_workspace
+            .then(|| self.host.snapshot().source_files_handle());
+        let mut cache = self
+            .workspace_diagnostics_cache
+            .write()
+            .expect("workspace diagnostics cache lock");
+        for (id, entry) in &result.cache_updates {
+            cache.insert(*id, entry.clone());
+        }
+        if let Some(live) = live {
+            cache.retain(|id, _| live.contains_key(id));
+        }
     }
 
     /// Queues an automatic closed-file validation pass. The event loop starts it once no
@@ -1222,8 +775,9 @@ mod semantic_tokens_cache_tests {
             cache
                 .get("file:///test.txt", 2)
                 .expect("current entry")
-                .result_id,
-            "new"
+                .result_id
+                .as_deref(),
+            Some("new")
         );
     }
 

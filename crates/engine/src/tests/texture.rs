@@ -189,6 +189,18 @@ fn catalog_browse_files_respect_the_prefix_cap() {
 }
 
 #[test]
+fn texture_only_invalidation_changes_the_cached_workspace_fingerprint() {
+    let host = eu4_host();
+    let before = host.snapshot();
+    let fingerprint = crate::workspace_context_fingerprint(&before);
+    host.invalidate_texture_catalog();
+    let after = host.snapshot();
+    assert_eq!(before.revision(), after.revision());
+    assert_ne!(fingerprint, crate::workspace_context_fingerprint(&after));
+    assert_eq!(fingerprint, crate::workspace_context_fingerprint(&before));
+}
+
+#[test]
 fn snapshot_rebuilds_the_texture_catalog_when_watched_assets_change() {
     let mod_root = temp_root("watch");
     fs::create_dir_all(mod_root.join("gfx/interface")).expect("dir");

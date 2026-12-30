@@ -1,7 +1,7 @@
 //! Local parameter definitions and references.
 
 use parser::{ParsedFile, TokenKind};
-use rules::{GameProfile, RuleSet};
+use rules::GameProfile;
 use text::{LogicalPath, TextRange};
 
 use super::{
@@ -14,33 +14,62 @@ pub(super) fn lower_parameters(
     properties: &[HirProperty],
     conditionals: &[HirParameterConditional],
     logical_path: Option<&LogicalPath>,
-    _rules: &RuleSet,
     profile: Option<&GameProfile>,
-    ir_definitions: Option<&[super::HirDefinition]>,
+    owners: &[&super::HirDefinition],
 ) -> (Vec<HirParameterDefinition>, Vec<HirParameterReference>) {
     let Some(logical_path) = logical_path else {
         return (Vec::new(), Vec::new());
     };
-    let dynamic_path = ir_definitions.is_some_and(|definitions| !definitions.is_empty());
-    let token_rules = profile
+    if owners.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut delimiters = profile
         .into_iter()
         .flat_map(|profile| profile.token_definitions.iter())
         .filter(|rule| rule.path.matches(logical_path.as_str()))
-        .collect::<Vec<_>>();
-    if token_rules.is_empty() && !dynamic_path {
-        return (Vec::new(), Vec::new());
-    }
-    let delimiters = token_rules
-        .iter()
         .map(|rule| rule.delimiter)
         .collect::<Vec<_>>();
-    let delimiters = if delimiters.is_empty() {
-        vec!['$']
-    } else {
-        delimiters
-    };
+    if delimiters.is_empty() {
+        delimiters.push('$');
+    }
 
+    // Ordinary scripted definitions are disjoint. For nested or out-of-order
+    // definitions keep the shortest enclosing declaration and its original tie break.
+    let disjoint = owners
+        .windows(2)
+        .all(|pair| pair[0].range.end() <= pair[1].range.start());
+    let owner_for = |occurrence: TextRange| {
+        if disjoint {
+            let index = owners.partition_point(|owner| owner.range.end() <= occurrence.start());
+            owners
+                .get(index)
+                .filter(|owner| range_within(occurrence, owner.range))
+                .map(|owner| owner.range)
+        } else {
+            owners
+                .iter()
+                .filter(|owner| range_within(occurrence, owner.range))
+                .min_by_key(|owner| owner.range.len())
+                .map(|owner| owner.range)
+        }
+    };
+    let ordered_heads = conditionals
+        .windows(2)
+        .all(|pair| pair[0].condition_range.end() <= pair[1].condition_range.start());
+    let overlaps_head = |range: TextRange| {
+        if ordered_heads {
+            let index = conditionals.partition_point(|c| c.condition_range.end() <= range.start());
+            conditionals
+                .get(index)
+                .is_some_and(|c| ranges_overlap(range, c.condition_range))
+        } else {
+            conditionals
+                .iter()
+                .any(|c| ranges_overlap(range, c.condition_range))
+        }
+    };
     let mut definitions = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut references = Vec::new();
     for delimiter in delimiters.iter().copied() {
         for token in syntax
@@ -55,23 +84,12 @@ pub(super) fn lower_parameters(
                 // A substitution written inside a `[[condition] … ]` head is already represented
                 // by that conditional's reference; keeping both would nest ranges, and the
                 // non-overlapping source order is what `parameter_reference_at` binary-searches.
-                if conditionals
-                    .iter()
-                    .any(|conditional| ranges_overlap(range, conditional.condition_range))
-                {
+                if overlaps_head(range) {
                     continue;
                 }
-                let Some(owner_range) = owning_definition_range(properties, ir_definitions, range)
-                else {
+                let Some(owner_range) = owner_for(range) else {
                     continue;
                 };
-                if ir_definitions.is_some_and(|definitions| {
-                    !definitions
-                        .iter()
-                        .any(|definition| definition.range == owner_range)
-                }) {
-                    continue;
-                }
                 references.push(HirParameterReference {
                     name: name.clone(),
                     range,
@@ -81,6 +99,7 @@ pub(super) fn lower_parameters(
                 });
                 infer_parameter_definition(
                     &mut definitions,
+                    &mut seen,
                     name,
                     range,
                     name_range,
@@ -91,18 +110,9 @@ pub(super) fn lower_parameters(
         }
     }
     for conditional in conditionals {
-        let Some(owner_range) =
-            owning_definition_range(properties, ir_definitions, conditional.range)
-        else {
+        let Some(owner_range) = owner_for(conditional.range) else {
             continue;
         };
-        if ir_definitions.is_some_and(|definitions| {
-            !definitions
-                .iter()
-                .any(|definition| definition.range == owner_range)
-        }) {
-            continue;
-        }
         references.push(HirParameterReference {
             name: conditional.name.clone(),
             range: conditional.condition_range,
@@ -112,6 +122,7 @@ pub(super) fn lower_parameters(
         });
         infer_parameter_definition(
             &mut definitions,
+            &mut seen,
             conditional.name.clone(),
             conditional.condition_range,
             conditional.name_range,
@@ -122,25 +133,6 @@ pub(super) fn lower_parameters(
     definitions.sort_by_key(|definition| definition.range.start());
     references.sort_by_key(|reference| reference.range.start());
     (definitions, references)
-}
-
-fn owning_definition_range(
-    properties: &[HirProperty],
-    definitions: Option<&[super::HirDefinition]>,
-    occurrence: TextRange,
-) -> Option<TextRange> {
-    if let Some(definitions) = definitions {
-        return definitions
-            .iter()
-            .filter(|definition| range_within(occurrence, definition.range))
-            .min_by_key(|definition| definition.range.len())
-            .map(|definition| definition.range);
-    }
-    properties
-        .iter()
-        .filter(|property| property.top_level && range_within(occurrence, property.range))
-        .map(|property| property.range)
-        .next()
 }
 
 fn ranges_overlap(left: TextRange, right: TextRange) -> bool {
@@ -155,10 +147,11 @@ fn parameter_reference_kind(
     if token_kind == TokenKind::Quoted {
         return HirParameterReferenceKind::OpaqueTextSubstitution;
     }
-    if properties.iter().any(|property| {
-        property.key_range.start() <= occurrence.start()
-            && property.key_range.end() >= occurrence.end()
-    }) {
+    let index = properties.partition_point(|p| p.key_range.end() <= occurrence.start());
+    if properties
+        .get(index)
+        .is_some_and(|p| range_within(occurrence, p.key_range))
+    {
         HirParameterReferenceKind::KeySubstitution
     } else {
         HirParameterReferenceKind::Substitution
@@ -167,17 +160,14 @@ fn parameter_reference_kind(
 
 fn infer_parameter_definition(
     definitions: &mut Vec<HirParameterDefinition>,
+    seen: &mut std::collections::HashSet<(TextRange, char, String)>,
     name: String,
     range: TextRange,
     name_range: TextRange,
     owner_range: TextRange,
     delimiter: char,
 ) {
-    if definitions.iter().any(|definition| {
-        definition.owner_range == owner_range
-            && definition.delimiter == delimiter
-            && definition.name == name
-    }) {
+    if !seen.insert((owner_range, delimiter, name.clone())) {
         return;
     }
     definitions.push(HirParameterDefinition {

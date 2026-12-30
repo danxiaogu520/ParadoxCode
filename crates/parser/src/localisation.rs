@@ -51,33 +51,24 @@ impl<'source> Parser<'source> {
     fn parse_lines(&mut self) {
         let mut line_start = 0;
         let bytes = self.source.as_bytes();
-        let mut first_line = true;
-        while line_start <= bytes.len() {
-            let line_end = bytes[line_start..]
-                .iter()
-                .position(|byte| *byte == b'\n')
-                .map_or(bytes.len(), |offset| line_start + offset);
-            let content_end = if line_end > line_start && bytes[line_end - 1] == b'\r' {
-                line_end - 1
-            } else {
-                line_end
-            };
-            let line = &self.source[line_start..content_end];
-            if first_line && line.starts_with('\u{feff}') {
-                let range = super::range(line_start, line_start + '\u{feff}'.len_utf8());
-                self.tokens.push(SyntaxToken::new(TokenKind::Bom, range));
-                let bom = self.node(CstKind::Bom, line_start, line_start + 3, 0);
+        for line_end in memchr::memchr_iter(b'\n', bytes).chain([bytes.len()]) {
+            let line = &self.source[line_start..line_end];
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            let content_end = line_start + line.len();
+            let content = if line_start == 0
+                && let Some(after_bom) = line.strip_prefix('\u{feff}')
+            {
+                let end = '\u{feff}'.len_utf8();
+                self.tokens
+                    .push(SyntaxToken::new(TokenKind::Bom, super::range(0, end)));
+                let bom = self.node(CstKind::Bom, 0, end, 0);
                 self.push(bom);
-            }
-            let offset = if first_line && line.starts_with('\u{feff}') {
-                3
+                after_bom
             } else {
-                0
+                line
             };
-            let content = &line[offset..];
-            let leading = content.len() - content.trim_start_matches([' ', '\t']).len();
-            let start = line_start + offset + leading;
-            let trimmed = &content[leading..];
+            let trimmed = content.trim_start_matches([' ', '\t']);
+            let start = content_end - trimmed.len();
             if !trimmed.is_empty() {
                 if trimmed.starts_with('#') {
                     self.tokens.push(SyntaxToken::new(
@@ -90,11 +81,7 @@ impl<'source> Parser<'source> {
                     self.push(node);
                 }
             }
-            if line_end == bytes.len() {
-                break;
-            }
             line_start = line_end + 1;
-            first_line = false;
         }
     }
 
@@ -240,19 +227,21 @@ impl<'source> Parser<'source> {
         let mut position = start + 1;
         let mut closing = None;
         while position < line_end {
-            match bytes[position] {
-                b'\\' => position += 2,
-                b'"' => {
-                    position += 1;
-                    closing = Some(position);
-                    if self.source[position..line_end]
-                        .trim_start_matches([' ', '\t'])
-                        .starts_with('#')
-                    {
-                        break;
-                    }
-                }
-                _ => position += 1,
+            let Some(relative) = memchr::memchr2(b'\\', b'"', &bytes[position..line_end]) else {
+                break;
+            };
+            position += relative;
+            if bytes[position] == b'\\' {
+                position += 2;
+                continue;
+            }
+            position += 1;
+            closing = Some(position);
+            if self.source[position..line_end]
+                .trim_start_matches([' ', '\t'])
+                .starts_with('#')
+            {
+                break;
             }
         }
         let end = closing.unwrap_or(line_end);
@@ -314,5 +303,67 @@ impl<'source> Parser<'source> {
     fn error(&mut self, kind: SyntaxErrorKind, start: usize, end: usize, message: &'static str) {
         self.errors
             .push(SyntaxError::new(kind, super::range(start, end), message));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quote_and_comment_offsets_match_a_character_walk() {
+        let mut input = String::from("\u{feff}l_english:\r\n\n # header\n");
+        let mut expected = Vec::new();
+        let mut missing = Vec::new();
+        let parts = ["文", "😀", "\\", "\\\\", "\"", "\t#", " ", "# note \"end\""];
+        for n in 0..parts.len().pow(4) {
+            input.push_str("\tkey:0 \"");
+            let start = input.len() - 1;
+            let mut value = "a".repeat(n % 73);
+            for shift in [0, 3, 6, 9] {
+                value.push_str(parts[(n >> shift) & 7]);
+            }
+
+            // Skip a complete escaped scalar and remember the last
+            // unescaped quote before a trailing comment.
+            let mut chars = value.char_indices();
+            let mut closing = None;
+            while let Some((i, c)) = chars.next() {
+                if c == '\\' {
+                    chars.next();
+                } else if c == '"' {
+                    closing = Some(i + 1);
+                    if value[i + 1..]
+                        .trim_start_matches([' ', '\t'])
+                        .starts_with('#')
+                    {
+                        break;
+                    }
+                }
+            }
+            input.push_str(&value);
+            let end = closing.map_or(input.len(), |n| start + 1 + n);
+            let span = crate::range(start, end);
+            expected.push((TokenKind::Quoted, span));
+            if closing.is_none() {
+                missing.push(span);
+            } else if let Some(comment) = input[end..].find('#') {
+                expected.push((TokenKind::Comment, crate::range(end + comment, input.len())));
+            }
+            input.push_str(if n % 2 == 0 { "\n" } else { "\r\n" });
+        }
+        let parts = parse(&input);
+        let actual = parts
+            .tokens
+            .iter()
+            .filter(|t| matches!(t.kind(), TokenKind::Quoted | TokenKind::Comment))
+            .skip(1)
+            .map(|t| (t.kind(), t.range()))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
+        assert_eq!(
+            parts.errors.iter().map(|e| e.range).collect::<Vec<_>>(),
+            missing
+        );
     }
 }

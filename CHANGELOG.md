@@ -7,6 +7,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Large EU4 projects open faster and use less memory when the language server
+  reloads an index. Reopening an unchanged project avoids rewriting its cache.
+- Completions, hovers and diagnostics reuse more work across edits. Searching
+  symbols and navigating to definitions also take less time in large workspaces.
+- Formatting files with thousands of changes takes less time. The formatter
+  still checks that the result preserves the document's meaning.
+
+### Fixed
+
+- Reusing an index output path for a different game or mod folder now rebuilds
+  the index for the requested folder.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

@@ -114,11 +114,11 @@ pub(super) fn hover_for_symbol_in_language(
             && crate::semantic::dynamic_definition_type(snapshot, kind)
         {
             signature.push('\n');
-            signature.push_str(&crate::template_contracts::contract_hover_line(
+            signature.push_str(&crate::template::contracts::contract_hover_line(
                 snapshot, kind, name,
             ));
         } else if let Some(constraint) =
-            crate::template_contracts::root_hover(snapshot, kind, name, cancellation)?
+            crate::template::contracts::root_hover(snapshot, kind, name, cancellation)?
         {
             signature.push('\n');
             signature.push_str(&constraint);
@@ -186,13 +186,13 @@ fn preview_target(
                 .properties()
                 .iter()
                 .find(|property| property.range == definition.location.range)
-                .map(|property| property.key.clone());
+                .map(|property| property.key.to_string());
         } else if let Some(spec) = snapshot.game_profile().mission_view.as_ref() {
             let prerequisites = hir
                 .properties()
                 .iter()
                 .filter(|property| {
-                    property.key == spec.node_fields.required_missions
+                    property.key.as_ref() == spec.node_fields.required_missions
                         && crate::resolution::text_range_within(
                             property.range,
                             definition.location.range,

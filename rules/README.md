@@ -53,7 +53,7 @@ cargo run --locked -p tools -- documentation write
 cargo run --locked -p tools -- documentation check
 cargo test --locked -p game --lib first_party_fields_enums_and_builtins_have_nonempty_author_docs
 cargo test --locked -p game --lib first_party_script_parameter_documentation
-cargo test --locked -p ide --lib eu4_documentation
+cargo test --locked -p ide --lib tests::documentation::
 ```
 
 `rulec --help` is the CLI reference. `rulec schema` writes `target/rules-language.schema.json`
@@ -394,7 +394,7 @@ alone.
 ## Validate behavior
 
 [Compiler tests](../crates/rules/src/compile.rs) exercise language semantics;
-[first-party IR tests](../crates/rules/tests/first_party_ir.rs) cover maintained EU4 behavior.
+[first-party IR tests](../crates/rules/tests/ir.rs) cover maintained EU4 behavior.
 The documentation checker validates complete `json rule-file` examples from the semantic guide.
 Focused parser/HIR/IDE regressions prove downstream behavior. Follow
 [local Vanilla acceptance](../CONTRIBUTING.md#local-vanilla-acceptance) when rule behavior changes.

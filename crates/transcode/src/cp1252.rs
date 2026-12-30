@@ -74,16 +74,7 @@ pub(crate) fn byte_to_char(byte: u8) -> u32 {
 /// code points below `0x100` truncate to their byte value, anything else is corrupt
 /// input and truncates deterministically.
 pub(crate) fn char_to_byte(code_point: u32) -> u8 {
-    for (mapped, mapped_code_point) in CP1252_MAP {
-        if mapped_code_point == code_point {
-            return mapped;
-        }
-    }
-    if code_point < 0x100 {
-        code_point as u8
-    } else {
-        (code_point & 0xFF) as u8
-    }
+    mapped_byte(code_point).unwrap_or(code_point as u8)
 }
 
 #[cfg(test)]

@@ -1,10 +1,13 @@
 //! EU4 list layout hints from the file category and the syntax's block path.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
-use parser::format::{FormatResult, ListLayout, format, format_with_list_layouts};
-use parser::{CstKind, CstNode, ParsedFile, decode_quoted_script};
+use parser::format::{
+    FormatResult, FormatSkipReason, ListLayout, format_text_with_list_layouts,
+    format_with_list_layouts,
+};
+use parser::{CstKind, CstNode, ParsedFile, decode_quoted_script_text};
 use rules::ir::{FieldId, Matcher, RootRule, RulesIr, SchemaId, Shape, SymbolFacts};
 use serde::Deserialize;
 use text::{LogicalPath, TextRange};
@@ -35,19 +38,39 @@ pub fn format_document(
     path: Option<&LogicalPath>,
     ir: &RulesIr,
 ) -> FormatResult {
+    format_with_list_layouts(file, layout_resolver(path, ir))
+}
+
+/// Formats a whole document using the same layouts and safety checks as
+/// [`format_document`]. Canonical files return `None`.
+///
+/// # Errors
+/// Returns the reason a rewrite could not be proven safe.
+pub fn format_document_text(
+    file: &ParsedFile,
+    path: Option<&LogicalPath>,
+    ir: &RulesIr,
+) -> Result<Option<Arc<str>>, FormatSkipReason> {
+    format_text_with_list_layouts(file, layout_resolver(path, ir))
+}
+
+fn layout_resolver(
+    path: Option<&LogicalPath>,
+    ir: &RulesIr,
+) -> impl Fn(&ParsedFile) -> BTreeMap<TextRange, ListLayout> {
     let schema = path.and_then(|path| match ir.root_rule(path)? {
         RootRule::Schema(schema) => Some(*schema),
         RootRule::Instance { body, .. } => *body,
         RootRule::Opaque => None,
     });
-    let Some(root) = schema.filter(|_| ir.game_id() == super::GAME_ID) else {
-        return format(file);
-    };
-    format_with_list_layouts(file, |file| {
+    let root = schema.filter(|_| ir.game_id() == super::GAME_ID);
+    move |file| {
         let mut layouts = BTreeMap::new();
-        collect_layouts(file, file.root(), root, ir, &mut layouts);
+        if let Some(root) = root {
+            collect_layouts(file, file.root(), root, ir, &mut layouts);
+        }
         layouts
-    })
+    }
 }
 
 fn collect_layouts(
@@ -69,8 +92,8 @@ fn collect_layouts(
             continue;
         };
         let raw_key = raw_key.trim_start_matches('\u{feff}');
-        let decoded = decode_quoted_script(raw_key);
-        let key = decoded.as_ref().map_or(raw_key, |(key, _)| key);
+        let decoded = decode_quoted_script_text(raw_key);
+        let key = decoded.as_deref().unwrap_or(raw_key);
         let Some(field) = block_field(ir, schema, key, block) else {
             continue;
         };
@@ -162,6 +185,15 @@ mod tests {
                 &edit.replacement,
             );
         }
+        let full_text = |text: &str| {
+            let file = parser::parse(parser::FileFormat::Script, text);
+            format_document_text(&file, Some(&path), &ir)
+        };
+        assert_eq!(
+            full_text(source).unwrap().as_deref(),
+            (source != output).then_some(output.as_str())
+        );
+        assert_eq!(full_text(&output), Ok(None));
         let second_pass = run(&output);
         assert_eq!(second_pass.skipped, None);
         assert!(second_pass.edits.is_empty());
@@ -271,5 +303,25 @@ mod tests {
             .map(|line| line.split_whitespace().count())
             .collect::<Vec<_>>();
         assert_eq!(counts, [20, 10]);
+    }
+
+    #[test]
+    fn wrapping_measures_tab_stops_and_keeps_oversized_pairs_and_odd_tails() {
+        // The quote after Z is in column 10, leaving a space and 109 columns.
+        let exact = "7".repeat(109);
+        let source = format!("sea_starts={{\n\"海\tZ\" {exact} 8 # tail\n}}\n");
+        assert_eq!(
+            formatted("map/default.map", &source),
+            format!("sea_starts = {{\n\t\"海\tZ\" {exact}\n\t8 # tail\n}}\n")
+        );
+
+        let source = format!("node={{outgoing={{control={{\n{exact} 2 3 4 5 # odd\n6 7\n}}}}}}\n");
+        let result = formatted("common/tradenodes/test.txt", &source);
+        assert!(
+            result.contains(&format!(
+                "\n\t\t\t{exact} 2\n\t\t\t3 4 5 # odd\n\t\t\t6 7\n"
+            )),
+            "{result}"
+        );
     }
 }

@@ -7,6 +7,13 @@
 //! behaviour that consumes it.
 
 pub(crate) mod branches;
+pub(crate) mod content;
+
+mod search;
+pub use search::{
+    LocalisationKeyMatch, LocalisationSearchHit, LocalisationSearchResult,
+    localisation_search_page_with_cancellation, localisation_search_with_cancellation,
+};
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -16,13 +23,10 @@ use parser::{CstKind, CstNode, FileFormat};
 use text::TextRange;
 
 use crate::resolution::{
-    ResolutionDefinition, effective_localisation_candidate, localisation_language,
-    semantic_data_with_cancellation, symbol_candidates_for_hover, text_range_within,
+    ResolutionDefinition, localisation_language, shared_semantic_data, symbol_candidates_for_hover,
+    text_range_within,
 };
-use crate::support::{
-    ParsedContent, ParsedInput, input_for_document, input_for_source_file,
-    truncate_localisation_preview,
-};
+use crate::support::{ParsedContent, ParsedInput, input_for_document, input_for_source_file};
 use crate::types::{CancellationToken, Cancelled, Location};
 
 const SCRIPTED_LOCALISATION_NAMES_CACHE_KEY: &str = "scripted-localisation-names";
@@ -147,158 +151,6 @@ pub(crate) fn scripted_localisation_names_cached_with_cancellation(
     Ok(names)
 }
 
-/// How a localisation key filter is matched against definition names.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum LocalisationKeyMatch {
-    /// Case-insensitive substring (legacy behaviour).
-    #[default]
-    Substring,
-    /// Case-insensitive search equality. Distinct case-sensitive keys remain separate hits.
-    Exact,
-    /// Case-insensitive anchored prefix; enumerates one dotted key family.
-    Prefix,
-}
-
-impl LocalisationKeyMatch {
-    fn matches(self, name: &str, query: &str) -> bool {
-        let name = name.to_ascii_lowercase();
-        let query = query.to_ascii_lowercase();
-        match self {
-            LocalisationKeyMatch::Substring => name.contains(query.as_str()),
-            LocalisationKeyMatch::Exact => name == query,
-            LocalisationKeyMatch::Prefix => name.starts_with(query.as_str()),
-        }
-    }
-}
-
-/// One localisation definition site that matched a search query.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LocalisationSearchHit {
-    /// The localisation key (`name: "value"`'s name).
-    pub key: String,
-    /// The most recent language header preceding the entry, when one was present.
-    pub language: Option<String>,
-    /// The bounded decoded preview value of this definition site, when retained.
-    pub value: Option<String>,
-    /// File containing the definition.
-    pub file_id: SourceFileId,
-    /// Range of the whole localisation entry in the file.
-    pub range: TextRange,
-}
-
-/// A bounded localisation search result.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LocalisationSearchResult {
-    /// Matched definition sites, in deterministic index order.
-    pub hits: Vec<LocalisationSearchHit>,
-    /// Whether further matches existed beyond the requested limit.
-    pub truncated: bool,
-}
-
-/// Searches indexed localisation definitions by key and/or value substring.
-///
-/// The search walks the persisted workspace index (Vanilla, dependency, and project files on
-/// disk); open-but-unsaved editor overlays are outside this view, mirroring the on-disk
-/// lifetime of a mod under development. One key yields one hit — the index marks
-/// every definition in the highest layer active, so keys defined once per
-/// language must be deduplicated here — sited at the target language's
-/// effective definition (English as the navigation fallback): keys defined
-/// only in other languages stay listed so they remain findable, but carry no
-/// value. Key matching follows `key_match` (substring by default); value
-/// matching runs against the bounded decoded preview, case-insensitively, so
-/// it only ever sees the target language.
-pub fn localisation_search_with_cancellation(
-    snapshot: &AnalysisSnapshot,
-    key: Option<&str>,
-    value: Option<&str>,
-    key_match: LocalisationKeyMatch,
-    limit: usize,
-    cancellation: &CancellationToken,
-) -> Result<LocalisationSearchResult, Cancelled> {
-    localisation_search_page_with_cancellation(
-        snapshot,
-        key,
-        value,
-        key_match,
-        0,
-        limit,
-        cancellation,
-    )
-}
-
-/// Searches a deterministic localisation page without materializing the preceding hits.
-pub fn localisation_search_page_with_cancellation(
-    snapshot: &AnalysisSnapshot,
-    key: Option<&str>,
-    value: Option<&str>,
-    key_match: LocalisationKeyMatch,
-    offset: usize,
-    limit: usize,
-    cancellation: &CancellationToken,
-) -> Result<LocalisationSearchResult, Cancelled> {
-    let mut matched = 0usize;
-    let value_query = value.map(str::to_ascii_lowercase);
-    let mut hits = Vec::new();
-    let mut seen_keys = BTreeSet::new();
-    let mut truncated = false;
-    cancellation.checkpoint()?;
-    for (index, definition) in snapshot.index().definitions_iter().enumerate() {
-        if index & 1023 == 0 {
-            cancellation.checkpoint()?;
-        }
-        if !definition.active || !definition.kind.eq_ignore_ascii_case("localisation") {
-            continue;
-        }
-        if let Some(query) = key
-            && !key_match.matches(&definition.name, query)
-        {
-            continue;
-        }
-        if !seen_keys.insert(definition.name.to_string()) {
-            continue;
-        }
-        let candidates =
-            symbol_candidates_for_hover(snapshot, "localisation", &definition.name, cancellation)?;
-        let Some(winner) = effective_localisation_candidate(&candidates) else {
-            continue;
-        };
-        let Some(file_id) = winner.location.file else {
-            continue;
-        };
-        let preview = snapshot.localisation_preview(file_id, winner.location.range);
-        if let Some(query) = value_query.as_deref() {
-            let Some(preview) = preview else {
-                continue;
-            };
-            if !preview.value.to_ascii_lowercase().contains(query) {
-                continue;
-            }
-        }
-        matched += 1;
-        if matched <= offset {
-            continue;
-        }
-        if hits.len() == limit {
-            truncated = true;
-            break;
-        }
-        let language = preview
-            .and_then(|preview| preview.language.clone())
-            .or_else(|| {
-                localisation_language(winner.location.path.as_ref())
-                    .map(|language| format!("l_{language}"))
-            });
-        hits.push(LocalisationSearchHit {
-            key: definition.name.to_string(),
-            language,
-            value: preview.map(|preview| preview.value.clone()),
-            file_id,
-            range: winner.location.range,
-        });
-    }
-    Ok(LocalisationSearchResult { hits, truncated })
-}
-
 fn stored_preview<'a>(
     snapshot: &'a AnalysisSnapshot,
     definition: &ResolutionDefinition,
@@ -326,7 +178,7 @@ pub(crate) fn localisation_header(
     definition: &ResolutionDefinition,
 ) -> Option<String> {
     if let Some(preview) = stored_preview(snapshot, definition) {
-        return preview.language.clone();
+        return preview.language.as_deref().map(str::to_owned);
     }
     let location = &definition.location;
     header_at(
@@ -396,10 +248,12 @@ pub(crate) fn localisation_preview(
     definition: &ResolutionDefinition,
 ) -> Option<(Option<String>, String)> {
     if let Some(preview) = stored_preview(snapshot, definition) {
-        return Some((preview.language.clone(), preview.value.clone()));
+        return Some((
+            preview.language.as_deref().map(str::to_owned),
+            preview.value.clone(),
+        ));
     }
-    let (language, value) = localisation_text_from_source(snapshot, definition)?;
-    Some((language, truncate_localisation_preview(&value)))
+    localisation_value_from_source(snapshot, definition, vfs::localisation_preview_value)
 }
 
 /// The ordinary loader compares the complete stored values, before any
@@ -453,6 +307,14 @@ pub(crate) fn localisation_text_from_source(
     snapshot: &AnalysisSnapshot,
     definition: &ResolutionDefinition,
 ) -> Option<(Option<String>, String)> {
+    localisation_value_from_source(snapshot, definition, transcode::decode_value)
+}
+
+fn localisation_value_from_source(
+    snapshot: &AnalysisSnapshot,
+    definition: &ResolutionDefinition,
+    render: fn(&str) -> String,
+) -> Option<(Option<String>, String)> {
     let input = definition
         .location
         .document
@@ -473,7 +335,7 @@ pub(crate) fn localisation_text_from_source(
     let value = entry_text(parsed, entry)?;
     // Mirror the engine preview derivation: transcoded (escaped) values decode to
     // the readable text the game renders; readable values pass through unchanged.
-    let value = transcode::decode_value(value);
+    let value = render(value);
     let language = localisation_header(snapshot, definition);
     Some((language, value))
 }
@@ -803,18 +665,18 @@ fn definition_field_references(
         .map(|property| property.range)
         .collect();
 
-    let semantic = semantic_data_with_cancellation(snapshot, input, cancellation)?;
+    let semantic = shared_semantic_data(snapshot, input, cancellation)?;
     let mut references = Vec::new();
     for (name, range) in semantic
         .references
-        .into_iter()
+        .iter()
         .filter(|reference| reference.kind.eq_ignore_ascii_case("localisation"))
-        .map(|reference| (reference.name, reference.range))
+        .map(|reference| (reference.name.as_str(), reference.range))
         .chain(
             hir.binding_references_for_hover()
                 .iter()
                 .filter(|reference| reference.kind.eq_ignore_ascii_case("localisation"))
-                .map(|reference| (reference.name.clone(), reference.range)),
+                .map(|reference| (reference.name.as_str(), reference.range)),
         )
     {
         cancellation.checkpoint()?;
@@ -853,7 +715,7 @@ fn definition_field_references(
             if property.scalar.as_ref().is_some_and(|scalar| {
                 text_range_within(range, scalar.range)
                     && range != scalar.range
-                    && !scalar.value.eq_ignore_ascii_case(&name)
+                    && !scalar.value.eq_ignore_ascii_case(name)
             }) {
                 continue;
             }
@@ -866,11 +728,11 @@ fn definition_field_references(
                 {
                     format!("{parent}.{}", property.key)
                 } else {
-                    property.key.clone()
+                    property.key.to_string()
                 },
             );
         }
-        references.push((name, range, label));
+        references.push((name.to_owned(), range, label));
     }
     Ok(references)
 }

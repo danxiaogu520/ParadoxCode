@@ -5,7 +5,7 @@ use std::sync::Arc;
 use engine::{AnalysisSnapshot, DocumentId, DocumentSource, ParsedSource, SourceFileId};
 use hir::HirFile;
 use hir::lower_shared_with_ir_and_facts;
-use parser::{FileFormat, ParsedFile, parse};
+use parser::{FileFormat, ParsedFile, parse_shared};
 use rules::{GameProfile, ParserKind};
 use text::{LogicalPath, TextRange, TextSize};
 
@@ -80,7 +80,7 @@ pub(crate) fn input_for_document(
     let hir = if let Some(hir) = document.hir_handle().filter(|hir| {
         !hir.depends_on_symbol_facts()
             || !document.fact_coverage.is_known()
-            || hir.symbol_facts_match(&crate::ir_queries::SnapshotSymbolFacts { snapshot })
+            || hir.symbol_facts_match(&crate::ir::queries::SnapshotSymbolFacts { snapshot })
     }) {
         Some(hir)
     } else if !snapshot.ir().schemas.is_empty() {
@@ -185,8 +185,11 @@ pub(crate) fn syntax_input_for_source_file(
     // unconfigured cache falls back to the plain reparse below.
     let parsed = snapshot
         .parse_cache()
-        .and_then(|cache| cache.load(file, format, &source))
-        .map_or_else(|| Arc::new(parse(format, &source)), Arc::new);
+        .and_then(|cache| cache.load_shared(file, format, &source))
+        .map_or_else(
+            || Arc::new(parse_shared(format, Arc::clone(&source))),
+            Arc::new,
+        );
     Some(ParsedInput {
         document: None,
         file: Some(id),
@@ -219,14 +222,14 @@ pub(crate) fn input_for_text(
     }
     let format = format_for_path(snapshot, path)?;
     let source = Arc::<str>::from(text);
-    let parsed = Arc::new(parse(format, &source));
+    let parsed = Arc::new(parse_shared(format, Arc::clone(&source)));
     let hir = Arc::new(lower_shared_with_ir_and_facts(
         Arc::clone(&parsed),
         path,
         snapshot.rules(),
         snapshot.game_profile(),
         snapshot.ir(),
-        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+        &crate::ir::queries::SnapshotSymbolFacts { snapshot },
     ));
     Some(ParsedInput {
         document: None,
@@ -260,7 +263,7 @@ fn lower_for_snapshot(
         snapshot.rules(),
         snapshot.game_profile(),
         snapshot.ir(),
-        &crate::ir_queries::SnapshotSymbolFacts { snapshot },
+        &crate::ir::queries::SnapshotSymbolFacts { snapshot },
     ));
     if retain_frontend && let Some(key) = cache_key {
         snapshot.query_cache().insert(
@@ -371,29 +374,6 @@ pub(crate) fn same_location(left: &Location, right: &Location) -> bool {
         && left.file == right.file
         && left.path == right.path
         && left.range == right.range
-}
-
-/// Same bounding for localisation previews, which carry full event and description texts;
-/// 1000 characters covers the longest vanilla entries while still guarding hovers against
-/// pathological content.
-pub(crate) fn truncate_localisation_preview(value: &str) -> String {
-    truncate_text(value, 1000)
-}
-
-fn truncate_text(value: &str, max_chars: usize) -> String {
-    let mut truncated = String::new();
-    let mut overflow = false;
-    for (index, character) in value.chars().enumerate() {
-        if index == max_chars {
-            overflow = true;
-            break;
-        }
-        truncated.push(character);
-    }
-    if overflow {
-        truncated.push('…');
-    }
-    truncated
 }
 
 pub(crate) fn root_for_path<'a>(

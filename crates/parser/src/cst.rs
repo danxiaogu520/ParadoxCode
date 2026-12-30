@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use text::TextRange;
@@ -59,11 +59,11 @@ pub enum CstKind {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SyntaxTree {
     /// Node kind by node index.
-    kinds: Vec<CstKind>,
+    kinds: Arc<Vec<CstKind>>,
     /// Node range and child-link span by node index.
-    cores: Vec<NodeCore>,
+    cores: NodeTable,
     /// Child node indices; each node's children are one contiguous run.
-    edges: Vec<u32>,
+    edges: Arc<Vec<u32>>,
     /// Index of the document root. Builders emit parents after children, so the root is the
     /// final pushed node.
     root: u32,
@@ -76,6 +76,88 @@ struct NodeCore {
     edge_count: u32,
 }
 
+// A token never contains child nodes. In a complete script all endpoints
+// at or after its old end move together. Keep one pending translation,
+// folding typing in the same token and materializing on a different edit.
+// The cache, equality and debug views always expose the logical ranges.
+#[derive(Clone, Default, Deserialize)]
+#[serde(transparent)]
+struct NodeTable {
+    rows: Arc<Vec<NodeCore>>,
+    #[serde(skip)]
+    edit: Option<(u32, u32)>,
+}
+impl NodeTable {
+    #[inline]
+    fn range(&self, i: usize) -> TextRange {
+        let range = self.rows[i].range;
+        let Some((before, after)) = self.edit else {
+            return range;
+        };
+        let point = |offset| {
+            if offset < before {
+                offset
+            } else {
+                after + (offset - before)
+            }
+        };
+        TextRange::new(point(range.start()), point(range.end()))
+            .expect("complete token edit preserves nesting")
+    }
+
+    fn iter(&self) -> impl ExactSizeIterator<Item = NodeCore> {
+        self.rows.iter().enumerate().map(|(i, &row)| NodeCore {
+            range: self.range(i),
+            ..row
+        })
+    }
+
+    fn materialize(&mut self) {
+        if self.edit.is_some() {
+            let rows = self.iter().collect();
+            self.rows = Arc::new(rows);
+            self.edit = None;
+        }
+    }
+
+    fn move_token_end(&mut self, old: u32, new: u32) {
+        let start = match self.edit {
+            None => old,
+            Some((original, current)) if current == old => original,
+            Some(_) => {
+                self.materialize();
+                old
+            }
+        };
+        self.edit = (start != new).then_some((start, new));
+    }
+}
+
+impl Serialize for NodeTable {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.edit.is_none() {
+            self.rows.serialize(serializer)
+        } else {
+            serializer.collect_seq(self.iter())
+        }
+    }
+}
+impl fmt::Debug for NodeTable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+impl PartialEq for NodeTable {
+    fn eq(&self, other: &Self) -> bool {
+        if self.edit == other.edit {
+            self.rows == other.rows
+        } else {
+            self.iter().eq(other.iter())
+        }
+    }
+}
+impl Eq for NodeTable {}
+
 impl SyntaxTree {
     /// Returns the document root as a borrowed handle.
     #[must_use]
@@ -86,12 +168,50 @@ impl SyntaxTree {
         }
     }
 
+    /// Compare kinds and ordered child lists, ignoring all source positions.
+    pub(crate) fn same_shape(&self, other: &Self) -> bool {
+        // The parser normally emits the same post-order arena for a
+        // whitespace-only rewrite. Compare the contiguous tables directly,
+        // including each node's slice of the edge table.
+        if self.root == other.root
+            && self.node_count() == other.node_count()
+            && self.kinds == other.kinds
+            && self.edges == other.edges
+            && self
+                .cores
+                .rows
+                .iter()
+                .zip(other.cores.rows.iter())
+                .all(|(a, b)| a.first_edge == b.first_edge && a.edge_count == b.edge_count)
+        {
+            return true;
+        }
+
+        // Node indices and allocation order are not part of the syntax.
+        fn equivalent(left: CstNode<'_>, right: CstNode<'_>) -> bool {
+            left.kind() == right.kind()
+                && left.child_count() == right.child_count()
+                && left
+                    .children()
+                    .zip(right.children())
+                    .all(|(a, b)| equivalent(a, b))
+        }
+        equivalent(self.root(), other.root())
+    }
+
+    pub(crate) fn with_token_end(&self, old: u32, new: u32) -> Self {
+        let mut tree = self.clone();
+        tree.cores.move_token_end(old, new);
+        tree
+    }
+
     pub(crate) fn try_map_ranges(
         &self,
         mut map: impl FnMut(TextRange) -> Option<TextRange>,
     ) -> Option<Self> {
         let mut tree = self.clone();
-        for core in &mut tree.cores {
+        tree.cores.materialize();
+        for core in Arc::make_mut(&mut tree.cores.rows) {
             core.range = map(core.range)?;
         }
         Some(tree)
@@ -100,7 +220,7 @@ impl SyntaxTree {
     /// Returns the number of nodes in the tree, including the root.
     #[must_use]
     pub fn node_count(&self) -> usize {
-        self.cores.len()
+        self.cores.rows.len()
     }
 }
 
@@ -128,13 +248,13 @@ impl<'tree> CstNode<'tree> {
     /// Returns the half-open UTF-8 source range.
     #[must_use]
     pub fn range(&self) -> TextRange {
-        self.tree.cores[self.index as usize].range
+        self.tree.cores.range(self.index as usize)
     }
 
     /// Returns direct children in source order.
     #[must_use]
     pub fn children(&self) -> CstChildren<'tree> {
-        let core = self.tree.cores[self.index as usize];
+        let core = self.tree.cores.rows[self.index as usize];
         let first = core.first_edge as usize;
         let end = first + core.edge_count as usize;
         CstChildren {
@@ -143,16 +263,31 @@ impl<'tree> CstNode<'tree> {
         }
     }
 
+    /// Direct children containing the entire range, in source order. Skip
+    /// earlier siblings without walking a whole document for each token.
+    pub fn children_covering(&self, range: TextRange) -> impl Iterator<Item = Self> {
+        let children = self.children();
+        let edges = children.edges.as_slice();
+        let first = edges
+            .partition_point(|&index| self.tree.cores.range(index as usize).end() < range.end());
+        let tree = self.tree;
+        edges[first..]
+            .iter()
+            .map(move |&index| Self::new(tree, index))
+            .take_while(move |child| child.range().start() <= range.start())
+            .filter(move |child| child.range().end() >= range.end())
+    }
+
     /// Returns the number of direct children.
     #[must_use]
     pub fn child_count(&self) -> usize {
-        self.tree.cores[self.index as usize].edge_count as usize
+        self.tree.cores.rows[self.index as usize].edge_count as usize
     }
 
     /// Returns the child at one position, like indexing the children slice.
     #[must_use]
     pub fn child(&self, position: usize) -> Option<Self> {
-        let core = self.tree.cores[self.index as usize];
+        let core = self.tree.cores.rows[self.index as usize];
         if position >= core.edge_count as usize {
             return None;
         }
@@ -238,7 +373,9 @@ impl std::iter::FusedIterator for CstChildren<'_> {}
 /// construction performs no per-node allocations.
 #[derive(Default)]
 pub(crate) struct SyntaxTreeBuilder {
-    tree: SyntaxTree,
+    kinds: Vec<CstKind>,
+    cores: Vec<NodeCore>,
+    edges: Vec<u32>,
     /// Pending child indices below the current construction mark.
     children: Vec<u32>,
     /// Set once the arena's u32 index space is exhausted; parsing then stops gracefully.
@@ -246,23 +383,53 @@ pub(crate) struct SyntaxTreeBuilder {
 }
 
 impl SyntaxTreeBuilder {
+    pub(crate) fn with_capacity(nodes: usize) -> Self {
+        Self {
+            kinds: Vec::with_capacity(nodes),
+            cores: Vec::with_capacity(nodes),
+            edges: Vec::with_capacity(nodes),
+            ..Self::default()
+        }
+    }
+
     /// Emits a node whose children are the top `child_count` pending indices.
     pub(crate) fn node(&mut self, kind: CstKind, range: TextRange, child_count: usize) -> u32 {
         debug_assert!(self.children.len() >= child_count);
-        let first_edge = self.tree.edges.len();
-        let mark = self.children.len() - child_count;
-        self.tree.edges.extend_from_slice(&self.children[mark..]);
-        self.children.truncate(mark);
-        let index = self.tree.cores.len() as u32;
-        self.tree.kinds.push(kind);
-        self.tree.cores.push(NodeCore {
+        let first_edge = self.edges.len();
+        if child_count != 0 {
+            let mark = self.children.len() - child_count;
+            self.edges.extend_from_slice(&self.children[mark..]);
+            self.children.truncate(mark);
+        }
+        self.record_node(kind, range, first_edge, child_count)
+    }
+
+    /// A fixed-arity parent already has its child indices. Append them
+    /// directly, leaving the construction stack for lists and blocks.
+    pub(crate) fn fixed_node(&mut self, kind: CstKind, range: TextRange, children: &[u32]) -> u32 {
+        let first_edge = self.edges.len();
+        self.edges.extend_from_slice(children);
+        self.record_node(kind, range, first_edge, children.len())
+    }
+
+    #[inline]
+    fn record_node(
+        &mut self,
+        kind: CstKind,
+        range: TextRange,
+        first_edge: usize,
+        child_count: usize,
+    ) -> u32 {
+        let index = self.cores.len() as u32;
+        self.kinds.push(kind);
+        self.cores.push(NodeCore {
             range,
             first_edge: first_edge as u32,
             edge_count: child_count as u32,
         });
         // The arena is index-addressed by u32. Reaching this bound needs a source on the
         // order of gigabytes; saturating stops the parse instead of corrupting the tree.
-        self.saturated = self.tree.cores.len() >= u32::MAX as usize;
+        self.saturated = self.cores.len() >= u32::MAX as usize;
         index
     }
 
@@ -288,13 +455,20 @@ impl SyntaxTreeBuilder {
 
     /// Returns the emitted range of one node.
     pub(crate) fn node_range(&self, index: u32) -> TextRange {
-        self.tree.cores[index as usize].range
+        self.cores[index as usize].range
     }
 
     /// Finishes the tree, marking the last emitted node as the root.
-    pub(crate) fn finish(mut self) -> SyntaxTree {
-        self.tree.root = (self.tree.cores.len() as u32).wrapping_sub(1);
-        self.tree
+    pub(crate) fn finish(self) -> SyntaxTree {
+        SyntaxTree {
+            root: (self.cores.len() as u32).wrapping_sub(1),
+            kinds: Arc::new(self.kinds),
+            cores: NodeTable {
+                rows: Arc::new(self.cores),
+                edit: None,
+            },
+            edges: Arc::new(self.edges),
+        }
     }
 }
 
@@ -425,7 +599,51 @@ impl std::error::Error for SyntaxError {}
 #[cfg(test)]
 mod tests {
     use super::{CstKind, SyntaxTreeBuilder};
+    #[test]
+    fn equal_byte_lengths_share_the_arena_and_tokens_across_different_text() {
+        use crate::{FileFormat, parse, prepare_script_token_edit};
+        use std::sync::Arc;
+        let before = parse(FileFormat::Script, "x = { name = abc }");
+        let source = "x = { name = 中 }";
+        let after = prepare_script_token_edit(&before, Arc::from(source))
+            .unwrap()
+            .parsed();
+        assert!(Arc::ptr_eq(
+            &before.tree().cores.rows,
+            &after.tree().cores.rows
+        ));
+        assert!(std::ptr::eq(before.tokens(), after.tokens()));
+        assert_eq!(before.source(), "x = { name = abc }");
+        assert_eq!(*after, parse(FileFormat::Script, source));
+        let longer = prepare_script_token_edit(&before, Arc::from("x = { name = longer }"))
+            .unwrap()
+            .parsed();
+        assert!(Arc::ptr_eq(&before.tree().kinds, &longer.tree().kinds));
+        assert!(Arc::ptr_eq(&before.tree().edges, &longer.tree().edges));
+        assert!(Arc::ptr_eq(
+            &before.tree().cores.rows,
+            &longer.tree().cores.rows
+        ));
+    }
     use crate::range;
+
+    #[test]
+    fn shape_checks_child_links_but_ignores_node_indices_and_positions() {
+        let mut builder = SyntaxTreeBuilder::default();
+        let a = builder.node(CstKind::BareValue, range(0, 1), 0);
+        let b = builder.node(CstKind::QuotedString, range(2, 5), 0);
+        builder.fixed_node(CstKind::Document, range(0, 5), &[a, b]);
+        let tree = builder.finish();
+        let mut other = tree.clone();
+        std::sync::Arc::make_mut(&mut other.edges).swap(0, 1);
+        assert!(!tree.same_shape(&other));
+        std::sync::Arc::make_mut(&mut other.kinds).swap(0, 1);
+        assert!(tree.same_shape(&other));
+        let mut shorter = tree.clone();
+        std::sync::Arc::make_mut(&mut shorter.cores.rows)[2].edge_count = 1;
+        assert!(!tree.same_shape(&shorter));
+        assert!(tree.same_shape(&tree.with_token_end(1, 4)));
+    }
 
     #[test]
     fn builder_emits_post_order_tree_with_contiguous_children() {

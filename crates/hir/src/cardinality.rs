@@ -1,9 +1,9 @@
 //! Field families that can impose a nontrivial occurrence constraint.
-use rules::ir::{FieldId, RulesIr, SchemaId};
+use rules::ir::{FieldId, FieldIds, RulesIr, SchemaId};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(crate) fn families(ir: &RulesIr, schema: SchemaId) -> Cow<'_, [Vec<FieldId>]> {
+pub(crate) fn families(ir: &RulesIr, schema: SchemaId) -> Cow<'_, [FieldIds]> {
     if let Some(families) = ir.constrained_field_families(schema) {
         return Cow::Borrowed(families);
     }
@@ -25,7 +25,7 @@ pub(crate) fn families(ir: &RulesIr, schema: SchemaId) -> Cow<'_, [Vec<FieldId>]
     if constrained.is_empty() {
         return Cow::Borrowed(&[]);
     }
-    let mut families = BTreeMap::<usize, Vec<FieldId>>::new();
+    let mut families = BTreeMap::<usize, FieldIds>::new();
     for id in fields() {
         let key = ir.field(id).key.index();
         if constrained.contains(&key) {
@@ -48,9 +48,23 @@ pub(crate) fn families(ir: &RulesIr, schema: SchemaId) -> Cow<'_, [Vec<FieldId>]
 
 /// Direct properties in one physical container, in source order within each
 /// dispatch target. Forms count the raw entries, including excess occurrences.
-#[derive(Default)]
 pub struct BlockOccurrences<'a> {
-    fields: BTreeMap<FieldId, Vec<&'a crate::HirProperty>>,
+    fields: Entries<'a>,
+}
+
+// A small block needs just one list; index longer ones so wide schemas
+// and heavily repeated fields still have logarithmic count lookups.
+enum Entries<'a> {
+    Short(Vec<(FieldId, &'a crate::HirProperty)>),
+    Indexed(BTreeMap<FieldId, Vec<&'a crate::HirProperty>>),
+}
+
+impl Default for BlockOccurrences<'_> {
+    fn default() -> Self {
+        Self {
+            fields: Entries::Short(Vec::new()),
+        }
+    }
 }
 
 /// A field family failed its total minimum or one spelling exceeded its maximum.
@@ -82,13 +96,45 @@ impl KeyOccurrences {
 
 impl<'a> BlockOccurrences<'a> {
     pub fn record(&mut self, field: FieldId, property: &'a crate::HirProperty) {
-        self.fields.entry(field).or_default().push(property);
+        match &mut self.fields {
+            Entries::Short(items) if items.len() < 8 => items.push((field, property)),
+            Entries::Short(items) => {
+                let mut fields = BTreeMap::<_, Vec<_>>::new();
+                for &(id, item) in items.iter() {
+                    fields.entry(id).or_default().push(item);
+                }
+                fields.entry(field).or_default().push(property);
+                self.fields = Entries::Indexed(fields);
+            }
+            Entries::Indexed(fields) => fields.entry(field).or_default().push(property),
+        }
     }
 
     pub fn count(&self, field: FieldId) -> u32 {
-        self.fields
-            .get(&field)
-            .map_or(0, |items| u32::try_from(items.len()).unwrap_or(u32::MAX))
+        let count = match &self.fields {
+            Entries::Short(items) => items.iter().filter(|(id, _)| *id == field).count(),
+            Entries::Indexed(fields) => fields.get(&field).map_or(0, Vec::len),
+        };
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    fn record_keys(&self, field: FieldId, keys: &mut KeyOccurrences) {
+        match &self.fields {
+            Entries::Short(items) => {
+                for &(id, property) in items {
+                    if id == field {
+                        keys.record(property);
+                    }
+                }
+            }
+            Entries::Indexed(fields) => {
+                if let Some(items) = fields.get(&field) {
+                    for property in items {
+                        keys.record(property);
+                    }
+                }
+            }
+        }
     }
 
     /// Check only applicable overloads. Unknown structure can supply missing
@@ -112,17 +158,12 @@ impl<'a> BlockOccurrences<'a> {
             let mut minimum = 0;
             let mut maximum = Some(0);
             let mut total = 0u32;
-            let mut keys = KeyOccurrences::default();
-            for id in std::iter::once(field).chain(applicable) {
+            let active = std::iter::once(field).chain(applicable);
+            for id in active.clone() {
                 let card = ir.field(id).card;
                 minimum = minimum.max(card.min);
                 maximum = maximum.zip(card.max).map(|(a, b)| a.max(b));
                 total = total.saturating_add(self.count(id));
-                if maximum.is_some() {
-                    for property in self.fields.get(&id).into_iter().flatten() {
-                        keys.record(property);
-                    }
-                }
             }
             if !partial && total < minimum {
                 issues.push(Violation {
@@ -133,7 +174,15 @@ impl<'a> BlockOccurrences<'a> {
                     excess: None,
                 });
             }
-            if let Some(limit) = maximum {
+            // The maximum applies to each folded spelling. If the entire
+            // family fits, no single spelling can exceed it.
+            if let Some(limit) = maximum
+                && total > limit
+            {
+                let mut keys = KeyOccurrences::default();
+                for id in active {
+                    self.record_keys(id, &mut keys);
+                }
                 for (key, (count, first)) in keys.0 {
                     if count > limit {
                         issues.push(Violation {
@@ -172,11 +221,11 @@ mod tests {
         let state = ScopeState::initial(crate::ScopeValue::Unknown);
         let range = text::TextRange::empty(0);
         let props = ["a", "b", "A", "a"].map(|key| crate::HirProperty {
-            key: key.to_owned(),
+            key: key.into(),
             key_range: range,
             range,
             operator: Some("=".into()),
-            path: vec![],
+            path: Default::default(),
             top_level: true,
             value_range: None,
             scalar: None,
@@ -197,6 +246,17 @@ mod tests {
             );
             assert_eq!(outcome == rules::ir::FormMatch::Match, index == 1);
         }
+        // Cross the small-block boundary after a case-insensitive excess.
+        for _ in 0..12 {
+            block.record(id, &props[1]);
+        }
+        assert_eq!(block.count(id), 16);
+        let issues = block.violations(&ir, schema, &state, false);
+        assert_eq!(issues.len(), 2);
+        assert_eq!(issues[0].excess, Some(("a".to_owned(), range)));
+        assert_eq!(issues[0].count, 3);
+        assert_eq!(issues[1].excess, Some(("b".to_owned(), range)));
+        assert_eq!(issues[1].count, 13);
     }
 
     #[test]
@@ -264,9 +324,11 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             skipped += all - reference.len();
-            assert_eq!(
-                families(&ir, schema).as_ref(),
-                reference.as_slice(),
+            assert!(
+                families(&ir, schema)
+                    .iter()
+                    .map(FieldIds::as_slice)
+                    .eq(reference.iter().map(Vec::as_slice)),
                 "{}",
                 ir.strings().resolve(ir.schema(schema).name)
             );

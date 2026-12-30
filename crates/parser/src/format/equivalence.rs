@@ -1,114 +1,75 @@
 use super::common::TextEdit;
-use super::script::quoted_script;
-use crate::{CstNode, ParsedFile, TokenKind, parse_quoted_script};
+use super::script::{parse_quoted_payload, quoted_script};
+use crate::{ParsedFile, TokenKind};
 use text::TextRange;
-pub(super) fn equivalent(original: &ParsedFile, formatted: &ParsedFile, depth: usize) -> bool {
-    if original.format() != formatted.format()
-        || !formatted.errors().is_empty()
-        || !same_tree_shape(original.root(), formatted.root())
-        || original.tokens().len() != formatted.tokens().len()
-    {
-        return false;
-    }
-    original
-        .tokens()
-        .iter()
-        .zip(formatted.tokens())
-        .all(|(before, after)| {
-            if before.kind() != after.kind() {
-                return false;
-            }
-            let Some(before_text) = original.text(before.range()) else {
-                return false;
-            };
-            let Some(after_text) = formatted.text(after.range()) else {
-                return false;
-            };
-            if before_text == after_text {
-                return true;
-            }
-            if before.kind() == TokenKind::Quoted
-                && let Some(before_script) = quoted_script(before_text, depth)
-            {
-                let Some(after_script) = parse_quoted_script(after_text) else {
-                    return false;
-                };
-                return equivalent(
-                    &before_script.parsed,
-                    after_script.parsed(),
-                    depth.saturating_add(1),
-                );
-            }
-            // Keyword casing and asset-path separators are canonical rewrites, not
-            // semantic changes: the game accepts every spelling, so the safety gate
-            // must accept the fixed forms the formatter writes.
-            super::script::canonical_keyword(before_text) == after_text
-                || super::paths::is_asset_path_normalization(before_text, after_text)
-        })
-}
 
-fn same_tree_shape(left: CstNode<'_>, right: CstNode<'_>) -> bool {
-    left.kind() == right.kind()
-        && left.child_count() == right.child_count()
-        && left
-            .children()
-            .zip(right.children())
-            .all(|(left, right)| same_tree_shape(left, right))
-}
-
-pub(super) fn minimal_edits(
+/// Validate structure and token changes while optionally emitting edits.
+/// A nested quoted script must pass the same checks but its edits belong
+/// to the enclosing token. A failed check discards every pending edit.
+pub(super) fn validate(
     original: &ParsedFile,
     formatted: &ParsedFile,
-) -> Option<Vec<TextEdit>> {
-    if original.tokens().len() != formatted.tokens().len() {
+    depth: usize,
+    mut edits: Option<&mut Vec<TextEdit>>,
+) -> Option<()> {
+    if original.format() != formatted.format()
+        || !formatted.errors().is_empty()
+        || original.tokens().len() != formatted.tokens().len()
+        || !original.tree().same_shape(formatted.tree())
+    {
         return None;
     }
-    let mut edits = Vec::new();
-    let mut before_end = 0_usize;
-    let mut after_end = 0_usize;
+    let mut before_end = 0;
+    let mut after_end = 0;
     for (before, after) in original.tokens().iter().zip(formatted.tokens()) {
         if before.kind() != after.kind() {
             return None;
         }
-        let before_start = usize::try_from(before.range().start()).ok()?;
-        let after_start = usize::try_from(after.range().start()).ok()?;
-        push_changed_range(
-            &mut edits,
-            original.source(),
-            before_end,
-            before_start,
-            formatted.source().get(after_end..after_start)?,
-        )?;
-
+        let before_start = before.range().start() as usize;
+        let after_start = after.range().start() as usize;
+        if before_start < before_end || after_start < after_end {
+            return None;
+        }
+        if let Some(edits) = &mut edits {
+            push_changed_range(
+                edits,
+                original.source(),
+                before_end,
+                before_start,
+                formatted.source().get(after_end..after_start)?,
+            )?;
+        }
+        before_end = before.range().end() as usize;
+        after_end = after.range().end() as usize;
         let before_text = original.text(before.range())?;
         let after_text = formatted.text(after.range())?;
-        if before_text != after_text {
-            if before.kind() != TokenKind::Quoted || quoted_script(before_text, 0).is_none() {
-                // Outside quoted script payloads, only keyword-casing and asset-path
-                // separator canonicalization may change a token.
-                if before.kind() == TokenKind::Quoted {
-                    if !super::paths::is_asset_path_normalization(before_text, after_text) {
-                        return None;
-                    }
-                } else if super::script::canonical_keyword(before_text) != after_text
-                    && !super::paths::is_asset_path_normalization(before_text, after_text)
-                {
-                    return None;
-                }
-            }
-            push_minimal_token_edit(&mut edits, before_text, after_text, before_start)?;
+        if before_text == after_text {
+            continue;
         }
-        before_end = usize::try_from(before.range().end()).ok()?;
-        after_end = usize::try_from(after.range().end()).ok()?;
+        if before.kind() == TokenKind::Quoted
+            && let Some(before_script) = quoted_script(before_text, depth)
+        {
+            let after_script = parse_quoted_payload(after_text)?;
+            validate(&before_script, &after_script, depth.saturating_add(1), None)?;
+        } else if super::script::canonical_keyword(before_text) != after_text
+            && !super::paths::is_asset_path_normalization(before_text, after_text)
+        {
+            return None;
+        }
+        if let Some(edits) = &mut edits {
+            push_minimal_token_edit(edits, before_text, after_text, before_start)?;
+        }
     }
-    push_changed_range(
-        &mut edits,
-        original.source(),
-        before_end,
-        original.source().len(),
-        formatted.source().get(after_end..)?,
-    )?;
-    Some(edits)
+    if let Some(edits) = edits {
+        push_changed_range(
+            edits,
+            original.source(),
+            before_end,
+            original.source().len(),
+            formatted.source().get(after_end..)?,
+        )?;
+    }
+    Some(())
 }
 
 fn push_changed_range(
@@ -134,11 +95,7 @@ fn push_minimal_token_edit(
     after: &str,
     absolute_start: usize,
 ) -> Option<()> {
-    let mut prefix = before
-        .bytes()
-        .zip(after.bytes())
-        .take_while(|(left, right)| left == right)
-        .count();
+    let mut prefix = text::common_prefix_bytes(before, after);
     while prefix > 0 && (!before.is_char_boundary(prefix) || !after.is_char_boundary(prefix)) {
         prefix -= 1;
     }

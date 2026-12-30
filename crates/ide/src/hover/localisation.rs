@@ -1,9 +1,9 @@
 //! Hover exactly the segment under the pointer, never the entire dotted chain.
 use super::{HoverModel, code_span, symbol};
-use crate::localisation::scripted_localisation_names_cached_with_cancellation;
-use crate::localisation_text::{
+use crate::localisation::content::{
     Commands, colour_doc, colours, cursor, document_language, entries_from, member, name_commands,
 };
+use crate::localisation::scripted_localisation_names_cached_with_cancellation;
 use crate::support::{ParsedContent, ParsedInput, contains};
 use crate::types::{CancellationToken, Cancelled, Hover};
 use engine::AnalysisSnapshot;
@@ -106,7 +106,7 @@ pub(super) fn inline_hover(
                 }
                 model.push_section(details);
             } else if let Some(next) = slot.next {
-                let kind = crate::localisation_text::binding_kind(
+                let kind = crate::localisation::content::binding_kind(
                     snapshot,
                     words.link_kind(name, next),
                     name,

@@ -58,6 +58,57 @@ fn cached_workspace_fingerprint_tracks_overlay_bodies_and_disk_replacement() {
 }
 
 #[test]
+fn borrowed_exports_match_disk_shards_for_scripts_and_localisation() {
+    let root = temp_root("borrowed-exports");
+    for (path, text) in [
+        (
+            "common/scripted_effects/ports.txt",
+            "port = { add_prestige = $GAIN$ [[EXTRA] add_treasury = $EXTRA$ ] }",
+        ),
+        (
+            "events/ports.txt",
+            "country_event = { id = port.1 immediate = { set_country_flag = visited save_event_target_as = sender port = { GAIN = 1 } country_event = { id = port.2 } } } province_event = { id = port.2 }",
+        ),
+        (
+            "localisation/ports_l_english.yml",
+            "\u{feff}l_english:\n port_title:0 \"Port $port_name$\"\n port_name:0 \"Harbour\"\n",
+        ),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let mut host = eu4_host();
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(1),
+        SourceRootKind::Project,
+        AbsPath::normalize(&root),
+    )]));
+    assert_eq!(host.refresh_source_roots().unwrap().indexed_files, 3);
+    let snapshot = host.snapshot();
+    assert_eq!(snapshot.resident_file_states().count(), 3);
+    for (file, state) in snapshot.resident_file_states() {
+        let source = &snapshot.source_files()[&file];
+        let id = DocumentId::new(format!("file:///{}", source.logical_path.as_str()));
+        host.open_document(
+            id.clone(),
+            1,
+            fs::read_to_string(source.physical_path.as_path()).unwrap(),
+            Some(source.physical_path.clone()),
+        )
+        .unwrap();
+        let opened = host.snapshot();
+        let hir = opened.document(&id).unwrap().hir().unwrap();
+        assert!(!hir.definitions().is_empty());
+        assert_eq!(
+            FileIndexShard::contribution_from_hir(hir, snapshot.rules()),
+            state.shard().contribution_fingerprint()
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn replayed_index_matches_full_rebuild_for_references_flags_and_shadowing() {
     let first = SourceFileId::new(1);
     let second = SourceFileId::new(2);
@@ -165,11 +216,11 @@ fn grouped_localisation_preview_map_keeps_sorted_lookup_and_replacement_semantic
     let first_range = TextRange::new(10, 14).expect("range");
     let second_range = TextRange::new(2, 8).expect("range");
     let first_preview = LocalisationPreview {
-        language: Some("english".to_owned()),
+        language: Some("english".into()),
         value: "first".to_owned(),
     };
     let replacement = LocalisationPreview {
-        language: Some("french".to_owned()),
+        language: Some("french".into()),
         value: "replacement".to_owned(),
     };
     let second_preview = LocalisationPreview {

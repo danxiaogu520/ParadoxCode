@@ -13,10 +13,11 @@ mod model;
 pub use listing::ListingPath;
 mod overrides;
 pub use overrides::DirectoryOverrides;
-mod parse_cache;
+mod cache;
+mod pool;
 pub mod scan;
-mod string_pool;
 
+pub use cache::{ParseCache, ParseCacheError};
 pub use encoding::DiskSourceEncoding;
 pub use model::{
     DiskFileChange, DiskFileChangeKind, DocumentError, DocumentId, DocumentSource,
@@ -25,9 +26,10 @@ pub use model::{
     WorkspaceScanFilterError, WorkspaceScanFilters, WorkspaceScanIssue, WorkspaceScanIssueKind,
     WorkspaceScanLimits, WorkspaceScanReport, WorkspaceScanToken,
 };
-pub use model::{localisation_previews_from_parsed, preview_language_is_target};
-pub use parse_cache::{ParseCache, ParseCacheError};
+pub use model::{
+    localisation_preview_value, localisation_previews_from_parsed, preview_language_is_target,
+};
+pub use pool::{StringPool, intern_shard_string};
 pub use scan::{
     read_archive_entry_bytes, read_source_file_cancellable, root_priority, split_archive_path,
 };
-pub use string_pool::{StringPool, intern_shard_string};

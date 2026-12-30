@@ -68,9 +68,14 @@ pub struct TextureResolution {
     pub extension_fallback: bool,
 }
 
-/// Keep the live roots alive while a cache entry uses their pointer as its key.
-pub(crate) type TextureCatalogCache =
-    std::sync::Mutex<Option<(std::sync::Arc<[SourceRoot]>, std::sync::Arc<TextureCatalog>)>>;
+/// Read the catalog and its generation under one lock. An asset notification
+/// must never label an earlier catalog with a newer generation.
+#[derive(Debug, Default)]
+pub(crate) struct TextureCatalogCache {
+    pub(crate) generation: u64,
+    /// Keep the roots alive while the cache uses their pointer as its key.
+    pub(crate) entry: Option<(std::sync::Arc<[SourceRoot]>, std::sync::Arc<TextureCatalog>)>,
+}
 
 /// Normalized asset-path index over the workspace source roots.
 #[derive(Clone, Debug, Default)]

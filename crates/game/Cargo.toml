@@ -24,5 +24,13 @@ tempfile = "3"
 [build-dependencies]
 rules = { path = "../rules" }
 
+[[test]]
+name = "mission_roundtrip"
+path = "tests/missions.rs"
+
+[[bench]]
+name = "formatting"
+harness = false
+
 [lints]
 workspace = true

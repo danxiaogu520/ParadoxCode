@@ -191,6 +191,17 @@ fn editor_search_prepared_matching_preserves_unicode_lowercase_and_all_words() {
 #[test]
 fn editor_search_parallel_and_serial_corpora_preserve_order_and_locations() {
     let (root, mut host) = roots_fixture("editor-search-reader-parity");
+    // Cross both worker and batch boundaries. Duplicate keys exercise
+    // winner selection and stable ordering after the worker results join.
+    for i in 0..71 {
+        let file = root.join(format!("mod/localisation/batch_{i}.yml"));
+        std::fs::write(
+            file,
+            format!("l_english:\nbatch_shared:0 \"Value {i}\"\nbatch_{i}:0 \"Item {i}\"\n"),
+        )
+        .unwrap();
+    }
+    host.refresh_source_roots().unwrap();
     let token = CancellationToken::new();
     let parallel = editor_localisations(&host.snapshot(), &token).unwrap();
     let mut limits = host.snapshot().scan_limits();
@@ -319,7 +330,12 @@ fn editor_search_definition_identity_keeps_overridden_versions() {
     let snapshot = host.snapshot();
     let resolver = crate::resolution::DirectResolutionContext::new(&snapshot);
     for entry in definitions.iter() {
-        let expected = match resolver.resolve(&entry.kind, &entry.name) {
+        let resolution = resolver.resolve(&entry.kind, &entry.name);
+        assert_eq!(
+            resolver.has_declaration(&entry.kind, &entry.name),
+            matches!(&resolution, crate::resolution::Resolution::Unique(_))
+        );
+        let expected = match resolution {
             crate::resolution::Resolution::Unique(winner) => {
                 winner.location.document == entry.location.document
                     && winner.location.file == entry.location.file
@@ -332,6 +348,7 @@ fn editor_search_definition_identity_keeps_overridden_versions() {
             "batched activity must agree with point resolution"
         );
     }
+    assert!(!resolver.has_declaration("event", "missing.forever"));
     let shared = definitions
         .iter()
         .filter(|entry| entry.name == "shared.1")
@@ -521,6 +538,79 @@ fn editor_search_full_text_includes_unclassified_text_and_observes_globs_overlay
     let token = CancellationToken::new();
     token.cancel();
     assert!(editor_text_search(&snapshot, "Empire", None, false, &[], &[], &token).is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn text_locations_share_indexed_sources_and_decode_only_requested_excerpts() {
+    let (root, host) = roots_fixture("text-shared-index");
+    let snapshot = host.snapshot();
+    let file = snapshot
+        .source_file_id_for_path(&root.join("mod/events/mod.txt"))
+        .unwrap();
+    let indexed = snapshot.file_state(file).unwrap().source_handle();
+    let matches = editor_text_matches(
+        &snapshot,
+        &EditorTextQuery {
+            query: "country_event",
+            roots: Some(&[13]),
+            case_sensitive: false,
+            include: &[],
+            exclude: &[],
+            epoch: 0,
+            buffers: &[],
+        },
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    assert_eq!(matches.hits.len(), 2);
+    let first = matches.hits[0].source();
+    assert!(std::sync::Arc::ptr_eq(&first.text, &indexed));
+    assert!(std::ptr::eq(first, matches.hits[1].source()));
+    assert_eq!(
+        matches.hits[1].excerpt().0,
+        "country_event = { id = unique.3 }"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn text_search_maps_expansions_and_contractions_back_to_the_original_bytes() {
+    let (root, mut host) = roots_fixture("editor-search-folding");
+    let path = AbsPath::normalize(&root.join("mod/notes/fold.txt"));
+    let source = "🙂 İabc Kİz 中文 İ";
+    host.open_document(
+        DocumentId::new(format!("file://{}", path.display())),
+        1,
+        source.to_owned(),
+        Some(path),
+    )
+    .unwrap();
+    let snapshot = host.snapshot();
+    for (query, expected) in [
+        ("i", vec!["İ", "İ", "İ"]),
+        ("\u{307}a", vec!["İa"]),
+        ("abc k", vec!["abc K"]),
+        ("ki\u{307}z", vec!["Kİz"]),
+        ("中文 i", vec!["中文 İ"]),
+    ] {
+        let result = editor_text_search(
+            &snapshot,
+            query,
+            None,
+            false,
+            &["notes/**".to_owned()],
+            &[],
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        let found = result
+            .hits
+            .iter()
+            .map(|hit| &source[hit.range.start() as usize..hit.range.end() as usize])
+            .collect::<Vec<_>>();
+        assert_eq!(found, expected, "{query:?}");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -755,4 +845,363 @@ fn editor_search_foreign_buffers_replace_disk_and_observe_source_exclusions() {
     assert!(excluded.hits.is_empty());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "old disk text\n");
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn parallel_text_search_preserves_file_budgets_order_notices_and_cancellation() {
+    let (root, mut host) = roots_fixture("parallel-text-reads");
+    let notes = root.join("mod/notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    for i in 0..100 {
+        let body = match i {
+            33 | 39 | 91 => "x".repeat(1500),
+            48 | 66 | 72 => "bad\u{1} text".to_owned(),
+            _ => format!("fresh {i}"),
+        };
+        std::fs::write(notes.join(format!("n{i:03}.txt")), body).unwrap();
+    }
+    let collect = |host: &mut AnalysisHost, workers| {
+        host.set_scan_limits(engine::WorkspaceScanLimits {
+            max_workers: workers,
+            max_file_size: 1024,
+            max_reported_issues: 3,
+            ..host.scan_limits()
+        });
+        let snapshot = host.snapshot();
+        let filters = engine::WorkspaceScanFilters::default();
+        let roots = &[13];
+        let calls = std::cell::Cell::new(0);
+        let cancelled = snapshot.search_texts(Some(roots), 10, &filters, &filters, &|| {
+            calls.set(calls.get() + 1);
+            calls.get() > 165
+        });
+        assert!(matches!(cancelled, Err(engine::WorkspaceError::Cancelled)));
+        let data = snapshot
+            .search_texts(Some(roots), 10, &filters, &filters, &|| false)
+            .unwrap();
+        let files = data
+            .files
+            .iter()
+            .map(|file| (file.path.clone(), file.text.clone()))
+            .collect::<Vec<_>>();
+        (files, data.limitations.clone())
+    };
+    let serial = collect(&mut host, 1);
+    assert_eq!(serial.0.len(), 99);
+    assert_eq!(serial.1.len(), 4);
+    assert!(serial.1[0].contains("n033.txt"));
+    assert!(serial.1[3].contains("3 additional read issues"));
+    assert_eq!(serial, collect(&mut host, 4));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn editor_search_localisation_pages_match_grouping_all_filtered_versions() {
+    let (root, mut host) = roots_fixture("editor-search-key-groups");
+    std::fs::write(
+        root.join("mod/localisation/page.yml"),
+        concat!(
+            "l_english:\nShared:0 \"Unicode İmage\"\nSHARED:0 \"Upper key\"\n",
+            "l_french:\nshared:0 \"Texte français\"\nUNIQUE_0:0 \"Image\"\n",
+        ),
+    )
+    .unwrap();
+    host.refresh_source_roots().unwrap();
+    let token = CancellationToken::new();
+    let data = editor_localisations(&host.snapshot(), &token).unwrap();
+    assert!(
+        data.search_page(
+            &LocalisationQuery::new("shared"),
+            true,
+            0..10,
+            |_| true,
+            &CancellationToken::cancel_after(2)
+        )
+        .is_err()
+    );
+    for (keys, query) in [
+        (true, "sHaReD"),
+        (true, "UNI QUE"),
+        (true, "unknown"),
+        (false, "i\u{307}mage"),
+        (false, "TEXT"),
+    ] {
+        let matcher = LocalisationQuery::new(query);
+        for only_active in [false, true] {
+            let accept = |entry: &EditorLocalisationEntry| !only_active || entry.active;
+            let mut all = std::collections::BTreeMap::new();
+            for entry in &data.entries {
+                if accept(entry) && matcher.matches(if keys { entry.key() } else { entry.value() })
+                {
+                    all.entry((entry.normalised_key(), entry.language()))
+                        .or_insert_with(Vec::new)
+                        .push(entry.location());
+                }
+            }
+            for offset in 0..=all.len() {
+                let got = data
+                    .search_page(&matcher, keys, offset..offset + 2, accept, &token)
+                    .unwrap();
+                assert_eq!(got.total_groups, all.len());
+                assert_eq!(got.total_matches, all.values().map(Vec::len).sum::<usize>());
+                let actual = got
+                    .groups
+                    .iter()
+                    .map(|group| {
+                        (
+                            (group.key, group.language),
+                            group
+                                .versions
+                                .iter()
+                                .map(|entry| entry.location())
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let expected = all
+                    .iter()
+                    .skip(offset)
+                    .take(2)
+                    .map(|(key, versions)| (*key, versions.clone()))
+                    .collect::<Vec<_>>();
+                assert_eq!(actual, expected, "{query}, page {offset}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn editor_search_localisation_order_resolves_common_prefixes_before_languages() {
+    let (root, mut host) = roots_fixture("editor-search-key-order");
+    std::fs::write(
+        root.join("mod/localisation/collisions.yml"),
+        concat!(
+            "l_english:\nABCDEFGH.z:0 \"z\"\nabcdefgh:0 \"short\"\nAbcdefgh.A:0 \"a\"\n",
+            "l_french:\nABCDEFGH.b:0 \"b\"\nabcdefgh.a:0 \"a\"\nAbcdefgh.A:0 \"A\"\n",
+        ),
+    )
+    .unwrap();
+    host.refresh_source_roots().unwrap();
+    let check = |host: &AnalysisHost| {
+        let data = editor_localisations(&host.snapshot(), &CancellationToken::new()).unwrap();
+        let actual = data
+            .entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.key().to_ascii_lowercase(),
+                    entry.language(),
+                    entry.key(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            actual.windows(2).all(|pair| pair[0] <= pair[1]),
+            "{actual:?}"
+        );
+        assert_eq!(
+            actual
+                .iter()
+                .filter(|(key, _, _)| key == "abcdefgh.a")
+                .count(),
+            3
+        );
+    };
+    check(&host);
+    let other = AbsPath::normalize(&root.join("mod/localisation/other.yml"));
+    host.open_document(
+        DocumentId::new(format!("file://{}", other.display())),
+        1,
+        "l_english:\nAbCdEfGh.Y:0 \"overlay\"\n".into(),
+        Some(other),
+    )
+    .unwrap();
+    check(&host);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn editor_search_value_batches_match_full_unicode_per_entry_without_crossing_rows() {
+    let (root, mut host) = roots_fixture("editor-search-batches");
+    let mut text = String::from("l_english:\n");
+    for i in 0..4200 {
+        let value = [
+            "abc",
+            "def",
+            "xABC Y def",
+            "§R帝国§! İmage",
+            "ΟΣ",
+            "Kilo 中文",
+            "foo\\nFrance",
+            "b français",
+        ][i % 8];
+        text.push_str(&format!("batch_{i}:0 \"{value}\"\n"));
+    }
+    std::fs::write(root.join("mod/localisation/batches.yml"), text).unwrap();
+    host.refresh_source_roots().unwrap();
+    let token = CancellationToken::new();
+    let data = editor_localisations(&host.snapshot(), &token).unwrap();
+    let all = |_: &EditorLocalisationEntry| true;
+    assert!(
+        data.search_page(
+            &LocalisationQuery::new("def"),
+            false,
+            0..10,
+            all,
+            &CancellationToken::cancel_after(100)
+        )
+        .is_err()
+    );
+    for q in [
+        "abc",
+        "ABC def",
+        "cde",
+        "abc\0def",
+        "中",
+        "中文 Kilo",
+        "ΟΣ",
+        "ος",
+        "οσ",
+        "i\u{307}mage",
+        "帝国",
+        "FRANCE",
+        "Français",
+        "foo France",
+        "b",
+        "xy",
+        "  ",
+    ] {
+        let matcher = LocalisationQuery::new(q);
+        let result = data
+            .search_page(&matcher, false, 0..usize::MAX, all, &token)
+            .unwrap();
+        let expected = data
+            .entries
+            .iter()
+            .filter(|entry| matcher.matches(entry.value()))
+            .map(EditorLocalisationEntry::location)
+            .collect::<Vec<_>>();
+        let actual = result
+            .groups
+            .iter()
+            .flat_map(|group| group.versions.iter())
+            .map(|entry| entry.location())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected, "query {q:?}");
+        assert_eq!(actual.len(), result.total_matches);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn query_inputs_share_the_parsed_source_after_frontend_eviction() {
+    use crate::support::{ParsedContent, input_for_text, syntax_input_for_source_file};
+    use std::sync::Arc;
+    let (root, mut host) = roots_fixture("query-input-sharing");
+    let path = root.join("mod/events/mod.txt");
+    let file = host.snapshot().source_file_id_for_path(&path).unwrap();
+    let _ = host.evict_source_frontends(&|_| false);
+    for cached in [false, true] {
+        let snapshot = host.snapshot();
+        let state = snapshot.file_state(file).unwrap();
+        assert!(state.parsed().is_none());
+        let input = syntax_input_for_source_file(&snapshot, file).unwrap();
+        let ParsedContent::Text(parsed) = input.parsed;
+        assert!(Arc::ptr_eq(&state.source_handle(), &parsed.source_handle()));
+        if !cached {
+            host.set_parse_cache_dir(Some(root.join("parser-cache")));
+            let cached_snapshot = host.snapshot();
+            let cache = cached_snapshot.parse_cache().unwrap();
+            let descriptor = &snapshot.source_files()[&file];
+            cache
+                .store(descriptor, input.format, &input.source, &parsed)
+                .unwrap();
+            assert!(
+                cache
+                    .load_shared(descriptor, input.format, &input.source)
+                    .is_some()
+            );
+        }
+        let modified = input_for_text(
+            &snapshot,
+            input.path.as_ref().unwrap(),
+            "country_event = { id = modified.12 }",
+        )
+        .unwrap();
+        let ParsedContent::Text(parsed) = modified.parsed;
+        assert!(Arc::ptr_eq(&modified.source, &parsed.source_handle()));
+        assert!(!Arc::ptr_eq(&input.source, &parsed.source_handle()));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn single_winners_preserve_stable_ties_and_load_priority() {
+    use crate::resolution::{ResolutionDefinition, ordered_declarations, winning_definition};
+    let host = eu4_host(game::eu4::bootstrap_rules());
+    let snapshot = host.snapshot();
+    let entries = [(3, 7), (2, 0), (3, 7), (4, 2), (4, 2), (2, 0)];
+    let candidates = entries
+        .into_iter()
+        .enumerate()
+        .map(|(i, (priority, offset))| ResolutionDefinition {
+            location: crate::Location {
+                document: Some(DocumentId::new(format!("file:///sample{i}"))),
+                file: None,
+                path: None,
+                range: text::TextRange::empty(offset),
+            },
+            selection_range: text::TextRange::empty(offset),
+            priority,
+        })
+        .collect::<Vec<_>>();
+    for (kind, first) in [("event", true), ("other", false)] {
+        let ordered = ordered_declarations(candidates.clone(), first);
+        let expected = if first {
+            ordered.first()
+        } else {
+            ordered.last()
+        }
+        .unwrap();
+        assert_eq!(
+            winning_definition(&snapshot, kind, candidates.clone())
+                .unwrap()
+                .location,
+            expected.location
+        );
+    }
+    assert_eq!(
+        winning_definition(&snapshot, "localisation", candidates.clone())
+            .unwrap()
+            .location,
+        candidates.last().unwrap().location
+    );
+}
+
+#[test]
+fn overlay_symbol_lookups_match_the_canonical_symbol_key() {
+    use crate::resolution::{SymbolMap, symbol_key};
+    let host = eu4_host(game::eu4::bootstrap_rules());
+    let snapshot = host.snapshot();
+    let mut index = SymbolMap::default();
+    let mut expected = std::collections::BTreeMap::new();
+    for (i, kind) in ["event", "Localisation", "SCRIPTED_effect", "custom"]
+        .into_iter()
+        .enumerate()
+    {
+        for name in ["AbC", "abc", "中文"] {
+            let value = (i, name);
+            expected.insert(symbol_key(&snapshot, kind, name), value);
+            index.entry(&snapshot, kind, name).insert_entry(value);
+        }
+    }
+    for kind in ["EVENT", "lOcAlIsAtIoN", "scripted_effect", "CuStOm", "none"] {
+        for name in ["AbC", "abc", "ABC", "中文", "missing"] {
+            assert_eq!(
+                index.get(kind, name),
+                expected.get(&symbol_key(&snapshot, kind, name))
+            );
+        }
+    }
 }

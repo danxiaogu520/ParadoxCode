@@ -15,18 +15,25 @@ pub fn template_key_type(
     matcher: crate::ir::MatcherId,
     checkpoint: &mut dyn FnMut() -> bool,
 ) -> Option<crate::ir::TypeId> {
-    let template = ir.trait_by_name("Template")?;
-    // Most field keys are literal matchers. They cannot call a Template and
-    // need no traversal stack.
-    if !matches!(
-        ir.matcher(matcher),
-        crate::ir::Matcher::Ref(crate::ir::RefTarget::Type { .. }) | crate::ir::Matcher::Union(_)
-    ) {
-        let _ = checkpoint();
+    use crate::ir::{Matcher, RefTarget};
+    let template = ir.template_trait()?;
+    if checkpoint() {
         return None;
     }
-    let root = [matcher];
-    let mut pending = vec![root.iter()];
+    let implements = |ty| {
+        ir.type_info(ty)
+            .trait_impls
+            .iter()
+            .any(|implementation| implementation.trait_id == template)
+    };
+    // A direct reference is already a leaf. Only unions need a stack.
+    let mut pending = match ir.matcher(matcher) {
+        Matcher::Ref(RefTarget::Type { type_id, .. }) => {
+            return implements(*type_id).then_some(*type_id);
+        }
+        Matcher::Union(items) => vec![items.iter()],
+        _ => return None,
+    };
     while let Some(items) = pending.last_mut() {
         let Some(matcher) = items.next() else {
             pending.pop();
@@ -36,17 +43,10 @@ pub fn template_key_type(
             return None;
         }
         match ir.matcher(*matcher) {
-            crate::ir::Matcher::Ref(crate::ir::RefTarget::Type { type_id, .. }) => {
-                if ir
-                    .type_info(*type_id)
-                    .trait_impls
-                    .iter()
-                    .any(|implementation| implementation.trait_id == template)
-                {
-                    return Some(*type_id);
-                }
+            Matcher::Ref(RefTarget::Type { type_id, .. }) if implements(*type_id) => {
+                return Some(*type_id);
             }
-            crate::ir::Matcher::Union(items) => pending.push(items.iter()),
+            Matcher::Union(items) => pending.push(items.iter()),
             _ => {}
         }
     }
@@ -54,7 +54,7 @@ pub fn template_key_type(
 }
 
 /// One source token retained by a dynamic-definition template.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct TemplateToken {
     /// Exact definition-side token range, including quotes when present.
     pub range: TextRange,
@@ -79,7 +79,7 @@ pub enum TemplateFragment {
 }
 
 /// The value attached to a property in a dynamic template.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum TemplateValue {
     /// One scalar token.
     Scalar(TemplateToken),
@@ -93,7 +93,7 @@ pub enum TemplateValue {
 }
 
 /// One property retained in a dynamic template.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct TemplateProperty {
     /// Token supplying the property key.
     pub key: TemplateToken,
@@ -106,7 +106,7 @@ pub struct TemplateProperty {
 }
 
 /// One conditional block retained in a dynamic template.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct TemplateConditional {
     /// Parameter spelling without `!`.
     pub name: Arc<str>,
@@ -119,7 +119,7 @@ pub struct TemplateConditional {
 }
 
 /// One ordered item in a dynamic template container.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum TemplateItem {
     /// Lossless syntax whose structure cannot yet be interpreted before binding.
     Recover(TemplateToken),
@@ -132,7 +132,7 @@ pub enum TemplateItem {
 }
 
 /// Reusable, source-ranged body of one scripted effect or trigger definition.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Template {
     /// Lossless body, including trivia and recovery syntax. Empty for historical tree-only caches.
     pub source: Arc<str>,
@@ -162,6 +162,14 @@ struct TemplateMemoState {
     bytes: usize,
     evictions: usize,
 }
+impl std::fmt::Debug for TemplateMemo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TemplateMemo")
+            .field("max_bytes", &self.max_bytes)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Default for TemplateMemo {
     fn default() -> Self {
         Self {
@@ -240,7 +248,7 @@ impl TemplateMemo {
 pub type TemplateBlockId = usize;
 
 /// A source-ranged instruction; child blocks are arena links rather than copied trees.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum TemplateInstruction {
     /// Retains an unknown syntax boundary while other instructions remain queryable.
     Recover(TemplateToken),
@@ -257,7 +265,7 @@ pub enum TemplateInstruction {
 }
 
 /// Source-ranged field instruction with its value kept coupled to the key.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct TemplateDispatch {
     /// Key expression.
     pub key: TemplateToken,
@@ -270,7 +278,7 @@ pub struct TemplateDispatch {
 }
 
 /// The operand of a dispatch instruction.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum TemplateOperand {
     /// A source-ranged scalar expression.
     Scalar(TemplateToken),
@@ -279,7 +287,7 @@ pub enum TemplateOperand {
 }
 
 /// Query-independent syntax/read program. Rules and scopes are selected at consumption time.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub struct TemplateProgram {
     /// Ordered containers. Container zero is the entry body.
     pub blocks: Vec<Arc<[TemplateInstruction]>>,

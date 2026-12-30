@@ -32,10 +32,20 @@ workspace = true
 ide = { path = "../ide" }
 game = { path = "../game" }
 
+[[example]]
+name = "mem_probe"
+path = "examples/memory.rs"
+
+[[example]]
+name = "parse_cache_speed"
+path = "examples/parsing.rs"
+
 [[bench]]
 name = "synthetic_workspace"
+path = "benches/workspace.rs"
 harness = false
 
 [[bench]]
 name = "index_cache"
+path = "benches/cache.rs"
 harness = false

@@ -37,12 +37,7 @@ pub fn definition_with_cancellation(
     // Definition navigation only needs the semantic facts at the cursor and the indexed
     // candidates for that one symbol. Building `all_semantics` here would clone every cached
     // Vanilla definition/reference into a temporary workspace before resolving a single target.
-    let local = semantic_data_with_cancellation(snapshot, &input, cancellation)?;
-    let cursor = SemanticWorkspace {
-        definitions: local.definitions,
-        references: local.references,
-        ..Default::default()
-    };
+    let cursor = SemanticWorkspace::new(shared_semantic_data(snapshot, &input, cancellation)?);
     let Some((kind, name)) = symbol_at(&cursor, document, position) else {
         let all = document_semantic_workspace(snapshot, document, &input, cancellation)?;
         return Ok(rule_localisation_locations(
@@ -56,8 +51,8 @@ pub fn definition_with_cancellation(
         && kind == "defined_text"
         && matches!(resolution, Resolution::Missing)
     {
-        let language = crate::localisation_text::document_language(snapshot, &input, position);
-        let commands = crate::localisation_text::name_commands(snapshot, cancellation)?;
+        let language = crate::localisation::content::document_language(snapshot, &input, position);
+        let commands = crate::localisation::content::name_commands(snapshot, cancellation)?;
         let locations = commands
             .iter()
             .filter(|c| c.applies(&language) && c.name == name)
@@ -94,7 +89,7 @@ fn rule_localisation_locations(
     };
     for property in hir.properties() {
         let is_key = contains(property.key_range, position);
-        let spelling = if is_key {
+        let spelling: &str = if is_key {
             &property.key
         } else if let Some(scalar) = property
             .scalar
@@ -217,19 +212,22 @@ pub fn references_with_cancellation(
 /// zone; scripted localisation (`defined_text`) is a script-file definition and is retained.
 #[must_use]
 pub fn symbol_kinds_for_name(snapshot: &AnalysisSnapshot, name: &str) -> Vec<String> {
+    let index = snapshot.index();
+    let folded = index.definition_name_key(name);
     let mut kinds = Vec::new();
-    for definition in snapshot.index().definitions_iter() {
-        if !definition.active
-            || definition.kind.eq_ignore_ascii_case("localisation")
-            || !definition.name.eq_ignore_ascii_case(name)
+    for kind in index.definition_kinds() {
+        if kind.eq_ignore_ascii_case("localisation")
+            || !index
+                .definitions_with_state_iter(kind, &folded)
+                .any(|(definition, _)| definition.active)
         {
             continue;
         }
         if !kinds
             .iter()
-            .any(|kind: &String| kind.eq_ignore_ascii_case(&definition.kind))
+            .any(|previous: &String| previous.eq_ignore_ascii_case(kind))
         {
-            kinds.push(definition.kind.to_string());
+            kinds.push(kind.to_owned());
         }
     }
     kinds.sort();
@@ -310,7 +308,7 @@ fn visit_symbol_references<E: From<Cancelled>>(
         }
         Ok::<(), E>(())
     };
-    for reference in &all.references {
+    for reference in all.references() {
         cancellation.checkpoint()?;
         consider(reference)?;
     }
@@ -475,12 +473,7 @@ pub fn rename_with_cancellation(
     // (collision detection), so both drive the shard prefilter.
     let all = all_semantics_for_symbol(snapshot, cancellation, &[target.name.as_str(), new_name])
         .map_err(|Cancelled| RenameFailure::Cancelled)?;
-    if !all.coverage.is_known()
-        || all.blocked_edits.contains(&(
-            target.kind.to_ascii_lowercase(),
-            target.name.to_ascii_lowercase(),
-        ))
-    {
+    if !all.permits_rename(&target.kind, &target.name) {
         return Err(RenameError::Incomplete.into());
     }
     check_rename_conflict(snapshot, &all, &target, new_name, cancellation)?;
@@ -559,15 +552,15 @@ pub fn document_symbols_with_cancellation(
     let Some(input) = input_for_document(snapshot, document) else {
         return Ok(Vec::new());
     };
-    let data = semantic_data(snapshot, &input);
+    let data = shared_symbol_data(snapshot, &input, cancellation)?;
     let parameter_count = input
         .hir
         .as_deref()
         .map_or(0, |hir| hir.parameter_definitions().len());
     let mut result = Vec::with_capacity(data.definitions.len() + parameter_count);
-    for definition in data.definitions {
+    for definition in &data.definitions {
         cancellation.checkpoint()?;
-        result.push(definition.symbol);
+        result.push(definition.clone());
     }
     if let Some(hir) = input.hir.as_deref() {
         for definition in hir.parameter_definitions() {
@@ -592,84 +585,12 @@ pub fn document_symbols_with_cancellation(
     Ok(result)
 }
 
-/// Returns active workspace symbols using deterministic prefix/fuzzy ranking.
-#[must_use]
-pub fn workspace_symbols(snapshot: &AnalysisSnapshot, query: &str) -> Vec<WorkspaceSymbol> {
-    uncancelled(workspace_symbols_with_cancellation(
-        snapshot,
-        query,
-        &CancellationToken::new(),
-    ))
-}
+mod workspace;
+pub use workspace::{
+    visit_workspace_symbols, visit_workspace_symbols_by_kind, workspace_symbols,
+    workspace_symbols_with_cancellation,
+};
 
-/// Returns workspace symbols with cooperative cancellation checkpoints.
-pub fn workspace_symbols_with_cancellation(
-    snapshot: &AnalysisSnapshot,
-    query: &str,
-    cancellation: &CancellationToken,
-) -> Result<Vec<WorkspaceSymbol>, Cancelled> {
-    let all = all_semantics(snapshot, cancellation)?;
-    let query = query.trim().to_ascii_lowercase();
-    let mut result = Vec::new();
-    for definition in &all.definitions {
-        cancellation.checkpoint()?;
-        let name = definition.name.to_ascii_lowercase();
-        let score = if query.is_empty() {
-            Some(20)
-        } else if name.starts_with(&query) {
-            Some(0)
-        } else if name.contains(&query) {
-            Some(10)
-        } else if fuzzy_match(&name, &query) {
-            Some(30)
-        } else {
-            None
-        };
-        if score.is_none() {
-            continue;
-        }
-        if let Resolution::Unique(active) =
-            resolve_symbol(snapshot, &all, &definition.kind, &definition.name)
-            && same_location(&active.location, &definition.symbol.location)
-        {
-            result.push((score.unwrap_or(99), definition.symbol.clone()));
-        }
-    }
-    for definition in snapshot.index().definitions_iter() {
-        cancellation.checkpoint()?;
-        let name = definition.name.to_ascii_lowercase();
-        let score = if query.is_empty() {
-            Some(20)
-        } else if name.starts_with(&query) {
-            Some(0)
-        } else if name.contains(&query) {
-            Some(10)
-        } else if fuzzy_match(&name, &query) {
-            Some(30)
-        } else {
-            None
-        };
-        let Some(score) = score else {
-            continue;
-        };
-        let symbol = index_definition_info(snapshot, definition).symbol;
-        if let Resolution::Unique(active) =
-            resolve_symbol(snapshot, &all, &definition.kind, &definition.name)
-            && same_location(&active.location, &symbol.location)
-        {
-            result.push((score, symbol));
-        }
-    }
-    result.sort_by_key(|(score, symbol)| {
-        (
-            *score,
-            symbol.name.to_ascii_lowercase(),
-            symbol.kind.clone(),
-        )
-    });
-    cancellation.checkpoint()?;
-    Ok(result.into_iter().map(|(_, symbol)| symbol).collect())
-}
 pub(crate) fn rename_target(
     snapshot: &AnalysisSnapshot,
     document: &DocumentId,
@@ -784,7 +705,7 @@ pub(crate) fn check_rename_conflict(
 ) -> Result<(), RenameFailure> {
     let normalized = symbol_identity(snapshot, &target.kind, new_name);
     let new_name = normalized.as_ref();
-    for definition in &all.definitions {
+    for definition in all.definitions() {
         cancellation
             .checkpoint()
             .map_err(|Cancelled| RenameFailure::Cancelled)?;
@@ -793,7 +714,7 @@ pub(crate) fn check_rename_conflict(
         {
             continue;
         }
-        if same_location(&definition.symbol.location, &target.definition.location) {
+        if same_location(&definition.location, &target.definition.location) {
             continue;
         }
         let priority = definition_priority(snapshot, definition);
@@ -832,13 +753,7 @@ fn document_semantic_workspace(
     input: &ParsedInput,
     cancellation: &CancellationToken,
 ) -> Result<SemanticWorkspace, Cancelled> {
-    let semantic = semantic_data_with_cancellation(snapshot, input, cancellation)?;
-    let mut all = SemanticWorkspace {
-        coverage: semantic.coverage,
-        blocked_edits: semantic.blocked_edits,
-        definitions: semantic.definitions,
-        references: semantic.references,
-    };
+    let mut all = SemanticWorkspace::new(shared_semantic_data(snapshot, input, cancellation)?);
     // Other open overlays can define the target (for example a scripted effect in one open file
     // referenced by another). Include those small, document-scoped semantic files without
     // materializing the complete cached workspace.
@@ -852,10 +767,11 @@ fn document_semantic_workspace(
         let Some(candidate_input) = input_for_document(snapshot, candidate.id()) else {
             continue;
         };
-        let candidate_semantic =
-            semantic_data_with_cancellation(snapshot, &candidate_input, cancellation)?;
-        all.definitions.extend(candidate_semantic.definitions);
-        all.references.extend(candidate_semantic.references);
+        all.push(shared_semantic_data(
+            snapshot,
+            &candidate_input,
+            cancellation,
+        )?);
     }
     Ok(all)
 }
@@ -901,11 +817,4 @@ pub(crate) fn edit_target_key(location: &Location) -> (u8, String) {
             .as_ref()
             .map_or_else(String::new, |path| path.as_str().to_owned()),
     )
-}
-
-pub(crate) fn fuzzy_match(value: &str, query: &str) -> bool {
-    let mut chars = value.chars();
-    query
-        .chars()
-        .all(|wanted| chars.by_ref().any(|actual| actual == wanted))
 }

@@ -50,6 +50,180 @@ fn persistent_parse_cache_skips_reparsing_matching_disk_source() {
 }
 
 #[test]
+fn full_rescan_reuses_only_unchanged_complete_disk_and_overlay_inputs() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let root = temp_root("rescan-proof");
+    let events = root.join("events");
+    let effects = root.join("common/scripted_effects");
+    fs::create_dir_all(&events).unwrap();
+    fs::create_dir_all(&effects).unwrap();
+    let declarations = effects.join("shared.txt");
+    fs::write(&declarations, "shared = { set_country_flag = alpha }\n").unwrap();
+    for i in 0..40 {
+        fs::write(
+            events.join(format!("{i}.txt")),
+            format!("country_event = {{ id = check.{i} immediate = {{ shared = yes }} }}\n"),
+        )
+        .unwrap();
+    }
+    let scan = || {
+        let mut host = eu4_host();
+        host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+            SourceRootId::new(1),
+            SourceRootKind::Project,
+            AbsPath::normalize(&root),
+        )]));
+        host.refresh_source_roots().unwrap();
+        host
+    };
+    let mut host = scan();
+    let first = host.snapshot();
+    let token = WorkspaceScanToken::new();
+    let completed = AtomicUsize::new(0);
+    let report = host
+        .refresh_source_roots_cancellable_with_progress(
+            &token,
+            Some(&|_, total| {
+                assert_eq!(total, 41);
+                completed.fetch_add(1, Ordering::Relaxed);
+            }),
+        )
+        .unwrap();
+    assert_eq!(completed.load(Ordering::Relaxed), 41);
+    assert_eq!(report.indexed_files, 41);
+    let reused = host.snapshot();
+    assert!(reused.revision() > first.revision());
+    assert!(std::ptr::eq(reused.index(), first.index()));
+    assert!(Arc::ptr_eq(
+        &reused.source_files_handle(),
+        &first.source_files_handle()
+    ));
+    // Progress-triggered cancellation must leave even a verified candidate unpublished.
+    let cancelled =
+        host.refresh_source_roots_cancellable_with_progress(&token, Some(&|_, _| token.cancel()));
+    assert!(matches!(cancelled, Err(WorkspaceError::Cancelled)));
+    assert_eq!(host.snapshot().revision(), reused.revision());
+    // Preserve the byte length while changing the effects exported to every caller.
+    fs::write(&declarations, "shared = { set_country_flag = bravo }\n").unwrap();
+    host.refresh_source_roots().unwrap();
+    assert_eq!(host.snapshot().index(), scan().snapshot().index());
+    assert_ne!(host.snapshot().index(), reused.index());
+    assert!(Arc::ptr_eq(
+        &host.snapshot().source_files_handle(),
+        &reused.source_files_handle()
+    ));
+    fs::remove_file(events.join("3.txt")).unwrap();
+    fs::write(
+        events.join("other.txt"),
+        "country_event = { id = check.3 }\n",
+    )
+    .unwrap();
+    host.refresh_source_roots().unwrap();
+    assert_eq!(host.snapshot().index(), scan().snapshot().index());
+
+    assert!(!Arc::ptr_eq(
+        &host.snapshot().source_files_handle(),
+        &reused.source_files_handle()
+    ));
+    let document = DocumentId::new("file:///common/scripted_effects/shared.txt");
+    host.open_document(
+        document.clone(),
+        1,
+        "other = {}\n".to_owned(),
+        Some(AbsPath::normalize(&declarations)),
+    )
+    .unwrap();
+    let overlay = host.snapshot();
+    host.refresh_source_roots().unwrap();
+    assert!(!std::ptr::eq(host.snapshot().index(), overlay.index()));
+    let before_close = host.snapshot();
+    host.close_document(&document).unwrap();
+    host.refresh_source_roots().unwrap();
+    assert!(!std::ptr::eq(host.snapshot().index(), before_close.index()));
+    assert_eq!(host.snapshot().index(), scan().snapshot().index());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn watched_seed_changes_reset_all_readers_and_reuse_their_text() {
+    let root = temp_root("watched-readers");
+    let events = root.join("events");
+    fs::create_dir_all(&events).unwrap();
+    let seed = events.join("seed.txt");
+    fs::write(&seed, "seed = available").unwrap();
+    for i in 0..40 {
+        // Cover both the single-large-tree and parallel reader paths.
+        let padding = if i == 0 {
+            "x".repeat(270_000)
+        } else {
+            String::new()
+        };
+        fs::write(
+            events.join(format!("{i}.txt")),
+            format!("# {padding}\navailable = {{ write = child_{i} }}"),
+        )
+        .unwrap();
+    }
+    let spec = serde_json::from_value(serde_json::json!({
+        "types": {"node": {}},
+        "files": {"fanout": {"path":"events", "ext":"txt", "root":"root"}},
+        "schemas": {
+            "root": {"fields": {"seed":{"value":"def<node>", "card":"0..*"}},
+                "patterns": [{"key":"ref<node>", "body":"next", "card":"0..*"}]},
+            "next": {"fields": {"write":{"value":"def<node>", "card":"1"}}}
+        }
+    }))
+    .unwrap();
+    let ir = rules::lower::lower(
+        &[("graph.json".to_owned(), spec)],
+        rules::ir::GameConfig {
+            profile: game::eu4::profile(),
+        },
+    )
+    .unwrap();
+    let mut host = AnalysisHost::with_ir(
+        RuleSet::from_ir_catalog(&ir),
+        ir.game.profile.clone(),
+        ir.into(),
+    );
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(1),
+        SourceRootKind::Project,
+        AbsPath::normalize(&root),
+    )]));
+    host.refresh_source_roots().unwrap();
+    let before = host.snapshot();
+    let reader = before
+        .source_file_id_for_path(&events.join("0.txt"))
+        .unwrap();
+    let original = before.file_state(reader).unwrap().source_handle();
+    for (name, visible) in [("different", false), ("available", true)] {
+        fs::write(&seed, format!("seed = {name}")).unwrap();
+        host.apply_disk_file_changes(&[DiskFileChange::new(
+            AbsPath::normalize(&seed),
+            DiskFileChangeKind::Changed,
+        )])
+        .unwrap();
+        let updated = host.snapshot();
+        assert!(Arc::ptr_eq(
+            &original,
+            &updated.file_state(reader).unwrap().source_handle()
+        ));
+        for i in 0..40 {
+            assert_eq!(
+                updated
+                    .index()
+                    .active_definition("node", &format!("child_{i}"))
+                    .is_some(),
+                visible
+            );
+        }
+    }
+    assert_eq!(before.index(), host.snapshot().index());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn physical_path_lookup_follows_scan_and_targeted_disk_changes() {
     let root = temp_root("path-index");
     let events = root.join("events");
@@ -108,6 +282,86 @@ fn physical_path_lookup_follows_scan_and_targeted_disk_changes() {
         "created file enters the path index"
     );
     fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn watched_content_shares_file_tables_and_mixed_changes_match_a_full_scan() {
+    let root = temp_root("watched-transaction");
+    let dep = root.join("dep");
+    let project = root.join("project");
+    for dir in [&dep, &project] {
+        fs::create_dir_all(dir.join("events")).unwrap();
+    }
+    let base = dep.join("events/base.txt");
+    let old = project.join("events/old.txt");
+    let new = project.join("events/new.txt");
+    let body = |name: &str| format!("country_event = {{ id = {name} }}\n");
+    fs::write(&base, body("base.1")).unwrap();
+    fs::write(&old, body("project.1")).unwrap();
+    let roots = vec![
+        SourceRoot::new(
+            SourceRootId::new(1),
+            SourceRootKind::Dependency,
+            AbsPath::normalize(&dep),
+        ),
+        SourceRoot::new(
+            SourceRootId::new(2),
+            SourceRootKind::Project,
+            AbsPath::normalize(&project),
+        ),
+    ];
+    let scan = || {
+        let mut host = eu4_host();
+        host.apply_change(WorkspaceChange::SetSourceRoots(roots.clone()));
+        host.refresh_source_roots().unwrap();
+        host
+    };
+    let mut host = scan();
+    let before = host.snapshot();
+    let edit = DiskFileChange::new(AbsPath::normalize(&old), DiskFileChangeKind::Changed);
+    host.apply_disk_file_changes(std::slice::from_ref(&edit))
+        .unwrap();
+    let unchanged = host.snapshot();
+    assert_eq!(unchanged.revision(), before.revision());
+    assert!(Arc::ptr_eq(&unchanged.index, &before.index));
+    fs::write(&old, body("base.1")).unwrap();
+    host.apply_disk_file_changes(&[edit]).unwrap();
+    let updated = host.snapshot();
+    assert!(Arc::ptr_eq(&before.source_files, &updated.source_files));
+    assert!(Arc::ptr_eq(
+        &before.source_file_paths,
+        &updated.source_file_paths
+    ));
+    assert!(
+        before
+            .index()
+            .active_definition("event", "project.1")
+            .is_some()
+    );
+    assert_eq!(updated.index(), scan().snapshot().index());
+
+    fs::remove_file(&old).unwrap();
+    fs::write(&base, format!("# moved\n{}", body("shared.1"))).unwrap();
+    fs::write(&new, body("shared.1")).unwrap();
+    host.apply_disk_file_changes(&[
+        DiskFileChange::new(AbsPath::normalize(&old), DiskFileChangeKind::Deleted),
+        DiskFileChange::new(AbsPath::normalize(&base), DiskFileChangeKind::Changed),
+        DiskFileChange::new(AbsPath::normalize(&new), DiskFileChangeKind::Created),
+    ])
+    .unwrap();
+    let final_snapshot = host.snapshot();
+    let full = scan().snapshot();
+    assert_eq!(final_snapshot.source_files(), full.source_files());
+    assert_eq!(final_snapshot.index(), full.index());
+    let base_id = final_snapshot.source_file_id_for_path(&base).unwrap();
+    let positions = final_snapshot.index().position_ranges();
+    assert!(!positions.is_empty());
+    assert!(
+        positions
+            .iter()
+            .all(|((file, _), position)| file == base_id && position.start.line == 1)
+    );
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

@@ -15,17 +15,22 @@ pub fn starts_script_comment(rest: &[u8]) -> bool {
     }
 }
 
-pub(crate) fn parse(source: &str) -> ParseParts {
-    let mut parser = Parser::new(source);
-    let mark = parser.tree.child_mark();
-    parser.parse_container(None);
-    let children = parser.tree.children_since(mark);
-    parser.node(CstKind::Document, 0, source.len(), children);
-    ParseParts {
-        tree: parser.tree.finish(),
-        tokens: parser.tokens,
-        errors: parser.errors,
+// Probe exactly one token. A paste covering several statements must not
+// send the rest of the replacement through a second recursive parse.
+pub(super) fn is_single_token(text: &str, kind: TokenKind) -> bool {
+    let mut parser = Parser::<false>::new(text, None);
+    match kind {
+        TokenKind::Bare => parser.parse_bare().is_some() && parser.position == text.len(),
+        TokenKind::Quoted if text.starts_with('"') => {
+            parser.parse_quoted(CstKind::QuotedString);
+            parser.errors.is_empty() && parser.position == text.len()
+        }
+        _ => false,
     }
+}
+
+pub(crate) fn parse(source: &str) -> ParseParts {
+    Parser::<false>::new(source, None).finish().0
 }
 
 pub(crate) fn parse_guarded(
@@ -42,24 +47,14 @@ pub(crate) fn parse_guarded_prefix(
     source: &str,
     guard: &mut dyn FnMut(usize, usize, usize) -> bool,
 ) -> (ParseParts, bool) {
-    let mut parser = Parser::new(source);
-    parser.guard = Some(guard);
-    let mark = parser.tree.child_mark();
-    parser.parse_container(None);
-    let children = parser.tree.children_since(mark);
-    parser.node(CstKind::Document, 0, source.len(), children);
-    let stopped = parser.stopped;
-    (
-        ParseParts {
-            tree: parser.tree.finish(),
-            tokens: parser.tokens,
-            errors: parser.errors,
-        },
-        stopped,
-    )
+    Parser::<true>::new(source, Some(guard)).finish()
 }
 
-struct Parser<'source, 'guard> {
+const CHECK_INTERVAL: usize = 256;
+
+// Ordinary parsing has no checkpoint observer. Specialize the same
+// grammar for both modes so its token loops can omit work accounting.
+struct Parser<'source, 'guard, const BOUNDED: bool> {
     guard: Option<&'guard mut dyn FnMut(usize, usize, usize) -> bool>,
     work: usize,
     nodes: usize,
@@ -72,27 +67,64 @@ struct Parser<'source, 'guard> {
     tree: SyntaxTreeBuilder,
 }
 
-impl<'source, 'guard> Parser<'source, 'guard> {
-    fn new(source: &'source str) -> Self {
+impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
+    fn new(
+        source: &'source str,
+        guard: Option<&'guard mut dyn FnMut(usize, usize, usize) -> bool>,
+    ) -> Self {
+        debug_assert_eq!(guard.is_some(), BOUNDED);
+        // Avoid repeated arena growth for small files. Leave tiny inputs
+        // and potentially large, sparsely tokenized documents demand-driven.
+        let capacity = if (64..=4096).contains(&source.len()) {
+            (source.len() / 8).next_power_of_two()
+        } else {
+            0
+        };
         Self {
-            guard: None,
+            guard,
             work: 0,
             nodes: 0,
             depth: 0,
             stopped: false,
             source,
             position: 0,
-            tokens: Vec::new(),
+            tokens: Vec::with_capacity(capacity),
             errors: Vec::new(),
-            tree: SyntaxTreeBuilder::default(),
+            tree: SyntaxTreeBuilder::with_capacity(capacity),
         }
+    }
+
+    fn finish(mut self) -> (ParseParts, bool) {
+        let mark = self.tree.child_mark();
+        self.parse_container(None);
+        let children = self.tree.children_since(mark);
+        self.node(CstKind::Document, 0, self.source.len(), children);
+        (
+            ParseParts {
+                tree: self.tree.finish(),
+                tokens: self.tokens,
+                errors: self.errors,
+            },
+            self.stopped,
+        )
     }
 
     /// Emits one node whose children are the most recently pushed `child_count` indices.
     fn node(&mut self, kind: CstKind, start: usize, end: usize, child_count: usize) -> u32 {
-        self.check_work(true);
-        self.nodes += 1;
+        self.count_node();
         self.tree.node(kind, super::range(start, end), child_count)
+    }
+
+    fn fixed_node(&mut self, kind: CstKind, range: TextRange, children: &[u32]) -> u32 {
+        self.count_node();
+        self.tree.fixed_node(kind, range, children)
+    }
+
+    fn count_node(&mut self) {
+        if BOUNDED {
+            self.check_work(true);
+            self.nodes += 1;
+        }
     }
 
     /// Queues one emitted node as a child of the parent under construction.
@@ -135,7 +167,9 @@ impl<'source, 'guard> Parser<'source, 'guard> {
     }
 
     fn parse_container(&mut self, terminator: Option<u8>) {
-        self.depth += 1;
+        if BOUNDED {
+            self.depth += 1;
+        }
         self.check_work(true);
         loop {
             if !self.check_work(false) {
@@ -178,15 +212,11 @@ impl<'source, 'guard> Parser<'source, 'guard> {
                 } else if self.peek() == Some(b'"') {
                     let quoted = self.parse_quoted(CstKind::QuotedString);
                     self.skip_whitespace();
-                    if self.operator_starts_here() {
-                        let property = self.parse_property(start, quoted);
+                    if let Some(operator) = self.parse_operator() {
+                        let property = self.parse_property(start, quoted, operator);
                         self.push(property);
                     } else if self.peek() == Some(b'{') {
-                        let block = self.parse_block();
-                        let end = self.node_range(block).end() as usize;
-                        self.push(quoted);
-                        self.push(block);
-                        let header = self.node(CstKind::HeaderBlock, start, end, 2);
+                        let header = self.parse_header_block(start, quoted);
                         self.push(header);
                     } else {
                         if terminator.is_none() {
@@ -218,15 +248,11 @@ impl<'source, 'guard> Parser<'source, 'guard> {
             };
 
             self.skip_whitespace();
-            if self.operator_starts_here() {
-                let property = self.parse_property(start, first);
+            if let Some(operator) = self.parse_operator() {
+                let property = self.parse_property(start, first, operator);
                 self.push(property);
             } else if self.peek() == Some(b'{') {
-                let block = self.parse_block();
-                let end = self.node_range(block).end() as usize;
-                self.push(first);
-                self.push(block);
-                let header = self.node(CstKind::HeaderBlock, start, end, 2);
+                let header = self.parse_header_block(start, first);
                 self.push(header);
             } else {
                 // Whitespace after a scalar belongs to the container, not to the scalar node.
@@ -234,25 +260,22 @@ impl<'source, 'guard> Parser<'source, 'guard> {
                 self.push(first);
             }
         }
-        self.depth -= 1;
+        if BOUNDED {
+            self.depth -= 1;
+        }
     }
 
-    fn parse_property(&mut self, start: usize, key: u32) -> u32 {
-        let operator_start = self.position;
-        let operator = if let Some((_end, token)) = self.parse_operator() {
-            token
-        } else {
-            let end = self.position.saturating_add(1).min(self.source.len());
-            self.position = end;
-            self.error(
-                SyntaxErrorKind::UnexpectedToken,
-                operator_start,
-                end,
-                format!("invalid operator `{}`", self.snippet(operator_start, end)),
-            );
-            self.node(CstKind::Error, operator_start, end, 0)
-        };
+    fn parse_header_block(&mut self, start: usize, header: u32) -> u32 {
+        let block = self.parse_block();
+        let end = self.node_range(block).end() as usize;
+        self.fixed_node(
+            CstKind::HeaderBlock,
+            super::range(start, end),
+            &[header, block],
+        )
+    }
 
+    fn parse_property(&mut self, start: usize, key: u32, operator: u32) -> u32 {
         self.skip_whitespace();
         let value = if self.position >= self.source.len()
             || matches!(self.peek(), Some(b'}' | b']'))
@@ -275,22 +298,14 @@ impl<'source, 'guard> Parser<'source, 'guard> {
         } else {
             self.parse_value()
         };
-        let key_range = self.node_range(key);
-        self.push(key);
-        let key_node = self.node(
-            CstKind::Key,
-            key_range.start() as usize,
-            key_range.end() as usize,
-            1,
-        );
+        let key_node = self.fixed_node(CstKind::Key, self.node_range(key), &[key]);
         let value_range = self.node_range(value);
-        let end = value_range.end() as usize;
-        self.push(value);
-        let value_node = self.node(CstKind::Value, value_range.start() as usize, end, 1);
-        self.push(key_node);
-        self.push(operator);
-        self.push(value_node);
-        self.node(CstKind::Property, start, end, 3)
+        let value_node = self.fixed_node(CstKind::Value, value_range, &[value]);
+        self.fixed_node(
+            CstKind::Property,
+            super::range(start, value_range.end() as usize),
+            &[key_node, operator, value_node],
+        )
     }
 
     fn parse_value(&mut self) -> u32 {
@@ -317,11 +332,7 @@ impl<'source, 'guard> Parser<'source, 'guard> {
         };
         self.skip_whitespace();
         if self.peek() == Some(b'{') {
-            let block = self.parse_block();
-            let end = self.node_range(block).end() as usize;
-            self.push(value);
-            self.push(block);
-            self.node(CstKind::HeaderBlock, start, end, 2)
+            self.parse_header_block(start, value)
         } else {
             value
         }
@@ -377,12 +388,10 @@ impl<'source, 'guard> Parser<'source, 'guard> {
                 "parameter condition is missing `]`",
             );
         }
-        self.push(condition);
-        let condition_node = self.node(
+        let condition_node = self.fixed_node(
             CstKind::ParameterCondition,
-            condition_start,
-            condition_end,
-            1,
+            super::range(condition_start, condition_end),
+            &[condition],
         );
         self.push(condition_node);
         let mark = self.children_mark();
@@ -406,20 +415,77 @@ impl<'source, 'guard> Parser<'source, 'guard> {
         )
     }
 
-    fn parse_comment(&mut self) -> u32 {
-        let start = self.position;
-        while self.position < self.source.len()
-            && !matches!(self.source.as_bytes()[self.position], b'\r' | b'\n')
-        {
+    /// Scan no farther than the next checkpoint. It observes the position
+    /// of the last byte of each chunk *before* that byte is consumed.
+    fn skip_bytes(&mut self, prefix: impl Fn(&[u8]) -> usize) {
+        let bytes = self.source.as_bytes();
+        if !BOUNDED {
+            self.position += prefix(&bytes[self.position..]);
+            return;
+        }
+        while self.position < bytes.len() {
+            let until_check = CHECK_INTERVAL - self.work % CHECK_INTERVAL;
+            let rest = &bytes[self.position..];
+            let count = prefix(&rest[..rest.len().min(until_check)]);
+            if count < until_check {
+                self.position += count;
+                self.work += count;
+                break;
+            }
+            self.position += count - 1;
+            self.work += count - 1;
             if !self.check_work(false) {
                 break;
             }
             self.position += 1;
         }
+    }
+
+    fn parse_comment(&mut self) -> u32 {
+        let start = self.position;
+        self.skip_bytes(|bytes| memchr::memchr2(b'\r', b'\n', bytes).unwrap_or(bytes.len()));
         let range = super::range(start, self.position);
         self.tokens
             .push(SyntaxToken::new(TokenKind::Comment, range));
         self.node(CstKind::Comment, start, self.position, 0)
+    }
+
+    fn skip_quoted_text(&mut self) {
+        let rest = &self.source.as_bytes()[self.position..];
+        // A quoted run counts Unicode scalars, an escape pair counts
+        // once. Limit the byte probe so the next check stays scalar.
+        let len = if BOUNDED {
+            rest.len()
+                .min(CHECK_INTERVAL - 1 - self.work % CHECK_INTERVAL)
+        } else {
+            rest.len()
+        };
+        if BOUNDED {
+            // Short ASCII literals need neither a full search nor a
+            // second pass to count Unicode scalars.
+            for (index, &byte) in rest[..len.min(8)].iter().enumerate() {
+                if matches!(byte, b'"' | b'\\') {
+                    self.position += index;
+                    self.work += index;
+                    return;
+                }
+                if !byte.is_ascii() {
+                    break;
+                }
+            }
+        }
+        let mut count = memchr::memchr2(b'"', b'\\', &rest[..len]).unwrap_or(len);
+        if BOUNDED {
+            // An ASCII match is a boundary. A capped probe may stop in
+            // the middle of a scalar, so leave that scalar for below.
+            while !self.source.is_char_boundary(self.position + count) {
+                count -= 1;
+            }
+            self.work += self.source[self.position..self.position + count]
+                .chars()
+                .count();
+        }
+        self.position += count;
     }
 
     fn parse_quoted(&mut self, kind: CstKind) -> u32 {
@@ -427,6 +493,12 @@ impl<'source, 'guard> Parser<'source, 'guard> {
         self.position += 1;
         let mut closed = false;
         while self.position < self.source.len() {
+            if !matches!(self.source.as_bytes()[self.position], b'"' | b'\\') {
+                self.skip_quoted_text();
+            }
+            if self.position == self.source.len() {
+                break;
+            }
             if !self.check_work(false) {
                 break;
             }
@@ -438,12 +510,8 @@ impl<'source, 'guard> Parser<'source, 'guard> {
             }
             if byte == b'\\' {
                 self.position += 1;
-                if self.position < self.source.len()
-                    && let Some(character) = self.source[self.position..].chars().next()
-                {
-                    self.position += character.len_utf8();
-                }
-            } else if let Some(character) = self.source[self.position..].chars().next() {
+            }
+            if let Some(character) = self.source[self.position..].chars().next() {
                 self.position += character.len_utf8();
             } else {
                 break;
@@ -466,31 +534,44 @@ impl<'source, 'guard> Parser<'source, 'guard> {
     }
 
     fn parse_bare(&mut self) -> Option<u32> {
+        const END: [bool; 256] = {
+            let mut table = [false; 256];
+            let mut i = 0;
+            while i < table.len() {
+                let byte = i as u8;
+                table[i] = byte.is_ascii_whitespace()
+                    || matches!(
+                        byte,
+                        b'{' | b'}'
+                            | b'['
+                            | b']'
+                            | b'#'
+                            | b';'
+                            | b'='
+                            | b'<'
+                            | b'>'
+                            | b'!'
+                            | b'?'
+                            | b'"'
+                    );
+                i += 1;
+            }
+            table
+        };
         let start = self.position;
-        while self.position < self.source.len() {
-            if !self.check_work(false) {
-                break;
-            }
-            let byte = self.source.as_bytes()[self.position];
-            if byte.is_ascii_whitespace()
-                || matches!(
-                    byte,
-                    b'{' | b'}'
-                        | b'['
-                        | b']'
-                        | b'#'
-                        | b';'
-                        | b'='
-                        | b'<'
-                        | b'>'
-                        | b'!'
-                        | b'?'
-                        | b'"'
-                )
-            {
-                break;
-            }
-            self.position += 1;
+        if self.position < self.source.len()
+            && !END[usize::from(self.source.as_bytes()[self.position])]
+        {
+            self.skip_bytes(|bytes| {
+                bytes
+                    .iter()
+                    .position(|&b| END[usize::from(b)])
+                    .unwrap_or(bytes.len())
+            });
+        }
+        // Bare scanning also examines the delimiter, leaving it unconsumed.
+        if BOUNDED && self.position < self.source.len() {
+            self.check_work(false);
         }
         if self.position == start {
             return None;
@@ -500,34 +581,28 @@ impl<'source, 'guard> Parser<'source, 'guard> {
         Some(self.node(CstKind::BareValue, start, self.position, 0))
     }
 
-    fn parse_operator(&mut self) -> Option<(usize, u32)> {
+    fn parse_operator(&mut self) -> Option<u32> {
         let start = self.position;
-        let rest = &self.source.as_bytes()[start..];
-        let length = if rest.starts_with(b">=")
-            || rest.starts_with(b"<=")
-            || rest.starts_with(b"!=")
-            || rest.starts_with(b"==")
-            || rest.starts_with(b"?=")
-        {
-            2
-        } else if rest.starts_with(b"=") || rest.starts_with(b">") || rest.starts_with(b"<") {
-            1
-        } else {
-            return None;
+        let length = match &self.source.as_bytes()[start..] {
+            [b'=' | b'<' | b'>' | b'!' | b'?', b'=', ..] => 2,
+            [b'=' | b'<' | b'>', ..] => 1,
+            [b'?', ..] => {
+                self.position += 1;
+                self.error(
+                    SyntaxErrorKind::UnexpectedToken,
+                    start,
+                    self.position,
+                    "invalid operator `?`",
+                );
+                return Some(self.node(CstKind::Error, start, self.position, 0));
+            }
+            _ => return None,
         };
         self.position += length;
         let range = super::range(start, self.position);
         self.tokens
             .push(SyntaxToken::new(TokenKind::Operator, range));
-        Some((
-            self.position,
-            self.node(CstKind::Operator, start, self.position, 0),
-        ))
-    }
-
-    fn operator_starts_here(&self) -> bool {
-        matches!(self.peek(), Some(b'=' | b'<' | b'>' | b'?'))
-            || self.source.as_bytes()[self.position..].starts_with(b"!=")
+        Some(self.node(CstKind::Operator, start, self.position, 0))
     }
 
     fn starts_parameter_block(&self) -> bool {
@@ -567,11 +642,14 @@ impl<'source, 'guard> Parser<'source, 'guard> {
     }
 
     fn check_work(&mut self, force: bool) -> bool {
+        if !BOUNDED {
+            return true;
+        }
         if self.stopped {
             return false;
         }
         self.work += 1;
-        if (force || self.work.is_multiple_of(256))
+        if (force || self.work.is_multiple_of(CHECK_INTERVAL))
             && self
                 .guard
                 .as_mut()

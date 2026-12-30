@@ -5,6 +5,7 @@
 //! `pdcloc://` transparent-localisation scheme, which shares `file://` path semantics, and
 //! the mapping between URI authorities and Windows UNC paths.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -45,6 +46,10 @@ impl FileUri {
     #[must_use]
     pub fn as_str(&self) -> &str {
         self.url.as_str()
+    }
+
+    pub(crate) fn into_string(self) -> String {
+        self.url.into()
     }
 
     /// Resolves the URI to a filesystem path.
@@ -117,7 +122,7 @@ fn decode(value: &str) -> Result<String, UriError> {
 /// Normalizes extended-length Windows spellings to the portable form the `url` crate expects:
 /// `\\?\UNC\server\share` becomes `\\server\share` and `\\?\C:\...` loses its verbatim prefix;
 /// every other path passes through unchanged.
-fn portable(path: &Path) -> PathBuf {
+fn portable(path: &Path) -> Cow<'_, Path> {
     #[cfg(windows)]
     {
         let original = path.to_string_lossy();
@@ -130,10 +135,8 @@ fn portable(path: &Path) -> PathBuf {
                 .map(str::to_owned)
         };
         if let Some(portable) = stripped {
-            return PathBuf::from(portable);
+            return Cow::Owned(PathBuf::from(portable));
         }
-        path.to_path_buf()
     }
-    #[cfg(not(windows))]
-    path.to_path_buf()
+    Cow::Borrowed(path)
 }

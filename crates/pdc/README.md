@@ -69,7 +69,7 @@ The editor-neutral `pdc/*` query requests remain available to external clients.
 
 Template-generated disk facts are discovered in immutable rounds with positive and
 negative lookup dependencies. Scans, disk events and persistent refresh share the
-[index discovery queue](../index/src/fact_stabilization.rs). Disk edits rebuild the
+[index discovery queue](../index/src/stabilization.rs). Disk edits rebuild the
 affected reader component before discovery, so deleted generated facts are revoked.
 Cancelled, oscillating or budget-limited candidates do not replace the committed index.
 Overlay discovery uses the same transaction contract and retains the latest syntax
@@ -115,7 +115,7 @@ The VS Code panel uses independent, cancellable snapshot requests:
 
 Request shapes and bounds are authoritative in [the adapter](src/requests/search.rs); matching,
 full-value extraction, and readable-to-source mappings live in [IDE search](../ide/src/search.rs).
-The full-text corpus is independently materialized by [the engine](../engine/src/search_text.rs),
+The full-text corpus is independently materialized by [the engine](../engine/src/search.rs),
 uses workspace exclusion rules and source encoding, and has one retained cache slot per text
 corpus and full-value localisation corpus. Source-control and ParadoxCode cache metadata are
 excluded. Unsaved documents outside the language-client selectors travel as bounded inline

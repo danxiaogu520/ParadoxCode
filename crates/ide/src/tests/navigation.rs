@@ -2,60 +2,82 @@ use super::support::*;
 use text::AbsPath;
 
 #[test]
-fn deferred_definition_bindings_do_not_block_complete_call_rename() {
-    let root =
-        std::env::temp_dir().join(format!("template-rename-coverage-{}", std::process::id()));
-    std::fs::create_dir_all(root.join("common/scripted_effects")).unwrap();
-    let mut effects = String::from("rename_bool = { set_emperor = $P$ add_prestige = $N$ }\n");
-    for depth in 0..40 {
-        effects.push_str(&format!(
-            "rename_chain{depth} = {{ rename_chain{} = {{ N = $N$ }} }}\n",
-            depth + 1
-        ));
+fn workspace_search_merges_types_and_overlays_before_stopping_or_filtering() {
+    use std::ops::ControlFlow;
+
+    let root = temp_root("ranked-workspace");
+    for (path, data) in [
+        (
+            "events/a.txt",
+            "country_event = { id = chime.1 }\ncountry_event = { id = echo.1 }",
+        ),
+        (
+            "common/scripted_effects/a.txt",
+            "CHESS = { }\ncatch_up = { }\ncash = { }",
+        ),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, data).unwrap();
     }
-    effects.push_str("rename_chain40 = { add_prestige = $N$ }\n");
-    let path = root.join("common/scripted_effects/owned.txt");
-    std::fs::write(&path, &effects).unwrap();
-    let mut host = eu4_host(game::eu4::runtime_rules().unwrap());
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
     host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
         SourceRootId::new(1),
         SourceRootKind::Project,
         AbsPath::normalize(&root),
     )]));
     host.refresh_source_roots().unwrap();
-    let text = "country_event = { immediate = { rename_bool = { P = yes N = 2 } } }";
-    let id = DocumentId::new("file:///tmp/events/rename-coverage.txt");
-    host.open_document(id.clone(), 1, text.to_owned(), None)
-        .unwrap();
-    let cursor = text.find("rename_bool").unwrap() as u32;
-    let plan = rename(&host.snapshot(), &id, cursor, "changed_bool").unwrap();
-    assert_eq!(
-        plan.edits.len(),
-        2,
-        "disk declaration and complete invocation"
-    );
-    let defs = DocumentId::new(format!("file://{}", path.display()));
-    host.open_document(defs, 1, effects, Some(AbsPath::normalize(&path)))
-        .unwrap();
-    let plan = rename(&host.snapshot(), &id, cursor, "changed_bool").unwrap();
-    assert_eq!(
-        plan.edits.len(),
-        2,
-        "overlay declaration retains the same closure"
-    );
-    host.apply_document_changes(
-        &id,
-        2,
-        &[engine::TextChange::full(
-            "country_event = { immediate = { rename_bool = { P = } } }",
-        )],
+    host.open_document(
+        DocumentId::new("file:///tmp/events/extra.txt"),
+        1,
+        "country_event = { id = chef.1 }\ncountry_event = { id = choir.1 }".to_owned(),
+        None,
     )
     .unwrap();
+    let snapshot = host.snapshot();
+    let symbols = workspace_symbols(&snapshot, " CH ");
     assert_eq!(
-        rename(&host.snapshot(), &id, cursor, "changed_bool").unwrap_err(),
-        RenameError::Incomplete,
-        "an actual invocation hole still has incomplete coverage"
+        symbols
+            .iter()
+            .map(|symbol| symbol.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "chef.1", "CHESS", "chime.1", "choir.1", "catch_up", "echo.1", "cash"
+        ]
     );
+    let mut filtered = Vec::new();
+    crate::visit_workspace_symbols_by_kind(
+        &snapshot,
+        "ch",
+        &CancellationToken::new(),
+        |kind| kind == symbols[0].kind,
+        |symbol| {
+            filtered.push(symbol.name);
+            ControlFlow::Continue(())
+        },
+    )
+    .unwrap();
+    assert_eq!(filtered, ["chef.1", "chime.1", "choir.1", "echo.1"]);
+    let all = workspace_symbols(&snapshot, "");
+    assert_eq!(
+        all.iter()
+            .map(|symbol| symbol.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "cash", "catch_up", "chef.1", "CHESS", "chime.1", "choir.1", "echo.1"
+        ]
+    );
+    let token = CancellationToken::new();
+    let mut seen = 0;
+    assert!(
+        crate::visit_workspace_symbols(&snapshot, "", &token, |_| {
+            token.cancel();
+            seen += 1;
+            ControlFlow::Continue(())
+        })
+        .is_err()
+    );
+    assert_eq!(seen, 1);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -111,6 +133,15 @@ fn navigation_and_rename_include_references_inside_quoted_script() {
         .expect("definition offset");
     let snapshot = host.snapshot();
 
+    // The narrower list cache cannot stand in for navigation, which needs
+    // the reference inside the template argument below.
+    let outline = document_symbols(&snapshot, &id);
+    assert!(
+        outline
+            .iter()
+            .any(|symbol| symbol.name == "quoted_target.1")
+    );
+    assert_eq!(workspace_symbols(&snapshot, "quoted_target.1").len(), 1);
     let targets = definition(&snapshot, &id, reference_start + 1);
     assert_eq!(targets.len(), 1, "{targets:?}");
     assert_eq!(targets[0].range.start(), definition_start);
@@ -208,6 +239,54 @@ fn references_find_quoted_script_symbols_in_unopened_workspace_files() {
 }
 
 #[test]
+fn workspace_symbol_visits_keep_rank_and_active_winners_after_an_edit() {
+    use std::ops::ControlFlow;
+
+    let (mut host, id) = snapshot(concat!(
+        "country_event = { id = cheese.1 }\n",
+        "country_event = { id = chess.1 }\n",
+        "country_event = { id = cheese.1 }\n",
+        "country_event = { id = chime.1 }\n",
+        "country_event = { id = echo.1 }\n",
+        "country_event = { id = catch.1 }\n",
+        "country_event = { id = cash.1 }\n",
+        "country_event = { id = cocoa.1 }\n",
+    ));
+    let before = host.snapshot();
+    let symbols = workspace_symbols(&before, " CH ");
+    assert_eq!(
+        symbols.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+        [
+            "cheese.1", "chess.1", "chime.1", "catch.1", "echo.1", "cash.1"
+        ]
+    );
+    assert_eq!(symbols[0].range.start(), 0);
+    let mut first = Vec::new();
+    crate::visit_workspace_symbols(&before, "ch", &CancellationToken::new(), |symbol| {
+        first.push(symbol);
+        if first.len() == 2 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+    .unwrap();
+    assert_eq!(first, symbols[..2]);
+    host.apply_document_changes(
+        &id,
+        2,
+        &[engine::TextChange::full(
+            "country_event = { id = changed.2 }",
+        )],
+    )
+    .unwrap();
+    let now = workspace_symbols(&host.snapshot(), "ch");
+    assert_eq!(now.len(), 1);
+    assert_eq!(now[0].name, "changed.2");
+    assert_eq!(workspace_symbols(&before, "ch"), symbols);
+}
+
+#[test]
 fn duplicate_events_resolve_first_and_warn_at_the_later_definition() {
     let text = "country_event = { id = duplicate.1 }\ncountry_event = { id = duplicate.1 }\ncountry_event = { immediate = { country_event = { id = duplicate.1 } } }\n";
     let (host, id) = snapshot(text);
@@ -240,296 +319,6 @@ fn duplicate_events_resolve_first_and_warn_at_the_later_definition() {
         prepare_rename(&snapshot, &id, reference).expect_err("ambiguous symbol"),
         RenameError::Ambiguous
     );
-}
-
-#[test]
-fn dynamic_calls_resolve_scalar_and_block_forms_with_overlay_priority() {
-    use engine::{SourceRoot, SourceRootId, SourceRootKind, WorkspaceChange};
-    use std::fs;
-
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock")
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("ide-dynamic-definition-{nonce}"));
-    let definitions_dir = root.join("common/scripted_effects");
-    let events_dir = root.join("events");
-    fs::create_dir_all(&definitions_dir).expect("definitions directory");
-    fs::create_dir_all(&events_dir).expect("events directory");
-    let definitions_path = definitions_dir.join("definitions.txt");
-    fs::write(&definitions_path, "disk_effect = { add_prestige = 1 }\n").expect("disk definitions");
-
-    let mut host = eu4_host(game::eu4::runtime_rules().expect("first-party rules"));
-    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
-        SourceRootId::new(1),
-        SourceRootKind::Project,
-        AbsPath::normalize(&root),
-    )]));
-    host.refresh_source_roots().expect("scan definitions");
-
-    let definition_id = DocumentId::new("file:///tmp/definitions.txt");
-    host.open_document(
-        definition_id.clone(),
-        1,
-        concat!(
-            "overlay_effect = { add_prestige = 1 }\n",
-            "overlay_block_effect = { add_prestige = 1 }\n",
-            "scalar_effect = { add_prestige = $amount$ }\n",
-            "pair_effect = { add_prestige = $first$ add_stability = $second$ }\n",
-        )
-        .to_owned(),
-        Some(AbsPath::normalize(&definitions_path.clone())),
-    )
-    .expect("open definition overlay");
-    let use_path = events_dir.join("use.txt");
-    let use_id = DocumentId::new("file:///tmp/use.txt");
-    let use_text = "country_event = { immediate = { overlay_effect = yes overlay_block_effect = { } scalar_effect = { amount = 25 } pair_effect = { first = 1 second = 2 } disk_effect = yes } }\n";
-    host.open_document(
-        use_id.clone(),
-        1,
-        use_text.to_owned(),
-        Some(AbsPath::normalize(&use_path)),
-    )
-    .expect("open use document");
-
-    let snapshot = host.snapshot();
-    let results = diagnostics(&snapshot, &use_id);
-    assert!(!results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`overlay_effect`")
-    }));
-    assert!(!results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`overlay_block_effect`")
-    }));
-    assert!(results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`disk_effect`")
-    }));
-
-    let overlay_position =
-        u32::try_from(use_text.find("overlay_effect = yes").expect("overlay call") + 1)
-            .expect("position");
-    let locations = definition(&snapshot, &use_id, overlay_position);
-    assert_eq!(locations.len(), 1);
-    assert_eq!(locations[0].document, Some(definition_id.clone()));
-    let scalar_position = u32::try_from(
-        use_text
-            .find("scalar_effect = { amount = 25 }")
-            .expect("parameter block call")
-            + 1,
-    )
-    .expect("position");
-    assert_eq!(
-        definition(&snapshot, &use_id, scalar_position)[0].document,
-        Some(definition_id.clone())
-    );
-    let scalar_hover = hover(&snapshot, &use_id, scalar_position).expect("dynamic signature hover");
-    assert!(scalar_hover.contents.contains("#### Template signature"));
-    assert!(scalar_hover.contents.contains("named parameter block"));
-    assert!(
-        scalar_hover
-            .contents
-            .contains("Required parameters: `amount`")
-    );
-
-    let invalid_use_id = DocumentId::new("file:///tmp/events/invalid-use.txt");
-    let invalid_use_text = "country_event = { immediate = { overlay_effect = no overlay_effect = yes scalar_effect = 25 pair_effect = yes } }\n";
-    host.open_document(invalid_use_id.clone(), 1, invalid_use_text.to_owned(), None)
-        .expect("open invalid-value document");
-    let invalid_snapshot = host.snapshot();
-    let invalid_position = u32::try_from(
-        invalid_use_text
-            .find("overlay_effect = no")
-            .expect("invalid dynamic call")
-            + 1,
-    )
-    .expect("invalid position");
-    assert!(definition(&invalid_snapshot, &invalid_use_id, invalid_position).is_empty());
-    assert!(references(&invalid_snapshot, &invalid_use_id, invalid_position, true).is_empty());
-    assert!(matches!(
-        prepare_rename(&invalid_snapshot, &invalid_use_id, invalid_position),
-        Err(RenameError::NoSymbol | RenameError::Unresolved)
-    ));
-    let invalid_pair = u32::try_from(
-        invalid_use_text
-            .find("pair_effect = yes")
-            .expect("invalid pair call")
-            + 1,
-    )
-    .expect("invalid pair position");
-    assert!(definition(&invalid_snapshot, &invalid_use_id, invalid_pair).is_empty());
-    let invalid_scalar = u32::try_from(
-        invalid_use_text
-            .find("scalar_effect = 25")
-            .expect("invalid scalar parameter call")
-            + 1,
-    )
-    .expect("invalid scalar position");
-    assert!(
-        definition(&invalid_snapshot, &invalid_use_id, invalid_scalar).is_empty(),
-        "parameterized definitions require a named block"
-    );
-    assert!(
-        diagnostics(&invalid_snapshot, &invalid_use_id)
-            .iter()
-            .any(|item| {
-                item.code == DiagnosticCode::Cardinality
-                    && item.message.contains("`scalar_effect`")
-                    && item
-                        .message
-                        .contains("missing required parameter(s): `amount`")
-            }),
-        "scalar calls of parameterized definitions report missing parameters: {:?}",
-        diagnostics(&invalid_snapshot, &invalid_use_id)
-    );
-
-    host.close_document(&invalid_use_id)
-        .expect("close invalid-value document");
-    host.close_document(&definition_id)
-        .expect("close definition overlay");
-    let restored = host.snapshot();
-    let restored_results = diagnostics(&restored, &use_id);
-    assert!(restored_results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`overlay_effect`")
-    }));
-    assert!(!restored_results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`disk_effect`")
-    }));
-
-    fs::remove_dir_all(root).expect("cleanup");
-}
-
-#[test]
-fn local_parameter_navigation_stays_within_its_scripted_definition() {
-    use engine::{SourceRoot, SourceRootId, SourceRootKind, WorkspaceChange};
-    use std::fs;
-
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock")
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("ide-local-params-{nonce}"));
-    let directory = root.join("common/scripted_effects");
-    fs::create_dir_all(&directory).expect("scripted effect directory");
-    let path = directory.join("parameters.txt");
-    let text = concat!(
-        "first = { value = $Amount$ again = $amount$ same = $amount$ ",
-        "[[optional] enabled = yes ] }\n",
-        "second = { value = $amount$ }\n",
-    );
-    let mut host = eu4_host(game::eu4::bootstrap_rules());
-    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
-        SourceRootId::new(1),
-        SourceRootKind::Project,
-        AbsPath::normalize(&root),
-    )]));
-    let id = DocumentId::new("file:///tmp/parameters.txt");
-    host.open_document(
-        id.clone(),
-        1,
-        text.to_owned(),
-        Some(AbsPath::normalize(&path.clone())),
-    )
-    .expect("open parameter document");
-    let snapshot = host.snapshot();
-
-    let second_use =
-        u32::try_from(text.find("$amount$").expect("second use") + 1).expect("position");
-    let first_name = TextRange::new(
-        u32::try_from(text.find("amount").expect("first definition")).expect("start"),
-        u32::try_from(text.find("amount").expect("first definition") + "amount".len())
-            .expect("end"),
-    )
-    .expect("first name range");
-    assert_eq!(definition(&snapshot, &id, second_use)[0].range, first_name);
-
-    let local_references = references(&snapshot, &id, second_use, true);
-    assert_eq!(local_references.len(), 2);
-    assert!(local_references.iter().all(|location| {
-        location.range.end()
-            < u32::try_from(text.find("second").expect("second definition")).expect("offset")
-    }));
-
-    let optional =
-        u32::try_from(text.find("optional").expect("conditional parameter")).expect("offset");
-    let hover = hover(&snapshot, &id, optional).expect("parameter hover");
-    assert!(hover.contents.starts_with("### parameter `optional`"));
-    assert!(hover.contents.contains("parameter `optional`"));
-    assert!(hover.contents.contains("Presence: `optional`"));
-
-    let preparation = prepare_rename(&snapshot, &id, second_use).expect("prepare local rename");
-    assert_eq!(preparation.placeholder, "amount");
-    let rename_plan = rename(&snapshot, &id, second_use, "total").expect("local rename");
-    assert_eq!(rename_plan.edits.len(), 2);
-    assert!(rename_plan.edits.iter().all(|edit| {
-        edit.new_text == "total"
-            && edit.location.range.end()
-                < u32::try_from(text.find("second").expect("second definition")).expect("offset")
-    }));
-    assert_eq!(
-        rename(&snapshot, &id, optional, "feature")
-            .expect("conditional rename")
-            .edits
-            .len(),
-        1
-    );
-    assert_eq!(
-        rename(&snapshot, &id, second_use, "optional"),
-        Err(RenameError::Conflict)
-    );
-    assert_eq!(
-        rename(&snapshot, &id, second_use, "$invalid$"),
-        Err(RenameError::InvalidName)
-    );
-
-    let parameter_symbols = document_symbols(&snapshot, &id)
-        .into_iter()
-        .filter(|symbol| symbol.kind == "parameter")
-        .collect::<Vec<_>>();
-    assert_eq!(
-        parameter_symbols
-            .iter()
-            .map(|symbol| symbol.name.as_str())
-            .collect::<Vec<_>>(),
-        vec!["Amount", "amount", "optional", "amount"]
-    );
-    assert_ne!(parameter_symbols[0].selection_range, first_name);
-    assert_eq!(parameter_symbols[1].selection_range, first_name);
-    assert!(
-        workspace_symbols(&snapshot, "amount")
-            .iter()
-            .all(|symbol| symbol.kind != "parameter")
-    );
-
-    let second_owner_use =
-        u32::try_from(text.rfind("$amount$").expect("second owner use") + 1).expect("position");
-    let second_target = definition(&snapshot, &id, second_owner_use);
-    assert_eq!(second_target.len(), 1);
-    assert!(second_target[0].range.start() > first_name.end());
-
-    let mut read_only = eu4_host(game::eu4::bootstrap_rules());
-    read_only.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
-        SourceRootId::new(2),
-        SourceRootKind::Dependency,
-        AbsPath::normalize(&root),
-    )]));
-    let read_only_id = DocumentId::new("file:///tmp/read-only-parameters.txt");
-    read_only
-        .open_document(
-            read_only_id.clone(),
-            1,
-            text.to_owned(),
-            Some(AbsPath::normalize(&path)),
-        )
-        .expect("open dependency parameter document");
-    let read_only_snapshot = read_only.snapshot();
-    assert_eq!(
-        prepare_rename(&read_only_snapshot, &read_only_id, second_use),
-        Err(RenameError::ReadOnly)
-    );
-    assert_eq!(
-        rename(&read_only_snapshot, &read_only_id, second_use, "total"),
-        Err(RenameError::ReadOnly)
-    );
-    fs::remove_dir_all(root).expect("cleanup");
 }
 
 #[test]
@@ -601,80 +390,6 @@ fn navigation_targets_the_name_in_an_indexed_definition() {
     assert_eq!(
         location.range,
         TextRange::new(name_start, name_start + 9).expect("definition name range")
-    );
-    fs::remove_dir_all(root).expect("cleanup");
-}
-
-#[test]
-fn navigation_targets_event_id_inside_event_call_block() {
-    let mut host = eu4_host(game::eu4::runtime_rules().expect("first-party rules"));
-    let id = DocumentId::new("file:///tmp/events/event-call.txt");
-    let text = concat!(
-        "country_event = { id = declared.1 }\n",
-        "country_event = { id = caller.1 immediate = { ",
-        "country_event = { id = declared.1 } } }\n",
-    );
-    host.open_document(id.clone(), 1, text.to_owned(), None)
-        .expect("open event call");
-
-    let reference_start =
-        u32::try_from(text.rfind("declared.1").expect("call id")).expect("reference offset");
-    let definition_start =
-        u32::try_from(text.find("declared.1").expect("definition id")).expect("definition offset");
-    let locations = definition(&host.snapshot(), &id, reference_start + 1);
-    assert_eq!(locations.len(), 1, "event call definition: {locations:?}");
-    assert_eq!(
-        locations[0].range,
-        TextRange::new(definition_start, definition_start + 10).expect("definition range")
-    );
-}
-
-#[test]
-fn navigation_targets_event_id_in_an_indexed_definition_from_a_call_block() {
-    use engine::{SourceRoot, SourceRootId, SourceRootKind, WorkspaceChange};
-    use std::fs;
-
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("clock")
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("ide-typed-event-index-{nonce}"));
-    let events = root.join("events");
-    fs::create_dir_all(&events).expect("create event directory");
-    let definition_text = "country_event = { id = indexed_call.1 }\n";
-    let definition_path = events.join("definitions.txt");
-    fs::write(&definition_path, definition_text).expect("write event definition");
-
-    let mut host = eu4_host(game::eu4::runtime_rules().expect("first-party rules"));
-    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
-        SourceRootId::new(1),
-        SourceRootKind::Project,
-        AbsPath::normalize(&root),
-    )]));
-    host.refresh_source_roots().expect("scan event definition");
-
-    let id = DocumentId::new("file:///tmp/events/use.txt");
-    let text = concat!(
-        "country_event = { id = caller.1 immediate = { ",
-        "country_event = { id = indexed_call.1 } } }\n",
-    );
-    let position = u32::try_from(text.find("indexed_call.1").expect("event call")).expect("offset");
-    host.open_document(id.clone(), 1, text.to_owned(), None)
-        .expect("open event call");
-
-    let location = definition(&host.snapshot(), &id, position)
-        .into_iter()
-        .next()
-        .expect("indexed event definition location");
-    let name_start = u32::try_from(
-        definition_text
-            .find("indexed_call.1")
-            .expect("definition name"),
-    )
-    .expect("offset");
-    assert_eq!(
-        location.range,
-        TextRange::new(name_start, name_start + 14).expect("definition name range")
     );
     fs::remove_dir_all(root).expect("cleanup");
 }
@@ -854,169 +569,6 @@ fn whole_operand_script_references_use_full_parent_and_exact_source_map() {
 }
 
 #[test]
-fn older_snapshot_keeps_template_resolution_after_new_definition_revision() {
-    let (mut host, _) = snapshot("country_event = { immediate = { retained = { P = 1 } } }");
-    let id = DocumentId::new("file:///tmp/common/scripted_effects/snapshot_nav.txt");
-    host.open_document(
-        id.clone(),
-        1,
-        "retained = { add_prestige = $P$ }".to_owned(),
-        None,
-    )
-    .unwrap();
-    let old = host.snapshot();
-    let before =
-        crate::semantic::dynamic_definition_summary(&old, "scripted_effect", "retained").unwrap();
-    host.apply_document_changes(
-        &id,
-        2,
-        &[engine::TextChange::full(
-            "retained = { set_country_flag = $P$ }",
-        )],
-    )
-    .unwrap();
-    let fresh = crate::semantic::dynamic_definition_summary(
-        &host.snapshot(),
-        "scripted_effect",
-        "retained",
-    )
-    .unwrap();
-    assert_ne!(before.template, fresh.template);
-    assert_eq!(
-        before.template,
-        crate::semantic::dynamic_definition_summary(&old, "scripted_effect", "retained")
-            .unwrap()
-            .template
-    );
-}
-
-#[test]
-fn inserted_parameter_markers_keep_local_uncertainty_and_independent_errors() {
-    let text = "country_event = { trigger = { marker_check = { P = \"$Q$\" } } }";
-    let (mut host, id) = snapshot(text);
-    host.open_document(
-        DocumentId::new("file:///tmp/common/scripted_triggers/marker_check.txt"),
-        1,
-        "marker_check = { AND = { always = $P$ always = wrong } }".to_owned(),
-        None,
-    )
-    .unwrap();
-    let analysis = crate::analyze_document(&host.snapshot(), &id).unwrap();
-    assert!(
-        analysis
-            .coverage
-            .residuals
-            .contains(&hir::analysis::ResidualReason::TextInterpretation),
-        "{:?}",
-        analysis.coverage
-    );
-    assert!(
-        !analysis
-            .diagnostics
-            .iter()
-            .any(|d| d.message.contains("argument `$Q$`")),
-        "{:?}",
-        analysis.diagnostics
-    );
-    assert!(
-        analysis
-            .diagnostics
-            .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue && d.message.contains("always")),
-        "{:?}",
-        analysis.diagnostics
-    );
-}
-
-#[test]
-fn shared_instance_keeps_two_callers_source_ranges_separate() {
-    let text = "country_event = { id = shared.1 immediate = { shared_use = { BODY = \"country_event = { id = shared.1 }\" } shared_use = { BODY = \"country_event = { id = shared.1 }\" } } }";
-    let (mut host, id) = snapshot(text);
-    host.open_document(
-        DocumentId::new("file:///tmp/common/scripted_effects/shared_ranges.txt"),
-        1,
-        "shared_use = { $BODY$ }".to_owned(),
-        None,
-    )
-    .unwrap();
-    let input = crate::support::input_for_document(&host.snapshot(), &id).unwrap();
-    let hir = input.hir.as_ref().unwrap();
-    let calls = hir
-        .properties()
-        .iter()
-        .filter(|p| p.key == "shared_use")
-        .collect::<Vec<_>>();
-    let view = host.snapshot();
-    let token = CancellationToken::new();
-    let first = crate::ir_template::analyse_body(&view, hir, calls[0], None, &token)
-        .unwrap()
-        .unwrap();
-    let second = crate::ir_template::analyse_body(&view, hir, calls[1], None, &token)
-        .unwrap()
-        .unwrap();
-    assert!(
-        std::sync::Arc::ptr_eq(&first, &second),
-        "equal bindings and scope should share semantic work"
-    );
-    let plan = rename(
-        &view,
-        &id,
-        text.find("shared.1").unwrap() as u32,
-        "changed.1",
-    )
-    .unwrap();
-    assert_eq!(plan.edits.len(), 3, "{plan:?}");
-    assert!(plan.edits.iter().all(|edit| &text
-        [edit.location.range.start() as usize..edit.location.range.end() as usize]
-        == "shared.1"));
-}
-
-#[test]
-fn expanded_script_keeps_named_template_call_navigation_and_rename() {
-    let text = "country_event = { id = calls.1 immediate = { call_outer = { BODY = \"call_inner = yes\" } } }";
-    let (mut host, id) = snapshot(text);
-    let defs = DocumentId::new("file:///tmp/common/scripted_effects/call_nav.txt");
-    let declarations = "call_outer = { $BODY$ } call_inner = { add_prestige = 1 }";
-    host.open_document(defs.clone(), 1, declarations.to_owned(), None)
-        .unwrap();
-    let cursor = text.find("call_inner").unwrap() as u32;
-    let locations = definition(&host.snapshot(), &id, cursor);
-    assert_eq!(locations.len(), 1, "{locations:?}");
-    assert_eq!(locations[0].document, Some(defs));
-    let plan = rename(&host.snapshot(), &id, cursor, "call_renamed").unwrap();
-    assert!(
-        plan.edits
-            .iter()
-            .any(|edit| edit.location.document.as_ref() == Some(&id)
-                && edit.location.range.start() == cursor),
-        "{plan:?}"
-    );
-}
-
-#[test]
-fn expanded_named_call_key_still_completes_at_its_authored_position() {
-    let text = "country_event = { id = calls.1 immediate = { call_outer = { BODY = \"call_inner = yes\" } } }";
-    let (mut host, id) = snapshot(text);
-    host.open_document(
-        DocumentId::new("file:///tmp/common/scripted_effects/call_complete.txt"),
-        1,
-        "call_outer = { $BODY$ } call_inner = { add_prestige = 1 }".to_owned(),
-        None,
-    )
-    .unwrap();
-    let cursor = text.find("call_inner").unwrap() as u32 + 6;
-    let completion = complete(&host.snapshot(), &id, cursor);
-    assert!(
-        completion
-            .items
-            .iter()
-            .any(|item| item.label == "call_inner"),
-        "{:?}",
-        completion.items
-    );
-}
-
-#[test]
 fn symbolic_forwarding_keeps_independent_concrete_reference_arguments() {
     let text = "outer = { inner = { EVENT = fixed.1 DAYS = $DAYS$ } } inner = { country_event = { id = $EVENT$ days = $DAYS$ } }";
     let (mut host, _) = snapshot("country_event = { id = fixed.1 }");
@@ -1029,95 +581,6 @@ fn symbolic_forwarding_keeps_independent_concrete_reference_arguments() {
         locations.len(),
         1,
         "a symbolic DAY must not erase the independent EVENT reference: {locations:?}"
-    );
-}
-
-#[test]
-fn forwarded_estate_reference_survives_separate_unknown_text_and_calls() {
-    let (mut host, _) = snapshot("country_event = { id = estate_owned.1 }");
-    host.open_document(
-        DocumentId::new("file:///tmp/common/estates/owned.txt"),
-        1,
-        "estate_owned = { }".to_owned(),
-        None,
-    )
-    .unwrap();
-    host.open_document(DocumentId::new("file:///tmp/common/scripted_effects/estate_owned.txt"), 1,
-        "outer_owned = { inner_owned = { ESTATE = $ESTATE$ } if = { limit = { has_country_flag = unknown_$FLAG$ } add_estate_loyalty = { estate = $ESTATE$ loyalty = -10 } } } inner_owned = { change_estate_land_share = { estate = $ESTATE$ share = -5 } }".to_owned(), None).unwrap();
-    let source = "country_event = { id = estate_owned.2 immediate = { outer_owned = { ESTATE = estate_owned } } }";
-    let id = DocumentId::new("file:///tmp/events/estate_owned.txt");
-    host.open_document(id.clone(), 1, source.to_owned(), None)
-        .unwrap();
-    let position = source.rfind("estate_owned").unwrap() as u32;
-    assert_eq!(
-        definition(&host.snapshot(), &id, position).len(),
-        1,
-        "an unrelated unresolved flag cannot erase a proved estate reference"
-    );
-}
-
-#[test]
-fn semantic_instance_survives_caller_edit_and_invalidates_a_negative_symbol_read() {
-    let original = "country_event = { id = memo.1 immediate = { memo_outer = { N = 1 EVENT = missing.1 } add_prestige = 2 } }";
-    let (mut host, id) = snapshot(original);
-    let definitions = DocumentId::new("file:///tmp/common/scripted_effects/memo.txt");
-    host.open_document(
-        definitions,
-        1,
-        "memo_outer = { add_prestige = $N$ country_event = { id = $EVENT$ days = 1 } }".to_owned(),
-        None,
-    )
-    .unwrap();
-    let analyse = |view: &engine::AnalysisSnapshot| {
-        let input = crate::support::input_for_document(view, &id).unwrap();
-        let hir = input.hir.as_ref().unwrap();
-        let call = hir
-            .properties()
-            .iter()
-            .find(|p| p.key == "memo_outer")
-            .unwrap();
-        crate::ir_template::analyse_body(view, hir, call, None, &CancellationToken::new())
-            .unwrap()
-            .unwrap()
-    };
-    let before = analyse(&host.snapshot());
-    host.apply_document_changes(
-        &id,
-        2,
-        &[engine::TextChange::full(
-            "\n\n".to_owned() + &original.replace("add_prestige = 2", "add_prestige = 300"),
-        )],
-    )
-    .unwrap();
-    let after = analyse(&host.snapshot());
-    assert!(
-        std::sync::Arc::ptr_eq(&before, &after),
-        "an unchanged environment and binding must reuse the proved instance"
-    );
-    assert!(
-        after
-            .evidence
-            .iter()
-            .any(|item| item.kind == hir::checking::IssueKind::Value),
-        "the missing event must have a rejection witness"
-    );
-    host.open_document(
-        DocumentId::new("file:///tmp/events/new.txt"),
-        1,
-        "country_event = { id = missing.1 }".to_owned(),
-        None,
-    )
-    .unwrap();
-    let view = host.snapshot();
-    let resolved = analyse(&view);
-    assert!(!std::sync::Arc::ptr_eq(&after, &resolved));
-    assert!(
-        !resolved
-            .evidence
-            .iter()
-            .any(|item| item.kind == hir::checking::IssueKind::Value),
-        "adding a formerly missing event must remove its rejection witness: {:?}",
-        resolved.evidence
     );
 }
 
@@ -1162,23 +625,232 @@ fn parse_frontier_retains_proved_prefix_navigation_and_rejection() {
     );
 }
 
+mod dynamic;
+
 #[test]
-fn unresolved_composite_scalar_in_an_earlier_call_does_not_erase_later_script_references() {
-    let text = "country_event = { id = scalar_hole.2 immediate = { scalar_outer = { BODY = \"country_event = { id = scalar_hole.1 }\" } } }";
-    let (mut host, _) = snapshot("country_event = { id = scalar_hole.1 }");
-    host.open_document(DocumentId::new("file:///tmp/common/scripted_effects/scalar_hole.txt"), 1,
-        "scalar_outer = { scalar_inner = yes $BODY$ } scalar_inner = { custom_tooltip = OWNED_$OPTIONAL$_END }".to_owned(), None).unwrap();
-    let id = DocumentId::new("file:///tmp/events/scalar_hole.txt");
-    host.open_document(id.clone(), 1, text.to_owned(), None)
-        .unwrap();
-    assert_eq!(
-        definition(
-            &host.snapshot(),
-            &id,
-            text.rfind("scalar_hole.1").unwrap() as u32
-        )
-        .len(),
+fn probing_symbol_kinds_matches_retained_definition_order_and_ascii_folding() {
+    let root = temp_root("symbol-kind-buckets");
+    for (path, text) in [
+        ("common/scripted_effects/a.txt", "MiXeD = { }\nmixed = { }"),
+        ("common/scripted_triggers/a.txt", "MIXED = { always = yes }"),
+        ("events/a.txt", "country_event = { id = mixed.1 }"),
+        (
+            "localisation/a_l_english.yml",
+            "l_english:\n mixed:0 \"text\"\n only_key:0 \"text\"\n",
+        ),
+    ] {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(1),
+        SourceRootKind::Project,
+        AbsPath::normalize(&root),
+    )]));
+    host.refresh_source_roots().unwrap();
+    let snapshot = host.snapshot();
+    for name in [
+        "mixed",
+        "MIXED",
+        "MiXeD",
+        "MIXED.1",
+        "only_key",
+        "",
+        "no-such-name",
+    ] {
+        let mut expected = Vec::<String>::new();
+        for definition in snapshot.index().definitions_iter() {
+            if definition.active
+                && definition.name.eq_ignore_ascii_case(name)
+                && !definition.kind.eq_ignore_ascii_case("localisation")
+                && !expected
+                    .iter()
+                    .any(|kind| kind.eq_ignore_ascii_case(&definition.kind))
+            {
+                expected.push(definition.kind.to_string());
+            }
+        }
+        expected.sort();
+        assert_eq!(
+            crate::symbol_kinds_for_name(&snapshot, name),
+            expected,
+            "{name}"
+        );
+    }
+    assert_eq!(crate::symbol_kinds_for_name(&snapshot, "mixed").len(), 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn workspace_search_reuses_only_unchanged_index_names() {
+    use crate::name_search::SearchNames;
+    use std::sync::Arc;
+
+    let root = temp_root("name-search-revisions");
+    let file = root.join("common/scripted_effects/effects.txt");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "disk_chime = { }\nother_cheese = { }").unwrap();
+    std::fs::create_dir_all(root.join("localisation")).unwrap();
+    std::fs::write(
+        root.join("localisation/names_l_english.yml"),
+        "l_english:\n stable_title:0 \"Title\"\n",
+    )
+    .unwrap();
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(1),
+        SourceRootKind::Project,
+        AbsPath::normalize(&root),
+    )]));
+    host.refresh_source_roots().unwrap();
+    let before = host.snapshot();
+    let search = SearchNames::for_snapshot(&before);
+    let find = |snapshot| {
+        workspace_symbols(snapshot, "chi")
+            .into_iter()
+            .map(|s| s.name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(find(&before), ["disk_chime"]);
+    host.open_document(
+        DocumentId::new("file:///tmp/common/scripted_effects/temp.txt"),
         1,
-        "a scalar composition hole is local to its value context"
+        "other_chirp = { }".to_owned(),
+        None,
+    )
+    .unwrap();
+    let open = host.snapshot();
+    assert!(Arc::ptr_eq(&search, &SearchNames::for_snapshot(&open)));
+    assert_eq!(find(&open), ["disk_chime", "other_chirp"]);
+    std::fs::write(&file, "disk_chief = { }\nother_cheese = { }\n").unwrap();
+    host.apply_disk_file_changes(&[engine::DiskFileChange::new(
+        AbsPath::normalize(&file),
+        engine::DiskFileChangeKind::Changed,
+    )])
+    .unwrap();
+    let after = host.snapshot();
+    let changed = SearchNames::for_snapshot(&after);
+    assert!(!Arc::ptr_eq(&search, &changed));
+    assert_eq!(find(&after), ["disk_chief", "other_chirp"]);
+    assert!(search.shares_kind(&changed, "localisation"));
+    assert!(!search.shares_kind(&changed, "scripted_effect"));
+    assert_eq!(find(&before), ["disk_chime"]);
+    assert_eq!(find(&open), ["disk_chime", "other_chirp"]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn disk_template_search_matches_full_projection_with_evicted_syntax_and_new_owners() {
+    use crate::resolution::{all_semantics, disk_template_definitions};
+    use crate::support::overlay_file_ids;
+
+    let root = temp_root("disk-template-search");
+    let caller = root.join("events/use.txt");
+    let owners = root.join("common/scripted_effects/owners.txt");
+    std::fs::create_dir_all(caller.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(owners.parent().unwrap()).unwrap();
+    let text = r#"country_event = { id = calls.1 immediate = {
+        disk_inject = { BODY = "set_country_flag = injected_disk_name" }
+        static_effect = yes
+    } }"#;
+    std::fs::write(&caller, text).unwrap();
+    std::fs::write(
+        root.join("events/use_live.txt"),
+        r#"country_event = { id = calls.2 immediate = {
+        live_inject = { BODY = "save_event_target_as = injected_overlay_name" }
+    } }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &owners,
+        "disk_inject = { $BODY$ }\nstatic_effect = { add_prestige = 1 }",
+    )
+    .unwrap();
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    host.apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+        SourceRootId::new(1),
+        SourceRootKind::Project,
+        AbsPath::normalize(&root),
+    )]));
+    host.refresh_source_roots().unwrap();
+    let _ = host.evict_source_frontends(&|_| false);
+    assert!(
+        host.snapshot()
+            .resident_file_states()
+            .all(|(_, state)| state.parsed().is_none() && state.hir().is_none())
     );
+    let check = |snapshot: &AnalysisSnapshot, expected: &[&str]| {
+        let token = CancellationToken::new();
+        let overlays = overlay_file_ids(snapshot);
+        let result = disk_template_definitions(snapshot, &overlays, &token).unwrap();
+        let full = all_semantics(snapshot, &token).unwrap();
+        let projected = full
+            .definitions()
+            .filter(|item| item.location.document.is_none())
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(*result, projected);
+        let mut names = result
+            .iter()
+            .map(|item| item.name.as_str())
+            .collect::<Vec<_>>();
+        names.sort_unstable();
+        assert_eq!(names, expected);
+        for symbol in projected {
+            let text = snapshot.source_text(symbol.location.file.unwrap()).unwrap();
+            assert_eq!(
+                &text[symbol.selection_range.start() as usize
+                    ..symbol.selection_range.end() as usize],
+                symbol.name
+            );
+        }
+        result
+    };
+    let first = host.snapshot();
+    let original = check(&first, &["injected_disk_name"]);
+    let id = DocumentId::new("file:///tmp/common/scripted_effects/live_inject.txt");
+    host.open_document(id.clone(), 1, "live_inject = { $BODY$ }".to_owned(), None)
+        .unwrap();
+    check(
+        &host.snapshot(),
+        &["injected_disk_name", "injected_overlay_name"],
+    );
+    host.apply_document_changes(
+        &id,
+        2,
+        &[engine::TextChange::full(
+            "live_inject = { add_prestige = 1 }",
+        )],
+    )
+    .unwrap();
+    check(&host.snapshot(), &["injected_disk_name"]);
+    host.apply_document_changes(
+        &id,
+        3,
+        &[engine::TextChange::full("live_inject = { $BODY$ }")],
+    )
+    .unwrap();
+    check(
+        &host.snapshot(),
+        &["injected_disk_name", "injected_overlay_name"],
+    );
+    host.close_document(&id).unwrap();
+    let restored = check(&host.snapshot(), &["injected_disk_name"]);
+    assert!(std::sync::Arc::ptr_eq(&restored, &original));
+    std::fs::write(
+        &caller,
+        text.replace("injected_disk_name", "injected_disk_next"),
+    )
+    .unwrap();
+    host.apply_disk_file_changes(&[engine::DiskFileChange::new(
+        AbsPath::normalize(&caller),
+        engine::DiskFileChangeKind::Changed,
+    )])
+    .unwrap();
+    let refreshed = check(&host.snapshot(), &["injected_disk_next"]);
+    assert!(!std::sync::Arc::ptr_eq(&refreshed, &original));
+    check(&first, &["injected_disk_name"]);
+    std::fs::remove_dir_all(root).unwrap();
 }

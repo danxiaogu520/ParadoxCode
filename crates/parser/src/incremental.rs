@@ -1,14 +1,23 @@
-//! Exact CST rebasing when a single complete quoted token changes.
+//! Exact CST rebasing when a single bare or complete quoted token changes.
 use super::*;
 
 /// A parsed edit whose unchanged CST structure was proved against one tree.
 /// The previous tree is borrowed so the proof cannot be applied to another
 /// document or to a later revision with the same text.
-pub struct QuotedScriptEdit<'a> {
+pub struct ScriptTokenEdit<'a> {
     previous: &'a ParsedFile,
+    original: Option<SyntaxToken>,
     parsed: Arc<ParsedFile>,
 }
-impl QuotedScriptEdit<'_> {
+/// A token edit returned by [`prepare_script_quoted_edit`].
+pub type QuotedScriptEdit<'a> = ScriptTokenEdit<'a>;
+
+impl ScriptTokenEdit<'_> {
+    /// The token before the edit, or None for identical sources.
+    pub fn original_token(&self) -> Option<SyntaxToken> {
+        self.original
+    }
+
     /// Whether this proof was constructed from this exact immutable tree.
     pub fn is_from(&self, previous: &ParsedFile) -> bool {
         std::ptr::eq(self.previous, previous)
@@ -20,7 +29,7 @@ impl QuotedScriptEdit<'_> {
 }
 
 /// Reuses a valid full Script tree when the changed bytes stay inside one
-/// quoted token. A small token parse proves the new closing/escape boundary;
+/// quoted token. A single token scan proves the new closing/escape boundary;
 /// all arena, token and ancestor ranges are checked while rebasing. The result
 /// is equivalent to `parse(Script, source)` with its fresh revision of zero.
 /// Any recovery syntax or edit crossing token boundaries requests a full parse.
@@ -38,57 +47,56 @@ pub fn prepare_script_quoted_edit(
     previous: &ParsedFile,
     source: Arc<str>,
 ) -> Option<QuotedScriptEdit<'_>> {
+    prepare_token_edit(previous, source, false)
+}
+
+/// Reuse a full script tree for a change confined to a single bare or
+/// quoted token. A new token must have the same kind and consume the
+/// entire replacement. Delimiters, comments and recovery use full parsing.
+#[must_use]
+pub fn prepare_script_token_edit(
+    previous: &ParsedFile,
+    source: Arc<str>,
+) -> Option<ScriptTokenEdit<'_>> {
+    prepare_token_edit(previous, source, true)
+}
+
+fn prepare_token_edit(
+    previous: &ParsedFile,
+    source: Arc<str>,
+    bare: bool,
+) -> Option<ScriptTokenEdit<'_>> {
     if previous.format != FileFormat::Script || !previous.errors.is_empty() {
         return None;
     }
-    // Tokens omit whitespace. Reject bounded prefixes by proving that every
-    // omitted byte is whitespace rather than unparsed source.
-    let mut end = 0;
-    for token in &previous.tokens {
-        if !previous
-            .source
-            .get(end as usize..token.range().start() as usize)?
-            .bytes()
-            .all(|b| b.is_ascii_whitespace())
-        {
-            return None;
-        }
-        end = token.range().end();
-    }
-    if !previous
-        .source
-        .get(end as usize..)?
-        .bytes()
-        .all(|b| b.is_ascii_whitespace())
-    {
-        return None;
-    }
-    if previous.source == source {
+    let old = previous.source.as_ref();
+    let prefix = text::common_prefix_bytes(old, &source);
+    if prefix == old.len() && prefix == source.len() {
+        verify_token_gaps(previous)?;
         let mut parsed = previous.clone();
         parsed.source = source;
         parsed.revision = 0;
-        return Some(QuotedScriptEdit {
+        return Some(ScriptTokenEdit {
+            original: None,
             previous,
             parsed: Arc::new(parsed),
         });
     }
-    let old = previous.source.as_ref();
-    let prefix = old
-        .bytes()
-        .zip(source.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let suffix = old.as_bytes()[prefix..]
+    // An insertion can touch two tokens. Search from the first ending
+    // at the edit and keep the original left-to-right tie break.
+    let first = previous
+        .tokens
+        .partition_point(|token| (token.range().end() as usize) < prefix);
+    let token = previous.tokens[first..]
         .iter()
-        .rev()
-        .zip(source.as_bytes()[prefix..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let token = previous.tokens.iter().find(|token| {
-        token.kind() == TokenKind::Quoted
-            && token.range().start() as usize <= prefix
-            && old.len() - suffix <= token.range().end() as usize
-    })?;
+        .take_while(|token| token.range().start() as usize <= prefix)
+        .find(|token| {
+            (token.kind() == TokenKind::Quoted || (bare && token.kind() == TokenKind::Bare))
+                && old
+                    .as_bytes()
+                    .get(token.range().end() as usize..)
+                    .is_some_and(|tail| source.as_bytes()[prefix..].ends_with(tail))
+        })?;
     let delta = source.len() as i64 - old.len() as i64;
     let point = |p: u32| {
         if p <= token.range().start() {
@@ -102,34 +110,77 @@ pub fn prepare_script_quoted_edit(
     let range = |r: TextRange| TextRange::new(point(r.start())?, point(r.end())?);
     let edited = range(token.range())?;
     let text = source.get(edited.start() as usize..edited.end() as usize)?;
-    // A standalone quoted token is not a valid top-level Script statement.
-    // Assign it to a synthetic key to validate its complete lexical boundary.
-    let proof_source = format!("x={text}");
-    let proof = parse(FileFormat::Script, &proof_source);
-    if !proof.errors.is_empty()
-        || proof.tokens.len() != 3
-        || proof.tokens[2].kind() != TokenKind::Quoted
-        || proof.tokens[2].range() != TextRange::new(2, u32::try_from(proof_source.len()).ok()?)?
-    {
+    if !script::is_single_token(text, token.kind()) {
         return None;
     }
-    let tree = previous.tree.try_map_ranges(range)?;
-    let tokens = previous
-        .tokens
-        .iter()
-        .map(|token| Some(SyntaxToken::new(token.kind(), range(token.range())?)))
-        .collect::<Option<Vec<_>>>()?;
-    Some(QuotedScriptEdit {
+    verify_token_gaps(previous)?;
+    // Token spelling lives in the source. A same-width edit leaves
+    // every byte boundary, token kind and child link unchanged.
+    if delta == 0 {
+        return Some(ScriptTokenEdit {
+            previous,
+            original: Some(*token),
+            parsed: Arc::new(ParsedFile {
+                source,
+                revision: 0,
+                ..previous.clone()
+            }),
+        });
+    }
+    let tree = if previous.complete_parse && u32::try_from(old.len().max(source.len())).is_ok() {
+        previous
+            .tree
+            .with_token_end(token.range().end(), edited.end())
+    } else {
+        previous.tree.try_map_ranges(range)?
+    };
+    let mut tokens = previous.tokens.as_ref().clone();
+    for token in &mut tokens[first..] {
+        *token = SyntaxToken::new(token.kind(), range(token.range())?);
+    }
+    Some(ScriptTokenEdit {
+        original: Some(*token),
         previous,
         parsed: Arc::new(ParsedFile {
+            complete_parse: previous.complete_parse,
             format: FileFormat::Script,
             source,
             tree,
-            tokens,
+            tokens: Arc::new(tokens),
             errors: Vec::new(),
             revision: 0,
         }),
     })
+}
+
+fn verify_token_gaps(previous: &ParsedFile) -> Option<()> {
+    if previous.complete_parse {
+        return Some(());
+    }
+    // Reject partial trees conservatively. An unaccounted byte could be
+    // unparsed source or a condition's untokenized negation marker.
+    let mut end = 0;
+    for token in previous.tokens() {
+        if token.range().start() > token.range().end()
+            || !previous
+                .source
+                .get(end as usize..token.range().start() as usize)?
+                .bytes()
+                .all(|b| b.is_ascii_whitespace())
+        {
+            return None;
+        }
+        end = token.range().end();
+    }
+    if !previous
+        .source
+        .get(end as usize..)?
+        .bytes()
+        .all(|b| b.is_ascii_whitespace())
+    {
+        return None;
+    }
+    Some(())
 }
 
 #[cfg(test)]
@@ -175,6 +226,92 @@ mod tests {
             parse(FileFormat::Script, &source)
         );
     }
+    #[test]
+    fn bare_edits_keep_the_exact_token_kind_and_grammar() {
+        for pattern in [
+            "root={ OLD = yes }",
+            "root={name=OLD}",
+            "root={ OLD other }",
+            "root={[[!OLD]yes=1]}",
+            "color=OLD { 1 2 3 }",
+            "root={OLD\"quoted\"}",
+        ] {
+            let previous = parse(FileFormat::Script, pattern);
+            assert!(previous.errors().is_empty(), "{pattern}");
+            for value in [
+                "N",
+                "OLD.2",
+                "A:B",
+                "$KEY$",
+                "Α中😀",
+                "😀",
+                "9",
+                "longer_name",
+            ] {
+                let new = pattern.replace("OLD", value);
+                let edit = prepare_script_token_edit(&previous, Arc::from(new.as_str()))
+                    .unwrap_or_else(|| panic!("{new}"));
+                assert!(edit.is_from(&previous));
+                assert_eq!(edit.original_token().unwrap().kind(), TokenKind::Bare);
+                assert_eq!(*edit.parsed(), parse(FileFormat::Script, &new), "{new}");
+                assert!(prepare_script_quoted_edit(&previous, Arc::from(new.as_str())).is_none());
+            }
+            for value in [
+                "",
+                "#comment",
+                "a = 1",
+                "new\n",
+                "a;b",
+                "a]",
+                "\"quoted\"",
+                "x?=1",
+                "{item}",
+                "a b",
+                "!text",
+            ] {
+                let new = pattern.replace("OLD", value);
+                assert!(
+                    prepare_script_token_edit(&previous, Arc::from(new.as_str())).is_none(),
+                    "{new}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn consecutive_edits_preserve_ancestors_across_prefixes_and_caches() {
+        let original = "one={a=old} two={b=\"next\"} tail=yes";
+        let initial = Arc::new(parse(FileFormat::Script, original));
+        let mut parsed = initial.clone();
+        for (before, after) in [
+            ("old", "oldvalue"),
+            ("oldvalue", "x"),
+            ("x}", "old}"),
+            ("next", "中文😀"),
+            ("one", "longer"),
+            ("yes", "ok"),
+            ("中文😀", "abc"),
+            ("abc", "c"),
+            ("old", "final"),
+        ] {
+            let source = parsed.source().replacen(before, after, 1);
+            let next = prepare_script_token_edit(&parsed, Arc::from(source.as_str()))
+                .unwrap()
+                .parsed();
+            let cached = ParsedFile::from_cache_data(parsed.cache_data(), parsed.source());
+            let restored = prepare_script_token_edit(&cached, Arc::from(source.as_str()))
+                .unwrap()
+                .parsed();
+            let fresh = parse(FileFormat::Script, &source);
+            assert_eq!(*next, fresh, "{source}");
+            assert_eq!(*restored, fresh, "cached {source}");
+            assert!(next.is_valid_for(FileFormat::Script, &source));
+            assert_eq!(next.root(), fresh.root());
+            parsed = next;
+        }
+        assert_eq!(*initial, parse(FileFormat::Script, original));
+    }
+
     #[test]
     fn recovery_cross_token_and_early_quote_edits_fall_back() {
         let source = "a=\"one\" b=\"two\" # comment";

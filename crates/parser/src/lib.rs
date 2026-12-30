@@ -11,13 +11,15 @@ use text::TextRange;
 mod cst;
 mod incremental;
 pub use incremental::{
-    QuotedScriptEdit, parse_script_after_quoted_edit, prepare_script_quoted_edit,
+    QuotedScriptEdit, ScriptTokenEdit, parse_script_after_quoted_edit, prepare_script_quoted_edit,
+    prepare_script_token_edit,
 };
 pub mod format;
 mod localisation;
+#[path = "localisation/text.rs"]
 pub mod localisation_text;
 pub mod lua;
-mod quoted_script;
+mod quoted;
 mod script;
 pub use script::starts_script_comment;
 
@@ -25,9 +27,9 @@ pub(crate) use cst::SyntaxTreeBuilder;
 pub use cst::{
     CstChildren, CstKind, CstNode, SyntaxError, SyntaxErrorKind, SyntaxToken, SyntaxTree, TokenKind,
 };
-pub use quoted_script::{
-    QuotedScript, QuotedScriptSourceMap, decode_quoted_script, encode_quoted_script_text,
-    parse_quoted_script, parse_quoted_script_bounded,
+pub use quoted::{
+    QuotedScript, QuotedScriptSourceMap, decode_quoted_script, decode_quoted_script_text,
+    encode_quoted_script_text, parse_quoted_script, parse_quoted_script_bounded,
 };
 
 /// One of the reusable Paradox text frontends.
@@ -120,10 +122,14 @@ pub struct ParsedFileCache {
 /// A loss-aware parsed EU4 document.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ParsedFile {
+    // Only a complete local parse can vouch for all token boundaries.
+    // Cache contents and bounded prefixes need independent validation.
+    #[serde(skip)]
+    complete_parse: bool,
     format: FileFormat,
     source: Arc<str>,
     tree: SyntaxTree,
-    tokens: Vec<SyntaxToken>,
+    tokens: Arc<Vec<SyntaxToken>>,
     errors: Vec<SyntaxError>,
     revision: u64,
 }
@@ -142,12 +148,19 @@ impl PartialEq for ParsedFile {
 impl Eq for ParsedFile {}
 
 impl ParsedFile {
-    fn from_parts(format: FileFormat, source: Arc<str>, parts: ParseParts, revision: u64) -> Self {
+    fn from_parts(
+        format: FileFormat,
+        source: Arc<str>,
+        parts: ParseParts,
+        revision: u64,
+        complete_parse: bool,
+    ) -> Self {
         Self {
+            complete_parse,
             format,
             source,
             tree: parts.tree,
-            tokens: parts.tokens,
+            tokens: Arc::new(parts.tokens),
             errors: parts.errors,
             revision,
         }
@@ -215,7 +228,7 @@ impl ParsedFile {
         ParsedFileCache {
             format: self.format,
             tree: self.tree.clone(),
-            tokens: self.tokens.clone(),
+            tokens: self.tokens.as_ref().clone(),
             errors: self.errors.clone(),
             revision: self.revision,
         }
@@ -224,11 +237,18 @@ impl ParsedFile {
     /// Rehydrates a cached syntax tree with the source text it was validated against.
     #[must_use]
     pub fn from_cache_data(data: ParsedFileCache, source: &str) -> Self {
+        Self::from_shared_cache_data(data, Arc::from(source))
+    }
+
+    /// Rehydrates a validated tree using the caller's immutable source allocation.
+    #[must_use]
+    pub fn from_shared_cache_data(data: ParsedFileCache, source: Arc<str>) -> Self {
         Self {
+            complete_parse: false,
             format: data.format,
-            source: Arc::from(source),
+            source,
             tree: data.tree,
-            tokens: data.tokens,
+            tokens: Arc::new(data.tokens),
             errors: data.errors,
             revision: data.revision,
         }
@@ -284,7 +304,7 @@ impl ParsedFile {
         }
         Ok(parse_with_revision(
             self.format,
-            &source,
+            Arc::from(source),
             self.revision.saturating_add(1),
         ))
     }
@@ -293,6 +313,12 @@ impl ParsedFile {
 /// Creates a typed parse handle for one EU4 text frontend.
 #[must_use]
 pub fn parse(format: FileFormat, source: &str) -> ParsedFile {
+    parse_shared(format, Arc::from(source))
+}
+
+/// Parses a shared document or disk revision without copying its source text.
+#[must_use]
+pub fn parse_shared(format: FileFormat, source: Arc<str>) -> ParsedFile {
     parse_with_revision(format, source, 0)
 }
 
@@ -361,6 +387,7 @@ pub fn parse_script_bounded<E>(
         Arc::from(source),
         parts,
         0,
+        true,
     )))
 }
 
@@ -414,18 +441,18 @@ pub fn parse_script_prefix_bounded<E>(
             Arc::from(source),
             parts,
             0,
+            !stopped,
         )),
         frontier,
     })
 }
 
-fn parse_with_revision(format: FileFormat, source: &str, revision: u64) -> ParsedFile {
-    let source: Arc<str> = Arc::from(source);
+fn parse_with_revision(format: FileFormat, source: Arc<str>, revision: u64) -> ParsedFile {
     let parts = match format {
         FileFormat::Script => script::parse(source.as_ref()),
         FileFormat::Localisation => localisation::parse(source.as_ref()),
     };
-    ParsedFile::from_parts(format, source, parts, revision)
+    ParsedFile::from_parts(format, source, parts, revision, true)
 }
 
 fn valid_node(node: CstNode<'_>, parent: Option<TextRange>, source: &str) -> bool {
@@ -459,6 +486,39 @@ mod tests {
     use text::TextRange;
 
     use super::{CstKind, EditError, FileFormat, SyntaxEdit, SyntaxErrorKind, parse};
+
+    #[test]
+    fn covering_children_match_linear_lookup_including_recovery_and_empty_ranges() {
+        fn check(node: super::CstNode<'_>) {
+            for child in node.children() {
+                let span = child.range();
+                for range in [
+                    span,
+                    TextRange::empty(span.start()),
+                    TextRange::empty(span.end()),
+                ] {
+                    let expected = node.children().filter(|other| {
+                        other.range().start() <= range.start() && range.end() <= other.range().end()
+                    });
+                    assert!(
+                        node.children_covering(range).eq(expected),
+                        "{node:?} {range:?}"
+                    );
+                }
+                check(child);
+            }
+        }
+        for source in [
+            "a = { [[P] key = $P$ ] } b = rgb { 1 2 3 } # comment\nc = yes",
+            "a = } b = { [[!P] broken = ] c = \"unterminated",
+            "a = { x = y z = { k = } } a =",
+        ] {
+            for end in 0..=source.len() {
+                check(parse(FileFormat::Script, &source[..end]).root());
+            }
+        }
+        check(parse(FileFormat::Localisation, "l_english:\n bad\n k:0 \"🙂\"\n").root());
+    }
 
     #[test]
     fn phase0_parse_preserves_source() {
@@ -828,6 +888,50 @@ mod bounded_tests {
             assert_eq!(checkpoints, 5);
         }
     }
+    #[test]
+    fn scans_check_before_consuming_the_last_unit_of_each_chunk() {
+        // Bare values and comments count bytes. In strings a Unicode
+        // scalar or one escaped scalar consumes a single unit.
+        for (source, expected) in [
+            ("x".repeat(700), [0, 253, 509]),
+            (format!("#{}\r\n", "字".repeat(250)), [0, 253, 509]),
+            (format!("\"{}\"", "字".repeat(700)), [0, 757, 1525]),
+            (format!("\"{}\"", "\\🚀".repeat(700)), [0, 1261, 2541]),
+        ] {
+            let mut positions = Vec::new();
+            let (_, stopped) = script::parse_guarded_prefix(&source, &mut |offset, _, _| {
+                positions.push(offset);
+                positions.len() < expected.len()
+            });
+            assert!(stopped);
+            assert_eq!(positions, expected);
+        }
+    }
+
+    #[test]
+    fn long_guarded_tokens_match_complete_trees_and_error_recovery() {
+        let block = format!(
+            "\"key\" = {{ name ?= {} flag != x ; {}\r\n value = \"{}\" }}\n",
+            "abc汉".repeat(130),
+            "长注释".repeat(100),
+            "quoted\\\"🚀".repeat(120),
+        );
+        for source in [
+            block.clone(),
+            format!("[[!FLAG] {block} ]\r\n! tail\rkey ? missing"),
+            format!("rgb {{ {block} unfinished = \"{}\\", "abc🚀".repeat(100)),
+        ] {
+            let bounded = parse_script_bounded::<std::convert::Infallible>(
+                &source,
+                Default::default(),
+                &mut || Ok(()),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(bounded, parse(FileFormat::Script, &source));
+        }
+    }
+
     #[test]
     fn bounded_success_matches_ordinary_lossless_parse() {
         for source in [

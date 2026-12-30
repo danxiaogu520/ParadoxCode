@@ -36,6 +36,9 @@ pub struct FileState {
     pub hir: Option<Arc<HirFile>>,
     /// Retained after frontend eviction so pure local lowering can skip replay.
     pub symbol_facts_dependency: bool,
+    /// Folded parent names of scalar arguments, retained across frontend
+    /// eviction. Missing or oversized summaries require full inspection.
+    pub template_argument_owners: Option<Arc<[u64]>>,
     /// Positive and negative lookup provenance from the last discovery query.
     pub fact_dependencies: std::collections::BTreeSet<crate::SymbolDependency>,
     pub shard: Arc<FileIndexShard>,
@@ -43,6 +46,41 @@ pub struct FileState {
 }
 
 impl FileState {
+    /// A rejection filter only. Hash collisions or case-sensitive spellings
+    /// merely admit more files for the ordinary template resolver.
+    #[must_use]
+    pub fn argument_owner_key(name: &str) -> u64 {
+        use std::hash::Hasher;
+        let mut key = rustc_hash::FxHasher::default();
+        for byte in name.bytes() {
+            key.write_u8(byte.to_ascii_lowercase());
+        }
+        key.finish()
+    }
+
+    pub(crate) fn collect_argument_owners(hir: &HirFile) -> Option<Arc<[u64]>> {
+        // call_arguments requires the owner's path to be the argument's
+        // immediate prefix. Paths come from syntax alone, so a later change
+        // in the active template set cannot invalidate this summary.
+        let mut keys = rustc_hash::FxHashSet::default();
+        let mut previous = None;
+        for property in hir.properties() {
+            if property.scalar.is_none() || property.path.len() < 2 {
+                continue;
+            }
+            let name = &property.path[property.path.len() - 2];
+            if previous.replace(name) != Some(name) {
+                keys.insert(Self::argument_owner_key(name));
+                if keys.len() > 4096 {
+                    return None;
+                }
+            }
+        }
+        let mut keys = Vec::from_iter(keys);
+        keys.sort_unstable();
+        Some(keys.into())
+    }
+
     /// Returns the per-file revision. It changes only when this file state is rebuilt.
     #[must_use]
     pub const fn revision(&self) -> u64 {
@@ -109,8 +147,9 @@ impl FileState {
             source: self.source,
             parsed: None,
             hir: None,
-            fact_dependencies: self.fact_dependencies.clone(),
+            fact_dependencies: self.fact_dependencies,
             symbol_facts_dependency: self.symbol_facts_dependency,
+            template_argument_owners: self.template_argument_owners.clone(),
             shard: self.shard,
             cached_localisation_previews,
         }
@@ -135,6 +174,7 @@ impl FileState {
             hir: None,
             fact_dependencies: self.fact_dependencies.clone(),
             symbol_facts_dependency: self.symbol_facts_dependency,
+            template_argument_owners: self.template_argument_owners.clone(),
             shard: Arc::clone(&self.shard),
             cached_localisation_previews,
         }
@@ -165,6 +205,7 @@ impl FileState {
             hir: None,
             fact_dependencies: self.fact_dependencies.clone(),
             symbol_facts_dependency: self.symbol_facts_dependency,
+            template_argument_owners: self.template_argument_owners.clone(),
             shard: Arc::clone(&self.shard),
             cached_localisation_previews: self.cached_localisation_previews.clone(),
         })

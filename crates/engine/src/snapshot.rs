@@ -8,8 +8,7 @@ use rules::ir::RulesIr;
 use rules::{GameProfile, RuleSet};
 use text::{AbsPath, LogicalPath, TextRange};
 
-use crate::query_cache::SnapshotQueryCache;
-use index::prepare_document_snapshot_with_ir;
+use crate::queries::SnapshotQueryCache;
 use index::{DocumentSnapshot, FileState, PreparedDocument};
 use index::{LocalisationPreviewMap, Reference, WorkspaceIndex};
 use vfs::{
@@ -21,6 +20,17 @@ use vfs::{
 /// or English. A scripted text hover can also request the document language.
 pub fn localisation_preview_target_language(preferred: &[String]) -> &str {
     preferred.first().map_or("english", String::as_str)
+}
+
+// Keep the combined template budget unchanged. Only entry-scope summaries
+// revalidate across disk index changes. The rest still follow the index.
+const TEMPLATE_BYTES: usize = 256 * 1024 * 1024;
+const ENTRY_SCOPE_BYTES: usize = 96 * 1024 * 1024;
+
+pub(crate) fn new_entry_scope_memo() -> Arc<rules::template::TemplateMemo> {
+    Arc::new(rules::template::TemplateMemo::with_max_bytes(
+        ENTRY_SCOPE_BYTES,
+    ))
 }
 
 /// Immutable workspace view used by analysis queries.
@@ -40,8 +50,10 @@ pub struct AnalysisSnapshot {
     pub(crate) file_states: Arc<BTreeMap<SourceFileId, Arc<FileState>>>,
     pub(crate) index: Arc<WorkspaceIndex>,
     pub(crate) scan_report: Arc<WorkspaceScanReport>,
+    pub(crate) installed_index_revision: u64,
     pub(crate) localisation_previews: Arc<LocalisationPreviewMap>,
     pub(crate) query_cache: Arc<SnapshotQueryCache>,
+    pub(crate) entry_scope_memo: Arc<rules::template::TemplateMemo>,
     pub(crate) scan_limits: WorkspaceScanLimits,
     pub(crate) scan_filters: Arc<vfs::WorkspaceScanFilters>,
     pub(crate) preferred_localisation_languages: Arc<[String]>,
@@ -240,32 +252,62 @@ impl AnalysisSnapshot {
     /// Fully parses and lowers the exact staged overlay captured by this snapshot.
     #[must_use]
     pub fn prepare_document(&self, id: &DocumentId) -> Option<PreparedDocument> {
-        let document = self.documents.get(id)?;
-        if document.source != DocumentSource::Overlay {
+        self.prepare_document_cancellable(id, || false)
+    }
+
+    /// Drops superseded work before parsing, before lowering, or before publication.
+    #[must_use]
+    pub fn prepare_document_cancellable(
+        &self,
+        id: &DocumentId,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<PreparedDocument> {
+        self.prepare_overlay_candidate(self.documents.get(id)?, cancelled)
+    }
+
+    pub(crate) fn prepare_overlay_candidate(
+        &self,
+        document: &DocumentSnapshot,
+        cancelled: impl Fn() -> bool,
+    ) -> Option<PreparedDocument> {
+        let id = document.id();
+        if document.source != DocumentSource::Overlay || cancelled() {
             return None;
         }
         let previous = self.prepared_bases.get(id).filter(|base| {
             base.document.path == document.path
                 && base.has_base_hir(&self.ir, &self.rules, &self.profile, &self.roots)
         });
-        let candidate = if let Some(base) = previous.and_then(|base| base.document.hir()) {
-            index::prepare_document_snapshot_incremental_with_ir(
-                &self.rules,
-                &self.profile,
-                &self.ir,
-                &self.roots,
-                document.clone(),
-                base,
-            )
+        // A version-only edit (or an undo before the next commit) can share
+        // the immutable frontend. Keep this revision's document fields and
+        // let the commit replay all reads against the *current* workspace.
+        let candidate = if let Some(base) = previous
+            && base.document.text == document.text
+            && let Some(index::ParsedSource::Text(parsed)) = &base.document.parsed
+            && base
+                .document
+                .hir()
+                .is_some_and(|hir| std::ptr::eq(hir.syntax(), parsed.as_ref()))
+        {
+            DocumentSnapshot {
+                parsed: base.document.parsed.clone(),
+                hir: base.document.hir.clone(),
+                ..document.clone()
+            }
         } else {
-            prepare_document_snapshot_with_ir(
+            index::prepare_document_snapshot_cancellable(
                 &self.rules,
                 &self.profile,
                 &self.ir,
                 &self.roots,
                 document.clone(),
-            )
+                previous.and_then(|base| base.document.hir()),
+                &cancelled,
+            )?
         };
+        if cancelled() {
+            return None;
+        }
         Some(PreparedDocument::from_base(
             candidate,
             self.ir.clone(),
@@ -282,6 +324,7 @@ impl AnalysisSnapshot {
     pub fn with_transient_document(&self, document: DocumentSnapshot) -> Self {
         let mut view = self.clone();
         view.query_cache = Arc::new(SnapshotQueryCache::new());
+        view.entry_scope_memo = new_entry_scope_memo();
         Arc::make_mut(&mut view.documents).insert(document.id().clone(), document);
         view
     }
@@ -339,6 +382,14 @@ impl AnalysisSnapshot {
     #[must_use]
     pub fn file_state(&self, file_id: SourceFileId) -> Option<&FileState> {
         self.file_states.get(&file_id).map(Arc::as_ref)
+    }
+
+    /// Scan resident states in source-file ID order. Cache-only layers without
+    /// source text do not need a probe per file.
+    pub fn resident_file_states(&self) -> impl Iterator<Item = (SourceFileId, &FileState)> {
+        self.file_states
+            .iter()
+            .map(|(&id, state)| (id, state.as_ref()))
     }
 
     /// Returns the immutable file/symbol index.
@@ -399,6 +450,13 @@ impl AnalysisSnapshot {
         self.query_cache.get(self.revision, KEY).unwrap_or(memo)
     }
 
+    /// Shared within one immutable rules IR. Entry-scope consumers must
+    /// replay every recorded fact before using a previous answer.
+    #[must_use]
+    pub fn entry_scope_memo(&self) -> Arc<rules::template::TemplateMemo> {
+        self.entry_scope_memo.clone()
+    }
+
     /// Shared computations validate their fact receipts before crossing a
     /// document revision. Index/rule replacement drops the entire cache domain.
     pub fn shared_template_memo(&self) -> Arc<rules::template::TemplateMemo> {
@@ -407,7 +465,7 @@ impl AnalysisSnapshot {
             return memo;
         }
         let memo = Arc::new(rules::template::TemplateMemo::with_max_bytes(
-            256 * 1024 * 1024,
+            TEMPLATE_BYTES - ENTRY_SCOPE_BYTES,
         ));
         self.query_cache.insert(
             self.revision,
@@ -420,10 +478,9 @@ impl AnalysisSnapshot {
 
     /// Returns the identity of the analysis state that produced this snapshot.
     ///
-    /// Snapshots share an id if and only if they come from the same `AnalysisHost`;
-    /// revision numbers alone are only unique within one host. Thread-local fast
-    /// paths keyed by revision must include this id so a second host reaching the
-    /// same revision cannot observe the first host's cached views.
+    /// Host clones share an id until competing writes fork the query cache.
+    /// Thread-local fast paths keyed by revision must include this id so a
+    /// second branch at the same revision cannot see the first branch's views.
     #[must_use]
     pub fn host_identity(&self) -> u64 {
         self.query_cache.id()

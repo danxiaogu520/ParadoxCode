@@ -22,7 +22,7 @@ transcode = { path = "../transcode" }
 lsp-types = "0.97.0"
 percent-encoding = "2"
 url = "2"
-serde = "1.0"
+serde = { version = "1.0", features = ["derive", "rc"] }
 serde_json = { version = "1.0", features = ["raw_value"] }
 
 [dev-dependencies]
@@ -34,6 +34,10 @@ tempfile = "3"
 [[bin]]
 name = "paradoxcode"
 path = "src/bin/paradoxcode.rs"
+
+[[test]]
+name = "transcode_stdio"
+path = "tests/stdio.rs"
 
 [lints]
 workspace = true

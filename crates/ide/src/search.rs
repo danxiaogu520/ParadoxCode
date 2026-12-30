@@ -1,5 +1,33 @@
 //! Snapshot-bound editor search. External-client query contracts remain separate.
 
+mod catalog;
+mod content;
+mod definitions;
+mod matching;
+mod order;
+mod page;
+mod values;
+
+use order::{localisation_group_order, sort_entries};
+pub use page::{EditorLocalisationGroup, EditorLocalisationPage};
+
+pub use matching::{
+    LocalisationQuery, editor_known_localisation_languages, editor_localisation_languages,
+    editor_localisation_match_location, localisation_matches,
+};
+
+pub use catalog::{EditorRule, editor_rule_search};
+pub use content::{
+    EditorTextBuffer, EditorTextHit, EditorTextMatch, EditorTextMatches, EditorTextQuery,
+    EditorTextResults, EditorTextSource, editor_text_matches, editor_text_search,
+    editor_text_search_query,
+};
+pub use definitions::{
+    EditorDefinition, EditorDefinitionGroup, EditorDefinitionGroups, EditorDefinitionVersion,
+    EditorNameQuery, EditorVersionIndex, editor_definition_kinds, editor_definitions,
+    editor_name_score,
+};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -59,7 +87,8 @@ struct LocalisationValue {
     value_range: text::TextRange,
     readable_range: text::TextRange,
     folded_key: Option<Box<str>>,
-    readable: Option<String>,
+    readable: Option<Box<str>>,
+    case: values::ValueCase,
     language: Arc<str>,
     full_value_available: bool,
 }
@@ -85,12 +114,15 @@ struct LocalisationFile {
 #[derive(Clone, Debug)]
 pub struct EditorLocalisationEntry {
     data: Arc<LocalisationFile>,
-    index: usize,
+    // A generation is bounded to 256 MiB of records and text. A u32 slot
+    // leaves room for the prefix without making each entry larger on 64-bit.
+    index: u32,
+    prefix: u64,
     pub active: bool,
 }
 impl EditorLocalisationEntry {
     fn record(&self) -> &LocalisationValue {
-        &self.data.values[self.index]
+        &self.data.values[self.index as usize]
     }
     pub fn key(&self) -> &str {
         self.data.slice(self.record().key_range)
@@ -165,6 +197,8 @@ struct LocalisationMemo {
 #[derive(Debug, Default)]
 pub struct EditorLocalisations {
     pub entries: Vec<EditorLocalisationEntry>,
+    key_search: std::sync::OnceLock<Option<page::KeySearch>>,
+    value_order: std::sync::OnceLock<Box<[u32]>>,
     pub generation: u64,
     pub limitations: Vec<String>,
     files: BTreeMap<LocalisationInput, Arc<LocalisationFile>>,
@@ -176,6 +210,60 @@ pub struct EditorLocalisations {
     retained_bytes: usize,
     budget_reached: bool,
 }
+
+impl EditorLocalisations {
+    /// Locate a version without building a parallel index. Values within a
+    /// file are in source order, while the result list groups key spellings.
+    pub fn entry_at(
+        &self,
+        root: u32,
+        path: &str,
+        start: u32,
+        language: &str,
+        name: Option<&str>,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<&EditorLocalisationEntry>, Cancelled> {
+        let mut first = self.entries.len();
+        for file in self.files.values() {
+            cancellation.checkpoint()?;
+            if file.root.map_or(0, |id| id.get()) != root
+                || file.path.as_ref().map_or("", text::LogicalPath::as_str) != path
+            {
+                continue;
+            }
+            let Ok(slot) = file
+                .values
+                .binary_search_by_key(&start, |v| v.key_range.start())
+            else {
+                continue;
+            };
+            let value = &file.values[slot];
+            let key = file.slice(value.key_range);
+            if value.language.as_ref() != language || name.is_some_and(|name| name != key) {
+                continue;
+            }
+            // Pathless overlays may share an address. Preserve the first
+            // match in display order, including overridden versions.
+            let folded = value.folded_key.as_deref().unwrap_or(key);
+            let group = (folded, language, key);
+            let index = self.entries[..first].partition_point(|entry| {
+                (entry.normalised_key(), entry.language(), entry.key()) < group
+            });
+            for (offset, entry) in self.entries[index..first].iter().enumerate() {
+                cancellation.checkpoint()?;
+                if (entry.normalised_key(), entry.language(), entry.key()) != group {
+                    break;
+                }
+                if std::ptr::eq(entry.record(), value) {
+                    first = index + offset;
+                    break;
+                }
+            }
+        }
+        Ok(self.entries.get(first))
+    }
+}
+
 pub fn editor_localisations(
     snapshot: &AnalysisSnapshot,
     cancellation: &CancellationToken,
@@ -230,24 +318,41 @@ pub fn editor_localisations_with_epoch(
         })
         .collect::<Vec<_>>();
     let workers = if previous.is_none() {
-        snapshot.scan_limits().max_workers.clamp(1, 2)
+        std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(snapshot.scan_limits().max_workers.clamp(1, 4))
     } else {
         1
     };
-    for batch in candidates.chunks(workers) {
+    // Amortise thread creation over a handful of files. Read contiguous
+    // chunks so joining in worker order preserves the exact discovery order.
+    for batch in candidates.chunks(workers * 8) {
         cancellation.checkpoint()?;
         if data.budget_reached {
             break;
         }
         let remaining = LOCALISATION_BYTES.saturating_sub(data.retained_bytes);
-        let prefetched = if workers > 1 && batch.len() > 1 && remaining >= 1024 * 1024 {
-            let allowance = remaining / batch.len();
+        if workers > 1 && batch.len() > 1 && remaining >= 1024 * 1024 {
+            let width = batch.len().div_ceil(workers);
+            let allowance = remaining / batch.len().div_ceil(width);
             let parts = std::thread::scope(|scope| {
                 let jobs = batch
-                    .iter()
-                    .map(|file| {
+                    .chunks(width)
+                    .map(|chunk| {
                         scope.spawn(move || {
-                            load_localisation_file(snapshot, file, allowance, cancellation)
+                            let mut parts = Vec::with_capacity(chunk.len());
+                            let mut left = allowance;
+                            for file in chunk {
+                                cancellation.checkpoint()?;
+                                let part =
+                                    load_localisation_file(snapshot, file, left, cancellation)?;
+                                if part.budget_reached || part.retained_bytes > left {
+                                    return Ok(None);
+                                }
+                                left -= part.retained_bytes;
+                                parts.push(part);
+                            }
+                            Ok(Some(parts))
                         })
                     })
                     .collect::<Vec<_>>();
@@ -256,32 +361,22 @@ pub fn editor_localisations_with_epoch(
                         job.join()
                             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
                     })
-                    .collect::<Result<Vec<_>, _>>()
+                    .collect::<Result<Option<Vec<_>>, Cancelled>>()
             })?;
-            // A large file uses the full remaining allowance in a serial retry, never a smaller worker quota.
-            if parts
-                .iter()
-                .any(|part| part.budget_reached || part.retained_bytes > allowance)
-            {
-                None
-            } else {
-                Some(parts)
+            // Retry the whole batch serially if any chunk needs more than
+            // its share. Only the corpus limit can truncate a source file.
+            if let Some(parts) = parts {
+                for (file, part) in batch.iter().zip(parts.into_iter().flatten()) {
+                    cancellation.checkpoint()?;
+                    retain_localisation_file(&mut data, LocalisationInput::Disk(file.id), part);
+                }
+                continue;
             }
-        } else {
-            None
-        };
-        for (file_index, file) in batch.iter().enumerate() {
+        }
+        for file in batch {
             cancellation.checkpoint()?;
             if data.budget_reached {
                 break;
-            }
-            if let Some(parts) = &prefetched {
-                retain_localisation_file(
-                    &mut data,
-                    LocalisationInput::Disk(file.id),
-                    Arc::clone(&parts[file_index]),
-                );
-                continue;
             }
             let key = LocalisationInput::Disk(file.id);
             let old = previous.as_ref().and_then(|old| old.corpus.files.get(&key));
@@ -458,52 +553,81 @@ pub fn editor_localisations_with_epoch(
                 .collect::<rustc_hash::FxHashSet<_>>()
         })
         .unwrap_or_default();
-    let mut changed = Vec::new();
+    let mut changed = Vec::with_capacity(if previous.is_none() {
+        data.files.values().map(|part| part.values.len()).sum()
+    } else {
+        0
+    });
     let mut languages = BTreeSet::new();
     for part in data.files.values() {
         cancellation.checkpoint()?;
         let existing = old_files.contains(&(Arc::as_ptr(part) as usize));
+        let mut last_language = None;
         for (index, value) in part.values.iter().enumerate() {
-            if !value.language.is_empty() {
-                languages.insert(value.language.as_ref());
+            if last_language.is_none_or(|old| !Arc::ptr_eq(old, &value.language)) {
+                last_language = Some(&value.language);
+                if !value.language.is_empty() {
+                    languages.insert(value.language.as_ref());
+                }
             }
             if !existing {
+                let key = value
+                    .folded_key
+                    .as_deref()
+                    .unwrap_or_else(|| part.slice(value.key_range));
+                let mut prefix = [0; 8];
+                let count = prefix.len().min(key.len());
+                prefix[..count].copy_from_slice(&key.as_bytes()[..count]);
                 changed.push(EditorLocalisationEntry {
                     data: Arc::clone(part),
-                    index,
+                    index: u32::try_from(index).expect("bounded localisation file"),
+                    prefix: u64::from_be_bytes(prefix),
                     active: false,
                 });
             }
         }
     }
-    changed.sort_by(localisation_group_order);
-    let mut retained = retained.into_iter().peekable();
-    let mut changed = changed.into_iter().peekable();
-    data.entries.reserve(retained.len() + changed.len());
-    while let (Some(old), Some(new)) = (retained.peek(), changed.peek()) {
-        let take_old = localisation_group_order(old, new).is_le();
-        let next = if take_old {
-            retained.next()
-        } else {
-            changed.next()
-        };
-        if let Some(next) = next {
-            data.entries.push(next);
+    sort_entries(&mut changed, workers, cancellation)?;
+    if retained.is_empty() {
+        data.entries = changed;
+    } else if changed.is_empty() {
+        data.entries = retained;
+    } else {
+        let mut retained = retained.into_iter().peekable();
+        let mut changed = changed.into_iter().peekable();
+        data.entries.reserve(retained.len() + changed.len());
+        while let (Some(old), Some(new)) = (retained.peek(), changed.peek()) {
+            let take_old = localisation_group_order(old, new).is_le();
+            let next = if take_old {
+                retained.next()
+            } else {
+                changed.next()
+            };
+            if let Some(next) = next {
+                data.entries.push(next);
+            }
         }
+        data.entries.extend(retained);
+        data.entries.extend(changed);
     }
-    data.entries.extend(retained);
-    data.entries.extend(changed);
     data.languages = languages.into_iter().map(str::to_owned).collect();
     let mut start = 0;
     while start < data.entries.len() {
         cancellation.checkpoint()?;
         let mut end = start + 1;
         while end < data.entries.len()
-            && localisation_group_order(&data.entries[start], &data.entries[end]).is_eq()
+            && data.entries[start].prefix == data.entries[end].prefix
+            && data.entries[start].language() == data.entries[end].language()
+            && data.entries[start].key() == data.entries[end].key()
         {
             end += 1;
         }
         let group = &mut data.entries[start..end];
+        if let [entry] = group {
+            entry.active = membership[&(Arc::as_ptr(&entry.data) as usize)].0;
+            start = end;
+            continue;
+        }
         let winner = (0..group.len())
             .filter(|index| membership[&(Arc::as_ptr(&group[*index].data) as usize)].0)
             .max_by(|left, right| {
@@ -567,16 +691,6 @@ pub fn editor_localisations_with_epoch(
     );
     Ok(data)
 }
-fn localisation_group_order(
-    left: &EditorLocalisationEntry,
-    right: &EditorLocalisationEntry,
-) -> std::cmp::Ordering {
-    (left.normalised_key(), left.language(), left.key()).cmp(&(
-        right.normalised_key(),
-        right.language(),
-        right.key(),
-    ))
-}
 
 fn localisation_entry_rank(
     entry: &EditorLocalisationEntry,
@@ -636,9 +750,9 @@ fn load_localisation_file(
                 file: Some(file.id),
                 path: Some(file.logical_path.clone()),
                 format: FileFormat::Localisation,
-                parsed: ParsedContent::Text(Arc::new(parser::parse(
+                parsed: ParsedContent::Text(Arc::new(parser::parse_shared(
                     FileFormat::Localisation,
-                    &source,
+                    Arc::clone(&source),
                 ))),
                 source,
                 hir: None,
@@ -802,7 +916,9 @@ fn collect_localisations(
                     transcode::decode_value(unquoted)
                 })
             })
-            .filter(|readable| readable != unquoted);
+            .filter(|readable| readable != unquoted)
+            .map(String::into_boxed_str);
+        let case = values::ValueCase::classify(readable.as_deref().unwrap_or(unquoted));
         let spelling = input.source_text(key.range()).unwrap_or("");
         let folded_key = spelling
             .bytes()
@@ -810,7 +926,7 @@ fn collect_localisations(
             .then(|| spelling.to_ascii_lowercase().into_boxed_str());
         let added = std::mem::size_of::<LocalisationValue>()
             + std::mem::size_of::<EditorLocalisationEntry>()
-            + readable.as_ref().map_or(0, String::len)
+            + readable.as_deref().map_or(0, str::len)
             + folded_key.as_ref().map_or(0, |key| key.len());
         if data.retained_bytes.saturating_add(added) > budget {
             data.budget_reached = true;
@@ -824,6 +940,7 @@ fn collect_localisations(
             readable_range,
             folded_key,
             readable,
+            case,
             language: Arc::clone(&language),
             full_value_available: !value_unreliable,
         });
@@ -859,940 +976,6 @@ pub fn readable_localisation(value: &str) -> String {
         }
     }
     result
-}
-
-/// Query words are normalised once; ASCII values require no temporary folded string.
-pub struct LocalisationQuery {
-    words: Vec<String>,
-}
-
-impl LocalisationQuery {
-    pub fn new(query: &str) -> Self {
-        Self {
-            words: query.split_whitespace().map(str::to_lowercase).collect(),
-        }
-    }
-
-    pub fn matches(&self, value: &str) -> bool {
-        if self.words.is_empty() {
-            return false;
-        }
-        if value.is_ascii() {
-            return self.words.iter().all(|word| {
-                word.is_ascii()
-                    && word.len() <= value.len()
-                    && value
-                        .as_bytes()
-                        .windows(word.len())
-                        .any(|part| part.eq_ignore_ascii_case(word.as_bytes()))
-            });
-        }
-        let folded = value.to_lowercase();
-        self.words.iter().all(|word| folded.contains(word))
-    }
-}
-
-/// Multi-keyword matching searches the complete readable value, never a preview.
-#[must_use]
-pub fn localisation_matches(value: &str, query: &str) -> bool {
-    LocalisationQuery::new(query).matches(value)
-}
-
-/// Known language identities come from entry headers, rather than path or glyph guesses.
-#[must_use]
-pub fn editor_localisation_languages(data: &EditorLocalisations) -> Vec<String> {
-    data.languages.clone()
-}
-
-/// A retained definition version, including definitions hidden by another source.
-#[derive(Clone, Debug)]
-pub struct EditorDefinition {
-    pub name: String,
-    pub kind: String,
-    pub location: Location,
-    pub root: Option<SourceRootId>,
-    pub version: Option<i64>,
-    pub active: bool,
-    definition_range: text::TextRange,
-    priority: u64,
-}
-
-/// Enumerate all versions before matching or applying source filters.
-pub fn editor_definitions(
-    snapshot: &AnalysisSnapshot,
-    cancellation: &CancellationToken,
-) -> Result<Arc<Vec<EditorDefinition>>, Cancelled> {
-    cancellation.checkpoint()?;
-    let key = format!("editor-definitions:{}", snapshot.revision());
-    if let Some(data) = snapshot.query_cache().get(snapshot.revision(), &key) {
-        return Ok(data);
-    }
-    use crate::resolution::{
-        definition_priority, definition_priority_for_file, resolution_order,
-        semantic_data_with_cancellation,
-    };
-    let hidden = crate::support::overlay_file_ids(snapshot);
-    let suppressed = twin_suppressed_overlays(snapshot);
-    let mut result = Vec::new();
-    for definition in snapshot.index().definitions_iter() {
-        cancellation.checkpoint()?;
-        if definition.kind.eq_ignore_ascii_case("localisation")
-            || hidden.contains(&definition.file_id)
-        {
-            continue;
-        }
-        let file = snapshot.source_files().get(&definition.file_id);
-        result.push(EditorDefinition {
-            name: definition.name.to_string(),
-            kind: definition.kind.to_string(),
-            location: Location {
-                document: None,
-                file: Some(definition.file_id),
-                path: file.map(|file| file.logical_path.clone()),
-                range: definition.selection_range,
-            },
-            root: file.map(|file| file.root_id),
-            version: None,
-            active: false,
-            definition_range: definition.range,
-            priority: definition_priority_for_file(snapshot, definition.file_id),
-        });
-    }
-    for document in snapshot.documents().values() {
-        cancellation.checkpoint()?;
-        if document.source() != DocumentSource::Overlay || suppressed.contains(document.id()) {
-            continue;
-        }
-        let Some(input) = input_for_document(snapshot, document.id()) else {
-            continue;
-        };
-        for definition in
-            semantic_data_with_cancellation(snapshot, &input, cancellation)?.definitions
-        {
-            if definition.kind.eq_ignore_ascii_case("localisation") {
-                continue;
-            }
-            let root = definition
-                .file
-                .and_then(|id| snapshot.source_files().get(&id).map(|file| file.root_id))
-                .or_else(|| {
-                    document.path().and_then(|path| {
-                        snapshot
-                            .source_roots()
-                            .iter()
-                            .filter(|root| path.starts_with(&root.path))
-                            .max_by_key(|root| root.path.as_os_str().len())
-                            .map(|root| root.id)
-                    })
-                });
-            let priority = definition_priority(snapshot, &definition);
-            result.push(EditorDefinition {
-                name: definition.name,
-                kind: definition.kind,
-                root,
-                version: document.version(),
-                active: false,
-                definition_range: definition.symbol.location.range,
-                priority,
-                location: Location {
-                    range: definition.symbol.selection_range,
-                    ..definition.symbol.location
-                },
-            });
-        }
-    }
-    // Resolve all identities in one pass with the resolver's path/range ordering.
-    // Stable equal-rank candidates put index entries after overlays, as DirectResolutionContext does.
-    let keys = result
-        .iter()
-        .map(|entry| crate::resolution::symbol_key(snapshot, &entry.kind, &entry.name))
-        .collect::<Vec<_>>();
-    let mut winners = rustc_hash::FxHashMap::<&(String, String), usize>::default();
-    let mut effective_files = rustc_hash::FxHashMap::default();
-    for (index, entry) in result.iter().enumerate() {
-        cancellation.checkpoint()?;
-        let effective = if let Some(document) = &entry.location.document {
-            snapshot.source_is_effective(Some(document), None)
-        } else if let Some(file) = entry.location.file {
-            *effective_files
-                .entry(file)
-                .or_insert_with(|| snapshot.source_is_effective(None, Some(file)))
-        } else {
-            false
-        };
-        if !effective {
-            continue;
-        }
-        winners
-            .entry(&keys[index])
-            .and_modify(|previous| {
-                let previous_entry = &result[*previous];
-                let first = crate::resolution::first_registration(snapshot, &entry.kind);
-                let order = resolution_order(
-                    first,
-                    entry.priority,
-                    entry.location.path.as_ref(),
-                    entry.definition_range,
-                    entry.location.range,
-                )
-                .cmp(&resolution_order(
-                    first,
-                    previous_entry.priority,
-                    previous_entry.location.path.as_ref(),
-                    previous_entry.definition_range,
-                    previous_entry.location.range,
-                ))
-                .then_with(|| {
-                    entry
-                        .location
-                        .document
-                        .is_none()
-                        .cmp(&previous_entry.location.document.is_none())
-                });
-                if (first && order.is_lt()) || (!first && order.is_ge()) {
-                    *previous = index;
-                }
-            })
-            .or_insert(index);
-    }
-    let active = result
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            winners.get(&keys[index]).is_some_and(|winner| {
-                let winner = &result[*winner];
-                entry.location.document == winner.location.document
-                    && entry.location.file == winner.location.file
-                    && entry.location.range == winner.location.range
-            })
-        })
-        .collect::<Vec<_>>();
-    for (entry, active) in result.iter_mut().zip(active) {
-        entry.active = active;
-    }
-    let result = Arc::new(result);
-    snapshot.query_cache().insert(
-        snapshot.revision(),
-        engine::CacheDomain::Documents,
-        key,
-        Arc::clone(&result),
-    );
-    Ok(result)
-}
-
-/// Metadata uses index type buckets and authoritative overlays, without enumerating search results.
-pub fn editor_definition_kinds(
-    snapshot: &AnalysisSnapshot,
-    cancellation: &CancellationToken,
-) -> Result<Vec<String>, Cancelled> {
-    let mut kinds = snapshot
-        .index()
-        .definition_kinds()
-        .filter(|kind| !kind.eq_ignore_ascii_case("localisation"))
-        .map(str::to_owned)
-        .collect::<BTreeSet<_>>();
-    let suppressed = snapshot.suppressed_overlay_documents();
-    for document in snapshot.documents().values() {
-        cancellation.checkpoint()?;
-        if document.source() != DocumentSource::Overlay || suppressed.contains(document.id()) {
-            continue;
-        }
-        let Some(input) = input_for_document(snapshot, document.id()) else {
-            continue;
-        };
-        for definition in
-            crate::resolution::semantic_data_with_cancellation(snapshot, &input, cancellation)?
-                .definitions
-        {
-            if !definition.kind.eq_ignore_ascii_case("localisation") {
-                kinds.insert(definition.kind);
-            }
-        }
-    }
-    Ok(kinds.into_iter().collect())
-}
-
-/// Name matching follows the definition browser's exact/prefix/substring/subsequence order.
-#[must_use]
-pub fn editor_name_score(name: &str, query: &str) -> Option<u8> {
-    let name = name.to_ascii_lowercase();
-    let query = query.to_ascii_lowercase();
-    if query.is_empty() {
-        return None;
-    }
-    if name == query {
-        return Some(0);
-    }
-    if name.starts_with(&query) {
-        return Some(1);
-    }
-    if name.contains(&query) {
-        return Some(2);
-    }
-    let mut remaining = query.chars();
-    let mut next = remaining.next();
-    for character in name.chars() {
-        if next == Some(character) {
-            next = remaining.next();
-        }
-    }
-    next.is_none().then_some(3)
-}
-
-/// A full-text hit carries text from the fixed corpus for UTF-16 conversion at the boundary.
-#[derive(Clone, Debug)]
-pub struct EditorTextHit {
-    pub root: SourceRootId,
-    pub path: text::LogicalPath,
-    pub physical_path: text::AbsPath,
-    pub document: Option<engine::DocumentId>,
-    pub version: Option<i64>,
-    pub text: Arc<str>,
-    pub range: text::TextRange,
-    pub preview: String,
-    pub context: String,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct EditorTextResults {
-    pub generation: u64,
-    pub hits: Vec<EditorTextHit>,
-    pub limitations: Vec<String>,
-}
-
-/// Literal text search across readable source-root files, including comments and unclassified
-/// text. Glob filters use the VFS configuration matcher with exclude taking precedence.
-pub fn editor_text_search(
-    snapshot: &AnalysisSnapshot,
-    query: &str,
-    roots: Option<&[u32]>,
-    case_sensitive: bool,
-    include: &[String],
-    exclude: &[String],
-    cancellation: &CancellationToken,
-) -> Result<EditorTextResults, Cancelled> {
-    editor_text_search_query(
-        snapshot,
-        &EditorTextQuery {
-            query,
-            roots,
-            case_sensitive,
-            include,
-            exclude,
-            epoch: 0,
-            buffers: &[],
-        },
-        cancellation,
-    )
-}
-
-#[derive(Clone, Debug)]
-pub struct EditorTextBuffer {
-    pub document: engine::DocumentId,
-    pub path: text::AbsPath,
-    pub version: Option<i64>,
-    pub text: Arc<str>,
-}
-
-pub struct EditorTextQuery<'a> {
-    pub query: &'a str,
-    pub roots: Option<&'a [u32]>,
-    pub case_sensitive: bool,
-    pub include: &'a [String],
-    pub exclude: &'a [String],
-    pub epoch: u64,
-    pub buffers: &'a [EditorTextBuffer],
-}
-
-pub fn editor_text_search_query(
-    snapshot: &AnalysisSnapshot,
-    options: &EditorTextQuery<'_>,
-    cancellation: &CancellationToken,
-) -> Result<EditorTextResults, Cancelled> {
-    let EditorTextQuery {
-        query,
-        roots,
-        case_sensitive,
-        include,
-        exclude,
-        epoch,
-        buffers,
-    } = *options;
-    cancellation.checkpoint()?;
-    let include = vfs::WorkspaceScanFilters::new(include.to_vec(), Vec::new());
-    let exclude = vfs::WorkspaceScanFilters::new(exclude.to_vec(), Vec::new());
-    let (Ok(include), Ok(exclude)) = (include, exclude) else {
-        return Ok(EditorTextResults {
-            generation: 0,
-            hits: Vec::new(),
-            limitations: vec!["invalid path filter".to_owned()],
-        });
-    };
-    let corpus = snapshot
-        .search_texts(roots, epoch, &include, &exclude, &|| {
-            cancellation.is_cancelled()
-        })
-        .map_err(|_| Cancelled)?;
-    let mut result = EditorTextResults {
-        generation: corpus.generation,
-        hits: Vec::new(),
-        limitations: corpus.limitations.clone(),
-    };
-    let selected = |root: SourceRootId, path: &text::LogicalPath| {
-        roots.is_none_or(|roots| roots.contains(&root.get()))
-            && (include.ignore_file_patterns().is_empty() || include.ignores_file(path.as_str()))
-            && !exclude.ignores_file(path.as_str())
-            && snapshot.text_search_path_allowed(path)
-    };
-    let mut overlays: BTreeMap<text::AbsPath, EditorTextBuffer> = BTreeMap::new();
-    for document in snapshot
-        .documents()
-        .values()
-        .filter(|document| document.source() == DocumentSource::Overlay)
-    {
-        cancellation.checkpoint()?;
-        let Some(path) = document.path() else {
-            continue;
-        };
-        let buffer = EditorTextBuffer {
-            document: document.id().clone(),
-            path: text::AbsPath::normalize(path),
-            version: document.version(),
-            text: document.text_handle(),
-        };
-        insert_text_buffer(&mut overlays, buffer);
-    }
-    for buffer in buffers {
-        cancellation.checkpoint()?;
-        insert_text_buffer(&mut overlays, buffer.clone());
-    }
-    for file in &corpus.files {
-        cancellation.checkpoint()?;
-        if !selected(file.root, &file.path) || overlays.contains_key(&file.physical_path) {
-            continue;
-        }
-        text_hits(
-            &mut result,
-            file.root,
-            &file.path,
-            &file.physical_path,
-            None,
-            None,
-            Arc::clone(&file.text),
-            query,
-            case_sensitive,
-            cancellation,
-        )?;
-    }
-    for (path, buffer) in overlays {
-        cancellation.checkpoint()?;
-        let Some(root) = snapshot
-            .source_roots()
-            .iter()
-            .filter(|root| path.starts_with(&root.path))
-            .max_by_key(|root| root.path.as_os_str().len())
-        else {
-            continue;
-        };
-        let Some(logical) = path
-            .strip_prefix(&root.path)
-            .ok()
-            .and_then(|relative| text::LogicalPath::parse(&relative.to_string_lossy()).ok())
-        else {
-            continue;
-        };
-        if !selected(root.id, &logical) {
-            continue;
-        }
-        text_hits(
-            &mut result,
-            root.id,
-            &logical,
-            &path,
-            Some(buffer.document),
-            buffer.version,
-            buffer.text,
-            query,
-            case_sensitive,
-            cancellation,
-        )?;
-    }
-    result.hits.sort_by(|left, right| {
-        (left.root, &left.path, left.range.start()).cmp(&(
-            right.root,
-            &right.path,
-            right.range.start(),
-        ))
-    });
-    Ok(result)
-}
-
-fn insert_text_buffer(
-    overlays: &mut BTreeMap<text::AbsPath, EditorTextBuffer>,
-    buffer: EditorTextBuffer,
-) {
-    if overlays.get(&buffer.path).is_none_or(|current| {
-        current.document == buffer.document
-            || engine::prefer_overlay_document(&current.document, &buffer.document)
-    }) {
-        overlays.insert(buffer.path.clone(), buffer);
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn text_hits(
-    result: &mut EditorTextResults,
-    root: SourceRootId,
-    path: &text::LogicalPath,
-    physical_path: &text::AbsPath,
-    document: Option<engine::DocumentId>,
-    version: Option<i64>,
-    source: Arc<str>,
-    query: &str,
-    case_sensitive: bool,
-    cancellation: &CancellationToken,
-) -> Result<(), Cancelled> {
-    let unreliable = unreliable_encoded_text(&source);
-    if unreliable {
-        result.limitations.push(format!(
-            "{}: replacement characters alongside encoded text prevent reliable decoded matching",
-            path.as_str()
-        ));
-    }
-    // Case folding retains a byte-to-source map, including characters whose lowercase expands.
-    let identity_mapping = !source.bytes().any(|byte| (0x10..=0x13).contains(&byte))
-        && (case_sensitive || source.is_ascii());
-    let mut mapping = Vec::new();
-    let folded = if identity_mapping {
-        if case_sensitive {
-            std::borrow::Cow::Borrowed(source.as_ref())
-        } else {
-            std::borrow::Cow::Owned(source.to_ascii_lowercase())
-        }
-    } else {
-        let mut folded = String::new();
-        let mut characters = source.char_indices().peekable();
-        let mut quoted = false;
-        let mut comment = false;
-        let mut escaped = false;
-        while let Some((offset, character)) = characters.next() {
-            if offset & 1023 == 0 {
-                cancellation.checkpoint()?;
-            }
-            let mut source_end = offset + character.len_utf8();
-            if character == '\n' {
-                comment = false;
-            }
-            if !quoted && character == '#' {
-                comment = true;
-            }
-            if !comment && character == '"' && !escaped {
-                quoted = !quoted;
-            }
-            if quoted && (0x10..=0x13).contains(&u32::from(character)) {
-                for _ in 0..2 {
-                    if let Some((next, character)) = characters.next() {
-                        source_end = next + character.len_utf8();
-                    }
-                }
-                let readable = if unreliable {
-                    "\u{fffc}".to_owned()
-                } else {
-                    transcode::decode_value(source.get(offset..source_end).unwrap_or(""))
-                };
-                let run = if case_sensitive {
-                    readable
-                } else {
-                    readable.to_lowercase()
-                };
-                mapping.extend(std::iter::repeat_n((offset, source_end), run.len()));
-                folded.push_str(&run);
-            } else {
-                let start = folded.len();
-                if case_sensitive {
-                    folded.push(character);
-                } else {
-                    folded.extend(character.to_lowercase());
-                }
-                mapping.extend(std::iter::repeat_n(
-                    (offset, source_end),
-                    folded.len() - start,
-                ));
-            }
-            escaped = character == '\\' && !escaped;
-        }
-        std::borrow::Cow::Owned(folded)
-    };
-    let query = if case_sensitive {
-        query.to_owned()
-    } else {
-        query.to_lowercase()
-    };
-    if query.is_empty() {
-        return Ok(());
-    }
-    let preview_query = query.to_lowercase();
-    for (start, _) in folded.match_indices(query.as_str()) {
-        cancellation.checkpoint()?;
-        if result.hits.len() >= 10_000 {
-            if !result
-                .limitations
-                .iter()
-                .any(|line| line.starts_with("Text result budget"))
-            {
-                result.limitations.push(
-                    "Text result budget reached (10000 locations); narrow the query".to_owned(),
-                );
-            }
-            break;
-        }
-        let end = start + query.len();
-        let (source_start, source_end) = if identity_mapping {
-            (start, end)
-        } else {
-            let (Some((begin, _)), Some((_, finish))) = (mapping.get(start), mapping.get(end - 1))
-            else {
-                continue;
-            };
-            (*begin, *finish)
-        };
-        let line_start = source[..source_start]
-            .rfind('\n')
-            .map_or(0, |offset| offset + 1);
-        let line_end = source[source_end..]
-            .find('\n')
-            .map_or(source.len(), |offset| source_end + offset);
-        let readable = if unreliable {
-            recover_unreliable_text(&source[line_start..line_end])
-        } else {
-            transcode::decode_value(&source[line_start..line_end])
-        };
-        let folded_preview = readable.to_lowercase();
-        let mut boundary = folded_preview
-            .find(&preview_query)
-            .unwrap_or(0)
-            .min(readable.len());
-        while !readable.is_char_boundary(boundary) {
-            boundary -= 1;
-        }
-        let match_offset = readable[..boundary].chars().count();
-        let preview = readable
-            .chars()
-            .skip(match_offset.saturating_sub(120))
-            .take(1000)
-            .collect::<String>();
-        let mut context_start = line_start;
-        let mut context_end = line_end;
-        for _ in 0..2 {
-            context_start = source[..context_start.saturating_sub(1)]
-                .rfind('\n')
-                .map_or(0, |offset| offset + 1);
-            context_end = if context_end >= source.len() {
-                source.len()
-            } else {
-                source[context_end + 1..]
-                    .find('\n')
-                    .map_or(source.len(), |offset| context_end + 1 + offset)
-            };
-        }
-        let context = if unreliable {
-            recover_unreliable_text(&source[context_start..context_end])
-        } else {
-            transcode::decode_value(&source[context_start..context_end])
-        }
-        .chars()
-        .take(2000)
-        .collect::<String>();
-        let (Ok(start), Ok(end)) = (u32::try_from(source_start), u32::try_from(source_end)) else {
-            continue;
-        };
-        result.hits.push(EditorTextHit {
-            root,
-            path: path.clone(),
-            physical_path: physical_path.clone(),
-            document: document.clone(),
-            version,
-            text: Arc::clone(&source),
-            range: text::TextRange::new(start, end)
-                .unwrap_or_else(|| text::TextRange::empty(start)),
-            preview,
-            context,
-        });
-    }
-    Ok(())
-}
-
-/// Locate the first query word in the readable value and map it to the original document,
-/// including display controls and EU4dll escape triples crossed by the match.
-#[must_use]
-pub fn editor_localisation_match_location(
-    entry: &EditorLocalisationEntry,
-    query: &str,
-) -> Option<Location> {
-    let raw_start = entry.value_range().start() as usize;
-    let raw_end = entry.value_range().end() as usize;
-    let raw = entry.source().get(raw_start..raw_end)?;
-    let quoted = raw.starts_with('"');
-    let start = raw_start + usize::from(quoted);
-    let end = raw_end - usize::from(quoted && raw.ends_with('"'));
-    let raw = entry.source().get(start..end)?;
-    if entry.record().readable.is_none() && raw.is_ascii() {
-        let word = query.split_whitespace().next()?.to_lowercase();
-        let offset = raw.to_ascii_lowercase().find(&word)?;
-        return Some(Location {
-            range: text::TextRange::new(
-                u32::try_from(start + offset).ok()?,
-                u32::try_from(start + offset + word.len()).ok()?,
-            )?,
-            ..entry.location()
-        });
-    }
-    let mut units = Vec::new();
-    let mut chars = raw.char_indices().peekable();
-    while let Some((offset, character)) = chars.next() {
-        let mut end = offset + character.len_utf8();
-        let decoded = if (0x10..=0x13).contains(&u32::from(character)) {
-            for _ in 0..2 {
-                if let Some((next, character)) = chars.next() {
-                    end = next + character.len_utf8();
-                }
-            }
-            transcode::decode_value(raw.get(offset..end)?)
-        } else {
-            character.to_string()
-        };
-        for character in decoded.chars() {
-            units.push((character, start + offset, start + end));
-        }
-    }
-    let mut folded = String::new();
-    let mut positions = Vec::new();
-    let mut index = 0;
-    while index < units.len() {
-        let (character, begin, end) = units[index];
-        if character == '§'
-            && units
-                .get(index + 1)
-                .is_some_and(|(next, _, _)| next.is_ascii_alphanumeric() || *next == '!')
-        {
-            index += 2;
-            continue;
-        }
-        let (character, end) = if character == '\\'
-            && units
-                .get(index + 1)
-                .is_some_and(|(next, _, _)| *next == 'n')
-        {
-            index += 1;
-            ('\n', units[index].2)
-        } else {
-            (character, end)
-        };
-        let folded_character = character.to_lowercase().collect::<String>();
-        for _ in 0..folded_character.len() {
-            positions.push((begin, end));
-        }
-        folded.push_str(&folded_character);
-        index += 1;
-    }
-    let word = query.split_whitespace().next()?.to_lowercase();
-    let offset = folded.find(&word)?;
-    let begin = positions.get(offset)?.0;
-    let end = positions.get(offset + word.len() - 1)?.1;
-    let range = text::TextRange::new(u32::try_from(begin).ok()?, u32::try_from(end).ok()?)?;
-    Some(Location {
-        range,
-        ..entry.location()
-    })
-}
-
-/// Cheap language choices from already loaded headers. Opening an empty panel never
-/// materializes the full-value corpus or reads source roots from disk.
-#[must_use]
-pub fn editor_known_localisation_languages(snapshot: &AnalysisSnapshot) -> Vec<String> {
-    let key = format!("editor-localisations:{}:0", snapshot.revision());
-    if let Some(data) = snapshot
-        .query_cache()
-        .get::<EditorLocalisations>(snapshot.revision(), &key)
-    {
-        return editor_localisation_languages(&data);
-    }
-    let mut languages = BTreeSet::new();
-    let hidden = crate::support::overlay_file_ids(snapshot);
-    let suppressed = snapshot.suppressed_overlay_documents();
-    for id in snapshot
-        .source_files()
-        .keys()
-        .filter(|id| !hidden.contains(id))
-    {
-        if let Some((_, preview)) = snapshot.localisation_previews().file_entries(*id).first()
-            && let Some(language) = preview.language.as_deref()
-        {
-            languages.insert(
-                language
-                    .strip_prefix("l_")
-                    .unwrap_or(language)
-                    .to_ascii_lowercase(),
-            );
-        }
-    }
-    for source in snapshot
-        .source_files()
-        .keys()
-        .filter(|id| !hidden.contains(id))
-        .filter_map(|id| snapshot.source_text(*id))
-        .chain(
-            snapshot
-                .documents()
-                .values()
-                .filter(|document| {
-                    document.source() == DocumentSource::Overlay
-                        && !suppressed.contains(document.id())
-                })
-                .map(|document| document.text()),
-        )
-    {
-        for line in source.lines() {
-            let line = line.trim().trim_start_matches('\u{feff}');
-            if let Some(language) = line
-                .strip_prefix("l_")
-                .and_then(|line| line.strip_suffix(':'))
-                && language
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric() || character == '_')
-            {
-                languages.insert(language.to_ascii_lowercase());
-            }
-        }
-    }
-    languages.into_iter().collect()
-}
-
-#[derive(Clone, Debug)]
-pub struct EditorRule {
-    pub id: String,
-    pub name: String,
-    pub context: String,
-    pub documentation: String,
-    pub allowed_scopes: Vec<String>,
-    pub push_scope: Option<String>,
-    pub value_requirement: String,
-    pub minimum: u32,
-    pub maximum: Option<u32>,
-    pub deprecated: bool,
-}
-
-/// Query the current first-party IR, retaining same-named contracts in distinct schemas
-/// and discoverable pattern keys. Scope filtering includes unrestricted declarations.
-pub fn editor_rule_search(
-    snapshot: &AnalysisSnapshot,
-    query: &str,
-    context: Option<&str>,
-    scope: Option<&str>,
-    cancellation: &CancellationToken,
-) -> Result<Vec<EditorRule>, Cancelled> {
-    let ir = snapshot.ir();
-    let query = query.to_lowercase();
-    // Schemas share fields. Test each contract once, but render every matching
-    // occurrence in its own context (notably for SelfBlock and result IDs).
-    let mut matches = vec![None; ir.fields.len()];
-    let mut result = Vec::new();
-    for (schema_index, schema) in ir.schemas.iter().enumerate() {
-        cancellation.checkpoint()?;
-        let name = ir.strings.resolve(schema.name);
-        if context.is_some_and(|context| context != name) {
-            continue;
-        }
-        let mut fields = Vec::new();
-        for id in schema
-            .exact
-            .values()
-            .flatten()
-            .copied()
-            .chain(schema.patterns.iter().copied())
-        {
-            cancellation.checkpoint()?;
-            if *matches[id.index()].get_or_insert_with(|| {
-                let field = ir.field(id);
-                if scope.is_some_and(|scope| {
-                    field.scope.as_ref().is_some_and(|effect| {
-                        !effect.scopes_in.is_empty()
-                            && !effect
-                                .scopes_in
-                                .iter()
-                                .any(|s| ir.strings.resolve(*s) == scope)
-                    })
-                }) {
-                    return false;
-                }
-                if query.is_empty() {
-                    return true;
-                }
-                let label_matches = match ir.matcher(field.key) {
-                    rules::ir::Matcher::Literal(value) => {
-                        ir.strings.resolve(*value).to_lowercase().contains(&query)
-                    }
-                    _ => crate::ir_matcher_description(ir, field.key)
-                        .to_lowercase()
-                        .contains(&query),
-                };
-                label_matches
-                    || field
-                        .doc
-                        .is_some_and(|doc| ir.strings.resolve(doc).to_lowercase().contains(&query))
-            }) {
-                fields.push(id);
-            }
-        }
-        fields.sort_by_key(|field| field.index());
-        fields.dedup();
-        for field_id in fields {
-            cancellation.checkpoint()?;
-            let field = ir.field(field_id);
-            let label = match ir.matcher(field.key) {
-                rules::ir::Matcher::Literal(value) => ir.strings.resolve(*value).to_owned(),
-                _ => crate::ir_matcher_description(ir, field.key),
-            };
-            let doc = field.doc.map(|doc| ir.strings.resolve(doc)).unwrap_or("");
-            let allowed = field
-                .scope
-                .as_ref()
-                .map(|scope| {
-                    scope
-                        .scopes_in
-                        .iter()
-                        .map(|name| ir.strings.resolve(*name).to_owned())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let requirement = match field.value {
-                rules::ir::FieldValue::Scalar(matcher) => {
-                    crate::ir_matcher_description(ir, matcher)
-                }
-                rules::ir::FieldValue::Block(schema) => {
-                    format!("block: {}", ir.strings.resolve(ir.schema(schema).name))
-                }
-                rules::ir::FieldValue::SelfBlock => format!("block: {name}"),
-            };
-            result.push(EditorRule {
-                id: format!("ir:{schema_index}:{}", field_id.index()),
-                name: label,
-                context: name.to_owned(),
-                documentation: doc.to_owned(),
-                allowed_scopes: allowed,
-                push_scope: field
-                    .scope
-                    .as_ref()
-                    .and_then(|scope| scope.push)
-                    .map(|name| ir.strings.resolve(name).to_owned()),
-                value_requirement: requirement,
-                minimum: field.card.min,
-                maximum: field.card.max,
-                deprecated: field.deprecated,
-            });
-        }
-    }
-    Ok(result)
 }
 
 /// Resolve a declared localisation binding for a result title without changing name matching.
