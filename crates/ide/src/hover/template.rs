@@ -87,6 +87,7 @@ pub(crate) fn ir_invocation_parameter_hover(
     position: TextSize,
     cancellation: &CancellationToken,
 ) -> Result<Option<HoverModel>, Cancelled> {
+    let lang = snapshot.ui_language();
     cancellation.checkpoint()?;
     let Some(hir) = input.hir.as_deref() else {
         return Ok(None);
@@ -111,21 +112,28 @@ pub(crate) fn ir_invocation_parameter_hover(
     else {
         return Ok(None);
     };
-    let mut model = HoverModel::new(format!(
-        "### parameter {} of scripted {}",
-        code_span(&parameter.name),
-        code_span(&summary.name)
-    ));
+    let mut model = HoverModel::new(
+        snapshot.ui_language(),
+        text::localized!(
+            lang,
+            "### parameter {} of scripted {}",
+            "### 脚本 {1} 的参数 {0}",
+            code_span(&parameter.name),
+            code_span(&summary.name)
+        ),
+    );
     if let Some(note) = arg.note(snapshot.ir(), position) {
         model.push_documentation(note);
     }
-    let mut section = format!(
+    let mut section = text::localized!(
+        lang,
         "- Presence: `{}`",
+        "- 参数要求：`{}`",
         if crate::template::presence::parameter_effectively_required(snapshot, &summary, parameter)
         {
-            "required"
+            lang.pick("required", "必填")
         } else {
-            "optional"
+            lang.pick("optional", "可选")
         }
     );
     let sites = crate::ir::template::parameter_sites_at(
@@ -159,16 +167,22 @@ pub(crate) fn ir_invocation_parameter_hover(
         )?;
         model.coverage.merge(&body.coverage);
         if rejected || body.value == hir::analysis::Validation::Invalid {
-            model.push_section(format!(
+            model.push_section(text::localized!(
+                lang,
                 "**Invalid argument.** {} fails a constraint where the script uses this parameter.",
+                "**参数值无效。** {} 不符合脚本使用该参数时的要求。",
                 code_span(&scalar.value),
             ));
         }
     }
     if !model.coverage.is_complete() {
-        section.push_str(&format!(
+        section.push_str(&text::localized!(
+            lang,
             "\n- Analysis incomplete: {}",
-            model.coverage.limit_description()
+            "\n- 分析未完成：{}",
+            model
+                .coverage
+                .localized_limit_description(snapshot.ui_language())
         ));
     }
     model.push_section(section);
@@ -186,6 +200,7 @@ pub(crate) fn template_parameter_contract_lines(
     parameter_name: &str,
     cancellation: &CancellationToken,
 ) -> Result<Option<hir::analysis::Analysis<String>>, Cancelled> {
+    let lang = snapshot.ui_language();
     cancellation.checkpoint()?;
 
     let summary = if let Some(kind) = owner_kind {
@@ -211,7 +226,12 @@ pub(crate) fn template_parameter_contract_lines(
     let coverage = sites.coverage.clone();
     let mut lines = ir_parameter_contract_lines(snapshot, &summary, parameter_name, &sites);
     if !coverage.is_complete() {
-        let line = format!("- Analysis incomplete: {}", coverage.limit_description());
+        let line = text::localized!(
+            lang,
+            "- Analysis incomplete: {}",
+            "- 分析未完成：{}",
+            coverage.localized_limit_description(snapshot.ui_language())
+        );
         if let Some(lines) = &mut lines {
             lines.push('\n');
             lines.push_str(&line);
@@ -228,6 +248,7 @@ fn ir_parameter_contract_lines(
     parameter: &str,
     sites: &[crate::ir::template::ParameterSite],
 ) -> Option<String> {
+    let lang = snapshot.ui_language();
     use crate::ir::template::Domain;
     summary
         .parameters
@@ -239,14 +260,24 @@ fn ir_parameter_contract_lines(
         .any(|site| matches!(site.domain, Domain::Template { .. }))
     {
         lines.push(
-            "- Pass script inside quotes. Its contents are inserted into the script body.".into(),
+            lang.pick(
+                "- Pass script inside quotes. Its contents are inserted into the script body.",
+                "- 请用引号包住脚本，其内容会插入脚本主体。",
+            )
+            .into(),
         );
     }
     if sites
         .iter()
         .any(|site| matches!(site.domain, Domain::Key { .. }))
     {
-        lines.push("- This parameter becomes a statement key in the script body.".into());
+        lines.push(
+            lang.pick(
+                "- This parameter becomes a statement key in the script body.",
+                "- 此参数在脚本主体中用作语句的键。",
+            )
+            .into(),
+        );
     }
     let mut values = Vec::new();
     for site in sites {
@@ -254,24 +285,26 @@ fn ir_parameter_contract_lines(
             Domain::Value(matchers) => {
                 let expected = matchers
                     .iter()
-                    .map(|id| ir_parameter_value_label(snapshot.ir(), *id))
+                    .map(|id| ir_parameter_value_label(snapshot.ui_language(), snapshot.ir(), *id))
                     .collect::<Vec<_>>()
-                    .join(" or ");
+                    .join(lang.pick(" or ", " 或 "));
                 let rendered = site
                     .rendered_value(parameter, "…")
                     .unwrap_or_else(|| "…".into());
                 if rendered == "…" {
                     values.push(expected);
                 } else {
-                    lines.push(format!("- Renders as `{rendered}` at its usage site, where the value must be {expected}"));
+                    lines.push(text::localized!(lang, "- Renders as `{rendered}` at its usage site, where the value must be {expected}", "- 在使用处展开为 `{rendered}`，此处的值必须为{expected}"));
                 }
             }
             Domain::Key { .. } => {
                 if let Some(rendered) = site.rendered_value(parameter, "…")
                     && rendered != "…"
                 {
-                    lines.push(format!(
-                        "- Renders as statement key `{rendered}` in the body"
+                    lines.push(text::localized!(
+                        lang,
+                        "- Renders as statement key `{rendered}` in the body",
+                        "- 在主体中展开为语句的键 `{rendered}`"
                     ));
                 }
             }
@@ -279,15 +312,21 @@ fn ir_parameter_contract_lines(
         }
     }
     if !values.is_empty() {
-        lines.push(format!(
+        lines.push(text::localized!(
+            lang,
             "- Inferred value constraints (per usage site): {}",
+            "- 根据各处用法推断的值约束：{}",
             values.join("; ")
         ));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-fn ir_parameter_value_label(ir: &rules::ir::RulesIr, id: rules::ir::MatcherId) -> String {
+fn ir_parameter_value_label(
+    lang: text::UiLanguage,
+    ir: &rules::ir::RulesIr,
+    id: rules::ir::MatcherId,
+) -> String {
     match ir.matcher(id) {
         rules::ir::Matcher::Ref(rules::ir::RefTarget::Type { type_id, .. }) => {
             let info = ir.type_info(*type_id);
@@ -298,22 +337,24 @@ fn ir_parameter_value_label(ir: &rules::ir::RulesIr, id: rules::ir::MatcherId) -
                 .map(|value| code_span(ir.strings().resolve(*value)))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!(
+            text::localized!(
+                lang,
                 "symbol type `{}`{}",
+                "符号类型 `{}`{}",
                 ir.strings().resolve(info.name),
                 if examples.is_empty() {
                     String::new()
                 } else {
-                    format!(" (including {examples})")
+                    text::localized!(lang, " (including {examples})", "（包括 {examples}）")
                 }
             )
         }
         rules::ir::Matcher::Union(items) => items
             .iter()
-            .map(|id| ir_parameter_value_label(ir, *id))
+            .map(|id| ir_parameter_value_label(lang, ir, *id))
             .collect::<Vec<_>>()
-            .join(" or "),
-        _ => crate::ir::semantic::describe(ir, id),
+            .join(lang.pick(" or ", " 或 ")),
+        _ => crate::ir::semantic::describe(lang, ir, id),
     }
 }
 
@@ -323,6 +364,7 @@ pub(super) fn definition_comment(
     snapshot: &AnalysisSnapshot,
     location: &Location,
 ) -> Option<String> {
+    let lang = snapshot.ui_language();
     let source = if let Some(id) = &location.document {
         snapshot.document(id)?.text()
     } else {
@@ -332,8 +374,10 @@ pub(super) fn definition_comment(
     let after = source.get(location.range.end() as usize..)?;
     let notes = preceding_notes(before).or_else(|| opening_notes(after))?;
     // Indented code keeps arbitrary mod text, links and fences inert.
-    Some(format!(
+    Some(text::localized!(
+        lang,
         "#### Definition comments\n\n    {}",
+        "#### 定义注释\n\n    {}",
         notes.join("\n    ")
     ))
 }
@@ -423,9 +467,10 @@ pub(crate) fn template_signature_hover(
     snapshot: &AnalysisSnapshot,
     summary: &engine::DynamicDefinitionSummary,
 ) -> String {
+    let lang = snapshot.ui_language();
     let invocation = match summary.parameters.len() {
         0 => format!("`{} = yes`", summary.name),
-        _ => "named parameter block".to_owned(),
+        _ => lang.pick("named parameter block", "命名参数块").to_owned(),
     };
     let required_presence = |parameter: &engine::DynamicParameterSignature| {
         crate::template::presence::parameter_effectively_required(snapshot, summary, parameter)
@@ -442,17 +487,36 @@ pub(crate) fn template_signature_hover(
         .filter(|parameter| !required_presence(parameter))
         .map(|parameter| format!("`{}`", parameter.name))
         .collect::<Vec<_>>();
-    let mut lines = vec![format!("- Invocation: {invocation}")];
+    let mut lines = vec![text::localized!(
+        lang,
+        "- Invocation: {invocation}",
+        "- 调用方式：{invocation}"
+    )];
     if !required.is_empty() {
-        lines.push(format!("- Required parameters: {}", required.join(", ")));
+        lines.push(text::localized!(
+            lang,
+            "- Required parameters: {}",
+            "- 必填参数：{}",
+            required.join(", ")
+        ));
     }
     if !optional.is_empty() {
-        lines.push(format!("- Optional parameters: {}", optional.join(", ")));
+        lines.push(text::localized!(
+            lang,
+            "- Optional parameters: {}",
+            "- 可选参数：{}",
+            optional.join(", ")
+        ));
     }
     if summary.parameters.is_empty() {
-        lines.push("- Parameters: none".to_owned());
+        lines.push(lang.pick("- Parameters: none", "- 无参数").to_owned());
     }
-    format!("#### Template signature\n\n{}", lines.join("\n"))
+    text::localized!(
+        lang,
+        "#### Template signature\n\n{}",
+        "#### 模板签名\n\n{}",
+        lines.join("\n")
+    )
 }
 
 /// Presence of one parameter of a resolved dynamic definition under the

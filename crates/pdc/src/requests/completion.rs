@@ -26,10 +26,14 @@ impl SnapshotRequestContext {
             &self.cancellation,
         )
         .map_err(cancelled_error)?;
-        let document = self
-            .snapshot
-            .document(&id)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "document is not open"))?;
+        let document = self.snapshot.document(&id).ok_or_else(|| {
+            RpcError::new(
+                INVALID_PARAMS,
+                self.snapshot
+                    .ui_language()
+                    .pick("document is not open", "文档尚未打开"),
+            )
+        })?;
         self.ensure_active()?;
         let (completion_items, truncated) = bounded_results(result.items, MAX_COMPLETION_RESULTS);
         let is_incomplete = truncated || !result.coverage.is_complete();

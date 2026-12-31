@@ -34,19 +34,60 @@ pub enum AnalysisLimit {
 impl AnalysisLimit {
     /// Stable, editor-independent explanation for a limit.
     pub const fn message(self) -> &'static str {
+        self.localized_message(text::UiLanguage::English)
+    }
+
+    /// Explain the traversal limit in the session's display language.
+    pub const fn localized_message(self, lang: text::UiLanguage) -> &'static str {
         match self {
-            Self::FactStability => "Generated fact discovery did not reach a stable state",
-            Self::PatternSearch => "Pattern matching did not finish within its search budget",
-            Self::CallDepth => "Template analysis reached its call-depth limit",
-            Self::Nodes => "Template analysis exhausted its semantic-node budget",
-            Self::RecursiveState => "Template analysis retained an unresolved recursive state",
-            Self::UnavailableTemplate => "Template source could not be fully represented",
-            Self::TextBytes => "Template text exceeded the analysis byte budget",
-            Self::ParseNodes => "Template parsing exceeded the analysis node budget",
-            Self::ConsumptionDepth => "Template consumption exceeded the analysis depth limit",
-            Self::Output => "Template result projection exceeded its output budget",
-            Self::DependentQuery => "A related Template query did not complete",
-            Self::StructuralRecovery => "Template syntax requires binding-dependent recovery",
+            Self::FactStability => lang.pick(
+                "Generated fact discovery did not reach a stable state",
+                "生成的分析结果尚未稳定",
+            ),
+            Self::PatternSearch => lang.pick(
+                "Pattern matching did not finish within its search budget",
+                "模式匹配超出搜索限制",
+            ),
+            Self::CallDepth => lang.pick(
+                "Template analysis reached its call-depth limit",
+                "模板分析达到调用深度上限",
+            ),
+            Self::Nodes => lang.pick(
+                "Template analysis exhausted its semantic-node budget",
+                "模板分析达到语义节点上限",
+            ),
+            Self::RecursiveState => lang.pick(
+                "Template analysis retained an unresolved recursive state",
+                "模板分析中仍有未解析的递归状态",
+            ),
+            Self::UnavailableTemplate => lang.pick(
+                "Template source could not be fully represented",
+                "无法完整表示模板源代码",
+            ),
+            Self::TextBytes => lang.pick(
+                "Template text exceeded the analysis byte budget",
+                "模板文本超出分析字节上限",
+            ),
+            Self::ParseNodes => lang.pick(
+                "Template parsing exceeded the analysis node budget",
+                "模板解析超出分析节点上限",
+            ),
+            Self::ConsumptionDepth => lang.pick(
+                "Template consumption exceeded the analysis depth limit",
+                "模板展开超出了分析深度限制",
+            ),
+            Self::Output => lang.pick(
+                "Template result projection exceeded its output budget",
+                "模板结果映射超出输出上限",
+            ),
+            Self::DependentQuery => lang.pick(
+                "A related Template query did not complete",
+                "关联的模板查询未完成",
+            ),
+            Self::StructuralRecovery => lang.pick(
+                "Template syntax requires binding-dependent recovery",
+                "需要根据参数绑定恢复模板语法",
+            ),
         }
     }
 }
@@ -91,11 +132,16 @@ impl AnalysisCoverage {
     }
     /// Stable explanation of unfinished traversal.
     pub fn limit_description(&self) -> String {
+        self.localized_limit_description(text::UiLanguage::English)
+    }
+
+    /// Explain each unfinished goal to the editor.
+    pub fn localized_limit_description(&self, lang: text::UiLanguage) -> String {
         self.limits
             .iter()
-            .map(|limit| limit.message())
+            .map(|limit| limit.localized_message(lang))
             .collect::<Vec<_>>()
-            .join("; ")
+            .join(lang.pick("; ", "；"))
     }
 }
 

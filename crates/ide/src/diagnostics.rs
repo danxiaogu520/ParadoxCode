@@ -364,9 +364,10 @@ fn semantic_diagnostics(
     semantic: &SemanticFile,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
+    let lang = snapshot.ui_language();
     cancellation.checkpoint()?;
     let resolution = DirectResolutionContext::new(snapshot);
-    let mut diagnostics = DiagnosticCollector::new(syntax_diagnostics(input));
+    let mut diagnostics = DiagnosticCollector::new(syntax_diagnostics(lang, input));
     let ir_schema_path = crate::ir::semantic::has_ir_schema(snapshot, input);
     {
         diagnostics
@@ -435,6 +436,7 @@ fn semantic_diagnostics(
     diagnostics
         .values
         .extend(crate::transcode::transcode_diagnostics(
+            lang,
             input,
             cancellation,
         )?);
@@ -497,10 +499,15 @@ fn semantic_diagnostics(
                 DiagnosticCode::UnknownLocalisationKey,
                 DiagnosticCode::UnknownLocalisationKey.severity(),
                 reference.range,
-                format!(
+                text::localized!(
+                    lang,
                     "unknown localisation key `{}`{}",
+                    "未知的本地化键 `{}`{}",
                     reference.name,
-                    did_you_mean(localisation_key_suggestion(snapshot, &reference.name).as_deref())
+                    did_you_mean(
+                        lang,
+                        localisation_key_suggestion(snapshot, &reference.name).as_deref()
+                    )
                 ),
             ));
             continue;
@@ -562,16 +569,21 @@ fn semantic_diagnostics(
             DiagnosticCode::InvalidValue,
             DiagnosticCode::InvalidValue.severity(),
             reference.range,
-            format!(
+            text::localized!(
+                lang,
                 "unknown {} `{}`{}",
+                "未知的 {} `{}`{}",
                 reference.kind,
                 reference.name,
-                did_you_mean(best_suggestion(
-                    &reference.name,
-                    effective_workspace_member_names(snapshot, &reference.kind)
-                        .iter()
-                        .map(String::as_str)
-                ))
+                did_you_mean(
+                    lang,
+                    best_suggestion(
+                        &reference.name,
+                        effective_workspace_member_names(snapshot, &reference.kind)
+                            .iter()
+                            .map(String::as_str)
+                    )
+                )
             ),
         ));
     }
@@ -598,9 +610,12 @@ fn semantic_diagnostics(
                 DiagnosticCode::InvalidValue,
                 Severity::Warning,
                 definition.selection_range,
-                format!(
+                text::localized!(
+                    lang,
                     "plain {} ID `{}` is outside 1..={max}",
-                    definition.kind, definition.name
+                    "{} 的纯数字 ID `{}` 超出了 1..={max} 的范围",
+                    definition.kind,
+                    definition.name
                 ),
             ));
         }
@@ -625,20 +640,30 @@ fn semantic_diagnostics(
                 DiagnosticCode::AmbiguousDefinition.severity(),
                 definition.selection_range,
                 if first {
-                    format!(
+                    text::localized!(
+                        lang,
                         "duplicate {} ID `{}` is ignored because the first definition remains active",
-                        definition.kind, definition.name
+                        "重复的 {} ID `{}` 已被忽略，首次定义仍然生效",
+                        definition.kind,
+                        definition.name
                     )
                 } else {
-                    format!(
+                    text::localized!(
+                        lang,
                         "definition `{}` shadows an earlier definition of the same name; the later definition takes effect",
+                        "`{}` 覆盖了先前的同名定义，后定义的内容生效",
                         definition.name
                     )
                 },
             );
             diagnostics.push(diagnostic.with_related(RelatedLocation {
                 location: location.clone(),
-                message: format!("earlier definition of `{}`", definition.name),
+                message: text::localized!(
+                    lang,
+                    "earlier definition of `{}`",
+                    "`{}` 的先前定义",
+                    definition.name
+                ),
             }));
         }
     }
@@ -714,17 +739,21 @@ fn localisation_key_suggestion(snapshot: &AnalysisSnapshot, name: &str) -> Optio
     suggestion
 }
 
-pub(crate) fn syntax_diagnostics(input: &ParsedInput) -> Vec<Diagnostic> {
+pub(crate) fn syntax_diagnostics(lang: text::UiLanguage, input: &ParsedInput) -> Vec<Diagnostic> {
     match &input.parsed {
-        ParsedContent::Text(parsed) => parsed.errors().iter().map(diagnostic_from_syntax).collect(),
+        ParsedContent::Text(parsed) => parsed
+            .errors()
+            .iter()
+            .map(|error| diagnostic_from_syntax(lang, error))
+            .collect(),
     }
 }
 
-pub(crate) fn diagnostic_from_syntax(error: &SyntaxError) -> Diagnostic {
+pub(crate) fn diagnostic_from_syntax(lang: text::UiLanguage, error: &SyntaxError) -> Diagnostic {
     Diagnostic::new(
         DiagnosticCode::Syntax,
         DiagnosticCode::Syntax.severity(),
         error.range,
-        error.message.clone(),
+        error.localized_message(lang),
     )
 }

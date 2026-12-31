@@ -59,6 +59,15 @@
 | zone | 区 | 脚本区 / 本地化区（script/localisation zone isolation） |
 | contract test | 契约测试 | 具体项目以 `package.json` 中的脚本为准 |
 
-## 服务端诊断消息
+## 服务端消息和规则说明
 
-Rust 服务端的诊断消息（Problems 面板内文）目前只有英文，暂不本地化；扩展侧产生的诊断（如透明转码的逃逸标记提示）已随 UI 双语化。
+VS Code 在 LSP `initialize.locale` 中发送显示语言。Rust 服务端每次初始化时选择一次语言。
+`zh`、`zh-CN`、`zh-Hans` 和其他 `zh` 变体共用简体中文译文，其余语言和未提供语言时使用英文。
+更改 VS Code 显示语言并重新加载窗口后生效。`paradoxcode.localisation.preferredLanguages` 只影响游戏文本。
+
+- 固定字符串用 `lang.pick("English", "中文")`。带参数的文案用 `text::localized!(lang, "…", "…", args)`，两个格式串都由 Rust 编译器检查。切换语序时可以使用 `{1}`、`{0}`。
+- 从当前 `AnalysisSnapshot` 读取 `ui_language()`。持久化语法树只保存错误类型和源码片段，避免将会话语言写入缓存。
+- 诊断代码、脚本标识符、路径、修复内容和协议字段保持稳定。游戏文本和用户注释保留原文。客户端读取 `pdc/ready` 的 `vanillaReady` 判断原版索引状态。
+- 悬停、补全和搜索共用[规则说明译文](../../../rules/i18n/eu4/zh-CN/docs/)。每条记录为 `["英文原文", "中文译文"]`，缺少译文时显示英文。中文界面也可用英文原文搜索。修改规则说明时请同步更新译文，保留反引号内的脚本示例。
+- [规则分类标题](../../../rules/i18n/eu4/zh-CN/contexts.json)按类别名翻译。运行 `cargo test -p game --test rule_documentation` 检查标题、说明和代码示例。
+- 在仓库根目录运行 `cargo test -p pdc --lib tests::i18n` 验证语言选择、诊断和快速修复。

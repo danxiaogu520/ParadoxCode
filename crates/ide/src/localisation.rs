@@ -596,14 +596,21 @@ fn generated_key_field<'a>(
 /// markdown table, capped per field with a trailing count line for further
 /// fields. The field label links to the entry supplying its text.
 pub(crate) fn localisation_preview_section(
+    lang: text::UiLanguage,
     rows: &[LocalisationPreviewRow],
     mut source_link: impl FnMut(&str, Location) -> String,
 ) -> String {
-    let mut lines = vec!["| Field | Text |".to_owned(), "| --- | --- |".to_owned()];
+    let mut lines = vec![
+        lang.pick("| Field | Text |", "| 字段 | 文本 |").to_owned(),
+        "| --- | --- |".to_owned(),
+    ];
     let mut shown = BTreeSet::new();
     let mut hidden = BTreeSet::new();
     for row in rows {
-        let label = row.label.as_deref().unwrap_or("Localisation");
+        let label = row
+            .label
+            .as_deref()
+            .unwrap_or(lang.pick("Localisation", "本地化"));
         let group = label.split_once('.').map_or(label, |(parent, _)| parent);
         if !shown.contains(group) && shown.len() == MAX_PREVIEW_FIELD_GROUPS {
             hidden.insert(group);
@@ -617,9 +624,19 @@ pub(crate) fn localisation_preview_section(
         lines.push(format!("| {field} | {} |", escape_table_cell(&row.value)));
     }
 
-    let mut section = format!("#### Localisation\n\n{}", lines.join("\n"));
+    let mut section = text::localized!(
+        lang,
+        "#### Localisation\n\n{}",
+        "#### 本地化\n\n{}",
+        lines.join("\n")
+    );
     if !hidden.is_empty() {
-        section.push_str(&format!("\n\n… and {} more fields", hidden.len()));
+        section.push_str(&text::localized!(
+            lang,
+            "\n\n… and {} more fields",
+            "\n\n…另有 {} 个字段",
+            hidden.len()
+        ));
     }
     section
 }

@@ -9,9 +9,13 @@
 
 /// Formats a did-you-mean suffix, or an empty string when there is no
 /// confident suggestion.
-pub(crate) fn did_you_mean(suggestion: Option<&str>) -> String {
+pub(crate) fn did_you_mean(lang: text::UiLanguage, suggestion: Option<&str>) -> String {
     match suggestion {
-        Some(candidate) => format!("; did you mean `{candidate}`?"),
+        Some(candidate) => text::localized!(
+            lang,
+            "; did you mean `{candidate}`?",
+            "。你想输入的是 `{candidate}` 吗？"
+        ),
         None => String::new(),
     }
 }
@@ -22,7 +26,10 @@ mod tests {
 
     #[test]
     fn did_you_mean_renders_only_with_suggestion() {
-        assert_eq!(did_you_mean(Some("historic")), "; did you mean `historic`?");
-        assert_eq!(did_you_mean(None), "");
+        assert_eq!(
+            did_you_mean(text::UiLanguage::English, Some("historic")),
+            "; did you mean `historic`?"
+        );
+        assert_eq!(did_you_mean(text::UiLanguage::English, None), "");
     }
 }

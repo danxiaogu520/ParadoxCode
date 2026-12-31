@@ -56,6 +56,7 @@ pub struct AnalysisSnapshot {
     pub(crate) entry_scope_memo: Arc<rules::template::TemplateMemo>,
     pub(crate) scan_limits: WorkspaceScanLimits,
     pub(crate) scan_filters: Arc<vfs::WorkspaceScanFilters>,
+    pub(crate) ui_language: text::UiLanguage,
     pub(crate) preferred_localisation_languages: Arc<[String]>,
     pub(crate) completion_source_layers: Arc<[SourceRootKind]>,
     pub(crate) texture_catalog: Arc<crate::texture::TextureCatalog>,
@@ -73,6 +74,12 @@ pub struct AnalysisSnapshot {
 }
 
 impl AnalysisSnapshot {
+    /// Display language used by diagnostics and other editor messages.
+    #[must_use]
+    pub const fn ui_language(&self) -> text::UiLanguage {
+        self.ui_language
+    }
+
     /// Returns the monotonic revision captured by this snapshot.
     #[must_use]
     pub const fn revision(&self) -> u64 {

@@ -193,7 +193,7 @@ fn query_template_instantiation_revalidates_after_selector_changes() {
             ir.schema_by_name("select").unwrap(),
             ScopeState::initial(crate::ScopeValue::Unknown),
             &[],
-            crate::template_instance::InstanceGoal::Validation,
+            crate::template_instance::InstanceGoal::Validation(text::UiLanguage::English),
             &mut || Ok(()),
         )
         .unwrap();

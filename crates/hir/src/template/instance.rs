@@ -10,7 +10,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstanceGoal {
     Facts,
-    Validation,
+    Validation(text::UiLanguage),
 }
 
 /// One immutable instance, including all fixed and inserted siblings.
@@ -58,10 +58,11 @@ pub fn instantiate<E>(
         for cached in &previous.0 {
             if cached.owner == template && cached.reads.validate_and_replay(facts, checkpoint)? {
                 let mut instance = cached.instance.clone();
-                if goal == InstanceGoal::Validation {
+                if let InstanceGoal::Validation(lang) = goal {
                     // Expansion and semantic lowering are identical for both
                     // goals. Only constraints add validation evidence/reads.
-                    let checked = crate::checking::check_fragment(
+                    let checked = crate::checking::check_fragment_localized(
+                        lang,
                         ir,
                         &instance.hir,
                         facts,
@@ -75,7 +76,7 @@ pub fn instantiate<E>(
             }
         }
     }
-    if goal == InstanceGoal::Validation {
+    if matches!(goal, InstanceGoal::Validation(_)) {
         return instantiate_uncached(
             ir, facts, template, bindings, raw, present, schema, state, markers, goal, checkpoint,
         );
@@ -313,7 +314,7 @@ pub fn instantiate_until_syntax_rejection<E>(
         schema,
         state,
         markers,
-        InstanceGoal::Validation,
+        InstanceGoal::Validation(text::UiLanguage::English),
         Some(parameter),
         checkpoint,
     )
@@ -480,12 +481,14 @@ fn finish_instance<E>(
 ) -> Result<TemplateInstance, E> {
     let mut coverage = rendered.coverage.clone();
     coverage.merge(hir.analysis_coverage());
-    let evidence = if goal == InstanceGoal::Facts {
-        Vec::new()
-    } else {
-        let checked = crate::checking::check_fragment(ir, &hir, facts, &rendered, checkpoint)?;
+    let evidence = if let InstanceGoal::Validation(lang) = goal {
+        let checked = crate::checking::check_fragment_localized(
+            lang, ir, &hir, facts, &rendered, checkpoint,
+        )?;
         coverage.merge(&checked.coverage);
         checked.value
+    } else {
+        Vec::new()
     };
     Ok(TemplateInstance {
         rendered,
@@ -728,9 +731,9 @@ mod shared_goal_tests {
         assert!(base.evidence.is_empty());
         for enabled in [false, true, false] {
             facts.enabled.set(enabled);
-            let shared = run(&facts, InstanceGoal::Validation);
+            let shared = run(&facts, InstanceGoal::Validation(text::UiLanguage::English));
             facts.shared = false;
-            let fresh = run(&facts, InstanceGoal::Validation);
+            let fresh = run(&facts, InstanceGoal::Validation(text::UiLanguage::English));
             assert_eq!(shared.hir, fresh.hir);
             assert_eq!(shared.coverage, fresh.coverage);
             assert_eq!(

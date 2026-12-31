@@ -42,7 +42,7 @@ impl<'a> Commands<'a> {
     }
 
     /// Call only for a command that did not resolve on this receiver.
-    pub fn advice(&self, name: &str, fuzzy: bool) -> Advice<'a> {
+    pub fn advice(&self, lang: text::UiLanguage, name: &str, fuzzy: bool) -> Advice<'a> {
         // Translate a foreign spelling by symbol identity. Distinct estates may
         // share a display name, in which case a replacement would be speculative.
         let mut foreign = self.generated.iter().filter(|c| c.name == name);
@@ -61,9 +61,10 @@ impl<'a> Commands<'a> {
             };
             return Advice {
                 replacement,
-                reason: Some(Cow::Borrowed(
+                reason: Some(Cow::Borrowed(lang.pick(
                     "This command is generated from the translated name in the current language.",
-                )),
+                    "此命令由当前语言下的译名生成。",
+                ))),
             };
         }
         let candidates = || {
@@ -95,9 +96,16 @@ impl<'a> Commands<'a> {
                         .map(|s| format!("`{s}`"))
                         .collect::<Vec<_>>()
                         .join(", ");
-                    Cow::Owned(format!("Check the capitalisation against {choices}."))
+                    Cow::Owned(text::localized!(
+                        lang,
+                        "Check the capitalisation against {choices}.",
+                        "请对照 {choices} 检查大小写。"
+                    ))
                 } else {
-                    Cow::Borrowed("Text command names are case-sensitive.")
+                    Cow::Borrowed(lang.pick(
+                        "Text command names are case-sensitive.",
+                        "文本命令名区分大小写。",
+                    ))
                 };
                 return Advice {
                     replacement,

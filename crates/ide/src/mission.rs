@@ -49,7 +49,7 @@ pub(crate) fn mission_diagnostics(
     // Syntax errors in the file are owned by the main syntax pass; the
     // mission validator only contributes structural findings.
     Ok(view
-        .validate(&loaded.file, &universe.ids)
+        .validate_localized(&loaded.file, &universe.ids, snapshot.ui_language())
         .into_iter()
         .filter_map(mission_diagnostic)
         .collect())

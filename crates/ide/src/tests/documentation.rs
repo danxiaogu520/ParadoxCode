@@ -10,10 +10,72 @@ fn open(host: &mut AnalysisHost, path: &str, src: &str) -> DocumentId {
     id
 }
 
+#[test]
+fn rule_notes_follow_the_snapshot_on_hover_completion_resolve_and_search() {
+    let src = "country_event = { id = 1 immediate = { add_prestige = 5 } }";
+    let (mut host, id) = snapshot(src);
+    let en = host.snapshot();
+    host.set_ui_language(text::UiLanguage::Chinese);
+    let zh = host.snapshot();
+    assert_eq!(en.ir_fingerprint(), zh.ir_fingerprint());
+    let at = src.find("add_prestige").unwrap() as u32 + 6;
+    let item_for = |snap| {
+        complete(snap, &id, at)
+            .items
+            .into_iter()
+            .find(|item| item.label == "add_prestige")
+            .unwrap()
+    };
+    let source = item_for(&en);
+    let translated = item_for(&zh);
+    let original = source.documentation.as_deref().unwrap();
+    let chinese = translated.documentation.as_deref().unwrap();
+    assert!(original.contains("Adds prestige"));
+    assert!(chinese.contains("增加当前作用域的威望"));
+    assert_eq!(source.insert_text, translated.insert_text);
+    assert_eq!(source.resolve_data, translated.resolve_data);
+    assert!(source.resolve_data.is_some());
+    assert_eq!(
+        completion_resolve(&zh, &source).documentation,
+        translated.documentation
+    );
+    assert_eq!(
+        completion_resolve(&en, &translated).documentation,
+        source.documentation
+    );
+    for (snap, expected, absent) in [(&zh, chinese, original), (&en, original, chinese)] {
+        let contents = hover(snap, &id, at).unwrap().contents;
+        assert!(
+            contents.contains(expected) && !contents.contains(absent),
+            "{contents}"
+        );
+    }
+    let find = |snap, query| {
+        crate::search::editor_rule_search(
+            snap,
+            query,
+            Some("effect"),
+            None,
+            &CancellationToken::new(),
+        )
+        .unwrap()
+        .into_iter()
+        .find(|rule| rule.name == "add_prestige")
+        .unwrap()
+    };
+    let rule = find(&en, "adds prestige");
+    for query in ["增加当前作用域的威望", "adds prestige", "add_prestige"] {
+        let result = find(&zh, query);
+        assert_eq!(result.id, rule.id);
+        assert_eq!(result.documentation, chinese);
+    }
+}
+
 fn assert_note(snap: &AnalysisSnapshot, id: &DocumentId, pos: u32, label: &str, text: &str) {
     let doc = hover(snap, id, pos).unwrap().contents;
     assert!(doc.contains(text), "{label}: {doc}");
-    assert_eq!(doc.matches("#### Documentation").count(), 1, "{doc}");
+    let title = snap.ui_language().pick("#### Documentation", "#### 说明");
+    assert_eq!(doc.matches(title).count(), 1, "{doc}");
     let items = complete(snap, id, pos).items;
     let item = items
         .iter()
@@ -171,6 +233,27 @@ fn define_notes_distinguish_same_leaf_names_and_unregistered_vanilla_settings() 
 
     let legacy = "PO_ANNEX_PRESTIGE";
     let pos = src.find(legacy).unwrap() as u32 + 3;
+    host.set_ui_language(text::UiLanguage::Chinese);
+    let zh = host.snapshot();
+    assert_note(
+        &zh,
+        &id,
+        src.find(key).unwrap() as u32 + 2,
+        key,
+        "默认槽位从 `K00` 到 `K99`",
+    );
+    assert_note(
+        &zh,
+        &id,
+        src.rfind(key).unwrap() as u32 + 2,
+        key,
+        "单个国家的仆从国数量上限。`NGame.MAX_CLIENT_STATES`",
+    );
+    let note = hover(&zh, &id, pos).unwrap().contents;
+    assert!(
+        note.contains("未经验证的键") && note.contains("`0.25`"),
+        "{note}"
+    );
     assert!(
         hover(&snap, &id, pos)
             .unwrap()
@@ -319,6 +402,22 @@ fn template_arguments_show_schema_notes_and_more_specific_value_docs() {
         "production",
         "Use base production",
     );
+    host.set_ui_language(text::UiLanguage::Chinese);
+    let zh = host.snapshot();
+    assert_note(
+        &zh,
+        &decl,
+        src.find("$type$").unwrap() as u32 + 2,
+        "$type$",
+        "选择要提高的基础发展度类别",
+    );
+    assert_note(
+        &zh,
+        &id,
+        call.find("production").unwrap() as u32 + 2,
+        "production",
+        "使用基础生产作为发展度分项",
+    );
 }
 
 #[test]
@@ -333,6 +432,15 @@ fn inline_parameter_notes_track_exact_names_in_the_live_definition() {
     let val = call.find("20").unwrap() as u32 + 1;
     let note = "days to add to the remaining duration";
     assert_note(&before, &id, pos, "DURATION", note);
+    host.set_ui_language(text::UiLanguage::Chinese);
+    assert_note(
+        &host.snapshot(),
+        &id,
+        pos,
+        "DURATION",
+        "在剩余持续时间上增加的天数",
+    );
+    host.set_ui_language(text::UiLanguage::English);
     assert!(hover(&before, &id, val).unwrap().contents.contains(note));
     assert_note(
         &before,

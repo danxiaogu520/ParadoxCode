@@ -168,7 +168,12 @@ pub fn editor_text_matches(
         return Ok(EditorTextMatches {
             generation: 0,
             hits: Vec::new(),
-            limitations: vec!["invalid path filter".to_owned()],
+            limitations: vec![
+                snapshot
+                    .ui_language()
+                    .pick("invalid path filter", "无效的路径筛选条件")
+                    .to_owned(),
+            ],
             truncated: false,
         });
     };
@@ -190,6 +195,7 @@ pub fn editor_text_matches(
         &preview_query
     };
     let mut matcher = TextMatcher {
+        lang: snapshot.ui_language(),
         finder: Finder::new(query),
         ascii_query: query.is_ascii(),
         preview_query: Arc::clone(&preview_query),
@@ -322,6 +328,7 @@ fn source_offset(replacements: &[Replacement], byte: usize, last: bool) -> usize
 }
 
 struct TextMatcher<'a> {
+    lang: text::UiLanguage,
     finder: Finder<'a>,
     preview_query: Arc<str>,
     ascii_query: bool,
@@ -347,8 +354,10 @@ fn text_hits(
     let query = matcher.finder.needle();
     let case_sensitive = matcher.case_sensitive;
     if unreliable {
-        result.limitations.push(format!(
+        result.limitations.push(text::localized!(
+            matcher.lang,
             "{}: replacement characters alongside encoded text prevent reliable decoded matching",
+            "{}：替换字符与已编码文本并存，无法可靠地匹配解码后的文本",
             path.as_str()
         ));
     }
@@ -425,9 +434,15 @@ fn text_hits(
         cancellation.checkpoint()?;
         if result.hits.len() >= 10_000 {
             result.truncated = true;
-            result
-                .limitations
-                .push("Text result budget reached (10000 locations); narrow the query".to_owned());
+            result.limitations.push(
+                matcher
+                    .lang
+                    .pick(
+                        "Text result budget reached (10000 locations); narrow the query",
+                        "已达到文本搜索结果上限（10000 处），请缩小查询范围",
+                    )
+                    .to_owned(),
+            );
             break;
         }
         let end = start + query.len();

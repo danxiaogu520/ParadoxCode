@@ -29,6 +29,7 @@ use crate::{
 };
 
 pub(crate) struct IndexCacheLoadRequest<'a> {
+    pub(crate) lang: text::UiLanguage,
     pub(crate) path: &'a Path,
     pub(crate) rules: RuleSet,
     pub(crate) ir: Arc<RulesIr>,
@@ -42,6 +43,7 @@ pub(crate) struct IndexCacheLoadRequest<'a> {
 }
 
 struct VanillaIndexContext<'a> {
+    lang: text::UiLanguage,
     rules: &'a RuleSet,
     ir: Arc<RulesIr>,
     profile: &'a GameProfile,
@@ -64,6 +66,7 @@ pub(crate) fn run_index_cache_load_with_options(
     discovery_options: &DiscoveryOptions,
 ) -> Result<(IndexCache, String), String> {
     let IndexCacheLoadRequest {
+        lang,
         path,
         rules,
         ir,
@@ -76,6 +79,7 @@ pub(crate) fn run_index_cache_load_with_options(
         cancellation,
     } = request;
     let context = VanillaIndexContext {
+        lang,
         rules: &rules,
         ir: Arc::clone(&ir),
         profile: &profile,
@@ -134,14 +138,15 @@ pub(crate) fn run_index_cache_load_with_options(
                         &recorded.path,
                         path,
                         &context,
-                        "Vanilla cache regeneration",
-                    ).map_err(|rebuild_error| format!(
-                        "{rebuild_error}; refusing to install the unavailable Vanilla cache: {error}"
+                        lang.pick("Vanilla cache regeneration", "重新生成原版缓存"),
+                    ).map_err(|rebuild_error| text::localized!(lang, "{rebuild_error}; refusing to install the unavailable Vanilla cache: {error}", "{rebuild_error}，无法安装原版缓存：{error}"
                     ))?;
                     return Ok((
                         rebuilt,
-                        format!(
+                        text::localized!(
+                            lang,
                             "Vanilla cache was regenerated for LSP version {} and loaded from {}",
+                            "已为语言服务器版本 {} 重新生成原版缓存，并从 {} 加载",
                             engine::LSP_VERSION,
                             path.display()
                         ),
@@ -151,14 +156,18 @@ pub(crate) fn run_index_cache_load_with_options(
                 if let Some(rebuilt) = rebuild_unavailable_cache(path, &context)? {
                     return Ok((
                         rebuilt,
-                        format!(
+                        text::localized!(
+                            lang,
                             "Vanilla cache {} was unavailable and has been rebuilt from the discovered installation",
+                            "原版缓存 {} 不可用，已根据找到的游戏安装目录重建",
                             path.display()
                         ),
                     ));
                 }
-                return Err(format!(
+                return Err(text::localized!(
+                    lang,
                     "Vanilla cache {} could not be loaded; continuing without Vanilla symbols: {error}",
+                    "无法加载原版缓存 {}，将继续运行但不提供原版符号：{error}",
                     path.display()
                 ));
             }
@@ -179,7 +188,12 @@ pub(crate) fn run_index_cache_load_with_options(
         }
         Ok((
             loaded,
-            format!("Vanilla symbols loaded from {}", path.display()),
+            text::localized!(
+                lang,
+                "Vanilla symbols loaded from {}",
+                "已从 {} 加载原版符号",
+                path.display()
+            ),
         ))
     })();
     if let Some(log) = log {
@@ -203,11 +217,14 @@ fn rebuild_unavailable_cache(
     path: &Path,
     context: &VanillaIndexContext<'_>,
 ) -> Result<Option<IndexCache>, String> {
+    let lang = context.lang;
     let Some(auto_vanilla) = context.auto_vanilla else {
         return Ok(None);
     };
     if context.cancellation.workspace.is_cancelled() {
-        return Err("Vanilla cache rebuild was cancelled".to_owned());
+        return Err(lang
+            .pick("Vanilla cache rebuild was cancelled", "已取消重建原版缓存")
+            .to_owned());
     }
     let discovery_started = std::time::Instant::now();
     if let Some(log) = context.log {
@@ -231,7 +248,12 @@ fn rebuild_unavailable_cache(
                 &context.cancellation.discovery,
             );
             if report.cancelled {
-                return Err("Vanilla cache rebuild discovery was cancelled".to_owned());
+                return Err(lang
+                    .pick(
+                        "Vanilla cache rebuild discovery was cancelled",
+                        "重建原版缓存时已取消查找游戏",
+                    )
+                    .to_owned());
             }
             let Some(selection) = select_installation(&report.installations) else {
                 return Ok(None);
@@ -268,8 +290,10 @@ fn rebuild_unavailable_cache(
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
-            return Err(format!(
+            return Err(text::localized!(
+                lang,
                 "Vanilla cache rebuild could not replace {}: {error}",
+                "重建原版缓存时无法替换 {}：{error}",
                 path.display()
             ));
         }
@@ -281,7 +305,12 @@ fn rebuild_unavailable_cache(
             path.display()
         ));
     }
-    let cache = build_cache_from_source(&source, path, context, "Vanilla cache rebuild")?;
+    let cache = build_cache_from_source(
+        &source,
+        path,
+        context,
+        lang.pick("Vanilla cache rebuild", "重建原版缓存"),
+    )?;
     // A rebuild of the user-level cache records the resolved source so the recovery
     // path never needs to search twice; explicit caller-owned paths stay untouched.
     if path
@@ -318,6 +347,7 @@ fn build_cache_from_source(
     context: &VanillaIndexContext<'_>,
     activity: &str,
 ) -> Result<IndexCache, String> {
+    let lang = context.lang;
     let mut host = cache_build_host(
         context.rules,
         Arc::clone(&context.ir),
@@ -342,7 +372,13 @@ fn build_cache_from_source(
             &context.cancellation.workspace,
             context.progress,
         )
-        .map_err(|error| format!("{activity} failed while indexing {source:?}: {error}"))?;
+        .map_err(|error| {
+            text::localized!(
+                lang,
+                "{activity} failed while indexing {source:?}: {error}",
+                "{activity}时无法为 {source:?} 建立索引：{error}"
+            )
+        })?;
     if let Some(log) = context.log {
         log(&format!(
             "{activity}: scanned in {:.1} ms (discovered={}, indexed={}, legacy-encoded={}, skipped={}, issues={}, active={})",
@@ -356,8 +392,13 @@ fn build_cache_from_source(
         ));
     }
     let build_started = std::time::Instant::now();
-    let cache = IndexCache::from_snapshot(&host.snapshot())
-        .map_err(|error| format!("{activity} failed: {error}"))?;
+    let cache = IndexCache::from_snapshot(&host.snapshot()).map_err(|error| {
+        text::localized!(
+            lang,
+            "{activity} failed: {error}",
+            "{activity}失败：{error}"
+        )
+    })?;
     // The cache owns only the compact source metadata and index shards.  Release the temporary
     // parse/HIR-heavy Vanilla host before SQLite serialization so cache materialization does not
     // keep the full source tree live alongside the artifact.
@@ -372,8 +413,10 @@ fn build_cache_from_source(
     cache
         .save_with_progress(path, context.progress)
         .map_err(|error| {
-            format!(
+            text::localized!(
+                lang,
                 "{activity} could not be saved to {}: {error}",
+                "{activity}时无法保存到 {}：{error}",
                 path.display()
             )
         })?;
@@ -493,6 +536,7 @@ pub(crate) fn watched_files_registration(
 }
 
 pub(crate) fn apply_user_vanilla_configuration(
+    lang: text::UiLanguage,
     resolved: &mut ResolvedSourceRoots,
     auto_vanilla: Option<&AutoVanillaConfiguration>,
     active_game_id: &str,
@@ -505,8 +549,7 @@ pub(crate) fn apply_user_vanilla_configuration(
     let configuration = match UserConfiguration::load(&auto_vanilla.user_paths.config_file) {
         Ok(configuration) => configuration,
         Err(error) => {
-            warnings.push(format!(
-                "ParadoxCode user configuration {} could not be loaded; automatic Vanilla discovery is disabled: {error}",
+            warnings.push(text::localized!(lang, "ParadoxCode user configuration {} could not be loaded; automatic Vanilla discovery is disabled: {error}", "无法加载 ParadoxCode 用户配置 {}，已禁用自动查找原版游戏：{error}",
                 auto_vanilla.user_paths.config_file.display()
             ));
             return None;
@@ -520,8 +563,7 @@ pub(crate) fn apply_user_vanilla_configuration(
         return None;
     }
     if game.auto_discovery_attempted && auto_vanilla.source_override.is_none() {
-        warnings.push(format!(
-            "Automatic {} discovery was already attempted without a usable cache; set the game directory in your editor settings (VS Code: `paradoxcode.gameDirectory`) and reload",
+        warnings.push(text::localized!(lang, "Automatic {} discovery was already attempted without a usable cache; set the game directory in your editor settings (VS Code: `paradoxcode.gameDirectory`) and reload", "已尝试自动查找 {}，但没有可用缓存。请在编辑器设置中指定游戏目录（VS Code 中为 `paradoxcode.gameDirectory`），然后重新加载",
             auto_vanilla.descriptor.display_name
         ));
         None
@@ -541,6 +583,7 @@ pub(crate) fn run_auto_vanilla_setup_with_options(
     discovery_options: &DiscoveryOptions,
 ) -> Result<(IndexCache, String), String> {
     run_auto_vanilla_setup_with_options_and_limits(
+        text::UiLanguage::English,
         auto_vanilla,
         rules,
         Arc::new(RulesIr::empty()),
@@ -558,6 +601,7 @@ pub(crate) fn run_auto_vanilla_setup_with_options(
 /// historical default profile.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
+    lang: text::UiLanguage,
     auto_vanilla: &AutoVanillaConfiguration,
     rules: RuleSet,
     ir: Arc<RulesIr>,
@@ -579,7 +623,11 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
         }
         let mut configuration = UserConfiguration::load(&auto_vanilla.user_paths.config_file)
             .map_err(|error| {
-                format!("automatic Vanilla discovery could not load user configuration: {error}")
+                text::localized!(
+                    lang,
+                    "automatic Vanilla discovery could not load user configuration: {error}",
+                    "自动查找原版游戏时无法加载用户配置：{error}"
+                )
             })?;
         if configuration
             .games
@@ -587,8 +635,10 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
             .is_some_and(|game| game.auto_discovery_attempted)
             && auto_vanilla.source_override.is_none()
         {
-            return Err(format!(
+            return Err(text::localized!(
+                lang,
                 "automatic {} discovery was skipped because it was already attempted",
+                "已尝试自动查找 {}，本次跳过",
                 descriptor.display_name
             ));
         }
@@ -601,8 +651,10 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                 ));
             }
             if !validate_installation_for_source(source, &descriptor) {
-                return Err(format!(
+                return Err(text::localized!(
+                    lang,
                     "the selected {} directory is not a valid installation: {}",
+                    "选择的 {} 目录不是有效的安装目录：{}",
                     descriptor.display_name,
                     source.display()
                 ));
@@ -631,8 +683,10 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                 ));
             }
             if report.cancelled {
-                return Err(format!(
+                return Err(text::localized!(
+                    lang,
                     "automatic {} discovery was cancelled",
+                    "已取消自动查找 {}",
                     descriptor.display_name
                 ));
             }
@@ -640,14 +694,18 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                 Some(selection) => selection,
                 None => {
                     record_discovery_outcome(
+                        lang,
                         &mut configuration,
                         descriptor.game_id,
                         DiscoveryOutcome::NotFound,
                         &auto_vanilla.user_paths,
                     )?;
-                    return Err(format!(
+                    return Err(text::localized!(
+                        lang,
                         "{} (game `{}`) was not found in known installation locations; point the game directory setting at your installation (VS Code: `paradoxcode.gameDirectory`) and reload",
-                        descriptor.display_name, descriptor.game_id
+                        "在已知安装位置中找不到 {}（游戏 `{}`）。请指定游戏安装目录（VS Code 中为 `paradoxcode.gameDirectory`），然后重新加载",
+                        descriptor.display_name,
+                        descriptor.game_id
                     ));
                 }
             };
@@ -705,7 +763,13 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
             let scan_started = std::time::Instant::now();
             let scan_report = host
                 .refresh_source_roots_cancellable_with_progress(&cancellation.workspace, progress)
-                .map_err(|error| format!("Vanilla indexing failed: {error}"))?;
+                .map_err(|error| {
+                    text::localized!(
+                        lang,
+                        "Vanilla indexing failed: {error}",
+                        "建立原版索引失败：{error}"
+                    )
+                })?;
             if let Some(log) = log {
                 log(&format!(
                     "Vanilla scan finished in {:.1} ms: discovered={}, indexed={}, legacy-encoded={}, skipped={}, issues={}, active={}",
@@ -722,8 +786,13 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                 log("Vanilla setup phase: materializing the in-memory index cache");
             }
             let build_started = std::time::Instant::now();
-            let cache = IndexCache::from_snapshot(&host.snapshot())
-                .map_err(|error| format!("Vanilla cache creation failed: {error}"))?;
+            let cache = IndexCache::from_snapshot(&host.snapshot()).map_err(|error| {
+                text::localized!(
+                    lang,
+                    "Vanilla cache creation failed: {error}",
+                    "创建原版缓存失败：{error}"
+                )
+            })?;
             // The returned cache does not retain source text, parsed CSTs, or HIR. Drop the
             // temporary full Vanilla host before saving and handing the cache to the event loop.
             drop(host);
@@ -743,7 +812,13 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
             let save_started = std::time::Instant::now();
             cache
                 .save_with_progress(&cache_path, progress)
-                .map_err(|error| format!("Vanilla cache could not be saved: {error}"))?;
+                .map_err(|error| {
+                    text::localized!(
+                        lang,
+                        "Vanilla cache could not be saved: {error}",
+                        "无法保存原版缓存：{error}"
+                    )
+                })?;
             if let Some(log) = log {
                 log(&format!(
                     "Vanilla cache saved to {} in {:.1} ms",
@@ -768,8 +843,7 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                 configuration
                     .save(&auto_vanilla.user_paths.config_file)
                     .map_err(|error| {
-                        format!(
-                            "Vanilla cache was built but user configuration could not be saved: {error}"
+                        text::localized!(lang, "Vanilla cache was built but user configuration could not be saved: {error}", "原版缓存已构建，但无法保存用户配置：{error}"
                         )
                     })?;
                 if let Some(log) = log {
@@ -778,15 +852,19 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                         auto_vanilla.user_paths.config_file.display()
                     ));
                 }
-                let mut message = format!(
+                let mut message = text::localized!(
+                    lang,
                     "{} Vanilla symbols are now enabled from {} ({})",
+                    "已从 {1}（{2}）启用 {0} 的原版符号",
                     descriptor.display_name,
                     source.display(),
                     selected.source.label()
                 );
                 if !alternatives.is_empty() {
-                    message.push_str(&format!(
+                    message.push_str(&text::localized!(
+                        lang,
                         "; other candidates: {} (override via the game directory setting)",
+                        "。其他候选目录：{}（可通过游戏目录设置更改）",
                         alternatives
                             .iter()
                             .map(|path| path.display().to_string())
@@ -798,8 +876,10 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
             }
             Err(error) => {
                 if cancellation.discovery.is_cancelled() || cancellation.workspace.is_cancelled() {
-                    return Err(format!(
+                    return Err(text::localized!(
+                        lang,
                         "automatic {} setup was cancelled",
+                        "已取消自动配置 {}",
                         descriptor.display_name
                     ));
                 }
@@ -814,8 +894,10 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                     .save(&auto_vanilla.user_paths.config_file)
                     .err();
                 match save_error {
-                    Some(save_error) => Err(format!(
-                        "{error}; failed to record the attempt: {save_error}"
+                    Some(save_error) => Err(text::localized!(
+                        lang,
+                        "{error}; failed to record the attempt: {save_error}",
+                        "{error}，无法记录本次尝试：{save_error}"
                     )),
                     None => Err(error),
                 }
@@ -832,6 +914,7 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
 }
 
 fn record_discovery_outcome(
+    lang: text::UiLanguage,
     configuration: &mut UserConfiguration,
     game_id: &str,
     outcome: DiscoveryOutcome,
@@ -840,7 +923,11 @@ fn record_discovery_outcome(
     let game = configuration.games.entry(game_id.to_owned()).or_default();
     game.auto_discovery_attempted = true;
     game.discovery_outcome = Some(outcome);
-    configuration
-        .save(&paths.config_file)
-        .map_err(|error| format!("automatic discovery result could not be saved: {error}"))
+    configuration.save(&paths.config_file).map_err(|error| {
+        text::localized!(
+            lang,
+            "automatic discovery result could not be saved: {error}",
+            "无法保存自动查找结果：{error}"
+        )
+    })
 }

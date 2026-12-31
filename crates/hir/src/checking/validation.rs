@@ -88,6 +88,7 @@ pub fn query_selector_failures(
 
 /// User-facing explanation shared by ordinary and instantiated query checking.
 pub fn query_selector_explanation(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     selector: rules::ir::Symbol,
     state: QueryState,
@@ -95,16 +96,36 @@ pub fn query_selector_explanation(
     let name = ir.strings().resolve(selector);
     match state {
         QueryState::Missing => {
-            format!("missing sibling selector `{name}` for dependent field query")
+            text::localized!(
+                lang,
+                "missing sibling selector `{name}` for dependent field query",
+                "依赖字段查询缺少同级选择器 `{name}`"
+            )
         }
         QueryState::Duplicate => {
-            format!("duplicate sibling selector `{name}` for dependent field query")
+            text::localized!(
+                lang,
+                "duplicate sibling selector `{name}` for dependent field query",
+                "依赖字段查询的同级选择器 `{name}` 重复"
+            )
         }
         QueryState::Invalid => {
-            format!("sibling selector `{name}` must be a scalar naming a compatible field")
+            text::localized!(
+                lang,
+                "sibling selector `{name}` must be a scalar naming a compatible field",
+                "同级选择器 `{name}` 必须是指向兼容字段的标量"
+            )
         }
-        QueryState::Deferred => format!("sibling selector `{name}` is not bound yet"),
-        QueryState::Resolved => format!("sibling selector `{name}` is resolved"),
+        QueryState::Deferred => text::localized!(
+            lang,
+            "sibling selector `{name}` is not bound yet",
+            "尚未绑定同级选择器 `{name}`"
+        ),
+        QueryState::Resolved => text::localized!(
+            lang,
+            "sibling selector `{name}` is resolved",
+            "已解析同级选择器 `{name}`"
+        ),
     }
 }
 

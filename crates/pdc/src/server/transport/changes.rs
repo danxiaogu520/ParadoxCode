@@ -76,7 +76,11 @@ impl LspServer {
             Err(WorkspaceError::Cancelled) => {}
             Err(error) => write_message(
                 output,
-                &show_warning_notification(format!("Background workspace reindex failed: {error}")),
+                &show_warning_notification(text::localized!(
+                    self.host.ui_language(),
+                    "Background workspace reindex failed: {error}",
+                    "在后台重建工作区索引失败：{error}"
+                )),
             )?,
         }
         self.arm_background_reindex();
@@ -108,12 +112,14 @@ impl LspServer {
             RpcError::new(
                 INVALID_REQUEST,
                 match result.command {
-                    WorkspaceCommand::Reindex => {
-                        "workspace changed while reindexing; run pdc/reindexWorkspace again"
-                    }
-                    WorkspaceCommand::Validate => {
-                        "workspace changed while validating; run validateWorkspace again"
-                    }
+                    WorkspaceCommand::Reindex => self.host.ui_language().pick(
+                        "workspace changed while reindexing; run pdc/reindexWorkspace again",
+                        "重建索引时工作区发生变化，请重新运行 pdc/reindexWorkspace",
+                    ),
+                    WorkspaceCommand::Validate => self.host.ui_language().pick(
+                        "workspace changed while validating; run validateWorkspace again",
+                        "验证期间工作区发生变化，请重新运行 validateWorkspace",
+                    ),
                 },
             )
             .response(result.id)
@@ -223,10 +229,23 @@ impl LspServer {
         if let Some(token) = &task.progress_token {
             let message = match &result.result {
                 Ok(summary) => {
-                    format!("Formatted {} file(s)", summary.formatted_files)
+                    text::localized!(
+                        self.host.ui_language(),
+                        "Formatted {} file(s)",
+                        "已格式化 {} 个文件",
+                        summary.formatted_files
+                    )
                 }
-                Err(WorkspaceError::Cancelled) => "Formatting cancelled".to_owned(),
-                Err(error) => format!("Workspace formatting failed: {error}"),
+                Err(WorkspaceError::Cancelled) => self
+                    .host
+                    .ui_language()
+                    .pick("Formatting cancelled", "已取消格式化")
+                    .to_owned(),
+                Err(error) => text::localized!(
+                    self.host.ui_language(),
+                    "Workspace formatting failed: {error}",
+                    "工作区格式化失败：{error}"
+                ),
             };
             write_message(output, &work_done_progress_end(token, &message))?;
         }
@@ -252,7 +271,11 @@ impl LspServer {
                 }
                 Err(error) => RpcError::new(
                     INTERNAL_ERROR,
-                    format!("workspace formatting failed: {error}"),
+                    text::localized!(
+                        self.host.ui_language(),
+                        "workspace formatting failed: {error}",
+                        "工作区格式化失败：{error}"
+                    ),
                 )
                 .response(result.id),
             }
@@ -337,8 +360,10 @@ impl LspServer {
             Err(error) => {
                 write_message(
                     output,
-                    &show_warning_notification(format!(
-                        "Workspace file changes could not be indexed: {error}"
+                    &show_warning_notification(text::localized!(
+                        self.host.ui_language(),
+                        "Workspace file changes could not be indexed: {error}",
+                        "无法为工作区文件变更建立索引：{error}"
                     )),
                 )?;
             }

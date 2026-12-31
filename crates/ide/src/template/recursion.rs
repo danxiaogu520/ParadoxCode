@@ -73,7 +73,7 @@ fn cycle_message(
         cancellation,
     )?;
     let message = analysed.coverage.limits.contains(&AnalysisLimit::RecursiveState).then(||
-        format!("Template `{name}` analysis repeats a binding/scope state with no arguments; expansion remains unknown"));
+        text::localized!(snapshot.ui_language(), "Template `{name}` analysis repeats a binding/scope state with no arguments; expansion remains unknown", "分析模板 `{name}` 时再次遇到相同的无参数绑定和作用域，无法确定展开结果"));
     snapshot.query_cache().insert(
         snapshot.revision(),
         engine::CacheDomain::Documents,

@@ -71,7 +71,7 @@ pub use semantic_tokens::{
 };
 /// Describes a compiled matcher for the protocol rule browser.
 pub fn ir_matcher_description(ir: &rules::ir::RulesIr, matcher: rules::ir::MatcherId) -> String {
-    ir::semantic::describe(ir, matcher)
+    ir::semantic::describe(text::UiLanguage::English, ir, matcher)
 }
 
 pub use hir::analysis::Validation as TemplateValidation;

@@ -121,7 +121,11 @@ impl SnapshotRequestContext {
         if params.text.len() > MAX_TEXT_DIAGNOSTIC_BYTES {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("preview is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes"),
+                text::localized!(
+                    self.snapshot.ui_language(),
+                    "preview is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes",
+                    "预览最多支持 {MAX_TEXT_DIAGNOSTIC_BYTES} 字节"
+                ),
             ));
         }
         self.ensure_active()?;

@@ -134,14 +134,20 @@ fn dynamic_parameter_completion(
             label: label.clone(),
             kind: CompletionKind::DynamicParameter,
             detail: if value_context {
-                "dynamic parameter (value)".to_owned()
+                snapshot
+                    .ui_language()
+                    .pick("dynamic parameter (value)", "动态参数（值）")
+                    .to_owned()
             } else {
-                "dynamic parameter (key)".to_owned()
+                snapshot
+                    .ui_language()
+                    .pick("dynamic parameter (key)", "动态参数（键）")
+                    .to_owned()
             },
             documentation: snapshot
                 .ir()
                 .parameter_doc(&owner.kind, &owner.name, &parameter.name, None)
-                .map(str::to_owned),
+                .map(|note| game::rule_documentation(snapshot.ui_language(), note).to_owned()),
             replacement_range,
             insert_text: label,
             sort_score: 0,
@@ -192,17 +198,20 @@ pub fn completion(
 /// Use the member note in preference to the general contract. Keep key and
 /// value positions distinct even if both sides of a rule accept the same text.
 fn field_documentation<'a>(
-    ir: &'a rules::ir::RulesIr,
+    snapshot: &'a AnalysisSnapshot,
     field: &rules::ir::Field,
     is_key: bool,
     label: &str,
 ) -> Option<&'a str> {
+    let ir = snapshot.ir();
     let member = if is_key {
         ir.member_doc(field.key, label)
     } else {
         crate::ir::semantic::value_documentation(ir, field, label)
     };
-    member.or_else(|| field.doc.map(|doc| ir.strings().resolve(doc)))
+    member
+        .or_else(|| field.doc.map(|doc| ir.strings().resolve(doc)))
+        .map(|note| game::rule_documentation(snapshot.ui_language(), note))
 }
 
 /// Resolves documentation from the active compiled field.
@@ -218,8 +227,7 @@ pub fn completion_resolve(snapshot: &AnalysisSnapshot, item: &CompletionItem) ->
         && hash == snapshot.ir_fingerprint()
         && let Ok(index) = index.parse::<usize>()
         && let Some(field) = snapshot.ir().fields.get(index)
-        && let Some(doc) =
-            field_documentation(snapshot.ir(), field, kind == "ir-field", &item.label)
+        && let Some(doc) = field_documentation(snapshot, field, kind == "ir-field", &item.label)
     {
         resolved.documentation = Some(doc.to_owned());
     }

@@ -3,6 +3,7 @@ use text::TextRange;
 use super::{
     CstKind, ParseParts, SyntaxError, SyntaxErrorKind, SyntaxToken, SyntaxTreeBuilder, TokenKind,
 };
+use crate::cst::SyntaxMessage;
 
 /// Tests an unquoted script token boundary, outside parameter conditions.
 /// Keep `!=` as one operator in the shared CST so a dialect can diagnose it.
@@ -195,7 +196,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                     SyntaxErrorKind::UnexpectedToken,
                     start,
                     self.position,
-                    format!("unexpected `{delimiter}`"),
+                    SyntaxMessage::ClosingDelimiter(delimiter),
                 );
                 let recovery = self.node(CstKind::Error, start, self.position, 0);
                 self.push(recovery);
@@ -224,7 +225,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                                 SyntaxErrorKind::UnexpectedToken,
                                 start,
                                 self.node_range(quoted).end() as usize,
-                                "a top-level script value must be assigned to a key",
+                                SyntaxMessage::TopLevelValue,
                             );
                         }
                         self.push(quoted);
@@ -239,7 +240,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                         SyntaxErrorKind::UnexpectedToken,
                         start,
                         end,
-                        format!("unexpected character `{}`", self.snippet(start, end)),
+                        SyntaxMessage::Character(self.snippet(start, end)),
                     );
                     let recovery = self.node(CstKind::Error, start, end, 0);
                     self.push(recovery);
@@ -289,9 +290,8 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                 SyntaxErrorKind::MissingValue,
                 key_range.start() as usize,
                 at,
-                format!(
-                    "`{}` is missing a value",
-                    self.snippet(key_range.start() as usize, key_range.end() as usize)
+                SyntaxMessage::MissingValue(
+                    self.snippet(key_range.start() as usize, key_range.end() as usize),
                 ),
             );
             self.node(CstKind::Error, at, at, 0)
@@ -326,7 +326,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                 SyntaxErrorKind::UnexpectedToken,
                 start,
                 end,
-                format!("expected a value, found `{}`", self.snippet(start, end)),
+                SyntaxMessage::ExpectedValue(self.snippet(start, end)),
             );
             return self.node(CstKind::Error, start, end, 0);
         };
@@ -351,7 +351,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                 SyntaxErrorKind::UnterminatedBlock,
                 start,
                 self.source.len(),
-                "script block is missing `}`",
+                SyntaxMessage::Block,
             );
         }
         self.node(CstKind::Block, start, self.position.max(start), children)
@@ -372,7 +372,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                 SyntaxErrorKind::UnexpectedToken,
                 condition_start,
                 condition_end,
-                "parameter block is missing a condition",
+                SyntaxMessage::ParameterCondition,
             );
             self.node(CstKind::Error, condition_start, condition_end, 0)
         });
@@ -385,7 +385,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                 SyntaxErrorKind::UnexpectedToken,
                 at,
                 at,
-                "parameter condition is missing `]`",
+                SyntaxMessage::ConditionEnd,
             );
         }
         let condition_node = self.fixed_node(
@@ -404,7 +404,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                 SyntaxErrorKind::UnterminatedParameterBlock,
                 start,
                 self.source.len(),
-                "parameter block is missing `]`",
+                SyntaxMessage::ParameterEnd,
             );
         }
         self.node(
@@ -527,7 +527,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                 SyntaxErrorKind::UnterminatedString,
                 start,
                 end,
-                "quoted string is missing `\"`",
+                SyntaxMessage::StringEnd,
             );
         }
         self.node(kind, start, end, 0)
@@ -592,7 +592,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
                     SyntaxErrorKind::UnexpectedToken,
                     start,
                     self.position,
-                    "invalid operator `?`",
+                    SyntaxMessage::Operator,
                 );
                 return Some(self.node(CstKind::Error, start, self.position, 0));
             }
@@ -665,13 +665,7 @@ impl<'source, 'guard, const BOUNDED: bool> Parser<'source, 'guard, BOUNDED> {
         self.source.as_bytes().get(self.position).copied()
     }
 
-    fn error(
-        &mut self,
-        kind: SyntaxErrorKind,
-        start: usize,
-        end: usize,
-        message: impl Into<String>,
-    ) {
+    fn error(&mut self, kind: SyntaxErrorKind, start: usize, end: usize, message: SyntaxMessage) {
         self.errors
             .push(SyntaxError::new(kind, super::range(start, end), message));
     }

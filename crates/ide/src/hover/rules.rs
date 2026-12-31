@@ -16,6 +16,7 @@ pub(crate) fn template_consumption_hover(
     _word: &str,
     cancellation: &CancellationToken,
 ) -> Result<Option<HoverModel>, Cancelled> {
+    let lang = snapshot.ui_language();
     let Some(projection) =
         crate::ir::template::consumption_at(snapshot, input, position, cancellation)?
     else {
@@ -84,8 +85,10 @@ pub(crate) fn template_consumption_hover(
     }
     if models.len() == 1 {
         let mut model = models.pop().expect("one model");
-        model.push_section(format!(
+        model.push_section(text::localized!(
+            lang,
             "- Consumed through Template parameter `{}`",
+            "- 通过模板参数 `{}` 使用",
             projection.parameter
         ));
         return Ok(Some(model));
@@ -93,10 +96,15 @@ pub(crate) fn template_consumption_hover(
     if models.is_empty() {
         return Ok(None);
     }
-    let mut model = HoverModel::new(format!(
-        "### Template consumption `{}`",
-        projection.parameter
-    ));
+    let mut model = HoverModel::new(
+        snapshot.ui_language(),
+        text::localized!(
+            lang,
+            "### Template consumption `{}`",
+            "### 模板中的用法 `{}`",
+            projection.parameter
+        ),
+    );
     model.coverage = projection.body.coverage.clone();
     for item in models {
         model.push_model(item);
@@ -244,43 +252,27 @@ pub(crate) fn query_source_hover(
 
 /// Shows the resolved game-relative path and any extension fallback.
 fn texture_resolution_section(snapshot: &AnalysisSnapshot, value: &str) -> String {
+    let lang = snapshot.ui_language();
     match snapshot.resolve_texture_path(value) {
         Some(resolution) => {
             let path = code_span(&resolution.logical_path);
             if resolution.extension_fallback {
-                format!(
+                text::localized!(
+                    lang,
                     "- resolved: {} → {path} (extension fallback)",
+                    "- 解析结果：{} → {path}（使用备用扩展名）",
                     code_span(value)
                 )
             } else {
-                format!("- resolved: {path}")
+                text::localized!(lang, "- resolved: {path}", "- 解析结果：{path}")
             }
         }
-        None => "- resolved: not found in any mod, game, or DLC pack root".to_owned(),
-    }
-}
-
-/// Display category for a rule context: the three command namespaces keep
-/// their canonical names; everything else humanizes the context identifier
-/// (compound `root:` contexts use their tail segment). Callers that cannot
-/// establish a category fall back to the bare symbol-hover title.
-pub(crate) fn semantic_context_category(context: &str) -> String {
-    let context = context.strip_prefix("root:").unwrap_or(context);
-    match context {
-        "trigger" => "Trigger".to_owned(),
-        "effect" => "Effect".to_owned(),
-        "modifier" => "Modifier".to_owned(),
-        other => {
-            let mut name = other.replace('_', " ");
-            let mut characters = name.chars();
-            match characters.next() {
-                Some(first) => {
-                    name = first.to_uppercase().collect::<String>() + characters.as_str();
-                    name
-                }
-                None => name,
-            }
-        }
+        None => lang
+            .pick(
+                "- resolved: not found in any mod, game, or DLC pack root",
+                "- 解析结果：在模组、游戏和 DLC 根目录中均未找到",
+            )
+            .to_owned(),
     }
 }
 
@@ -292,6 +284,7 @@ fn ir_field_hover(
     key: bool,
     cancellation: &CancellationToken,
 ) -> Result<Option<HoverModel>, Cancelled> {
+    let lang = snapshot.ui_language();
     let Some(hir) = input.hir.as_deref() else {
         return Ok(None);
     };
@@ -322,7 +315,8 @@ fn ir_field_hover(
                 .iter()
                 .any(|p| contains(p.key_range, position) && p.key.as_ref() == word)
         {
-            let mut model = HoverModel::new(format!("### {}", code_span(word)));
+            let mut model =
+                HoverModel::new(snapshot.ui_language(), format!("### {}", code_span(word)));
             model.push_documentation(doc);
             return Ok(Some(model));
         }
@@ -359,17 +353,19 @@ fn ir_field_hover(
         &exact_fields
     };
     let schema_name = ir.strings().resolve(ir.schema(fact.schema).name);
-    let context = schema_name.split("__").next().unwrap_or(schema_name);
-    let context = context
-        .strip_suffix("_body")
-        .or_else(|| context.strip_suffix("_file"))
-        .unwrap_or(context);
-    let mut model = HoverModel::new(format!(
-        "### {}{} {}",
-        semantic_context_category(context),
-        if key { "" } else { " value" },
-        code_span(word)
-    ));
+    let mut model = HoverModel::new(
+        lang,
+        format!(
+            "### {}{} {}",
+            game::rule_context_heading(lang, schema_name),
+            if key {
+                ""
+            } else {
+                lang.pick(" value", "的值")
+            },
+            code_span(word)
+        ),
+    );
     let states = hir
         .schema_facts()
         .iter()
@@ -389,9 +385,9 @@ fn ir_field_hover(
             .iter()
             .map(|value| value.as_ref())
             .collect::<Vec<_>>()
-            .join(" or "),
-        hir::ScopeValue::Unknown => "any".into(),
-        hir::ScopeValue::Invalid => "invalid".into(),
+            .join(lang.pick(" or ", " 或 ")),
+        hir::ScopeValue::Unknown => lang.pick("any", "任意").into(),
+        hir::ScopeValue::Invalid => lang.pick("invalid", "无效").into(),
     };
     let applicable_fields = fields
         .iter()
@@ -415,7 +411,7 @@ fn ir_field_hover(
             documents.push(ir.strings.resolve(doc));
         }
         if field.deprecated {
-            model.push_section("Deprecated".to_owned());
+            model.push_section(lang.pick("Deprecated", "已弃用").to_owned());
         }
         let query_matcher = if key {
             Some(field.key)
@@ -470,7 +466,7 @@ fn ir_field_hover(
                     )
                 });
                 if let Some(summary) =
-                    execution.and_then(|read| crate::reader::hover_summary(ir, read))
+                    execution.and_then(|read| crate::reader::hover_summary(lang, ir, read))
                 {
                     model.push_section(summary);
                 }
@@ -500,7 +496,12 @@ fn ir_field_hover(
                 }
                 if !defaults.is_empty() {
                     defaults.sort();
-                    model.push_section(format!("Omitted field defaults: {}", defaults.join(", ")));
+                    model.push_section(text::localized!(
+                        lang,
+                        "Omitted field defaults: {}",
+                        "省略字段的默认值：{}",
+                        defaults.join(", ")
+                    ));
                 }
             }
             let spelling = if key {
@@ -564,9 +565,11 @@ fn ir_field_hover(
             .into_iter()
             .map(code_span)
             .collect::<Vec<_>>()
-            .join(" or ");
-        problem = Some(format!(
+            .join(lang.pick(" or ", " 或 "));
+        problem = Some(text::localized!(
+            lang,
             "**Invalid scope.** {} requires {required}. Current scope is {}.",
+            "**作用域无效。** {} 需要 {required}，当前作用域为 {}。",
             code_span(property_key),
             code_span(&scope_name(current)),
         ));
@@ -602,15 +605,21 @@ fn ir_field_hover(
         let expected = applicable_fields
             .iter()
             .filter_map(|id| match ir.field(*id).value {
-                FieldValue::Scalar(matcher) => Some(crate::ir::semantic::describe(ir, matcher)),
+                FieldValue::Scalar(matcher) => Some(crate::ir::semantic::describe(
+                    snapshot.ui_language(),
+                    ir,
+                    matcher,
+                )),
                 _ => None,
             })
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>()
-            .join(" or ");
-        problem = Some(format!(
+            .join(lang.pick(" or ", " 或 "));
+        problem = Some(text::localized!(
+            lang,
             "**Invalid value.** {} must be {expected}.",
+            "**值无效。** {} 必须为{expected}。",
             code_span(&scalar.value),
         ));
     }
@@ -624,9 +633,10 @@ fn ir_field_hover(
         _ if key || applicable_fields.is_empty() => fields,
         _ => &applicable_fields,
     };
-    model
-        .sections
-        .insert(0, value_scope_table(ir, displayed_fields));
+    model.sections.insert(
+        0,
+        value_scope_table(snapshot.ui_language(), ir, displayed_fields),
+    );
     if let Some(problem) = problem {
         model.sections.insert(0, problem);
     }
@@ -647,13 +657,13 @@ fn ir_field_hover(
     for document in documents {
         model.push_documentation(document);
     }
-    if let Some(scope) = scope_section(ir, hir, position) {
+    if let Some(scope) = scope_section(lang, ir, hir, position) {
         model.push_section(scope);
     }
     Ok(Some(model))
 }
 
-fn value_scope_table(ir: &RulesIr, fields: &[FieldId]) -> String {
+fn value_scope_table(lang: text::UiLanguage, ir: &RulesIr, fields: &[FieldId]) -> String {
     // Collect every scope for each value before grouping rows. Shared alternatives
     // then appear once without granting a scope access to the other alternatives.
     let mut scopes_by_value = BTreeMap::<String, Option<BTreeSet<&str>>>::new();
@@ -680,7 +690,7 @@ fn value_scope_table(ir: &RulesIr, fields: &[FieldId]) -> String {
             for value_type in &field.value_types {
                 add_value(match *value_type {
                     ValueType::Alias(name) => code_span(ir.strings().resolve(name)),
-                    ValueType::Matcher(matcher) => value_label(ir, matcher),
+                    ValueType::Matcher(matcher) => value_label(lang, ir, matcher),
                 });
             }
             continue;
@@ -689,12 +699,14 @@ fn value_scope_table(ir: &RulesIr, fields: &[FieldId]) -> String {
             FieldValue::Scalar(matcher) => match ir.matcher(matcher) {
                 Matcher::Union(alternatives) => {
                     for alternative in alternatives {
-                        add_value(value_label(ir, *alternative));
+                        add_value(value_label(lang, ir, *alternative));
                     }
                 }
-                _ => add_value(value_label(ir, matcher)),
+                _ => add_value(value_label(lang, ir, matcher)),
             },
-            FieldValue::Block(_) | FieldValue::SelfBlock => add_value("script block".into()),
+            FieldValue::Block(_) | FieldValue::SelfBlock => {
+                add_value(lang.pick("script block", "脚本块").into())
+            }
         }
     }
 
@@ -703,12 +715,16 @@ fn value_scope_table(ir: &RulesIr, fields: &[FieldId]) -> String {
         values_by_scope.entry(scopes).or_default().push(value);
     }
     let mut lines = vec![
-        "| Valid scopes | Allowed values |".to_owned(),
+        lang.pick(
+            "| Valid scopes | Allowed values |",
+            "| 有效作用域 | 允许的值 |",
+        )
+        .to_owned(),
         "| --- | --- |".to_owned(),
     ];
     for (scopes, values) in values_by_scope {
         let scopes = scopes.map_or_else(
-            || "Any".to_owned(),
+            || lang.pick("Any", "任意").to_owned(),
             |scopes| {
                 scopes
                     .into_iter()
@@ -727,16 +743,16 @@ fn value_scope_table(ir: &RulesIr, fields: &[FieldId]) -> String {
     lines.join("\n")
 }
 
-fn value_label(ir: &RulesIr, matcher: MatcherId) -> String {
+fn value_label(lang: text::UiLanguage, ir: &RulesIr, matcher: MatcherId) -> String {
     match ir.matcher(matcher) {
-        Matcher::Bool => "`yes` or `no`".to_owned(),
+        Matcher::Bool => lang.pick("`yes` or `no`", "`yes` 或 `no`").to_owned(),
         Matcher::Ref(RefTarget::Type {
             type_id,
             subtype: None,
             ..
         }) => code_span(ir.strings().resolve(ir.type_info(*type_id).name)),
         _ => {
-            let label = crate::ir::semantic::describe(ir, matcher);
+            let label = crate::ir::semantic::describe(lang, ir, matcher);
             label
                 .strip_prefix("an ")
                 .or_else(|| label.strip_prefix("a "))
@@ -752,6 +768,7 @@ fn table_cell(text: &str) -> String {
 
 /// Show only register types shared by every applicable scope at this position.
 pub(crate) fn scope_section(
+    lang: text::UiLanguage,
     ir: &rules::ir::RulesIr,
     hir: &hir::HirFile,
     position: TextSize,
@@ -775,9 +792,9 @@ pub(crate) fn scope_section(
             .collect();
         let shortest = scopes.iter().map(|fact| fact.range.len()).min()?;
         scopes.retain(|fact| fact.range.len() == shortest);
-        "Scope"
+        lang.pick("Scope", "作用域")
     } else {
-        "Scope inside this block"
+        lang.pick("Scope inside this block", "此代码块内的作用域")
     };
     let known_register =
         |state: &hir::ScopeState, name| match hir::ir_scope_register_value(ir, state, name) {
@@ -802,8 +819,10 @@ pub(crate) fn scope_section(
         }
     }
     (!rows.is_empty()).then(|| {
-        format!(
+        text::localized!(
+            lang,
             "#### {title}\n\n| Register | Scope |\n| --- | --- |\n{}",
+            "#### {title}\n\n| 寄存器 | 作用域 |\n| --- | --- |\n{}",
             rows.join("\n")
         )
     })

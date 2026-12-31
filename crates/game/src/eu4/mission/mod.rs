@@ -36,6 +36,7 @@ pub use graph::{
 };
 pub use load::{LoadedFile, parse_file};
 pub use model::{Block, Mission, MissionFile, MissionTree, RawField};
+pub(crate) use validate::validate_localized;
 pub use validate::{Diagnostic, Severity, validate, validate_in, validate_with_universe_ids};
 pub use write::{
     BlockSpacing, Indent, WriteStyle, apply_tree_edit, detect_style, render_mission_block,

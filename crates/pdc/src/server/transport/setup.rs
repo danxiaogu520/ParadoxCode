@@ -21,10 +21,23 @@ impl LspServer {
         if let Some(token) = &task.progress_token {
             let message = match &result.result {
                 Ok((_, report)) => {
-                    format!("Scanned {} file(s)", report.indexed_files)
+                    text::localized!(
+                        self.host.ui_language(),
+                        "Scanned {} file(s)",
+                        "已扫描 {} 个文件",
+                        report.indexed_files
+                    )
                 }
-                Err(WorkspaceError::Cancelled) => "Scan cancelled".to_owned(),
-                Err(error) => format!("Workspace scan failed: {error}"),
+                Err(WorkspaceError::Cancelled) => self
+                    .host
+                    .ui_language()
+                    .pick("Scan cancelled", "已取消扫描")
+                    .to_owned(),
+                Err(error) => text::localized!(
+                    self.host.ui_language(),
+                    "Workspace scan failed: {error}",
+                    "工作区扫描失败：{error}"
+                ),
             };
             write_message(output, &work_done_progress_end(token, &message))?;
         }
@@ -58,7 +71,7 @@ impl LspServer {
                 write_message(
                                     output,
                                     &show_warning_notification(
-                                        "workspace kept changing during the background scan; run pdc/reindexWorkspace once editing pauses"
+                                        self.host.ui_language().pick("workspace kept changing during the background scan; run pdc/reindexWorkspace once editing pauses", "后台扫描期间工作区持续发生变化。请暂停编辑后运行 pdc/reindexWorkspace")
                                             .to_owned(),
                                     ),
                                 )?;
@@ -108,8 +121,10 @@ impl LspServer {
                 Err(error) => {
                     write_message(
                         output,
-                        &show_warning_notification(format!(
-                            "Initial workspace scan failed: {error}"
+                        &show_warning_notification(text::localized!(
+                            self.host.ui_language(),
+                            "Initial workspace scan failed: {error}",
+                            "首次扫描工作区失败：{error}"
                         )),
                     )?;
                 }
@@ -228,8 +243,10 @@ impl LspServer {
                     for (config, _, _) in install_metadata {
                         write_message(
                             output,
-                            &show_warning_notification(format!(
+                            &show_warning_notification(text::localized!(
+                                self.host.ui_language(),
                                 "dependency cache for {} could not be enabled in this workspace after {elapsed:.1} ms: {error}",
+                                "无法在此工作区中启用 {} 的依赖缓存（耗时 {elapsed:.1} 毫秒）：{error}",
                                 config.root.path.display()
                             )),
                         )?;
@@ -351,8 +368,10 @@ impl LspServer {
                     }
                     Err(error) => write_message(
                         output,
-                        &show_warning_notification(format!(
+                        &show_warning_notification(text::localized!(
+                            self.host.ui_language(),
                             "Vanilla cache was built but could not be enabled in this workspace after {:.1} ms: {error}",
+                            "原版缓存已构建，但无法在此工作区启用（耗时 {:.1} 毫秒）：{error}",
                             installed.elapsed().as_secs_f64() * 1000.0
                         )),
                     )?,

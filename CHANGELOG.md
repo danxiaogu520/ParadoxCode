@@ -7,6 +7,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The language server follows the VS Code display language for diagnostics,
+  quick fixes, hovers, completions and EU4 rule descriptions. Chinese locales
+  use Simplified Chinese. Other locales use English. In Chinese, rule search
+  accepts both Chinese descriptions and the original English wording.
+
 ## [0.9.0] - 2026-12-30
 
 ### Changed

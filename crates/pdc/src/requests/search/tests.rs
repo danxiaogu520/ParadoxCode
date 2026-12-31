@@ -16,6 +16,45 @@ fn context(host: &engine::AnalysisHost) -> SnapshotRequestContext {
 }
 
 #[test]
+fn editor_rule_results_and_details_use_the_selected_language() {
+    let mut host = first_party_host();
+    let english = context(&host);
+    host.set_ui_language(text::UiLanguage::Chinese);
+    let chinese = context(&host);
+    let search = |session: &SnapshotRequestContext, query: &str| {
+        let page = session
+            .editor_search(Some(
+                &json!({"tab":"rules", "context":"effect", "query":query}),
+            ))
+            .unwrap();
+        let rule = page["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| &group["versions"][0])
+            .find(|item| item["name"] == "add_prestige")
+            .unwrap();
+        let detail = session
+            .editor_search_detail(Some(&json!({
+                "revision":page["revision"], "id":rule["id"]
+            })))
+            .unwrap();
+        assert_eq!(detail["text"], rule["text"]);
+        detail
+    };
+    let en = search(&english, "Adds prestige");
+    let zh = search(&chinese, "增加当前作用域的威望");
+    assert_eq!(en["id"], zh["id"]);
+    assert!(en["text"].as_str().unwrap().starts_with("Adds prestige"));
+    assert!(
+        zh["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("增加当前作用域的威望")
+    );
+}
+
+#[test]
 fn definition_and_reference_pages_keep_global_counts_and_query_identity() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();
@@ -383,11 +422,19 @@ fn editor_search_output_budgets_keep_confirmed_counts_and_reject_invalid_offsets
         (0..350).map(|id| json!({"id":id})).collect(),
     )];
     let mut limitations = Vec::new();
-    let page = search_page(groups, 0, &mut limitations).unwrap();
+    let page = search_page(text::UiLanguage::Chinese, groups, 0, &mut limitations).unwrap();
     assert_eq!(page[0]["matchCount"], 350);
     assert_eq!(page[0]["versions"].as_array().unwrap().len(), 100);
-    assert!(!limitations.is_empty());
-    assert!(search_page(Vec::new(), usize::MAX, &mut Vec::new()).is_err());
+    assert!(limitations[0].contains("350 个确认匹配项"));
+    assert!(
+        search_page(
+            text::UiLanguage::English,
+            Vec::new(),
+            usize::MAX,
+            &mut Vec::new()
+        )
+        .is_err()
+    );
 }
 
 #[test]

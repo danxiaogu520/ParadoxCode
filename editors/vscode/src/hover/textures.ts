@@ -102,7 +102,7 @@ export function textureImageMarkdown(preview: TexturePreview): string {
 
 /** Inserts an extension section above the server's final definition link. */
 export function insertHoverSection(markdown: string, section: string): string {
-    const footer = markdown.lastIndexOf('\n\nDefined in ');
+    const footer = Math.max(markdown.lastIndexOf('\n\nDefined in '), markdown.lastIndexOf('\n\n定义于 '));
     return footer < 0
         ? `${markdown}\n\n${section}`
         : `${markdown.slice(0, footer)}\n\n${section}${markdown.slice(footer)}`;

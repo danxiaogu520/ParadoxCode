@@ -169,10 +169,10 @@ fn try_ir_completion_inner(
                 template_evidence: None,
                 label: parameter.name.clone(),
                 kind: CompletionKind::DynamicParameter,
-                detail: "parameter".into(),
+                detail: snapshot.ui_language().pick("parameter", "参数").into(),
                 documentation: ir
                     .parameter_doc(&summary.kind, &summary.name, &parameter.name, None)
-                    .map(str::to_owned),
+                    .map(|note| game::rule_documentation(snapshot.ui_language(), note).to_owned()),
                 replacement_range,
                 insert_text: format!("{} = ", parameter.name),
                 sort_score: u32::from(!parameter.required),
@@ -249,7 +249,7 @@ fn try_ir_completion_inner(
                 items.push(CompletionItem {
                     is_snippet: false, template_evidence: None, label: label.clone(), kind: CompletionKind::Key,
                     detail: ir_semantic::field_context(ir, query.schema, source),
-                    documentation: super::field_documentation(ir, field, true, &label).map(str::to_owned),
+                    documentation: super::field_documentation(snapshot, field, true, &label).map(str::to_owned),
                     replacement_range, insert_text: label, sort_score: rank, deprecated: field.deprecated,
                     resolve_data: Some(format!("ir-field:{}:{}", snapshot.ir_fingerprint(), source.index())),
                 });
@@ -360,8 +360,10 @@ fn try_ir_completion_inner(
                     template_evidence: None,
                     label: label.clone(),
                     kind: matcher_kind(ir.matcher(matcher)),
-                    detail: ir_semantic::describe(ir, matcher),
-                    documentation: ir.member_doc(matcher, &label).map(str::to_owned),
+                    detail: ir_semantic::describe(snapshot.ui_language(), ir, matcher),
+                    documentation: ir.member_doc(matcher, &label).map(|note| {
+                        game::rule_documentation(snapshot.ui_language(), note).to_owned()
+                    }),
                     replacement_range,
                     insert_text: label,
                     sort_score: rank,
@@ -530,7 +532,7 @@ fn try_ir_completion_inner(
                         matcher_kind(ir.matcher(matcher))
                     },
                     detail: detail.clone(),
-                    documentation: super::field_documentation(ir, source_field, true, &label)
+                    documentation: super::field_documentation(snapshot, source_field, true, &label)
                         .map(str::to_owned),
                     replacement_range,
                     insert_text: label_text,

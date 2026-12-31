@@ -171,7 +171,7 @@ fn oversized_dynamic_blocks_keep_the_prefix_diagnostic_and_frontier() {
         ir.schema_by_name("body").unwrap(),
         crate::ScopeState::initial(crate::ScopeValue::Unknown),
         &[],
-        crate::template_instance::InstanceGoal::Validation,
+        crate::template_instance::InstanceGoal::Validation(text::UiLanguage::English),
         &mut || Ok(()),
     )
     .unwrap();

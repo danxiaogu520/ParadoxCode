@@ -311,13 +311,17 @@ impl LspServer {
         self.background_reindex_due = None;
         // One progress token for the whole pass: the event loop sends the
         // terminal `end` report when the worker completes.
+        let lang = self.host.ui_language();
         let progress_token = format!("pdc-format-{}", progress_nonce());
         let client_progress = self.client_work_done_progress;
         if client_progress {
             write_message(output, &work_done_progress_create(&progress_token))?;
             write_message(
                 output,
-                &work_done_progress_begin(&progress_token, "Formatting workspace…"),
+                &work_done_progress_begin(
+                    &progress_token,
+                    lang.pick("Formatting workspace…", "正在格式化工作区…"),
+                ),
             )?;
         }
         *in_flight = Some(InFlightFormatCommand {
@@ -334,7 +338,7 @@ impl LspServer {
                 }
                 let mut value = json!({
                     "kind": "report",
-                    "message": format!("Formatting workspace ({done}/{total})…"),
+                    "message": text::localized!(lang, "Formatting workspace ({done}/{total})…", "正在格式化工作区（{done}/{total}）…"),
                 });
                 if let Some(percent) = done
                     .checked_mul(100)

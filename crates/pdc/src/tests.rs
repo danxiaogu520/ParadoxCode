@@ -16,6 +16,7 @@ pub(crate) use support::*;
 mod conversion;
 mod format;
 mod freshness;
+mod i18n;
 mod reindex;
 mod requests;
 mod trace;

@@ -19,6 +19,7 @@ pub(super) fn complete(
     position: TextSize,
     cancellation: &CancellationToken,
 ) -> Result<CompletionResult, Cancelled> {
+    let lang = snapshot.ui_language();
     let mut result = CompletionResult {
         revision: snapshot.revision(),
         coverage: Default::default(),
@@ -36,6 +37,7 @@ pub(super) fn complete(
         return Ok(result);
     };
     let mut list = Proposals {
+        lang,
         ir: snapshot.ir(),
         slot: &slot,
         prefix,
@@ -54,8 +56,10 @@ pub(super) fn complete(
                             command.name,
                             CompletionKind::Command,
                             1,
-                            format!(
+                            text::localized!(
+                                lang,
                                 "Text command · {}",
+                                "文本命令 · {}",
                                 command.scopes().collect::<Vec<_>>().join(" / ")
                             ),
                             command.doc,
@@ -69,7 +73,12 @@ pub(super) fn complete(
                         scope.name,
                         CompletionKind::Scope,
                         if slot.previous.is_none() { 0 } else { 2 },
-                        format!("Scope → {}", scope.scopes().next().unwrap_or("any")),
+                        text::localized!(
+                            lang,
+                            "Scope → {}",
+                            "作用域 → {}",
+                            scope.scopes().next().unwrap_or("any")
+                        ),
                         scope.doc,
                     );
                 }
@@ -95,18 +104,27 @@ pub(super) fn complete(
                     &scripted_localisation_names_cached_with_cancellation(snapshot, cancellation)?,
                     CompletionKind::DynamicDefinition,
                     3,
-                    "Scripted localisation · defined_text",
+                    lang.pick(
+                        "Scripted localisation · defined_text",
+                        "脚本本地化 · defined_text",
+                    ),
                     cancellation,
                 )?;
             }
             // Vars can follow a country or province. A saved target or country tag
             // can also supply the initial scope, including in unsaved scripts.
             for (kind, detail) in [
-                ("variable", "Variable"),
-                ("event_target", "Saved event target"),
-                ("global_event_target", "Global event target"),
-                ("country_tag", "Country tag"),
-                ("province_id", "Province ID"),
+                ("variable", lang.pick("Variable", "变量")),
+                (
+                    "event_target",
+                    lang.pick("Saved event target", "已保存的事件目标"),
+                ),
+                (
+                    "global_event_target",
+                    lang.pick("Global event target", "全局事件目标"),
+                ),
+                ("country_tag", lang.pick("Country tag", "国家标签")),
+                ("province_id", lang.pick("Province ID", "省份 ID")),
             ] {
                 if kind != "variable" && slot.previous.is_some() {
                     continue;
@@ -133,7 +151,7 @@ pub(super) fn complete(
                 &workspace_member_names_cached(snapshot, "localisation"),
                 CompletionKind::Localisation,
                 0,
-                "Localisation key",
+                lang.pick("Localisation key", "本地化键"),
                 cancellation,
             )?;
         }
@@ -145,9 +163,9 @@ pub(super) fn complete(
                         CompletionKind::EnumMember,
                         0,
                         if name == "!" {
-                            "Restore previous colour"
+                            lang.pick("Restore previous colour", "恢复先前的颜色")
                         } else {
-                            "Text colour"
+                            lang.pick("Text colour", "文字颜色")
                         }
                         .to_owned(),
                         colour_doc(snapshot, name),
@@ -160,7 +178,7 @@ pub(super) fn complete(
                 &workspace_member_names_cached(snapshot, "country_tag"),
                 CompletionKind::Symbol,
                 0,
-                "Country flag",
+                lang.pick("Country flag", "国家旗帜"),
                 cancellation,
             )?;
         }
@@ -178,6 +196,7 @@ pub(super) fn complete(
 // Bound each prefix window before allocating DTOs, even on the first keystroke in a large mod.
 const LIMIT: usize = 512;
 struct Proposals<'a> {
+    lang: text::UiLanguage,
     ir: &'a rules::ir::RulesIr,
     slot: &'a Cursor<'a>,
     prefix: &'a str,
@@ -245,7 +264,7 @@ impl Proposals<'_> {
             label: name.to_owned(),
             kind,
             detail,
-            documentation: doc.map(str::to_owned),
+            documentation: doc.map(|note| game::rule_documentation(self.lang, note).to_owned()),
             replacement_range: self.slot.part.range,
             insert_text: format!("{name}{suffix}"),
             sort_score: score,

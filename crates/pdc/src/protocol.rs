@@ -303,6 +303,9 @@ pub(crate) fn filtered_diagnostic_values(
     line_index: &LineIndex,
     text: &str,
 ) -> Vec<LspDiagnostic> {
+    let lang = snapshot
+        .map(AnalysisSnapshot::ui_language)
+        .unwrap_or_default();
     let (retained, omitted) =
         diagnostic_result_counts(diagnostics.len(), MAX_PUBLISHED_DIAGNOSTICS);
     let mut locations = snapshot.map(LocationRenderer::new);
@@ -332,7 +335,7 @@ pub(crate) fn filtered_diagnostic_values(
             // lines; every editor shows them without extra machinery.
             let mut message = diagnostic.message;
             if let Some(expected) = diagnostic.expected.as_deref() {
-                message.push_str("\nexpected ");
+                message.push_str(lang.pick("\nexpected ", "\n应为："));
                 message.push_str(expected);
             }
             for note in &diagnostic.notes {
@@ -375,7 +378,11 @@ pub(crate) fn filtered_diagnostic_values(
             Some(DiagnosticSeverity::INFORMATION),
             Some(NumberOrString::String("DiagnosticsTruncated".to_owned())),
             Some("pdc".to_owned()),
-            format!("{omitted} more diagnostics were omitted (showing the first {retained})"),
+            text::localized!(
+                lang,
+                "{omitted} more diagnostics were omitted (showing the first {retained})",
+                "已省略另外 {omitted} 条诊断（仅显示前 {retained} 条）"
+            ),
             None,
             None,
         ));
@@ -836,10 +843,25 @@ pub(crate) fn document_error(error: DocumentError) -> RpcError {
     }
 }
 
-pub(crate) fn rename_error(error: RenameError) -> RpcError {
+pub(crate) fn rename_error(lang: text::UiLanguage, error: RenameError) -> RpcError {
+    let message = match lang {
+        text::UiLanguage::English => format!("rename unavailable: {error}"),
+        text::UiLanguage::Chinese => {
+            let reason = match error {
+                RenameError::Incomplete => "模板引用或源位置映射不完整",
+                RenameError::NoSymbol => "光标未指向可重命名的符号",
+                RenameError::Unresolved => "找不到符号的唯一定义",
+                RenameError::Ambiguous => "符号有多个定义",
+                RenameError::ReadOnly => "符号定义在只读源中",
+                RenameError::InvalidName => "新名称不是有效的 PDX 标识符",
+                RenameError::Conflict => "新名称与其他定义冲突",
+            };
+            format!("无法重命名：{reason}")
+        }
+    };
     RpcError {
         code: INVALID_PARAMS,
-        message: format!("rename unavailable: {error}"),
+        message,
     }
 }
 
@@ -847,10 +869,10 @@ pub(crate) fn cancelled_error(_: Cancelled) -> RpcError {
     RpcError::new(REQUEST_CANCELLED, "request was cancelled")
 }
 
-pub(crate) fn rename_failure(error: RenameFailure) -> RpcError {
+pub(crate) fn rename_failure(lang: text::UiLanguage, error: RenameFailure) -> RpcError {
     match error {
         RenameFailure::Cancelled => cancelled_error(Cancelled),
-        RenameFailure::Rejected(error) => rename_error(error),
+        RenameFailure::Rejected(error) => rename_error(lang, error),
     }
 }
 

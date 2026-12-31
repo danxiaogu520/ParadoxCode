@@ -41,6 +41,8 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
     assert.ok(standalone.startsWith('#### Texture\n\n- Path: `gfx/interface/x.dds`\n\n'));
     assert.ok(standalone.includes('|width=400'));
     const source = 'Defined in [interface/test.gfx](file:///interface/test.gfx#L3,2)';
+    const chinese = source.replace('Defined in', '定义于');
+    assert.ok(hover.appendTextureSection('### sprite `GFX_x`\n\n' + chinese, preview).endsWith('\n\n' + chinese));
     const sprite = '### sprite `GFX_x`\n\n' + source;
     assert.ok(hover.appendTextureSection(sprite, preview).endsWith('\n\n' + source));
     assert.equal(

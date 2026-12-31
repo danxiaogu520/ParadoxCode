@@ -21,10 +21,14 @@ impl SnapshotRequestContext {
         else {
             return Ok(Value::Null);
         };
-        let document = self
-            .snapshot
-            .document(&id)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "document is not open"))?;
+        let document = self.snapshot.document(&id).ok_or_else(|| {
+            RpcError::new(
+                INVALID_PARAMS,
+                self.snapshot
+                    .ui_language()
+                    .pick("document is not open", "文档尚未打开"),
+            )
+        })?;
         self.ensure_active()?;
         let mut contents = value.contents;
         for link in value.links {

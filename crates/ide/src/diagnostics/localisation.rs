@@ -18,6 +18,7 @@ pub(super) fn diagnostics(
     input: &ParsedInput,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
+    let lang = snapshot.ui_language();
     let ParsedContent::Text(parsed) = &input.parsed;
     let words = Vocabulary::new(snapshot.ir());
     let mut names = None;
@@ -31,7 +32,7 @@ pub(super) fn diagnostics(
             .errors()
             .iter()
             .filter(|e| e.kind == parser::SyntaxErrorKind::UnterminatedLocalisationString)
-            .map(super::diagnostic_from_syntax)
+            .map(|error| super::diagnostic_from_syntax(lang, error))
             .collect(),
     );
     let mut suggestions_left = 128;
@@ -68,11 +69,16 @@ pub(super) fn diagnostics(
                     malformed,
                     malformed.severity(),
                     fragment.range,
-                    "Missing closing `]` in localisation expression".to_owned(),
+                    lang.pick(
+                        "Missing closing `]` in localisation expression",
+                        "本地化表达式缺少结束符 `]`",
+                    )
+                    .to_owned(),
                 );
                 if command.is_some() {
                     d = d.with_fix(QuickFix::replace(
-                        "Close localisation expression".to_owned(),
+                        lang.pick("Close localisation expression", "补全本地化表达式")
+                            .to_owned(),
                         fragment.range,
                         format!("[{body}]"),
                     ));
@@ -94,7 +100,11 @@ pub(super) fn diagnostics(
                         malformed,
                         malformed.severity(),
                         span,
-                        "Expected a scope or command between delimiters".to_owned(),
+                        lang.pick(
+                            "Expected a scope or command between delimiters",
+                            "分隔符之间应填写作用域或命令",
+                        )
+                        .to_owned(),
                     ));
                     broken = true;
                     break;
@@ -105,7 +115,12 @@ pub(super) fn diagnostics(
                             malformed,
                             malformed.severity(),
                             part.range,
-                            format!("Text command `{}` must end the expression", part.text),
+                            text::localized!(
+                                lang,
+                                "Text command `{}` must end the expression",
+                                "文本命令 `{}` 必须位于表达式末尾",
+                                part.text
+                            ),
                         ));
                         broken = true;
                         break;
@@ -116,6 +131,7 @@ pub(super) fn diagnostics(
                         && !link.link_accepts(Some(receiver))
                     {
                         report.push(scope_mismatch(
+                            lang,
                             part.range,
                             link.name,
                             link.inputs(),
@@ -161,6 +177,7 @@ pub(super) fn diagnostics(
                     && !family.accepts(receiver)
                 {
                     report.push(scope_mismatch(
+                        lang,
                         last.range,
                         last.text,
                         family.scopes(),
@@ -171,6 +188,7 @@ pub(super) fn diagnostics(
             }
             if let (Some(command), Some(scope)) = (command, receiver) {
                 report.push(scope_mismatch(
+                    lang,
                     last.range,
                     command.name,
                     command.scopes(),
@@ -183,7 +201,12 @@ pub(super) fn diagnostics(
                     malformed,
                     malformed.severity(),
                     last.range,
-                    format!("Expected a text command after scope `{}`", last.text),
+                    text::localized!(
+                        lang,
+                        "Expected a text command after scope `{}`",
+                        "作用域 `{}` 后需要文本命令",
+                        last.text
+                    ),
                 ));
                 continue;
             }
@@ -191,15 +214,21 @@ pub(super) fn diagnostics(
             if fuzzy {
                 suggestions_left -= 1;
             }
-            let advice = commands.advice(last.text, fuzzy);
+            let advice = commands.advice(lang, last.text, fuzzy);
             let suggestion = advice.replacement;
-            let mut message = format!(
+            let mut message = text::localized!(
+                lang,
                 "Unknown localisation command `{}`{}",
+                "未知的本地化命令 `{}`{}",
                 last.text,
-                did_you_mean(suggestion)
+                did_you_mean(lang, suggestion)
             );
             if let Some(reason) = advice.reason {
-                message.push_str(if suggestion.is_some() { " " } else { ". " });
+                message.push_str(if suggestion.is_some() {
+                    lang.pick(" ", "")
+                } else {
+                    lang.pick(". ", "。")
+                });
                 message.push_str(&reason);
             }
             let code = DiagnosticCode::UnknownLocalisationCommand;
@@ -207,7 +236,7 @@ pub(super) fn diagnostics(
                 .with_certainty(DiagnosticCertainty::Contextual);
             if let Some(candidate) = suggestion {
                 d = d.with_fix(QuickFix::replace(
-                    format!("Replace with `{candidate}`"),
+                    text::localized!(lang, "Replace with `{candidate}`", "替换为 `{candidate}`"),
                     last.range,
                     candidate.to_owned(),
                 ));
@@ -219,6 +248,7 @@ pub(super) fn diagnostics(
 }
 
 fn scope_mismatch<'a>(
+    lang: text::UiLanguage,
     range: TextRange,
     name: &str,
     expected: impl Iterator<Item = &'a str>,
@@ -229,9 +259,11 @@ fn scope_mismatch<'a>(
         code,
         code.severity(),
         range,
-        format!(
+        text::localized!(
+            lang,
             "`{name}` expects {} scope, found `{actual}`",
-            expected.collect::<Vec<_>>().join(" or ")
+            "`{name}` 需要 {} 作用域，当前为 `{actual}`",
+            expected.collect::<Vec<_>>().join(lang.pick(" or ", " 或 "))
         ),
     )
     .with_certainty(DiagnosticCertainty::Contextual)

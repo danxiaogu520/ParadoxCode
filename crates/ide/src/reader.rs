@@ -7,23 +7,29 @@ use rules::query::SiblingValue;
 
 /// Hover can combine sibling blocks. Range diagnostics describe only the
 /// base at each block's closing brace, before the multiplier is applied.
-pub(crate) fn hover_summary(ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
-    let mut text = summary(ir, read)?;
+pub(crate) fn hover_summary(
+    lang: text::UiLanguage,
+    ir: &RulesIr,
+    read: BlockRead<'_>,
+) -> Option<String> {
+    let mut text = summary(lang, ir, read)?;
     if let BlockRead::BaseValue {
         post_multiplier: Some(multiplier),
         ..
     } = read
         && let Some(n) = numeric(ir, multiplier)
     {
-        text.push_str(&format!(
+        text.push_str(&text::localized!(
+            lang,
             " After conditional modifiers, multiply by {}.",
+            "应用条件修正后，再乘以 {}。",
             code_span(n)
         ));
     }
     Some(text)
 }
 
-pub(crate) fn summary(ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
+pub(crate) fn summary(lang: text::UiLanguage, ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
     Some(match read {
         BlockRead::BaseValue {
             input,
@@ -34,29 +40,39 @@ pub(crate) fn summary(ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
         } => {
             let raw = numeric(ir, input)?;
             let unit = unit.map_or_else(String::new, |s| format!(" ({s})"));
-            let label = format!("Base value before modifiers{unit}");
+            let label = text::localized!(
+                lang,
+                "Base value before modifiers{unit}",
+                "应用修正前的基础值{unit}"
+            );
             let source = converted.map_or_else(
                 || code_span(raw),
                 |(key, _)| code_span(&format!("{key} = {raw}")),
             );
             match adjustment {
-                Some(BaseAdjustment::Fallback(n)) => format!(
+                Some(BaseAdjustment::Fallback(n)) => text::localized!(
+                    lang,
                     "{source} is out of range after conversion. {label} falls back to {}.",
+                    "{source} 转换后超出范围。{label}回退为 {}。",
                     code_span(&n.to_string())
                 ),
                 Some(BaseAdjustment::Wrapped { stored, scale }) => {
                     let value = f64::from(stored) / f64::from(scale);
-                    format!(
+                    text::localized!(
+                        lang,
                         "{source} overflows the signed 32-bit field. {label} wraps to {}.",
+                        "{source} 超出 32 位有符号整数范围。{label}溢出后变为 {}。",
                         code_span(&value.to_string())
                     )
                 }
                 None => match converted {
-                    Some((_, number)) => format!(
+                    Some((_, number)) => text::localized!(
+                        lang,
                         "{label} is {} from {source}.",
+                        "{label}为 {}，由 {source} 换算而来。",
                         code_span(&number.to_string())
                     ),
-                    None => format!("{label} is {source}."),
+                    None => text::localized!(lang, "{label} is {source}.", "{label}为 {source}。"),
                 },
             }
         }
@@ -70,33 +86,60 @@ pub(crate) fn summary(ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
                 Some(label) => label,
                 None => numeric(ir, value)?,
             };
-            format!(
+            text::localized!(
+                lang,
                 "Effective comparison uses {}.",
+                "实际比较条件为 {}。",
                 code_span(&format!("{op} {rhs}"))
             )
         }
         BlockRead::Operand { target, input } => {
             let source = match input {
-                Operand::Named(s) => format!("variable {}", code_span(s.text)),
+                Operand::Named(s) => {
+                    text::localized!(lang, "variable {}", "变量 {}", code_span(s.text))
+                }
                 Operand::Scoped(s) => {
-                    format!("the same variable in scope {}", code_span(s.text))
+                    text::localized!(
+                        lang,
+                        "the same variable in scope {}",
+                        "作用域 {} 中的同名变量",
+                        code_span(s.text)
+                    )
                 }
                 Operand::Number(n) => code_span(numeric(ir, n)?),
             };
-            format!("The operand for {} is {source}.", code_span(target.text))
+            text::localized!(
+                lang,
+                "The operand for {} is {source}.",
+                "{} 的操作数为{source}。",
+                code_span(target.text)
+            )
         }
         BlockRead::Sample(sample) => match sample {
-            Sample::All => "Visits every eligible object.".into(),
-            Sample::Draw { count: 1, .. } => "Selects one object if any qualify.".into(),
+            Sample::All => lang
+                .pick("Visits every eligible object.", "遍历所有符合条件的对象。")
+                .into(),
+            Sample::Draw { count: 1, .. } => lang
+                .pick(
+                    "Selects one object if any qualify.",
+                    "如果有符合条件的对象，则选择其中一个。",
+                )
+                .into(),
             Sample::Draw {
                 count,
                 repeating: true,
-            } => format!("Makes {count} draws with replacement if any objects qualify."),
+            } => text::localized!(
+                lang,
+                "Makes {count} draws with replacement if any objects qualify.",
+                "存在符合条件的对象时，有放回地抽取 {count} 次。"
+            ),
             Sample::Draw {
                 count,
                 repeating: false,
-            } => format!(
-                "Makes {count} distinct draws if possible. With fewer eligible objects, draws with replacement from the start. An empty pool yields no draws."
+            } => text::localized!(
+                lang,
+                "Makes {count} distinct draws if possible. With fewer eligible objects, draws with replacement from the start. An empty pool yields no draws.",
+                "尽可能抽取 {count} 个不同的对象。如果符合条件的对象数量不足，则从第一次起就允许重复抽取。没有符合条件的对象时不抽取。"
             ),
         },
         BlockRead::Export {
@@ -114,30 +157,49 @@ pub(crate) fn summary(ir: &RulesIr, read: BlockRead<'_>) -> Option<String> {
             } else {
                 spelling
             };
-            let mut result = format!(
+            let mut result = text::localized!(
+                lang,
                 "Exports {} to {} in the calling scope.",
+                "将 {} 导出到调用作用域中的 {}。",
                 code_span(name),
                 code_span(target.text)
             );
             match inputs {
                 Inputs::Constant if primary.is_some() || secondary.is_some() => {
-                    result.push_str(" A constant ignores both scope arguments.")
+                    result.push_str(lang.pick(
+                        " A constant ignores both scope arguments.",
+                        "常量会忽略两个作用域参数。",
+                    ))
                 }
                 Inputs::Unary | Inputs::Binary => {
-                    let first =
-                        primary.map_or_else(|| "the calling scope".into(), |s| code_span(s.text));
-                    result.push_str(&format!(" The primary input is {first}."));
+                    let first = primary.map_or_else(
+                        || lang.pick("the calling scope", "调用作用域").into(),
+                        |s| code_span(s.text),
+                    );
+                    result.push_str(&text::localized!(
+                        lang,
+                        " The primary input is {first}.",
+                        "第一个输入为{first}。"
+                    ));
                     if inputs == Inputs::Binary {
                         if let Some(second) = secondary {
-                            result.push_str(&format!(
+                            result.push_str(&text::localized!(
+                                lang,
                                 " The second input is {}.",
+                                "第二个输入为 {}。",
                                 code_span(second.text)
                             ));
                         } else if primary.is_some() {
-                            result.push_str(" The second input is the original calling scope.");
+                            result.push_str(lang.pick(
+                                " The second input is the original calling scope.",
+                                "第二个输入为原始调用作用域。",
+                            ));
                         }
                     } else if secondary.is_some() {
-                        result.push_str(" This value ignores the second input.");
+                        result.push_str(lang.pick(
+                            " This value ignores the second input.",
+                            "此值忽略第二个输入。",
+                        ));
                     }
                 }
                 _ => {}

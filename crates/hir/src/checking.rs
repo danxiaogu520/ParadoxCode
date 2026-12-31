@@ -6,9 +6,9 @@ mod control;
 mod fragment;
 mod validation;
 
-pub use fragment::check_fragment;
+pub use fragment::{check_fragment, check_fragment_localized};
 
-pub use control::control_lints;
+pub use control::{control_lints, control_lints_localized};
 pub use validation::{
     field_candidates, field_candidates_with_context, field_scope_validation, matcher_has_scope,
     matcher_has_value_query, pattern_matches, query_selector_explanation, query_selector_failures,
@@ -26,6 +26,7 @@ use rules::source::ControlKind;
 /// Inspect physical tokens, including keys, before schema dispatch. A long
 /// identifier can otherwise resolve against its equally long declaration.
 pub fn script_token_issues<E>(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     syntax: &parser::ParsedFile,
     checkpoint: &mut dyn FnMut() -> Result<(), E>,
@@ -72,15 +73,19 @@ pub fn script_token_issues<E>(
                     let (severity, message) = if quoted {
                         (
                             Severity::Error,
-                            format!(
-                                "the script reader discards quoted strings longer than {limit} bytes after decoding escapes"
+                            text::localized!(
+                                lang,
+                                "the script reader discards quoted strings longer than {limit} bytes after decoding escapes",
+                                "转义解码后超过 {limit} 字节的带引号字符串会被游戏丢弃"
                             ),
                         )
                     } else {
                         (
                             Severity::Warning,
-                            format!(
-                                "the script reader keeps only the first {limit} bytes of this unquoted token"
+                            text::localized!(
+                                lang,
+                                "the script reader keeps only the first {limit} bytes of this unquoted token",
+                                "游戏只保留此无引号标记的前 {limit} 个字节"
                             ),
                         )
                     };
@@ -101,6 +106,7 @@ pub fn script_token_issues<E>(
 /// Check the operator the script reader will consume. The shared CST also
 /// represents operators from other games and recovers missing assignments.
 pub fn operator_issue(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     hir: &crate::HirFile,
     property: &crate::HirProperty,
@@ -128,7 +134,12 @@ pub fn operator_issue(
                 IssueKind::Assignment,
                 rules::source::Severity::Warning,
                 property.key_range,
-                format!("missing `=` after `{}`", property.key),
+                text::localized!(
+                    lang,
+                    "missing `=` after `{}`",
+                    "`{}` 后缺少 `=`",
+                    property.key
+                ),
             )
         });
     };
@@ -138,8 +149,10 @@ pub fn operator_issue(
         IssueKind::Assignment,
         rules::source::Severity::Error,
         text::TextRange::new(start, start + op.len() as u32)?,
-        format!(
+        text::localized!(
+            lang,
             "unsupported script operator `{op}`, expected one of `{}`",
+            "不支持脚本运算符 `{op}`，请使用以下运算符之一：`{}`",
             allowed.join("`, `")
         ),
     ))
@@ -252,6 +265,7 @@ impl ConstraintEvidence {
 /// Reader-specific warnings shared by direct statements and rendered calls.
 /// An unrecognized suffix leaves the complete spelling in the name table.
 pub fn scalar_reader_warning(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     read: rules::ir::ScalarRead<'_>,
     state: &ScopeState,
@@ -270,6 +284,7 @@ pub fn scalar_reader_warning(
         return None;
     };
     let message = reader_message(
+        lang,
         ir,
         ir.field(field),
         value,
@@ -281,7 +296,9 @@ pub fn scalar_reader_warning(
     Some((range, message))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn reader_message(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     field: &rules::ir::Field,
     value: &str,
@@ -298,8 +315,10 @@ fn reader_message(
             || scalar_validation_with_context(ir, matcher, suffix, state, facts, context)
                 == crate::analysis::Validation::Invalid)
     {
-        return Some(format!(
-            "unrecognized scope suffix `@{suffix}` makes `{value}` a literal name"
+        return Some(text::localized!(
+            lang,
+            "unrecognized scope suffix `@{suffix}` makes `{value}` a literal name",
+            "无法识别作用域后缀 `@{suffix}`，`{value}` 会被当作字面名称"
         ));
     }
     if let Some(min) = field.min_literal_id
@@ -308,37 +327,53 @@ fn reader_message(
         && scalar_validation_with_context(ir, matcher, value, state, facts, context)
             != crate::analysis::Validation::Invalid
     {
-        return Some(format!(
-            "this reader ignores literal IDs below {min} and resolves a scope instead"
+        return Some(text::localized!(
+            lang,
+            "this reader ignores literal IDs below {min} and resolves a scope instead",
+            "游戏会忽略小于 {min} 的字面 ID，转而解析作用域"
         ));
     }
     use rules::ir::DecimalRead;
     let reason = match decimal? {
         DecimalRead::Exact(_) => return None,
         DecimalRead::MissingInteger => {
-            return Some(format!(
-                "this reader requires an integer part before the decimal point in `{value}`"
+            return Some(text::localized!(
+                lang,
+                "this reader requires an integer part before the decimal point in `{value}`",
+                "`{value}` 的小数点前需要整数部分"
             ));
         }
         DecimalRead::OctalInteger {
             digits,
             value: parsed,
         } => {
-            return Some(format!(
-                "a leading zero selects octal, so this reader interprets the integer digits `{digits}` as `{parsed}`"
+            return Some(text::localized!(
+                lang,
+                "a leading zero selects octal, so this reader interprets the integer digits `{digits}` as `{parsed}`",
+                "前导零表示八进制，因此游戏将整数部分 `{digits}` 读取为 `{parsed}`"
             ));
         }
-        DecimalRead::UnsupportedExponent if field.decimal_places == Some(0) => {
-            "this integer reader does not accept exponent notation".to_owned()
-        }
-        DecimalRead::UnsupportedExponent => {
-            "this fixed-point reader does not accept exponent notation".to_owned()
-        }
+        DecimalRead::UnsupportedExponent if field.decimal_places == Some(0) => lang
+            .pick(
+                "this integer reader does not accept exponent notation",
+                "此处的整数不支持科学计数法",
+            )
+            .to_owned(),
+        DecimalRead::UnsupportedExponent => lang
+            .pick(
+                "this fixed-point reader does not accept exponent notation",
+                "此处的定点数不支持科学计数法",
+            )
+            .to_owned(),
         DecimalRead::Truncated {
             value: integer,
             places: 0,
         } => {
-            format!("this integer reader uses `{integer}`")
+            text::localized!(
+                lang,
+                "this integer reader uses `{integer}`",
+                "游戏只读取整数部分 `{integer}`"
+            )
         }
         DecimalRead::Truncated {
             value: retained,
@@ -351,12 +386,18 @@ fn reader_message(
             } else {
                 "0"
             };
-            format!(
-                "this fixed-point reader keeps only the first {places} fractional digits and reads `{retained}`"
+            text::localized!(
+                lang,
+                "this fixed-point reader keeps only the first {places} fractional digits and reads `{retained}`",
+                "游戏只保留小数点后的前 {places} 位，读取为 `{retained}`"
             )
         }
     };
-    Some(format!("`{value}` loses precision because {reason}"))
+    Some(text::localized!(
+        lang,
+        "`{value}` loses precision because {reason}",
+        "`{value}` 会损失精度，原因是{reason}"
+    ))
 }
 
 /// Prefix maxima answer containment without revisiting earlier containers.
@@ -598,18 +639,18 @@ pub fn inactive_branch(ir: &RulesIr, hir: &crate::HirFile, range: text::TextRang
         })
 }
 
-fn matcher_label(ir: &RulesIr, id: MatcherId) -> String {
+fn matcher_label(lang: text::UiLanguage, ir: &RulesIr, id: MatcherId) -> String {
     match ir.matcher(id) {
-        Matcher::Int { .. } => "an integer".into(),
-        Matcher::Float { .. } => "a number".into(),
-        Matcher::Bool => "yes or no".into(),
+        Matcher::Int { .. } => lang.pick("an integer", "整数").into(),
+        Matcher::Float { .. } => lang.pick("a number", "数值").into(),
+        Matcher::Bool => lang.pick("yes or no", "yes 或 no").into(),
         Matcher::Literal(name) => format!("`{}`", ir.strings().resolve(*name)),
         Matcher::Union(ids) => ids
             .iter()
-            .map(|id| matcher_label(ir, *id))
+            .map(|id| matcher_label(lang, ir, *id))
             .collect::<Vec<_>>()
-            .join(" or "),
-        _ => "a valid scalar value".into(),
+            .join(lang.pick(" or ", " 或 ")),
+        _ => lang.pick("a valid scalar value", "有效的标量值").into(),
     }
 }
 

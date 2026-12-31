@@ -47,6 +47,15 @@ pub(crate) struct InitializeCallbacks<'a> {
     pub(crate) log: Option<&'a (dyn Fn(&str) + Sync)>,
 }
 
+/// LSP clients may omit locale. VS Code supplies its display language as a
+/// BCP 47 tag, for example `zh-cn`. All Chinese variants share one translation.
+pub(crate) fn ui_language(locale: Option<&str>) -> text::UiLanguage {
+    match locale.and_then(|tag| tag.trim().split(['-', '_']).next()) {
+        Some(primary) if primary.eq_ignore_ascii_case("zh") => text::UiLanguage::Chinese,
+        _ => text::UiLanguage::English,
+    }
+}
+
 pub(crate) fn prepare_initialize_candidate(
     mut host: AnalysisHost,
     params: InitializeParams,
@@ -58,6 +67,8 @@ pub(crate) fn prepare_initialize_candidate(
     if cancellation.is_cancelled() {
         return Err(RpcError::new(REQUEST_CANCELLED, "request was cancelled"));
     }
+    let lang = ui_language(params.locale.as_deref());
+    host.set_ui_language(lang);
     let started = std::time::Instant::now();
     let (rule_hash, game_id) = {
         let snapshot = host.snapshot();
@@ -79,7 +90,7 @@ pub(crate) fn prepare_initialize_candidate(
         .ok_or_else(|| {
             RpcError::new(
                 INVALID_PARAMS,
-                "initialize requires at least one workspace folder; rootUri-only clients are not supported",
+                lang.pick("initialize requires at least one workspace folder; rootUri-only clients are not supported", "初始化至少需要一个工作区文件夹，不支持只提供 rootUri 的客户端"),
             )
     })?;
     let client_root = workspace_root;
@@ -110,7 +121,7 @@ pub(crate) fn prepare_initialize_candidate(
         .unwrap_or(false);
     let completion_preferences = CompletionPreferences::from_client(&params.capabilities);
     if let Some(stage) = callbacks.stage {
-        stage("Loading workspace configuration…");
+        stage(lang.pick("Loading workspace configuration…", "正在加载工作区配置…"));
     }
     if let Some(log) = callbacks.log {
         log("Initialization phase: resolving editor configuration and source roots");
@@ -180,6 +191,7 @@ pub(crate) fn prepare_initialize_candidate(
     }
     let user_vanilla_started = std::time::Instant::now();
     let mut auto_vanilla = apply_user_vanilla_configuration(
+        lang,
         &mut resolved,
         auto_vanilla_with_source.as_ref(),
         host.snapshot().rules().game_id(),
@@ -190,8 +202,11 @@ pub(crate) fn prepare_initialize_candidate(
         VanillaMode::CacheOnly => {
             if auto_vanilla.is_some() {
                 warnings.push(
-                    "vanilla.mode=cacheOnly: automatic Vanilla discovery/build is disabled"
-                        .to_owned(),
+                    lang.pick(
+                        "vanilla.mode=cacheOnly: automatic Vanilla discovery/build is disabled",
+                        "vanilla.mode=cacheOnly：已禁用自动查找原版游戏和构建索引",
+                    )
+                    .to_owned(),
                 );
             }
             auto_vanilla = None;
@@ -200,8 +215,11 @@ pub(crate) fn prepare_initialize_candidate(
             resolved.index_cache = None;
             auto_vanilla = None;
             warnings.push(
-                "vanilla.mode=disabled: Vanilla symbols and automatic cache setup are disabled"
-                    .to_owned(),
+                lang.pick(
+                    "vanilla.mode=disabled: Vanilla symbols and automatic cache setup are disabled",
+                    "vanilla.mode=disabled：已禁用原版符号和自动缓存设置",
+                )
+                .to_owned(),
             );
         }
     }
@@ -244,8 +262,10 @@ pub(crate) fn prepare_initialize_candidate(
     let index_cache = match resolved.index_cache.take() {
         None => None,
         Some(path) if !scan_workspace => {
-            warnings.push(format!(
+            warnings.push(text::localized!(
+                lang,
                 "Vanilla cache {} was not loaded because no validated rules artifact is active",
+                "没有启用已验证的规则，未加载原版缓存 {}",
                 path.display()
             ));
             None
@@ -258,7 +278,10 @@ pub(crate) fn prepare_initialize_candidate(
         return Err(RpcError::new(REQUEST_CANCELLED, "request was cancelled"));
     }
     if let Some(stage) = callbacks.stage {
-        stage("Registering source-root file watchers…");
+        stage(lang.pick(
+            "Registering source-root file watchers…",
+            "正在注册源目录文件监视器…",
+        ));
     }
     let watcher_started = std::time::Instant::now();
     let mut descriptors = resolved

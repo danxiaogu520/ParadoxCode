@@ -41,6 +41,17 @@ impl MissionView<'_> {
     pub fn render(&self, tree: &MissionTree, style: &crate::eu4::mission::WriteStyle) -> String {
         crate::eu4::mission::write::render_tree_with_spec(tree, style, self.spec)
     }
+    /// Structural findings for a specific display language.
+    #[must_use]
+    pub fn validate_localized(
+        &self,
+        file: &MissionFile,
+        universe: &HashSet<String>,
+        lang: text::UiLanguage,
+    ) -> Vec<Diagnostic> {
+        crate::eu4::mission::validate_localized(file, universe, lang)
+    }
+
     /// Structural findings resolved against reachable workspace node names.
     #[must_use]
     pub fn validate(&self, file: &MissionFile, universe: &HashSet<String>) -> Vec<Diagnostic> {

@@ -36,6 +36,7 @@ fn saved<'a>(
 }
 
 pub(super) fn check(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     hir: &HirFile,
     position: usize,
@@ -109,9 +110,14 @@ pub(super) fn check(
         IssueKind::ConditionalScope,
         IssueKind::ConditionalScope.severity(),
         command.key_range,
-        format!(
+        text::localized!(
+            lang,
             "If `{}` finds no match, `{}` keeps its initial `{}` scope, which cannot run `{}`",
-            selector.key, read.key, scope, command.key
+            "若 `{}` 找不到匹配项，`{}` 会保留初始作用域 `{}`，无法执行 `{}`",
+            selector.key,
+            read.key,
+            scope,
+            command.key
         ),
     ))
 }

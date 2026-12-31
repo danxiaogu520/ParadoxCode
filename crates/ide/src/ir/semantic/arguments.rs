@@ -20,6 +20,7 @@ pub(super) fn template_argument_diagnostics(
     cancellation: &CancellationToken,
     depth: usize,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
+    let lang = snapshot.ui_language();
     let ir = snapshot.ir();
     if ir.template_trait().is_none() {
         return Ok(Vec::new());
@@ -33,7 +34,7 @@ pub(super) fn template_argument_diagnostics(
                     DiagnosticCode::InvalidValue,
                     Severity::Error,
                     guard.condition_range,
-                    "optional script segments cannot nest because the first closing bracket ends the outer segment".to_owned(),
+                    lang.pick("optional script segments cannot nest because the first closing bracket ends the outer segment", "可选脚本片段不能嵌套，第一个右方括号就会结束外层片段").to_owned(),
                 ));
             }
             end = end.max(guard.range.end());
@@ -79,8 +80,10 @@ pub(super) fn template_argument_diagnostics(
                     DiagnosticCode::UnknownKey,
                     DiagnosticCode::UnknownKey.severity(),
                     argument.key_range,
-                    format!(
+                    text::localized!(
+                        lang,
                         "unexpected parameter `{}` of scripted `{}` (known: {})",
+                        "脚本 `{1}` 不接受参数 `{0}`（已知参数为 {2}）",
                         argument.key,
                         summary.name,
                         summary
@@ -111,7 +114,9 @@ pub(super) fn template_argument_diagnostics(
                 DiagnosticCode::AnalysisIncomplete,
                 Severity::Information,
                 property.key_range,
-                required.coverage.limit_description(),
+                required
+                    .coverage
+                    .localized_limit_description(snapshot.ui_language()),
             ));
         }
         let mut unconditional = required.unconditional.clone();
@@ -145,7 +150,8 @@ pub(super) fn template_argument_diagnostics(
                     DiagnosticCode::AnalysisIncomplete,
                     Severity::Information,
                     property.key_range,
-                    body.coverage.limit_description(),
+                    body.coverage
+                        .localized_limit_description(snapshot.ui_language()),
                 ));
             }
             for evidence in &body.evidence {
@@ -197,7 +203,13 @@ pub(super) fn template_argument_diagnostics(
                     code,
                     severity(evidence.severity),
                     range,
-                    format!("Template `{}`: {}", summary.name, evidence.explanation),
+                    text::localized!(
+                        lang,
+                        "Template `{}`: {}",
+                        "模板 `{}`：{}",
+                        summary.name,
+                        evidence.explanation
+                    ),
                 );
                 if let Some(ArgumentProjection::Rejection { site, value }) = projection {
                     projected_rejections.push((site, value.to_owned(), diagnostic));
@@ -226,7 +238,9 @@ pub(super) fn template_argument_diagnostics(
                         DiagnosticCode::AnalysisIncomplete,
                         Severity::Information,
                         argument.key_range,
-                        sites.coverage.limit_description(),
+                        sites
+                            .coverage
+                            .localized_limit_description(snapshot.ui_language()),
                     ));
                 }
                 if !scalar.quoted
@@ -235,7 +249,7 @@ pub(super) fn template_argument_diagnostics(
                     })
                 {
                     diagnostics.push(Diagnostic::new(DiagnosticCode::InvalidValue, Severity::Warning,
-                        scalar.range, format!("parameter `{}` of scripted `{}` is spliced into a quoted script payload; provide its value as a quoted script", argument.key, summary.name)));
+                        scalar.range, text::localized!(lang, "parameter `{}` of scripted `{}` is spliced into a quoted script payload; provide its value as a quoted script", "脚本 `{1}` 的参数 `{0}` 会拼接到带引号的脚本中，请使用带引号的脚本作为参数值", argument.key, summary.name)));
                 }
                 if scalar.quoted
                     && sites.iter().any(|site| {
@@ -253,7 +267,7 @@ pub(super) fn template_argument_diagnostics(
                                 DiagnosticCode::AnalysisIncomplete,
                                 Severity::Information,
                                 scalar.range,
-                                reason.message().to_owned(),
+                                reason.localized_message(snapshot.ui_language()).to_owned(),
                             ));
                         }
                         if let TemplateParse::Parsed(script) = parsed_payload {
@@ -262,7 +276,7 @@ pub(super) fn template_argument_diagnostics(
                             for error in script.parsed().errors() {
                                 cancellation.checkpoint()?;
                                 let mut diagnostic =
-                                    crate::diagnostics::diagnostic_from_syntax(error);
+                                    crate::diagnostics::diagnostic_from_syntax(lang, error);
                                 if let Some(relative) =
                                     script.source_map().decoded_range(diagnostic.range)
                                     && let Some(range) = TextRange::new(
@@ -317,10 +331,18 @@ pub(super) fn template_argument_diagnostics(
                         _ => None,
                     });
                     let reason = key_site.map_or_else(
-                        || "does not match its usage in the definition body".to_owned(),
+                        || {
+                            lang.pick(
+                                "does not match its usage in the definition body",
+                                "与定义中的用法不符",
+                            )
+                            .to_owned()
+                        },
                         |schema| {
-                            format!(
+                            text::localized!(
+                                lang,
                                 "does not name a known {} key",
+                                "未指向已知的 {} 键",
                                 ir.strings().resolve(ir.schema(schema).name)
                             )
                         },
@@ -330,7 +352,11 @@ pub(super) fn template_argument_diagnostics(
                             .filter(|value| value != scalar.value.as_ref())
                     });
                     let reason = rendered.map_or(reason.clone(), |rendered| {
-                        format!("renders as `{rendered}` at its usage site, which {reason}")
+                        text::localized!(
+                            lang,
+                            "renders as `{rendered}` at its usage site, which {reason}",
+                            "在使用处展开为 `{rendered}`，{reason}"
+                        )
                     });
                     diagnostics.push(Diagnostic::new(
                         DiagnosticCode::InvalidValue,
@@ -340,9 +366,13 @@ pub(super) fn template_argument_diagnostics(
                             .min()
                             .unwrap_or(Severity::Error),
                         scalar.range,
-                        format!(
+                        text::localized!(
+                            lang,
                             "argument `{}` for parameter `{}` of scripted `{}` {reason}",
-                            scalar.value, argument.key, summary.name
+                            "脚本 `{2}` 的参数 `{1}` 的值 `{0}` {reason}",
+                            scalar.value,
+                            argument.key,
+                            summary.name
                         ),
                     ));
                 }
@@ -358,7 +388,7 @@ pub(super) fn template_argument_diagnostics(
                     DiagnosticCode::InvalidValue,
                     DiagnosticCode::InvalidValue.severity(),
                     argument.value_range.unwrap_or(argument.range),
-                    format!("parameter `{}` of scripted `{}` is used as a scalar value in its body and must be provided as one", argument.key, summary.name),
+                    text::localized!(lang, "parameter `{}` of scripted `{}` is used as a scalar value in its body and must be provided as one", "脚本 `{1}` 在定义中将参数 `{0}` 用作标量，请传入标量值", argument.key, summary.name),
                 ));
             }
             let count = counts.entry(argument.key.to_string()).or_default();
@@ -368,8 +398,7 @@ pub(super) fn template_argument_diagnostics(
                     DiagnosticCode::Cardinality,
                     Severity::Warning,
                     argument.key_range,
-                    format!(
-                        "dynamic parameter `{}` is provided more than once and only its first value is used",
+                    text::localized!(lang, "dynamic parameter `{}` is provided more than once and only its first value is used", "动态参数 `{}` 重复传入，仅第一个值生效",
                         argument.key
                     ),
                 ));
@@ -390,8 +419,10 @@ pub(super) fn template_argument_diagnostics(
                 DiagnosticCode::Cardinality,
                 DiagnosticCode::Cardinality.severity(),
                 property.key_range,
-                format!(
+                text::localized!(
+                    lang,
                     "scripted `{}` calls `{callee}` without required parameter(s) {listed}",
+                    "脚本 `{}` 调用 `{callee}` 时缺少必填参数 {listed}",
                     summary.name
                 ),
             ));
@@ -403,16 +434,20 @@ pub(super) fn template_argument_diagnostics(
                 .collect::<Vec<_>>()
                 .join(", ");
             let message = if unconditional.is_empty() {
-                format!(
+                text::localized!(
+                    lang,
                     "dynamic definition `{}` requires parameter(s) {listed} in the active branch",
+                    "动态定义 `{}` 的当前分支需要参数 {listed}",
                     summary.name
                 )
             } else {
-                format!(
+                text::localized!(
+                    lang,
                     "dynamic definition `{}` is missing required parameter(s): {listed}{}",
+                    "动态定义 `{}` 缺少必填参数 {listed}{}",
                     summary.name,
                     if property.scalar.is_some() {
-                        "; provide them in a parameter block"
+                        lang.pick("; provide them in a parameter block", "，请在参数块中提供")
                     } else {
                         ""
                     }

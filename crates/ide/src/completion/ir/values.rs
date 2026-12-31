@@ -108,17 +108,17 @@ pub(super) fn append_template_value_items(
             .iter()
             .filter_map(|field| {
                 super::super::field_documentation(
-                    snapshot.ir(),
+                    snapshot,
                     snapshot.ir().field(*field),
                     true,
                     &label,
                 )
             })
             .collect::<Vec<_>>();
-        let parameter_doc =
-            snapshot
-                .ir()
-                .parameter_doc(&summary.kind, &summary.name, parameter, Some(&label));
+        let parameter_doc = snapshot
+            .ir()
+            .parameter_doc(&summary.kind, &summary.name, parameter, Some(&label))
+            .map(|note| game::rule_documentation(snapshot.ui_language(), note));
         query_docs.extend(parameter_doc);
         query_docs.sort();
         query_docs.dedup();
@@ -132,11 +132,23 @@ pub(super) fn append_template_value_items(
             .collect::<Vec<_>>()
             .join(", ");
         let detail = if !conditions.is_empty() {
-            format!("requires {conditions}")
+            text::localized!(
+                snapshot.ui_language(),
+                "requires {conditions}",
+                "需要 {conditions}"
+            )
         } else if checked.value == hir::analysis::Validation::Unknown {
-            format!("unresolved value for Template parameter `{parameter}`")
+            text::localized!(
+                snapshot.ui_language(),
+                "unresolved value for Template parameter `{parameter}`",
+                "模板参数 `{parameter}` 的未解析值"
+            )
         } else {
-            format!("value for Template parameter `{parameter}`")
+            text::localized!(
+                snapshot.ui_language(),
+                "value for Template parameter `{parameter}`",
+                "模板参数 `{parameter}` 的值"
+            )
         };
         items.push(CompletionItem {
             is_snippet: false,
@@ -255,14 +267,18 @@ pub(super) fn path_value_completion(
     let children = snapshot.texture_catalog().children_with_prefix(&prefix);
     let mut items = Vec::new();
     for (labels, kind, detail) in [
-        (children.directories, CompletionKind::Folder, "directory"),
+        (
+            children.directories,
+            CompletionKind::Folder,
+            snapshot.ui_language().pick("directory", "目录"),
+        ),
         (
             children.files,
             CompletionKind::Value,
             if rewrite.is_some() {
-                "asset path"
+                snapshot.ui_language().pick("asset path", "资源路径")
             } else {
-                "texture path"
+                snapshot.ui_language().pick("texture path", "贴图路径")
             },
         ),
     ] {
@@ -280,7 +296,10 @@ pub(super) fn path_value_completion(
                 label: label.to_owned(),
                 kind,
                 detail: detail.into(),
-                documentation: field.doc.map(|id| ir.strings().resolve(id).to_owned()),
+                documentation: field.doc.map(|id| {
+                    game::rule_documentation(snapshot.ui_language(), ir.strings().resolve(id))
+                        .to_owned()
+                }),
                 replacement_range: range,
                 sort_score: u32::from(kind != CompletionKind::Folder),
                 deprecated: field.deprecated,
@@ -341,15 +360,21 @@ pub(super) fn append_value_items(
             detail: if let Matcher::Ref(RefTarget::Type { type_id, .. }) = ir.matcher(matcher)
                 && ir.is_builtin_member(*type_id, &label)
             {
-                format!(
+                text::localized!(
+                    snapshot.ui_language(),
                     "built-in {}",
+                    "内置 {}",
                     ir.strings().resolve(ir.type_info(*type_id).name)
                 )
             } else {
-                ir_semantic::describe(ir, matcher)
+                ir_semantic::describe(snapshot.ui_language(), ir, matcher)
             },
-            documentation: super::super::field_documentation(ir, source_field, false, &label)
-                .or_else(|| doc.map(|doc| ir.strings().resolve(doc)))
+            documentation: super::super::field_documentation(snapshot, source_field, false, &label)
+                .or_else(|| {
+                    doc.map(|doc| {
+                        game::rule_documentation(snapshot.ui_language(), ir.strings().resolve(doc))
+                    })
+                })
                 .map(str::to_owned),
             replacement_range,
             insert_text: label,

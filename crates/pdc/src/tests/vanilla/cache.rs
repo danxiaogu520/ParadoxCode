@@ -79,6 +79,12 @@ fn stale_vanilla_cache_is_regenerated_with_an_explicit_notification() {
     assert!(
         responses
             .iter()
+            .any(|r| r["method"] == "pdc/ready" && r["params"]["vanillaReady"] == true),
+        "ready must report the installed Vanilla root"
+    );
+    assert!(
+        responses
+            .iter()
             .any(|value| value["method"] == "window/showMessage"
                 && value["params"]["type"] == 3
                 && value["params"]["message"]
@@ -179,6 +185,7 @@ fn unavailable_explicit_cache_is_rebuilt_from_discovered_source() {
     };
     let (cache, message) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            lang: text::UiLanguage::English,
             path: &explicit,
             rules: rules.clone(),
             ir: std::sync::Arc::new(rules::ir::RulesIr::empty()),
@@ -204,6 +211,7 @@ fn unavailable_explicit_cache_is_rebuilt_from_discovered_source() {
     // A second start finds a matching cache and loads it directly.
     let (_, second) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            lang: text::UiLanguage::English,
             path: &explicit,
             rules: rules.clone(),
             ir: std::sync::Arc::new(rules::ir::RulesIr::empty()),
@@ -310,6 +318,7 @@ fn unavailable_user_level_cache_rebuild_records_the_resolved_source() {
     let rules = game::eu4::runtime_rules().expect("rules");
     let (cache, message) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            lang: text::UiLanguage::English,
             path: &cache_path,
             rules: rules.clone(),
             ir: std::sync::Arc::new(rules::ir::RulesIr::empty()),
@@ -345,6 +354,7 @@ fn unavailable_user_level_cache_rebuild_records_the_resolved_source() {
     fs::write(&cache_path, b"not a vanilla cache").expect("corrupt cache again");
     let (_, second) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            lang: text::UiLanguage::English,
             path: &cache_path,
             rules: rules.clone(),
             ir: std::sync::Arc::new(rules::ir::RulesIr::empty()),
@@ -473,8 +483,13 @@ fn explicit_cache_precedes_user_discovery_configuration() {
         ..ResolvedSourceRoots::default()
     };
     let mut warnings = Vec::new();
-    let setup =
-        apply_user_vanilla_configuration(&mut resolved, Some(&automatic), "eu4", &mut warnings);
+    let setup = apply_user_vanilla_configuration(
+        text::UiLanguage::English,
+        &mut resolved,
+        Some(&automatic),
+        "eu4",
+        &mut warnings,
+    );
     assert!(setup.is_none());
     assert_eq!(resolved.index_cache, Some(explicit_cache));
     assert!(warnings.is_empty());

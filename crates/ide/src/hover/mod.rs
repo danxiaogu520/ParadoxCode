@@ -39,6 +39,7 @@ pub fn hover_with_cancellation(
     position: TextSize,
     cancellation: &CancellationToken,
 ) -> Result<Option<Hover>, Cancelled> {
+    let lang = snapshot.ui_language();
     cancellation.checkpoint()?;
     if let Some(lua) = crate::lua::document(snapshot, document) {
         return lua.hover(position, cancellation);
@@ -76,21 +77,34 @@ pub fn hover_with_cancellation(
             }),
         };
         let syntax = match reference.kind {
-            hir::HirParameterReferenceKind::Substitution => "substitution",
-            hir::HirParameterReferenceKind::KeySubstitution => "key substitution",
-            hir::HirParameterReferenceKind::OpaqueTextSubstitution => "opaque text substitution",
-            hir::HirParameterReferenceKind::Conditional => "conditional",
+            hir::HirParameterReferenceKind::Substitution => lang.pick("substitution", "替换"),
+            hir::HirParameterReferenceKind::KeySubstitution => {
+                lang.pick("key substitution", "键替换")
+            }
+            hir::HirParameterReferenceKind::OpaqueTextSubstitution => {
+                lang.pick("opaque text substitution", "原样文本替换")
+            }
+            hir::HirParameterReferenceKind::Conditional => lang.pick("conditional", "条件"),
         };
         let owner = owner_name.map_or_else(
-            || "scripted definition".to_owned(),
-            |name| format!("scripted definition {}", code_span(name)),
+            || lang.pick("scripted definition", "脚本定义").to_owned(),
+            |name| {
+                text::localized!(
+                    lang,
+                    "scripted definition {}",
+                    "脚本定义 {}",
+                    code_span(name)
+                )
+            },
         );
-        let mut section = format!(
+        let mut section = text::localized!(
+            lang,
             "- Local to {owner}\n- Presence: `{}`\n- Syntax: `{syntax}`",
+            "- 仅在{owner}中有效\n- 参数要求：`{}`\n- 语法：`{syntax}`",
             if optional {
-                "optional"
+                lang.pick("optional", "可选")
             } else {
-                "required/inferred"
+                lang.pick("required/inferred", "必填或由推断确定")
             },
         );
         let mut coverage = hir::analysis::AnalysisCoverage::default();
@@ -107,7 +121,15 @@ pub fn hover_with_cancellation(
             section.push_str(&contract.value);
             coverage.merge(&contract.coverage);
         }
-        let mut model = HoverModel::new(format!("### parameter {}", code_span(&definition.name)));
+        let mut model = HoverModel::new(
+            snapshot.ui_language(),
+            text::localized!(
+                lang,
+                "### parameter {}",
+                "### 参数 {}",
+                code_span(&definition.name)
+            ),
+        );
         model.coverage = coverage;
         model.push_section(section);
         if let (Some(kind), Some(name)) = (owner_kind, owner_name)
@@ -174,7 +196,7 @@ pub fn hover_with_cancellation(
             if let Some((_, note)) = documented {
                 model.push_documentation(note);
             }
-            if let Some(scope) = rules::scope_section(snapshot.ir(), hir, position) {
+            if let Some(scope) = rules::scope_section(lang, snapshot.ir(), hir, position) {
                 model.push_section(scope);
             }
         }
@@ -236,7 +258,7 @@ pub fn hover_with_cancellation(
         } else if let Some(scope) = input
             .hir
             .as_deref()
-            .and_then(|hir| rules::scope_section(snapshot.ir(), hir, position))
+            .and_then(|hir| rules::scope_section(lang, snapshot.ir(), hir, position))
         {
             best.push_section(scope);
         }
@@ -265,10 +287,11 @@ pub fn hover_with_cancellation(
         return Ok(Some(model.into_hover_with_range(range)));
     }
     if let Some((range, note)) = documented {
-        let mut model = HoverModel::new(format!("### {}", code_span(&word)));
+        let mut model =
+            HoverModel::new(snapshot.ui_language(), format!("### {}", code_span(&word)));
         model.push_documentation(note);
         if let Some(hir) = input.hir.as_deref()
-            && let Some(scope) = rules::scope_section(snapshot.ir(), hir, position)
+            && let Some(scope) = rules::scope_section(lang, snapshot.ir(), hir, position)
         {
             model.push_section(scope);
         }
