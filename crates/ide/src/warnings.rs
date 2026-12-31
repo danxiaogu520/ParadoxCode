@@ -29,7 +29,11 @@ pub(crate) fn check(
                 DiagnosticCode::LoadTimeReference,
                 Severity::Warning,
                 range,
-                ir.strings().resolve(warning.message).to_owned(),
+                game::rule_documentation(
+                    snapshot.ui_language(),
+                    ir.strings().resolve(warning.message),
+                )
+                .to_owned(),
             )
         };
         if warning.condition == LoadCondition::MergedList {

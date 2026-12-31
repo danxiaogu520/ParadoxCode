@@ -54,9 +54,12 @@ fn schema_diagnostics(
 ) -> Result<Vec<Diagnostic>, Cancelled> {
     let mut result = schema_diagnostics_at_depth(snapshot, hir, cancellation, 0, false)?;
     result.extend(
-        hir::checking::script_token_issues(snapshot.ir(), hir.syntax(), &mut || {
-            cancellation.checkpoint()
-        })?
+        hir::checking::script_token_issues(
+            snapshot.ui_language(),
+            snapshot.ir(),
+            hir.syntax(),
+            &mut || cancellation.checkpoint(),
+        )?
         .into_iter()
         .map(diagnostic_from_constraint),
     );
@@ -70,14 +73,16 @@ fn schema_diagnostics(
             Severity::Information,
             TextRange::empty(hir.syntax().root().range().start()),
             hir::analysis::AnalysisLimit::FactStability
-                .message()
+                .localized_message(snapshot.ui_language())
                 .to_owned(),
         ));
     }
     Ok(result)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn append_selector_errors(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     failures: impl IntoIterator<Item = (rules::ir::Symbol, rules::query::QueryState)>,
     source_range: impl Fn(&str) -> Option<TextRange>,
@@ -94,21 +99,21 @@ fn append_selector_errors(
                 DiagnosticCode::InvalidValue,
                 DiagnosticCode::InvalidValue.severity(),
                 source_range(ir.strings().resolve(selector)).unwrap_or(fallback),
-                hir::checking::query_selector_explanation(ir, selector, state),
+                hir::checking::query_selector_explanation(lang, ir, selector, state),
             ));
         }
     }
     failed
 }
 
-fn insert_equals(key: &str, gap: TextRange, text: &str) -> crate::QuickFix {
+fn insert_equals(lang: text::UiLanguage, key: &str, gap: TextRange, text: &str) -> crate::QuickFix {
     let (range, replacement) = if text.contains(['\n', '\r']) {
         (TextRange::empty(gap.start()), " =")
     } else {
         (gap, " = ")
     };
     crate::QuickFix::suggestion(
-        format!("Insert `=` after `{key}`"),
+        text::localized!(lang, "Insert `=` after `{key}`", "在 `{key}` 后插入 `=`"),
         range,
         replacement.to_owned(),
     )
@@ -121,6 +126,7 @@ fn schema_diagnostics_at_depth(
     template_depth: usize,
     partial_root: bool,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
+    let lang = snapshot.ui_language();
     let ir = snapshot.ir();
     let facts = WorkspaceFacts { snapshot };
     let schema_index = SchemaFactIndex::new(hir.schema_facts());
@@ -147,19 +153,23 @@ fn schema_diagnostics_at_depth(
             DiagnosticCode::InvalidValue,
             Severity::Error,
             overload.range,
-            "no rule overload accepts this complete block".to_owned(),
+            lang.pick(
+                "no rule overload accepts this complete block",
+                "没有匹配整个代码块的规则",
+            )
+            .to_owned(),
         ));
     }
     for (property, field_fact) in hir.properties_with_fields() {
         cancellation.checkpoint()?;
-        if let Some(issue) = hir::checking::operator_issue(ir, hir, property) {
+        if let Some(issue) = hir::checking::operator_issue(lang, ir, hir, property) {
             let mut diagnostic = diagnostic_from_constraint(issue);
             if property.operator.is_none()
                 && let Some(value) = property.value_range
                 && let Some(gap) = TextRange::new(property.key_range.end(), value.start())
                 && let Some(text) = hir.syntax().text(gap)
             {
-                diagnostic = diagnostic.with_fix(insert_equals(&property.key, gap, text));
+                diagnostic = diagnostic.with_fix(insert_equals(lang, &property.key, gap, text));
             }
             diagnostics.push(diagnostic);
             continue;
@@ -224,6 +234,7 @@ fn schema_diagnostics_at_depth(
                 hir::checking::query_selector_failures(ir, ir.field(id).key, &facts, &context)
             });
             if append_selector_errors(
+                lang,
                 ir,
                 failures,
                 |name| context.source_range(name),
@@ -259,9 +270,9 @@ fn schema_diagnostics_at_depth(
             });
             if let Some(id) = known {
                 let expected = match ir.shape(id) {
-                    Some(Shape::Scalar) => "a scalar value",
-                    Some(Shape::Block) => "a block",
-                    None => "the declared value shape",
+                    Some(Shape::Scalar) => lang.pick("a scalar value", "一个标量值"),
+                    Some(Shape::Block) => lang.pick("a block", "一个代码块"),
+                    None => lang.pick("the declared value shape", "声明的值类型"),
                 };
                 diagnostics.push(field_diagnostic(
                     ir,
@@ -271,7 +282,12 @@ fn schema_diagnostics_at_depth(
                         DiagnosticCode::InvalidValue,
                         severity(ir.field(id).severity),
                         property.value_range.unwrap_or(property.key_range),
-                        format!("`{}` expects {expected}", property.key),
+                        text::localized!(
+                            lang,
+                            "`{}` expects {expected}",
+                            "`{}` 需要{expected}",
+                            property.key
+                        ),
                     ),
                 ));
             } else if !ir.schema(field_fact.schema).open
@@ -283,18 +299,23 @@ fn schema_diagnostics_at_depth(
             {
                 let expected = projected_matchers(ir, query_matcher, snapshot, &context)
                     .into_iter()
-                    .map(|(matcher, _)| diagnostic_description(ir, matcher))
+                    .map(|(matcher, _)| diagnostic_description(lang, ir, matcher))
                     .collect::<Vec<_>>()
-                    .join(" or ");
+                    .join(lang.pick(" or ", " 或 "));
                 diagnostics.push(
                     Diagnostic::new(
                         DiagnosticCode::InvalidValue,
                         DiagnosticCode::InvalidValue.severity(),
                         property.key_range,
-                        format!("invalid branch value `{}`", property.key),
+                        text::localized!(
+                            lang,
+                            "invalid branch value `{}`",
+                            "无效的分支值 `{}`",
+                            property.key
+                        ),
                     )
                     .with_expected(if expected.is_empty() {
-                        describe(ir, query_matcher)
+                        describe(lang, ir, query_matcher)
                     } else {
                         expected
                     }),
@@ -308,7 +329,7 @@ fn schema_diagnostics_at_depth(
                         keys.iter().copied().find_map(|id| {
                             let key = ir.field(id).key;
                             matches!(ir.matcher(key), Matcher::Ref(_) | Matcher::Enum { .. })
-                                .then(|| describe(ir, key))
+                                .then(|| describe(lang, ir, key))
                         })
                     })
                     .flatten();
@@ -323,12 +344,16 @@ fn schema_diagnostics_at_depth(
                     template
                         .and_then(|current| advice.misplaced_key(snapshot, current, &property.key))
                         .unwrap_or_else(|| {
-                            format!(
+                            text::localized!(
+                                lang,
                                 "unknown key `{}`{}{}",
+                                "未知的键 `{}`{}{}",
                                 property.key,
-                                unknown_key_context(&definitions, template, property),
-                                expected.map_or(String::new(), |expected| format!(
-                                    "; expected {expected}"
+                                unknown_key_context(lang, &definitions, template, property),
+                                expected.map_or(String::new(), |expected| text::localized!(
+                                    lang,
+                                    "; expected {expected}",
+                                    "，应为{expected}"
                                 ))
                             )
                         }),
@@ -388,9 +413,9 @@ fn schema_diagnostics_at_depth(
                     DiagnosticCode::UnknownKey,
                     Severity::Warning,
                     property.key_range,
-                    format!("On-action names are case-sensitive. Use {spelling} to bind this callback."),
+                    text::localized!(lang, "On-action names are case-sensitive. Use {spelling} to bind this callback.", "On-action 名称区分大小写。请使用 {spelling} 绑定此回调。"),
                 ).with_fix(crate::QuickFix::suggestion(
-                    format!("Change to {spelling}"), property.key_range, spelling,
+                    text::localized!(lang, "Change to {spelling}", "改为 {spelling}"), property.key_range, spelling,
                 )));
             }
         }
@@ -410,7 +435,9 @@ fn schema_diagnostics_at_depth(
                         DiagnosticCode::AnalysisIncomplete,
                         Severity::Information,
                         scalar.range,
-                        checked.coverage.limit_description(),
+                        checked
+                            .coverage
+                            .localized_limit_description(snapshot.ui_language()),
                     ));
                 }
                 checked.value == hir::analysis::Validation::Invalid
@@ -423,7 +450,7 @@ fn schema_diagnostics_at_depth(
                 DiagnosticCode::InvalidValue,
                 severity(field.severity),
                 property.key_range,
-                format!("`{}` is deprecated", property.key),
+                text::localized!(lang, "`{}` is deprecated", "`{}` 已弃用", property.key),
             );
             diagnostic
                 .tags
@@ -440,20 +467,25 @@ fn schema_diagnostics_at_depth(
                     .map(|name| name.as_ref())
                     .collect::<Vec<_>>()
                     .join("/"),
-                _ => "any".to_owned(),
+                _ => lang.pick("any", "任意").to_owned(),
             };
             let expected = scope
                 .scopes_in
                 .iter()
                 .map(|scope| format!("`{}`", ir.strings().resolve(*scope)))
                 .collect::<Vec<_>>()
-                .join(" or ");
+                .join(lang.pick(" or ", " 或 "));
             diagnostics.push(
                 Diagnostic::new(
                     DiagnosticCode::WrongScope,
                     DiagnosticCode::WrongScope.severity(),
                     property.key_range,
-                    format!("`{}` is not available in scope `{actual}`", property.key),
+                    text::localized!(
+                        lang,
+                        "`{}` is not available in scope `{actual}`",
+                        "`{}` 在 `{actual}` 作用域中不可用",
+                        property.key
+                    ),
                 )
                 .with_expected(expected),
             );
@@ -471,12 +503,18 @@ fn schema_diagnostics_at_depth(
                 DiagnosticCode::WrongScope,
                 DiagnosticCode::WrongScope.severity(),
                 property.key_range,
-                format!("`{}` is not valid in this scope", property.key),
+                text::localized!(
+                    lang,
+                    "`{}` is not valid in this scope",
+                    "`{}` 在此作用域中无效",
+                    property.key
+                ),
             ));
         }
         if let Some(scalar) = &property.scalar
             && !binding_dependent(scalar.range)
             && let Some((range, message)) = hir::checking::scalar_reader_warning(
+                lang,
                 ir,
                 rules::ir::ScalarRead::occurrence(selected, &scalar.value, scalar.range),
                 &parent_schema.state,
@@ -497,6 +535,7 @@ fn schema_diagnostics_at_depth(
         {
             let failures = hir::checking::query_selector_failures(ir, matcher, &facts, &context);
             if append_selector_errors(
+                lang,
                 ir,
                 failures,
                 |name| context.source_range(name),
@@ -527,17 +566,27 @@ fn schema_diagnostics_at_depth(
                 if let Some(category) = texture {
                     let path = ir.game.profile.asset_path(category, &scalar.value);
                     let kind = if category.eq_ignore_ascii_case("gfx") {
-                        "texture"
+                        lang.pick("texture", "贴图")
                     } else {
                         category
                     };
-                    format!("{kind} file `{path}` not found in any mod, game, or DLC pack root")
+                    text::localized!(
+                        lang,
+                        "{kind} file `{path}` not found in any mod, game, or DLC pack root",
+                        "在模组、游戏和 DLC 根目录中均未找到{kind}文件 `{path}`"
+                    )
                 } else {
-                    format!("invalid value `{}` for `{}`", scalar.value, property.key)
+                    text::localized!(
+                        lang,
+                        "invalid value `{}` for `{}`",
+                        "`{1}` 的值 `{0}` 无效",
+                        scalar.value,
+                        property.key
+                    )
                 },
             );
             if texture.is_none() {
-                diagnostic = diagnostic.with_expected(diagnostic_description(ir, matcher));
+                diagnostic = diagnostic.with_expected(diagnostic_description(lang, ir, matcher));
             }
             if matches!(ir.matcher(matcher), Matcher::Enum { .. }) {
                 let names = spellings(ir, matcher, snapshot, "");
@@ -546,9 +595,13 @@ fn schema_diagnostics_at_depth(
                 {
                     diagnostic
                         .message
-                        .push_str(&crate::messages::did_you_mean(Some(candidate)));
+                        .push_str(&crate::messages::did_you_mean(lang, Some(candidate)));
                     diagnostic = diagnostic.with_fix(crate::QuickFix::suggestion(
-                        format!("Did you mean '{candidate}'?"),
+                        text::localized!(
+                            lang,
+                            "Did you mean '{candidate}'?",
+                            "是否改为“{candidate}”？"
+                        ),
                         scalar.range,
                         format!("\"{}\"", parser::encode_quoted_script_text(candidate)),
                     ));
@@ -610,7 +663,7 @@ fn schema_diagnostics_at_depth(
             && let Some(rules::ir::ScalarOrigin::Explicit {
                 range: Some(range), ..
             }) = input.origin
-            && let Some(message) = crate::reader::summary(ir, read)
+            && let Some(message) = crate::reader::summary(lang, ir, read)
         {
             diagnostics.push(Diagnostic::new(
                 DiagnosticCode::InvalidValue,
@@ -628,10 +681,10 @@ fn schema_diagnostics_at_depth(
                 DiagnosticCode::Cardinality,
                 DiagnosticCode::Cardinality.severity(),
                 owner_range(),
-                form_failure_message(ir, &schema.forms),
+                form_failure_message(lang, ir, &schema.forms),
             );
             if let Some(read) = *execution
-                && let Some(note) = crate::reader::summary(ir, read)
+                && let Some(note) = crate::reader::summary(lang, ir, read)
             {
                 diagnostic.notes.push(note);
             }
@@ -641,20 +694,30 @@ fn schema_diagnostics_at_depth(
             let field = ir.field(issue.field);
             let (range, message) = if let Some((name, anchor)) = issue.excess {
                 let max = issue.maximum.expect("excess has a finite maximum");
+                let times = if max == 1 { "time" } else { "times" };
                 (
                     anchor,
-                    format!(
-                        "`{name}` may occur at most {max} {}",
-                        if max == 1 { "time" } else { "times" }
+                    text::localized!(
+                        lang,
+                        "`{name}` may occur at most {max} {times}",
+                        "`{name}` 最多可出现 {max} 次"
                     ),
                 )
             } else {
-                let name = matcher_key_name(ir, field.key);
+                let name = matcher_key_name(lang, ir, field.key);
                 let min = issue.minimum;
                 let message = if min == 1 {
-                    format!("this block is missing required key `{name}`")
+                    text::localized!(
+                        lang,
+                        "this block is missing required key `{name}`",
+                        "此代码块缺少必填键 `{name}`"
+                    )
                 } else {
-                    format!("`{name}` must occur at least {min} times")
+                    text::localized!(
+                        lang,
+                        "`{name}` must occur at least {min} times",
+                        "`{name}` 至少要出现 {min} 次"
+                    )
                 };
                 (owner_range(), message)
             };
@@ -672,13 +735,15 @@ fn schema_diagnostics_at_depth(
                     ir.effective_scalar(issue.field, &*context, &facts)
             {
                 let order = match repeat {
-                    rules::source::RepeatPolicy::First => "first",
-                    rules::source::RepeatPolicy::Last => "last",
+                    rules::source::RepeatPolicy::First => lang.pick("first", "第一次"),
+                    rules::source::RepeatPolicy::Last => lang.pick("last", "最后一次"),
                 };
-                let key = matcher_key_name(ir, field.key);
+                let key = matcher_key_name(lang, ir, field.key);
                 let selected = crate::hover::code_span(&format!("{key} = {value}"));
-                diagnostic.notes.push(format!(
-                    "The game reads the {order} assignment, {selected}."
+                diagnostic.notes.push(text::localized!(
+                    lang,
+                    "The game reads the {order} assignment, {selected}.",
+                    "游戏采用{order}赋值 {selected}。"
                 ));
             }
             diagnostics.push(field_diagnostic(ir, fact.schema, issue.field, diagnostic));
@@ -740,9 +805,14 @@ fn schema_diagnostics_at_depth(
                         DiagnosticCode::InvalidValue,
                         Severity::Error,
                         value.range,
-                        format!("missing `=` after `{}`", value.value),
+                        text::localized!(
+                            lang,
+                            "missing `=` after `{}`",
+                            "`{}` 后缺少 `=`",
+                            value.value
+                        ),
                     )
-                    .with_fix(insert_equals(&value.value, gap, text)),
+                    .with_fix(insert_equals(lang, &value.value, gap, text)),
                 );
                 values.next();
                 continue;
@@ -752,9 +822,20 @@ fn schema_diagnostics_at_depth(
                     DiagnosticCode::InvalidValue,
                     Severity::Error,
                     value.range,
-                    format!("unexpected unkeyed value `{}`", value.value),
+                    text::localized!(
+                        lang,
+                        "unexpected unkeyed value `{}`",
+                        "此处不应出现无键值 `{}`",
+                        value.value
+                    ),
                 )
-                .with_expected("an assignment such as `key = value`".to_owned()),
+                .with_expected(
+                    lang.pick(
+                        "an assignment such as `key = value`",
+                        "形如 `key = value` 的赋值语句",
+                    )
+                    .to_owned(),
+                ),
             );
             continue;
         };
@@ -762,6 +843,7 @@ fn schema_diagnostics_at_depth(
         if !matcher_matches_with_context(ir, matcher, &value.value, &facts, &fact.state, &context) {
             let failures = hir::checking::query_selector_failures(ir, matcher, &facts, &context);
             if append_selector_errors(
+                lang,
                 ir,
                 failures,
                 |name| context.source_range(name),
@@ -783,16 +865,26 @@ fn schema_diagnostics_at_depth(
                     },
                     value.range,
                     if overflow {
-                        format!("value `{}` is out of range", value.value)
+                        text::localized!(
+                            lang,
+                            "value `{}` is out of range",
+                            "值 `{}` 超出范围",
+                            value.value
+                        )
                     } else {
-                        format!("value `{}` is not valid here", value.value)
+                        text::localized!(
+                            lang,
+                            "value `{}` is not valid here",
+                            "值 `{}` 在此处无效",
+                            value.value
+                        )
                     },
                 )
-                .with_expected(diagnostic_description(ir, matcher)),
+                .with_expected(diagnostic_description(lang, ir, matcher)),
             );
         }
     }
-    diagnostics.extend(control_lints(ir, hir, &facts, cancellation)?);
+    diagnostics.extend(control_lints(lang, ir, hir, &facts, cancellation)?);
     if template_depth < 8 {
         diagnostics.extend(template_argument_diagnostics(
             snapshot,
@@ -806,7 +898,11 @@ fn schema_diagnostics_at_depth(
             DiagnosticCode::AnalysisIncomplete,
             Severity::Information,
             hir.syntax().root().range(),
-            "Template consumption exceeded the analysis depth limit".to_owned(),
+            lang.pick(
+                "Template consumption exceeded the analysis depth limit",
+                "模板展开超出了分析深度限制",
+            )
+            .to_owned(),
         ));
     }
     let owners = std::cell::LazyCell::new(|| super::EnclosingRanges::new(properties, |p| p.range));

@@ -15,7 +15,10 @@ pub mod eu4;
 pub mod mission;
 
 /// The built-in package selected by the application composition root.
-pub use eu4::{INSTALL_DESCRIPTOR, first_party_ir, profile, runtime_rules};
+pub use eu4::{
+    INSTALL_DESCRIPTOR, first_party_ir, profile, rule_context_heading, rule_documentation,
+    runtime_rules,
+};
 
 /// Gets the compiled arena supplied by a registered game package.
 ///

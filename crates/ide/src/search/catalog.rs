@@ -27,6 +27,7 @@ pub fn editor_rule_search(
     cancellation: &CancellationToken,
 ) -> Result<Vec<EditorRule>, Cancelled> {
     let ir = snapshot.ir();
+    let lang = snapshot.ui_language();
     let query = query.to_lowercase();
     // Schemas share fields. Test each contract once, but render every matching
     // occurrence in its own context (notably for SelfBlock and result IDs).
@@ -72,9 +73,15 @@ pub fn editor_rule_search(
                         .contains(&query),
                 };
                 label_matches
-                    || field
-                        .doc
-                        .is_some_and(|doc| ir.strings.resolve(doc).to_lowercase().contains(&query))
+                    || field.doc.is_some_and(|doc| {
+                        let source = ir.strings.resolve(doc);
+                        // Existing English queries still find their rules in a Chinese UI.
+                        source.to_lowercase().contains(&query)
+                            || (lang == text::UiLanguage::Chinese
+                                && game::rule_documentation(lang, source)
+                                    .to_lowercase()
+                                    .contains(&query))
+                    })
             }) {
                 fields.push(id);
             }
@@ -88,7 +95,10 @@ pub fn editor_rule_search(
                 rules::ir::Matcher::Literal(value) => ir.strings.resolve(*value).to_owned(),
                 _ => crate::ir_matcher_description(ir, field.key),
             };
-            let doc = field.doc.map(|doc| ir.strings.resolve(doc)).unwrap_or("");
+            let doc = field
+                .doc
+                .map(|doc| game::rule_documentation(lang, ir.strings.resolve(doc)))
+                .unwrap_or("");
             let allowed = field
                 .scope
                 .as_ref()
@@ -102,12 +112,19 @@ pub fn editor_rule_search(
                 .unwrap_or_default();
             let requirement = match field.value {
                 rules::ir::FieldValue::Scalar(matcher) => {
-                    crate::ir_matcher_description(ir, matcher)
+                    crate::ir::semantic::describe(snapshot.ui_language(), ir, matcher)
                 }
                 rules::ir::FieldValue::Block(schema) => {
-                    format!("block: {}", ir.strings.resolve(ir.schema(schema).name))
+                    text::localized!(
+                        snapshot.ui_language(),
+                        "block: {}",
+                        "代码块：{}",
+                        ir.strings.resolve(ir.schema(schema).name)
+                    )
                 }
-                rules::ir::FieldValue::SelfBlock => format!("block: {name}"),
+                rules::ir::FieldValue::SelfBlock => {
+                    text::localized!(snapshot.ui_language(), "block: {name}", "代码块：{name}")
+                }
             };
             result.push(EditorRule {
                 id: format!("ir:{schema_index}:{}", field_id.index()),

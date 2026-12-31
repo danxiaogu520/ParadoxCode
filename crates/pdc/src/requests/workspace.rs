@@ -147,24 +147,37 @@ impl SnapshotRequestContext {
     /// behind the VSCode mission-tree webview; renderers never recompute
     /// layout semantics.
     pub(super) fn mission_preview(&self, params: Option<&Value>) -> Result<Value, RpcError> {
+        let lang = self.snapshot.ui_language();
         let params = typed_params::<MissionPreviewParams>(params, "mission preview")?;
         if params.text.is_empty() {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                "mission preview requires document text",
+                lang.pick(
+                    "mission preview requires document text",
+                    "任务预览需要文档文本",
+                ),
             ));
         }
         if params.text.len() > MAX_TEXT_DIAGNOSTIC_BYTES {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("mission preview is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes"),
+                text::localized!(
+                    lang,
+                    "mission preview is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes",
+                    "任务预览最多支持 {MAX_TEXT_DIAGNOSTIC_BYTES} 字节"
+                ),
             ));
         }
         self.ensure_active()?;
         if !self.snapshot.game_profile().allows_scan_file(&params.path) {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("path is outside the active game profile: {}", params.path),
+                text::localized!(
+                    lang,
+                    "path is outside the active game profile: {}",
+                    "路径不在当前游戏配置范围内：{}",
+                    params.path
+                ),
             ));
         }
         let view = game::mission::view(self.snapshot.game_profile())
@@ -172,13 +185,16 @@ impl SnapshotRequestContext {
             .ok_or_else(|| {
                 RpcError::new(
                     INVALID_PARAMS,
-                    "the active package does not expose a mission view at this path",
+                    lang.pick(
+                        "the active package does not expose a mission view at this path",
+                        "当前规则包不支持在此路径预览任务",
+                    ),
                 )
             })?;
         let loaded = view.parse(&params.text);
         let file = &loaded.file;
         let layout = geometry::layout_file(file);
-        let diagnostics = view.validate(file, &HashSet::new());
+        let diagnostics = view.validate_localized(file, &HashSet::new(), lang);
         let line_index = LineIndex::new(&params.text);
 
         // Resolve every mission title key in one workspace pass with the same
@@ -377,7 +393,11 @@ impl SnapshotRequestContext {
         if params.paths.len() > MAX_CLASSIFIED_PATHS {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("path classification is limited to {MAX_CLASSIFIED_PATHS} paths"),
+                text::localized!(
+                    self.snapshot.ui_language(),
+                    "path classification is limited to {MAX_CLASSIFIED_PATHS} paths",
+                    "路径分类最多支持 {MAX_CLASSIFIED_PATHS} 条路径"
+                ),
             ));
         }
         let mut accepted = Vec::new();
@@ -458,7 +478,11 @@ impl SnapshotRequestContext {
         if self.snapshot.source_files().len() > MAX_WORKSPACE_FILES {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("workspace files are limited to {MAX_WORKSPACE_FILES} entries"),
+                text::localized!(
+                    self.snapshot.ui_language(),
+                    "workspace files are limited to {MAX_WORKSPACE_FILES} entries",
+                    "工作区文件数量上限为 {MAX_WORKSPACE_FILES}"
+                ),
             ));
         }
         let mut files = self

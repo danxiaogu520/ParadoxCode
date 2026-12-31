@@ -161,7 +161,7 @@ function handleServerReady(
     }
 }
 
-/** Converts the server's user-facing Vanilla setup trail into a walkthrough state. */
+/** Compatibility for older servers that omit vanillaReady from pdc/ready. */
 function updateVanillaContext(message: string): void {
     if (/Vanilla symbols (?:are now enabled|loaded from)/i.test(message)
         || /Vanilla cache was regenerated .* loaded from/i.test(message)
@@ -550,9 +550,13 @@ async function startClient(context: vscode.ExtensionContext, loadedFiles?: Loade
                 debugLog.info(`[trace] ${message}`);
             }
         });
-        currentClient.onNotification('pdc/ready', () => {
+        currentClient.onNotification('pdc/ready', (params: unknown) => {
             if (client !== currentClient) {
                 return;
+            }
+            const vanillaReady = (params as { vanillaReady?: unknown } | undefined)?.vanillaReady;
+            if (typeof vanillaReady === 'boolean') {
+                setVanillaContext(vanillaReady);
             }
             handleServerReady(currentClient, loadedFiles);
             void previews?.refresh();

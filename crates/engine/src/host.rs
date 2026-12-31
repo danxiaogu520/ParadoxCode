@@ -75,6 +75,7 @@ pub struct AnalysisHost {
     parse_cache: Option<ParseCache>,
     scan_filters: Arc<WorkspaceScanFilters>,
     scan_limits: WorkspaceScanLimits,
+    ui_language: text::UiLanguage,
     preferred_localisation_languages: Arc<[String]>,
     completion_source_layers: Arc<[SourceRootKind]>,
     /// Lazily built asset catalog keyed by the live `roots` pointer; see
@@ -145,6 +146,7 @@ impl AnalysisHost {
             parse_cache: None,
             scan_filters: Arc::new(WorkspaceScanFilters::default()),
             scan_limits: WorkspaceScanLimits::default(),
+            ui_language: text::UiLanguage::default(),
             preferred_localisation_languages: Arc::from([]),
             completion_source_layers: Arc::from([
                 SourceRootKind::Project,
@@ -431,6 +433,21 @@ impl AnalysisHost {
         self.scan_limits
     }
 
+    /// Language for user-facing messages in this session.
+    #[must_use]
+    pub const fn ui_language(&self) -> text::UiLanguage {
+        self.ui_language
+    }
+
+    /// Select the language for user-facing messages. Invalidate rendered query
+    /// results without changing which game texts the index retains.
+    pub fn set_ui_language(&mut self, language: text::UiLanguage) {
+        if self.ui_language != language {
+            self.ui_language = language;
+            self.advance_revision();
+        }
+    }
+
     /// Replaces the preferred localisation language order used by analysis queries.
     ///
     /// This order also decides which localisation previews are retained when an index cache
@@ -703,6 +720,7 @@ impl AnalysisHost {
             entry_scope_memo: self.entry_scope_memo.clone(),
             scan_limits: self.scan_limits,
             scan_filters: Arc::clone(&self.scan_filters),
+            ui_language: self.ui_language,
             preferred_localisation_languages: Arc::clone(&self.preferred_localisation_languages),
             completion_source_layers: Arc::clone(&self.completion_source_layers),
             texture_catalog,

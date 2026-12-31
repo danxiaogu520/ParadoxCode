@@ -73,6 +73,14 @@ pub fn validate_with_universe_ids(
     focus: &MissionFile,
     universe_ids: &HashSet<String>,
 ) -> Vec<Diagnostic> {
+    validate_localized(focus, universe_ids, text::UiLanguage::English)
+}
+
+pub(crate) fn validate_localized(
+    focus: &MissionFile,
+    universe_ids: &HashSet<String>,
+    lang: text::UiLanguage,
+) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     let ids = focus.mission_ids();
 
@@ -85,7 +93,12 @@ pub fn validate_with_universe_ids(
                 Severity::Warning,
                 "duplicate-tree-id",
                 tree,
-                format!("duplicate mission tree `{}`", tree.id),
+                text::localized!(
+                    lang,
+                    "duplicate mission tree `{}`",
+                    "任务树 `{}` 重复",
+                    tree.id
+                ),
             ));
         }
     }
@@ -101,7 +114,12 @@ pub fn validate_with_universe_ids(
                     tree,
                     mission,
                     mission.id_range,
-                    format!("duplicate mission id `{}`", mission.id),
+                    text::localized!(
+                        lang,
+                        "duplicate mission id `{}`",
+                        "任务 ID `{}` 重复",
+                        mission.id
+                    ),
                 ));
             }
             if mission.position == Some(0) {
@@ -111,8 +129,10 @@ pub fn validate_with_universe_ids(
                     tree,
                     mission,
                     mission.position_range.unwrap_or(mission.id_range),
-                    format!(
+                    text::localized!(
+                        lang,
                         "mission `{}` has position = 0; game columns start at 1",
+                        "任务 `{}` 的 position = 0，游戏列号从 1 开始",
                         mission.id
                     ),
                 ));
@@ -129,9 +149,12 @@ pub fn validate_with_universe_ids(
                             .get(index)
                             .copied()
                             .unwrap_or(mission.id_range),
-                        format!(
+                        text::localized!(
+                            lang,
                             "mission `{}` requires unknown mission `{}`",
-                            mission.id, required
+                            "任务 `{}` 的前置任务 `{}` 不存在",
+                            mission.id,
+                            required
                         ),
                     ));
                 }
@@ -139,7 +162,7 @@ pub fn validate_with_universe_ids(
         }
     }
 
-    find_cycles(focus, &mut diagnostics);
+    find_cycles(lang, focus, &mut diagnostics);
 
     // Spatial edge legality: a prerequisite must sit on the row directly above
     // its dependent or directly above it in the same column. Vanilla files use
@@ -158,9 +181,7 @@ pub fn validate_with_universe_ids(
                 .get(violation.required_index)
                 .copied()
                 .unwrap_or(mission.id_range),
-            format!(
-                "mission `{}` requires `{}`, but the prerequisite is not on the row \
-                 directly above or directly above in the same column",
+            text::localized!(lang, "mission `{}` requires `{}`, but the prerequisite is not on the row directly above or directly above in the same column", "任务 `{}` 的前置任务 `{}` 必须位于上一行或同列上方",
                 mission.id, violation.required
             ),
         ));
@@ -170,7 +191,7 @@ pub fn validate_with_universe_ids(
 }
 
 /// File-wide cycle detection over the full mission graph (cross-tree edges count).
-fn find_cycles(file: &MissionFile, diagnostics: &mut Vec<Diagnostic>) {
+fn find_cycles(lang: text::UiLanguage, file: &MissionFile, diagnostics: &mut Vec<Diagnostic>) {
     let nodes = file
         .trees
         .iter()
@@ -190,7 +211,12 @@ fn find_cycles(file: &MissionFile, diagnostics: &mut Vec<Diagnostic>) {
         diagnostics.push(Diagnostic {
             severity: Severity::Error,
             code: "dependency-cycle",
-            message: format!("mission dependency cycle: {}", cycle.join(" -> ")),
+            message: text::localized!(
+                lang,
+                "mission dependency cycle: {}",
+                "任务存在循环依赖：{}",
+                cycle.join(" -> ")
+            ),
             range: mission.id_range,
             tree: tree.id.clone(),
             mission: Some(mission.id.clone()),

@@ -9,39 +9,62 @@ use rules::ir::{
 };
 
 /// Human-readable description of a complete IR matcher.
-pub(crate) fn describe(ir: &RulesIr, matcher: MatcherId) -> String {
+pub(crate) fn describe(lang: text::UiLanguage, ir: &RulesIr, matcher: MatcherId) -> String {
     match ir.matcher(matcher) {
-        Matcher::Scalar => "any scalar".into(),
+        Matcher::Scalar => lang.pick("any scalar", "任意标量").into(),
         Matcher::Literal(value) if ir.strings().resolve(*value).is_empty() => {
-            "an empty string".into()
+            lang.pick("an empty string", "空字符串").into()
         }
         Matcher::Literal(value) => format!("`{}`", ir.strings().resolve(*value)),
-        Matcher::Pattern(parts) => format!("template `{}`", pattern_text(ir, parts)),
-        Matcher::Int { min, max } => describe_range("an integer", *min, *max),
-        Matcher::Float { decimal, min, max } => {
-            describe_range(if *decimal { "a decimal" } else { "a number" }, *min, *max)
+        Matcher::Pattern(parts) => {
+            text::localized!(lang, "template `{}`", "模板 `{}`", pattern_text(ir, parts))
         }
-        Matcher::Bool => "yes or no".into(),
-        Matcher::Date => "a campaign date".into(),
-        Matcher::Loc => "a localisation key".into(),
-        Matcher::Path(None) => "a file path".into(),
+        Matcher::Int { min, max } => {
+            describe_range(lang, lang.pick("an integer", "整数"), *min, *max)
+        }
+        Matcher::Float { decimal, min, max } => describe_range(
+            lang,
+            if *decimal {
+                lang.pick("a decimal", "小数")
+            } else {
+                lang.pick("a number", "数值")
+            },
+            *min,
+            *max,
+        ),
+        Matcher::Bool => lang.pick("yes or no", "yes 或 no").into(),
+        Matcher::Date => lang.pick("a campaign date", "游戏日期").into(),
+        Matcher::Loc => lang.pick("a localisation key", "本地化键").into(),
+        Matcher::Path(None) => lang.pick("a file path", "文件路径").into(),
         Matcher::Path(Some(category)) => {
-            format!("a {} file path", ir.strings().resolve(*category))
+            text::localized!(
+                lang,
+                "a {} file path",
+                "{} 文件路径",
+                ir.strings().resolve(*category)
+            )
         }
         Matcher::Ref(RefTarget::Type {
             type_id, subtype, ..
-        }) => describe_type(ir, *type_id, *subtype),
+        }) => describe_type(lang, ir, *type_id, *subtype),
 
         Matcher::Def { type_id, subtype } => {
-            format!("a definition of {}", describe_type(ir, *type_id, *subtype))
+            text::localized!(
+                lang,
+                "a definition of {}",
+                "{} 的定义",
+                describe_type(lang, ir, *type_id, *subtype)
+            )
         }
         Matcher::Enum { id } | Matcher::ScopedEnum { id, .. } => {
             let info = ir.enum_info(*id);
             // This label also appears on each completion row. Avoid repeating a
             // whole catalogue of e.g. picture IDs in front of the actual note.
             if info.rows.len() > 24 {
-                return format!(
+                return text::localized!(
+                    lang,
                     "one of {} `{}` values",
+                    "{0} 个 `{1}` 值之一",
                     info.rows.len(),
                     ir.strings().resolve(info.name)
                 );
@@ -52,30 +75,52 @@ pub(crate) fn describe(ir: &RulesIr, matcher: MatcherId) -> String {
                 .map(|row| ir.strings().resolve(row.spelling))
                 .collect::<Vec<_>>();
             if values.is_empty() {
-                format!("a `{}` value", ir.strings().resolve(info.name))
+                text::localized!(
+                    lang,
+                    "a `{}` value",
+                    "`{}` 值",
+                    ir.strings().resolve(info.name)
+                )
             } else {
-                format!("one of {}", quoted_list(&values))
+                text::localized!(
+                    lang,
+                    "one of {}",
+                    "以下之一：{}",
+                    quoted_list(lang, &values)
+                )
             }
         }
-        Matcher::Scope(None) => "a scope or scope link".into(),
-        Matcher::Scope(Some(scope)) => format!("a `{}` scope", ir.strings().resolve(*scope)),
-        Matcher::Link => "a scope link or register".into(),
-        Matcher::Opaque => "text".into(),
-        Matcher::Query(query) => format!(
+        Matcher::Scope(None) => lang
+            .pick("a scope or scope link", "作用域或作用域链接")
+            .into(),
+        Matcher::Scope(Some(scope)) => text::localized!(
+            lang,
+            "a `{}` scope",
+            "`{}` 作用域",
+            ir.strings().resolve(*scope)
+        ),
+        Matcher::Link => lang
+            .pick("a scope link or register", "作用域链接或寄存器")
+            .into(),
+        Matcher::Opaque => lang.pick("text", "文本").into(),
+        Matcher::Query(query) => text::localized!(
+            lang,
             "{} of `{}`",
+            "`{1}` 的{0}",
             match query.projection {
-                rules::ir::QueryProjection::Keys => "field keys",
-                rules::ir::QueryProjection::Values => "selected field values",
+                rules::ir::QueryProjection::Keys => lang.pick("field keys", "字段键"),
+                rules::ir::QueryProjection::Values =>
+                    lang.pick("selected field values", "选定字段值"),
             },
             ir.strings().resolve(ir.schema(query.schema).name),
         ),
         Matcher::Union(alternatives) => {
             let mut descriptions = alternatives
                 .iter()
-                .map(|id| describe(ir, *id))
+                .map(|id| describe(lang, ir, *id))
                 .collect::<Vec<_>>();
             descriptions.dedup();
-            descriptions.join(" or ")
+            descriptions.join(lang.pick(" or ", " 或 "))
         }
     }
 }
@@ -690,19 +735,44 @@ fn strip_prefix_case_insensitive<'a>(value: &'a str, prefix: &str) -> Option<&'a
         .and_then(|_| value.get(prefix.len()..))
 }
 
-fn describe_type(ir: &RulesIr, type_id: TypeId, subtype: Option<rules::ir::Symbol>) -> String {
+fn describe_type(
+    lang: text::UiLanguage,
+    ir: &RulesIr,
+    type_id: TypeId,
+    subtype: Option<rules::ir::Symbol>,
+) -> String {
     let name = ir.strings().resolve(ir.type_info(type_id).name);
     subtype.map_or_else(
-        || format!("a `{name}` instance"),
-        |subtype| format!("a `{}` `{name}` instance", ir.strings().resolve(subtype)),
+        || text::localized!(lang, "a `{name}` instance", "`{name}` 实例"),
+        |subtype| {
+            text::localized!(
+                lang,
+                "a `{}` `{name}` instance",
+                "`{}` `{name}` 实例",
+                ir.strings().resolve(subtype)
+            )
+        },
     )
 }
 
-fn describe_range<T: std::fmt::Display>(name: &str, min: Option<T>, max: Option<T>) -> String {
+fn describe_range<T: std::fmt::Display>(
+    lang: text::UiLanguage,
+    name: &str,
+    min: Option<T>,
+    max: Option<T>,
+) -> String {
     match (min, max) {
-        (Some(min), Some(max)) => format!("{name} from {min} to {max}"),
-        (Some(min), None) => format!("{name} of at least {min}"),
-        (None, Some(max)) => format!("{name} of at most {max}"),
+        (Some(min), Some(max)) => text::localized!(
+            lang,
+            "{name} from {min} to {max}",
+            "{min} 到 {max} 之间的{name}"
+        ),
+        (Some(min), None) => {
+            text::localized!(lang, "{name} of at least {min}", "不小于 {min} 的{name}")
+        }
+        (None, Some(max)) => {
+            text::localized!(lang, "{name} of at most {max}", "不大于 {max} 的{name}")
+        }
         (None, None) => name.to_owned(),
     }
 }
@@ -717,13 +787,15 @@ fn pattern_text(ir: &RulesIr, parts: &[PatternPart]) -> String {
         .collect()
 }
 
-fn quoted_list(values: &[&str]) -> String {
+fn quoted_list(lang: text::UiLanguage, values: &[&str]) -> String {
     match values {
         [] => String::new(),
         [one] => format!("`{one}`"),
-        [one, two] => format!("`{one}` or `{two}`"),
-        many => format!(
+        [one, two] => text::localized!(lang, "`{one}` or `{two}`", "`{one}` 或 `{two}`"),
+        many => text::localized!(
+            lang,
             "{} or `{}`",
+            "{} 或 `{}`",
             many[..many.len() - 1]
                 .iter()
                 .map(|v| format!("`{v}`"))

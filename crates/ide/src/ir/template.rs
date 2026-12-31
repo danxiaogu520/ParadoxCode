@@ -289,7 +289,8 @@ fn analyse_body_with_argument_edit(
         .flatten();
     let key = memo.as_ref().map(|_| {
         format!(
-            "instance:{kind}:{}:{schema:?}:{state:?}:{bindings:?}:{raw:?}:{present:?}",
+            "instance:{:?}:{kind}:{}:{schema:?}:{state:?}:{bindings:?}:{raw:?}:{present:?}",
+            snapshot.ui_language(),
             invocation.key
         )
     });
@@ -338,7 +339,7 @@ fn analyse_body_with_argument_edit(
             schema,
             state,
             markers,
-            hir::template_instance::InstanceGoal::Validation,
+            hir::template_instance::InstanceGoal::Validation(snapshot.ui_language()),
             &mut || cancellation.checkpoint(),
         )?)
     };

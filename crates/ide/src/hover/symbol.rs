@@ -40,7 +40,8 @@ pub(super) fn hover_for_symbol_in_language(
     language: &str,
     cancellation: &CancellationToken,
 ) -> Result<HoverModel, Cancelled> {
-    let mut model = HoverModel::new(format!("### {} {}", kind, code_span(name)));
+    let lang = snapshot.ui_language();
+    let mut model = HoverModel::new(lang, format!("### {} {}", kind, code_span(name)));
     // Describing an engine name does not imply that this workspace declares it.
     if let Some(note) = snapshot.ir().symbol_doc(kind, name) {
         model.push_documentation(note);
@@ -78,9 +79,16 @@ pub(super) fn hover_for_symbol_in_language(
             .type_by_name(kind)
             .is_some_and(|id| ir.is_builtin_member(id, name))
         {
-            model.push_section("Built-in name in the game rules.".to_owned());
+            model.push_section(
+                lang.pick("Built-in name in the game rules.", "游戏规则内置名称。")
+                    .to_owned(),
+            );
         } else {
-            model.push_section(format!("#### unresolved {kind} symbol"));
+            model.push_section(text::localized!(
+                lang,
+                "#### unresolved {kind} symbol",
+                "#### 未解析的 {kind} 符号"
+            ));
         }
         return Ok(model);
     };
@@ -106,7 +114,13 @@ pub(super) fn hover_for_symbol_in_language(
     }
     model.push_localisation(&previews);
     if truncated {
-        model.push_section("More branches are available in the script definition.".to_owned());
+        model.push_section(
+            lang.pick(
+                "More branches are available in the script definition.",
+                "脚本定义中还有其他分支。",
+            )
+            .to_owned(),
+        );
     }
     if let Some(summary) = dynamic_definition_summary(snapshot, kind, name) {
         let mut signature = template_signature_hover(snapshot, &summary);
@@ -139,7 +153,7 @@ fn set_definition(model: &mut HoverModel, location: Location) {
                 .document
                 .as_ref()
                 .and_then(|id| id.as_str().rsplit('/').find(|part| !part.is_empty()))
-                .unwrap_or("open document")
+                .unwrap_or(model.lang.pick("open document", "已打开的文档"))
                 .to_owned()
         },
         |path| path.as_str().to_owned(),
@@ -237,6 +251,7 @@ fn preview_target(
 }
 
 fn symbol_source_root(snapshot: &AnalysisSnapshot, location: &Location) -> String {
+    let lang = snapshot.ui_language();
     let root = location
         .file
         .and_then(|file_id| snapshot.source_files().get(&file_id))
@@ -255,17 +270,24 @@ fn symbol_source_root(snapshot: &AnalysisSnapshot, location: &Location) -> Strin
                 .and_then(|path| root_for_path(snapshot, path))
         });
     match root.map(|root| root.kind) {
-        Some(SourceRootKind::Vanilla) => "Vanilla".to_owned(),
+        Some(SourceRootKind::Vanilla) => lang.pick("Vanilla", "原版").to_owned(),
         Some(SourceRootKind::Dependency) => root
             .and_then(|root| {
                 root.name
                     .as_deref()
                     .or_else(|| root.path.as_path().file_name()?.to_str())
             })
-            .map(|name| format!("Dependency ({})", name.replace(['\n', '\r'], " ")))
-            .unwrap_or_else(|| "Dependency".to_owned()),
-        Some(SourceRootKind::Project) => "Project".to_owned(),
-        None if location.document.is_some() => "Open overlay".to_owned(),
-        None => "Unknown source root".to_owned(),
+            .map(|name| {
+                text::localized!(
+                    lang,
+                    "Dependency ({})",
+                    "依赖模组（{}）",
+                    name.replace(['\n', '\r'], " ")
+                )
+            })
+            .unwrap_or_else(|| lang.pick("Dependency", "依赖模组").to_owned()),
+        Some(SourceRootKind::Project) => lang.pick("Project", "当前项目").to_owned(),
+        None if location.document.is_some() => lang.pick("Open overlay", "已打开的文档").to_owned(),
+        None => lang.pick("Unknown source root", "未知源目录").to_owned(),
     }
 }

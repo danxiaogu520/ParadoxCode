@@ -106,7 +106,7 @@ impl LspServer {
         in_flight: &mut Option<InFlightInitialize>,
         message: &Value,
         output: &mut W,
-        initialize_progress_token: &mut Option<String>,
+        initialize_progress_token: &mut Option<(String, text::UiLanguage)>,
     ) -> Result<bool, LspError> {
         if self.state != ServerState::Uninitialized || in_flight.is_some() {
             return Ok(false);
@@ -129,6 +129,7 @@ impl LspServer {
         else {
             return Ok(false);
         };
+        let lang = crate::initialize::ui_language(params.locale.as_deref());
         let client_work_done_progress = params
             .capabilities
             .window
@@ -174,9 +175,12 @@ impl LspServer {
             write_message(output, &work_done_progress_create(&progress_token))?;
             write_message(
                 output,
-                &work_done_progress_begin(&progress_token, "Starting pdc…"),
+                &work_done_progress_begin(
+                    &progress_token,
+                    lang.pick("Starting pdc…", "正在启动 pdc…"),
+                ),
             )?;
-            *initialize_progress_token = Some(progress_token.clone());
+            *initialize_progress_token = Some((progress_token.clone(), lang));
         }
         let stage = {
             let sender = sender.clone();

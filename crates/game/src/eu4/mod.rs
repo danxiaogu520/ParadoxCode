@@ -4,21 +4,22 @@
 //! the embedded first-party IR bootstrap, and the structured mission model. Production data
 //! lives under `rules/eu4`.
 
+mod documentation;
 mod format;
 pub mod mission;
 
+pub use documentation::{rule_context_heading, rule_documentation};
 pub use format::{format_document, format_document_text};
 
-use std::sync::OnceLock;
-
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use rules::ir::RulesIr;
 use rules::{GameProfile, RuleSet};
 
 static FIRST_PARTY_RULES: OnceLock<RuleSet> = OnceLock::new();
 static FIRST_PARTY_PROFILE: OnceLock<GameProfile> = OnceLock::new();
-static FIRST_PARTY_IR: OnceLock<Result<Arc<RulesIr>, String>> = OnceLock::new();
+static FIRST_PARTY_IR: LazyLock<Result<Arc<RulesIr>, String>> =
+    LazyLock::new(|| source_ir().map_err(|error| error.to_string()));
 
 /// Stable identity stored by EU4 rule artifacts and selected by the server.
 pub const GAME_ID: &str = "eu4";
@@ -33,7 +34,7 @@ include!(concat!(env!("OUT_DIR"), "/eu4.install.rs"));
 /// # Errors
 /// Returns [`rules::RulesError`] if the embedded compiled payload cannot be decoded.
 pub fn first_party_ir() -> Result<Arc<RulesIr>, rules::RulesError> {
-    match FIRST_PARTY_IR.get_or_init(|| source_ir().map_err(|error| error.to_string())) {
+    match &*FIRST_PARTY_IR {
         Ok(ir) => Ok(Arc::clone(ir)),
         Err(error) => Err(rules::RulesError::Source(error.clone())),
     }

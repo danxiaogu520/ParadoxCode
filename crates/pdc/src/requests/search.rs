@@ -111,18 +111,25 @@ impl SnapshotRequestContext {
     }
 
     pub(super) fn editor_search(&self, params: Option<&Value>) -> Result<Value, RpcError> {
+        let lang = self.snapshot.ui_language();
         let params = typed_params::<EditorSearchParams>(params, "editor search")?;
         self.ensure_active()?;
         if params.query.chars().count() > MAX_QUERY_CHARS {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                "search query exceeds 1024 characters",
+                lang.pick(
+                    "search query exceeds 1024 characters",
+                    "搜索内容超出 1024 个字符",
+                ),
             ));
         }
         if params.offset > 0 && params.revision != Some(self.snapshot.revision()) {
             return Err(RpcError::new(
                 -32801,
-                "workspace changed; restart the search",
+                lang.pick(
+                    "workspace changed; restart the search",
+                    "工作区已变化，请重新搜索",
+                ),
             ));
         }
         validate_roots(&self.snapshot, params.roots.as_deref())?;
@@ -145,13 +152,19 @@ impl SnapshotRequestContext {
         {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                "editor buffer payload exceeds the search budget",
+                lang.pick(
+                    "editor buffer payload exceeds the search budget",
+                    "编辑器缓冲区内容超出搜索限制",
+                ),
             ));
         }
         if params.tab != SearchTab::Text && !params.buffers.is_empty() {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                "inline buffers are only supported by full-text search",
+                lang.pick(
+                    "inline buffers are only supported by full-text search",
+                    "只有全文搜索支持内联缓冲区",
+                ),
             ));
         }
         let query = params.query.trim();
@@ -190,7 +203,10 @@ impl SnapshotRequestContext {
                     .iter()
                     .map(|buffer| {
                         if !buffer_ids.insert(buffer.uri.as_str()) {
-                            return Err(RpcError::new(INVALID_PARAMS, "duplicate text buffer URI"));
+                            return Err(RpcError::new(
+                                INVALID_PARAMS,
+                                lang.pick("duplicate text buffer URI", "文本缓冲区 URI 重复"),
+                            ));
                         }
                         let id = DocumentId::new(&buffer.uri);
                         if let Some(document) = self.snapshot.document(&id)
@@ -202,7 +218,10 @@ impl SnapshotRequestContext {
                             {
                                 return Err(RpcError::new(
                                     -32801,
-                                    "editor buffer changed; restart the search",
+                                    lang.pick(
+                                        "editor buffer changed; restart the search",
+                                        "编辑器缓冲区已变化，请重新搜索",
+                                    ),
                                 ));
                             }
                             if document.version() == Some(buffer.version)
@@ -210,7 +229,10 @@ impl SnapshotRequestContext {
                             {
                                 return Err(RpcError::new(
                                     INVALID_PARAMS,
-                                    "text differs for the same document version",
+                                    lang.pick(
+                                        "text differs for the same document version",
+                                        "同一文档版本的文本内容不一致",
+                                    ),
                                 ));
                             }
                         }
@@ -221,7 +243,10 @@ impl SnapshotRequestContext {
                         if !matches!(scheme.as_deref(), Some("file" | "pdcloc")) {
                             return Err(RpcError::new(
                                 INVALID_PARAMS,
-                                "text buffers require a physical file URI",
+                                lang.pick(
+                                    "text buffers require a physical file URI",
+                                    "文本缓冲区需要实际文件的 URI",
+                                ),
                             ));
                         }
                         let path = text::AbsPath::normalize(&transcode_target_path(&buffer.uri)?);
@@ -260,7 +285,10 @@ impl SnapshotRequestContext {
         if params.offset > 0 && params.snapshot.as_deref() != Some(&query_snapshot) {
             return Err(RpcError::new(
                 -32801,
-                "search snapshot changed; restart the search",
+                lang.pick(
+                    "search snapshot changed; restart the search",
+                    "搜索快照已变化，请重新搜索",
+                ),
             ));
         }
         let total_matches: usize = groups.values().map(Vec::len).sum();
@@ -276,10 +304,10 @@ impl SnapshotRequestContext {
             )
         });
         let total_groups = groups.len();
-        let page = search_page(groups, params.offset, &mut limitations)?;
+        let page = search_page(lang, groups, params.offset, &mut limitations)?;
         let loaded = params.offset.saturating_add(page.len());
         self.ensure_active()?;
-        cap_limitations(&mut limitations);
+        cap_limitations(lang, &mut limitations);
         Ok(
             json!({"revision":self.snapshot.revision(),"snapshot":query_snapshot,"groups":page,"loaded":loaded,"totalGroups":total_groups,"totalMatches":total_matches,"languages":languages,"nextOffset":(loaded < total_groups).then_some(loaded),"limitations":limitations}),
         )
@@ -303,14 +331,17 @@ impl SnapshotRequestContext {
         if params.offset > 0 && params.snapshot.as_deref() != Some(&query_snapshot) {
             return Err(RpcError::new(
                 -32801,
-                "search snapshot changed; restart the search",
+                self.snapshot.ui_language().pick(
+                    "search snapshot changed; restart the search",
+                    "搜索快照已变化，请重新搜索",
+                ),
             ));
         }
         let mut limitations = Vec::new();
         if self.snapshot.scan_report().skipped_entries > 0
             || !self.snapshot.scan_report().issues.is_empty()
         {
-            limitations.push("Workspace discovery reported missing or recovered source data; semantic search coverage may be incomplete.".to_owned());
+            limitations.push(self.snapshot.ui_language().pick("Workspace discovery reported missing or recovered source data; semantic search coverage may be incomplete.", "扫描工作区时发现源数据缺失或经过恢复，语义搜索结果可能不完整。").to_owned());
         }
         let catalog = EditorDefinitionGroups::for_snapshot(&self.snapshot, &self.cancellation)
             .map_err(cancelled_error)?;
@@ -320,6 +351,7 @@ impl SnapshotRequestContext {
         let total_groups = result.total_groups;
         let mut locations = LocationRenderer::new(&self.snapshot);
         let page = render_groups(
+            self.snapshot.ui_language(),
             result.groups.into_iter().map(|(id, score, entries)| {
                 (id, entries.into_iter().map(move |entry| (entry, score)))
             }),
@@ -345,7 +377,7 @@ impl SnapshotRequestContext {
         )?;
         let loaded = params.offset + page.len();
         self.ensure_active()?;
-        cap_limitations(&mut limitations);
+        cap_limitations(self.snapshot.ui_language(), &mut limitations);
         let mut response = json!({
             "revision":self.snapshot.revision(), "snapshot":query_snapshot,
             "loaded":loaded, "totalGroups":total_groups, "totalMatches":total_matches,
@@ -377,7 +409,10 @@ impl SnapshotRequestContext {
         if offset > 0 && previous.as_deref() != Some(&query_snapshot) {
             return Err(RpcError::new(
                 -32801,
-                "search snapshot changed; restart the search",
+                self.snapshot.ui_language().pick(
+                    "search snapshot changed; restart the search",
+                    "搜索快照已变化，请重新搜索",
+                ),
             ));
         }
 
@@ -418,7 +453,12 @@ impl SnapshotRequestContext {
         let mut entries = 0;
         for (_, id, uri, hits) in groups.into_iter().skip(offset).take(PAGE_SIZE) {
             let match_count = hits.len();
-            let Some(count) = page_entry_count(match_count, entries, &mut limitations) else {
+            let Some(count) = page_entry_count(
+                self.snapshot.ui_language(),
+                match_count,
+                entries,
+                &mut limitations,
+            ) else {
                 break;
             };
             entries += count;
@@ -452,7 +492,7 @@ impl SnapshotRequestContext {
             page.push(search_group(id, versions, match_count));
         }
         self.ensure_active()?;
-        cap_limitations(&mut limitations);
+        cap_limitations(self.snapshot.ui_language(), &mut limitations);
         let loaded = offset + page.len();
         let mut response = json!({
             "revision": self.snapshot.revision(), "snapshot": query_snapshot, "loaded": loaded,
@@ -501,7 +541,12 @@ impl SnapshotRequestContext {
             )
             .map_err(cancelled_error)?;
         if params.offset > total_groups {
-            return Err(RpcError::new(INVALID_PARAMS, "invalid search offset"));
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                self.snapshot
+                    .ui_language()
+                    .pick("invalid search offset", "搜索偏移量无效"),
+            ));
         }
         let mut signature = params.clone();
         signature.offset = 0;
@@ -518,7 +563,10 @@ impl SnapshotRequestContext {
         if params.offset > 0 && params.snapshot.as_deref() != Some(&query_snapshot) {
             return Err(RpcError::new(
                 -32801,
-                "search snapshot changed; restart the search",
+                self.snapshot.ui_language().pick(
+                    "search snapshot changed; restart the search",
+                    "搜索快照已变化，请重新搜索",
+                ),
             ));
         }
         let mut limitations = data.limitations.clone();
@@ -536,9 +584,12 @@ impl SnapshotRequestContext {
             versions
                 .sort_by_cached_key(|entry| (!entry.active, entry.root(), localisation_id(entry)));
             let match_count = versions.len();
-            let Some(version_count) =
-                page_entry_count(match_count, rendered_count, &mut limitations)
-            else {
+            let Some(version_count) = page_entry_count(
+                self.snapshot.ui_language(),
+                match_count,
+                rendered_count,
+                &mut limitations,
+            ) else {
                 break;
             };
             rendered_count += version_count;
@@ -579,7 +630,7 @@ impl SnapshotRequestContext {
         }
         let loaded = params.offset.saturating_add(page.len());
         self.ensure_active()?;
-        cap_limitations(&mut limitations);
+        cap_limitations(self.snapshot.ui_language(), &mut limitations);
         Ok(
             json!({"revision":self.snapshot.revision(),"snapshot":query_snapshot,"groups":page,"loaded":loaded,
             "totalGroups":total_groups,"totalMatches":total_matches,"languages":ide::search::editor_localisation_languages(&data),
@@ -627,12 +678,16 @@ impl SnapshotRequestContext {
         &self,
         params: Option<&Value>,
     ) -> Result<Value, RpcError> {
+        let lang = self.snapshot.ui_language();
         let params = typed_params::<EditorReferencesParams>(params, "editor references")?;
         self.ensure_active()?;
         if params.revision != self.snapshot.revision() {
             return Err(RpcError::new(
                 -32801,
-                "workspace changed; restart the search",
+                lang.pick(
+                    "workspace changed; restart the search",
+                    "工作区已变化，请重新搜索",
+                ),
             ));
         }
         validate_roots(&self.snapshot, params.roots.as_deref())?;
@@ -667,7 +722,10 @@ impl SnapshotRequestContext {
         .ok_or_else(|| {
             RpcError::new(
                 INVALID_PARAMS,
-                "reference target is not a search definition",
+                lang.pick(
+                    "reference target is not a search definition",
+                    "引用目标不是搜索结果中的定义",
+                ),
             )
         })?;
         let cache_issues = self.snapshot.reference_source_issues();
@@ -679,7 +737,7 @@ impl SnapshotRequestContext {
         limitations.extend(cache_issues.into_iter().map(|(_, issue)| issue));
         let mut files = BTreeMap::new();
         if !active && params.kind != "localisation" {
-            limitations.push("This definition version is overridden. References resolving to the active version are not attributed to it; use full-text search for name occurrences.".to_owned());
+            limitations.push(lang.pick("This definition version is overridden. References resolving to the active version are not attributed to it; use full-text search for name occurrences.", "此定义已被覆盖，指向生效版本的引用不会计入。要查找该名称出现的所有位置，请使用全文搜索。").to_owned());
         } else if let Some((_, references)) = symbol_references_with_cancellation(
             &self.snapshot,
             &params.kind,
@@ -731,10 +789,10 @@ impl SnapshotRequestContext {
                     .push((root, location));
             }
         } else {
-            limitations.push("The semantic target cannot currently be resolved; no text occurrences have been counted as confirmed references.".to_owned());
+            limitations.push(lang.pick("The semantic target cannot currently be resolved; no text occurrences have been counted as confirmed references.", "当前无法解析语义目标，文本匹配项未计入已确认的引用。").to_owned());
         }
         let notes = vec![
-            "Only references known to the analyser are counted. Runtime-computed names may require full-text search.",
+            lang.pick("Only references known to the analyser are counted. Runtime-computed names may require full-text search.", "仅统计分析器能确认的引用。要查找运行时计算的名称，可能需要全文搜索。"),
         ];
         // Lazy reference sources can become unavailable at the same revision.
         // Fingerprint the ordered locations, including any coverage changes,
@@ -758,13 +816,17 @@ impl SnapshotRequestContext {
         if params.offset > 0 && params.snapshot.as_deref() != Some(&query_snapshot) {
             return Err(RpcError::new(
                 -32801,
-                "reference snapshot changed; restart the search",
+                lang.pick(
+                    "reference snapshot changed; restart the search",
+                    "引用快照已变化，请重新搜索",
+                ),
             ));
         }
         let total_groups = files.len();
         let total_matches: usize = files.values().map(Vec::len).sum();
         let mut locations = LocationRenderer::new(&self.snapshot);
         let page = render_groups(
+            lang,
             files
                 .into_iter()
                 .map(|(id, entries)| (id, entries.into_iter())),
@@ -791,7 +853,7 @@ impl SnapshotRequestContext {
                 }))
             },
         )?;
-        cap_limitations(&mut limitations);
+        cap_limitations(lang, &mut limitations);
         let loaded = params.offset + page.len();
         let mut response = json!({
             "revision": self.snapshot.revision(), "snapshot": query_snapshot,
@@ -876,12 +938,16 @@ struct EditorDetailParams {
 
 impl SnapshotRequestContext {
     pub(super) fn editor_search_detail(&self, params: Option<&Value>) -> Result<Value, RpcError> {
+        let lang = self.snapshot.ui_language();
         let params = typed_params::<EditorDetailParams>(params, "editor search detail")?;
         self.ensure_active()?;
         if params.revision != self.snapshot.revision() {
             return Err(RpcError::new(
                 -32801,
-                "workspace changed; restart the search",
+                lang.pick(
+                    "workspace changed; restart the search",
+                    "工作区已变化，请重新搜索",
+                ),
             ));
         }
         if params.id.starts_with("ir:") {
@@ -893,7 +959,10 @@ impl SnapshotRequestContext {
             {
                 return Ok(json!({"id":params.id,"text":rule.documentation,"truncated":false}));
             }
-            return Err(RpcError::new(INVALID_PARAMS, "rule detail is unavailable"));
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                lang.pick("rule detail is unavailable", "无法获取规则详情"),
+            ));
         }
         let data = editor_localisations_with_epoch(
             &self.snapshot,
@@ -907,14 +976,20 @@ impl SnapshotRequestContext {
         {
             return Err(RpcError::new(
                 -32801,
-                "value snapshot changed; restart the search",
+                lang.pick(
+                    "value snapshot changed; restart the search",
+                    "值快照已变化，请重新搜索",
+                ),
             ));
         }
         if let Some(entry) = localisation_for_id(&data, &params.id, None, &self.cancellation)? {
             if !entry.full_value_available() {
                 return Err(RpcError::new(
                     -32803,
-                    "the complete readable value is unavailable in this source view",
+                    lang.pick(
+                        "the complete readable value is unavailable in this source view",
+                        "此来源视图无法提供完整的可读值",
+                    ),
                 ));
             }
             let truncated = entry.value().chars().count() > 128_000;
@@ -924,7 +999,7 @@ impl SnapshotRequestContext {
         }
         Err(RpcError::new(
             INVALID_PARAMS,
-            "detail target is unavailable",
+            lang.pick("detail target is unavailable", "无法获取目标详情"),
         ))
     }
 }
@@ -958,11 +1033,15 @@ fn search_snapshot(
     format!("{revision}:{:016x}", digest.finish())
 }
 
-fn cap_limitations(limitations: &mut Vec<String>) {
+fn cap_limitations(lang: text::UiLanguage, limitations: &mut Vec<String>) {
     if limitations.len() > 100 {
         let omitted = limitations.len() - 100;
         limitations.truncate(100);
-        limitations.push(format!("{omitted} additional coverage limitations omitted"));
+        limitations.push(text::localized!(
+            lang,
+            "{omitted} additional coverage limitations omitted",
+            "另有 {omitted} 条覆盖范围说明未显示"
+        ));
     }
 }
 
@@ -978,7 +1057,10 @@ fn validate_roots(snapshot: &AnalysisSnapshot, roots: Option<&[u32]>) -> Result<
     {
         return Err(RpcError::new(
             INVALID_PARAMS,
-            "selected sources are no longer available; refresh the source selection",
+            snapshot.ui_language().pick(
+                "selected sources are no longer available; refresh the source selection",
+                "所选来源已不可用，请刷新来源列表",
+            ),
         ));
     }
     Ok(())
@@ -991,12 +1073,13 @@ fn source_fragment(source: &str, range: TextRange) -> Option<&str> {
 }
 
 fn page_entry_count(
+    lang: text::UiLanguage,
     matches: usize,
     rendered: usize,
     limitations: &mut Vec<String>,
 ) -> Option<usize> {
     if matches > 100 {
-        limitations.push(format!("A result group has {matches} confirmed matches; showing 100. Narrow the query or source selection to inspect the remaining matches."));
+        limitations.push(text::localized!(lang, "A result group has {matches} confirmed matches; showing 100. Narrow the query or source selection to inspect the remaining matches.", "一组结果有 {matches} 个确认匹配项，仅显示前 100 个。请缩小查询或来源范围以查看其余结果。"));
     }
     let count = matches.min(100);
     (rendered + count <= 200).then_some(count)
@@ -1009,11 +1092,13 @@ fn search_group(id: String, versions: Vec<Value>, match_count: usize) -> Value {
 }
 
 fn search_page(
+    lang: text::UiLanguage,
     groups: Vec<(String, Vec<Value>)>,
     offset: usize,
     limitations: &mut Vec<String>,
 ) -> Result<Vec<Value>, RpcError> {
     render_groups(
+        lang,
         groups
             .into_iter()
             .map(|(id, items)| (id, items.into_iter())),
@@ -1026,6 +1111,7 @@ fn search_page(
 /// Preserve the confirmed totals and per-page limits before resolving any
 /// disk positions, titles or other data needed only for visible entries.
 fn render_groups<T, I: ExactSizeIterator<Item = T>>(
+    lang: text::UiLanguage,
     groups: impl ExactSizeIterator<Item = (String, I)>,
     offset: usize,
     limitations: &mut Vec<String>,
@@ -1041,7 +1127,7 @@ fn render_groups<T, I: ExactSizeIterator<Item = T>>(
     let mut entries = 0;
     for (id, versions) in groups.skip(offset).take(PAGE_SIZE) {
         let match_count = versions.len();
-        let Some(count) = page_entry_count(match_count, entries, limitations) else {
+        let Some(count) = page_entry_count(lang, match_count, entries, limitations) else {
             break;
         };
         let versions = versions

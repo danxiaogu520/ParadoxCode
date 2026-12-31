@@ -462,6 +462,7 @@ impl SnapshotRequestContext {
         &self,
         params: Option<&'a Value>,
     ) -> Result<impl Serialize + 'a, RpcError> {
+        let lang = self.snapshot.ui_language();
         #[derive(Serialize)]
         #[serde(untagged)]
         enum Diagnostics {
@@ -477,7 +478,11 @@ impl SnapshotRequestContext {
         if params.files.is_empty() || params.files.len() > MAX_TEXT_DIAGNOSTIC_FILES {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("text diagnostics require between 1 and {MAX_TEXT_DIAGNOSTIC_FILES} files"),
+                text::localized!(
+                    lang,
+                    "text diagnostics require between 1 and {MAX_TEXT_DIAGNOSTIC_FILES} files",
+                    "文本诊断需要 1 到 {MAX_TEXT_DIAGNOSTIC_FILES} 个文件"
+                ),
             ));
         }
         let total_bytes = params
@@ -485,12 +490,19 @@ impl SnapshotRequestContext {
             .iter()
             .try_fold(0usize, |total, file| total.checked_add(file.text.len()))
             .ok_or_else(|| {
-                RpcError::new(INVALID_PARAMS, "text diagnostics payload is too large")
+                RpcError::new(
+                    INVALID_PARAMS,
+                    lang.pick("text diagnostics payload is too large", "文本诊断请求过大"),
+                )
             })?;
         if total_bytes > MAX_TEXT_DIAGNOSTIC_BYTES {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("text diagnostics are limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes"),
+                text::localized!(
+                    lang,
+                    "text diagnostics are limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes",
+                    "文本诊断最多支持 {MAX_TEXT_DIAGNOSTIC_BYTES} 字节"
+                ),
             ));
         }
 
@@ -501,13 +513,23 @@ impl SnapshotRequestContext {
             if !self.snapshot.game_profile().allows_scan_file(file.path) {
                 return Err(RpcError::new(
                     INVALID_PARAMS,
-                    format!("path is outside the active game profile: {}", file.path),
+                    text::localized!(
+                        lang,
+                        "path is outside the active game profile: {}",
+                        "路径不在当前游戏配置范围内：{}",
+                        file.path
+                    ),
                 ));
             }
             let logical_path = LogicalPath::parse(file.path).map_err(|error| {
                 RpcError::new(
                     INVALID_PARAMS,
-                    format!("invalid logical path {}: {error}", file.path),
+                    text::localized!(
+                        lang,
+                        "invalid logical path {}: {error}",
+                        "逻辑路径 {} 无效：{error}",
+                        file.path
+                    ),
                 )
             })?;
             let slot = self
@@ -587,11 +609,15 @@ impl SnapshotRequestContext {
         let (id, position) = self.document_position(params)?;
         let result =
             prepare_rename_with_cancellation(&self.snapshot, &id, position, &self.cancellation)
-                .map_err(rename_failure)?;
-        let document = self
-            .snapshot
-            .document(&id)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "document is not open"))?;
+                .map_err(|error| rename_failure(self.snapshot.ui_language(), error))?;
+        let document = self.snapshot.document(&id).ok_or_else(|| {
+            RpcError::new(
+                INVALID_PARAMS,
+                self.snapshot
+                    .ui_language()
+                    .pick("document is not open", "文档尚未打开"),
+            )
+        })?;
         self.ensure_active()?;
         typed_value(
             PrepareRenameResponse::RangeWithPlaceholder {
@@ -613,13 +639,19 @@ impl SnapshotRequestContext {
             &params.new_name,
             &self.cancellation,
         )
-        .map_err(rename_failure)?;
+        .map_err(|error| rename_failure(self.snapshot.ui_language(), error))?;
         let mut changes = HashMap::<Uri, Vec<TextEdit>>::new();
         let mut locations = LocationRenderer::new(&self.snapshot);
         for edit in plan.edits {
             self.ensure_active()?;
             let location = locations.render(&edit.location).ok_or_else(|| {
-                RpcError::new(INVALID_PARAMS, "rename target has no client-visible URI")
+                RpcError::new(
+                    INVALID_PARAMS,
+                    self.snapshot.ui_language().pick(
+                        "rename target has no client-visible URI",
+                        "客户端无法访问重命名目标的 URI",
+                    ),
+                )
             })?;
             changes.entry(location.uri).or_default().push(TextEdit {
                 range: location.range,
@@ -636,10 +668,14 @@ impl SnapshotRequestContext {
             return Ok(Vec::new());
         }
         let id = DocumentId::new(params.text_document.uri.as_str());
-        let document = self
-            .snapshot
-            .document(&id)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "document is not open"))?;
+        let document = self.snapshot.document(&id).ok_or_else(|| {
+            RpcError::new(
+                INVALID_PARAMS,
+                self.snapshot
+                    .ui_language()
+                    .pick("document is not open", "文档尚未打开"),
+            )
+        })?;
         let range = lsp_range_to_text_range(&params.range, document.line_index(), document.text())?;
         let fixes =
             quick_fixes_with_cancellation(&self.snapshot, &id, Some(range), &self.cancellation)
@@ -715,10 +751,14 @@ impl SnapshotRequestContext {
     fn formatting(&self, params: Option<&Value>) -> Result<Vec<TextEdit>, RpcError> {
         let params = typed_params::<DocumentFormattingParams>(params, "document formatting")?;
         let id = DocumentId::new(params.text_document.uri.as_str());
-        let document = self
-            .snapshot
-            .document(&id)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "document is not open"))?;
+        let document = self.snapshot.document(&id).ok_or_else(|| {
+            RpcError::new(
+                INVALID_PARAMS,
+                self.snapshot
+                    .ui_language()
+                    .pick("document is not open", "文档尚未打开"),
+            )
+        })?;
         self.ensure_active()?;
         let Some(ParsedSource::Text(parsed)) = document.parsed() else {
             return Ok(Vec::new());
@@ -796,14 +836,25 @@ impl SnapshotRequestContext {
     ) -> Result<(DocumentId, u32), RpcError> {
         let id = DocumentId::new(params.text_document.uri.as_str());
         let position = Position::new(params.position.line, params.position.character);
-        let document = self
-            .snapshot
-            .document(&id)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "document is not open"))?;
+        let document = self.snapshot.document(&id).ok_or_else(|| {
+            RpcError::new(
+                INVALID_PARAMS,
+                self.snapshot
+                    .ui_language()
+                    .pick("document is not open", "文档尚未打开"),
+            )
+        })?;
         document
             .line_index()
             .offset(document.text(), position)
-            .ok_or_else(|| RpcError::new(INVALID_PARAMS, "position is not valid UTF-16"))
+            .ok_or_else(|| {
+                RpcError::new(
+                    INVALID_PARAMS,
+                    self.snapshot
+                        .ui_language()
+                        .pick("position is not valid UTF-16", "位置不是有效的 UTF-16 边界"),
+                )
+            })
             .map(|offset| (id, offset))
     }
 }

@@ -33,12 +33,14 @@ pub(crate) enum ScopeContract {
 }
 
 impl ScopeContract {
-    fn display(&self) -> String {
+    fn display(&self, lang: text::UiLanguage) -> String {
         match self {
-            Self::Unconstrained => "any".to_owned(),
+            Self::Unconstrained => lang.pick("any", "任意").to_owned(),
             Self::Scopes(scopes) => scopes.join(", "),
-            Self::Empty => "none (definition can never run)".to_owned(),
-            Self::Unknown => "unknown".to_owned(),
+            Self::Empty => lang
+                .pick("none (definition can never run)", "无（定义永远不会执行）")
+                .to_owned(),
+            Self::Unknown => lang.pick("unknown", "未知").to_owned(),
         }
     }
 }
@@ -68,6 +70,7 @@ pub(crate) fn template_contract_diagnostics(
     input: &ParsedInput,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
+    let lang = snapshot.ui_language();
     cancellation.checkpoint()?;
     if input.format != parser::FileFormat::Script {
         return Ok(Vec::new());
@@ -94,16 +97,24 @@ pub(crate) fn template_contract_diagnostics(
             continue;
         }
         let reason = if entry.scopes.root_conflict {
-            "no combination of entry scope and ROOT satisfies every statement in its body"
+            lang.pick(
+                "no combination of entry scope and ROOT satisfies every statement in its body",
+                "没有能满足全部语句的入口作用域和 ROOT 组合",
+            )
         } else {
-            "no scope satisfies every statement in its body"
+            lang.pick(
+                "no scope satisfies every statement in its body",
+                "没有能满足全部语句的作用域",
+            )
         };
         diagnostics.push(Diagnostic::new(
             DiagnosticCode::EmptyScopeContract,
             DiagnosticCode::EmptyScopeContract.severity(),
             definition.selection_range,
-            format!(
+            text::localized!(
+                lang,
                 "dynamic definition `{}` has an empty inferred entry scope: {reason}",
+                "动态定义 `{}` 的推断入口作用域为空，{reason}",
                 definition.name
             ),
         ));
@@ -125,6 +136,7 @@ pub(crate) fn template_call_site_diagnostics(
     input: &ParsedInput,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
+    let lang = snapshot.ui_language();
     cancellation.checkpoint()?;
     if input.format != parser::FileFormat::Script {
         return Ok(Vec::new());
@@ -193,7 +205,9 @@ pub(crate) fn template_call_site_diagnostics(
                 DiagnosticCode::AnalysisIncomplete,
                 crate::Severity::Information,
                 property.key_range,
-                scoped.coverage.limit_description(),
+                scoped
+                    .coverage
+                    .localized_limit_description(snapshot.ui_language()),
             ));
         }
         let mut expected = Vec::new();
@@ -215,13 +229,17 @@ pub(crate) fn template_call_site_diagnostics(
             }
         }
         let message = if expected.is_empty() {
-            format!(
+            text::localized!(
+                lang,
                 "dynamic definition `{}` has no valid entry scope for these parameter bindings",
+                "在这些参数绑定下，动态定义 `{}` 没有有效的入口作用域",
                 property.key
             )
         } else {
-            format!(
+            text::localized!(
+                lang,
                 "dynamic definition `{}` requires entry scope {} but is called in `{}` scope",
+                "动态定义 `{}` 需要入口作用域 {}，当前调用作用域为 `{}`",
                 property.key,
                 expected.join(", "),
                 ambient
@@ -323,19 +341,25 @@ pub(crate) fn template_contract_report_view(
 
 /// One-line hover summary of a definition's inferred contract.
 pub(crate) fn contract_hover_line(snapshot: &AnalysisSnapshot, kind: &str, name: &str) -> String {
+    let lang = snapshot.ui_language();
     let cancellation = CancellationToken::new();
     let entry = uncancelled(contract_entry(snapshot, kind, name, &cancellation));
-    let scope = entry.contract.display();
+    let scope = entry.contract.display(lang);
     let dispatch = if entry.scopes.dynamic {
-        " (dynamic `$param$` dispatch: not narrowed)"
+        lang.pick(
+            " (dynamic `$param$` dispatch: not narrowed)",
+            "（动态分派 `$param$`，未缩小范围）",
+        )
     } else {
         ""
     };
     let guards = if entry.scopes.conditions.is_empty() {
         String::new()
     } else {
-        format!(
+        text::localized!(
+            lang,
             "; conditional requirements depend on {}",
+            "，条件要求取决于 {}",
             entry
                 .scopes
                 .conditions
@@ -345,7 +369,11 @@ pub(crate) fn contract_hover_line(snapshot: &AnalysisSnapshot, kind: &str, name:
                 .join(", ")
         )
     };
-    format!("- Inferred entry scope: {scope}{dispatch}{guards}")
+    text::localized!(
+        lang,
+        "- Inferred entry scope: {scope}{dispatch}{guards}",
+        "- 推断的入口作用域：{scope}{dispatch}{guards}"
+    )
 }
 
 /// Show necessary ROOT constraints separately from the actual registers at
@@ -356,11 +384,16 @@ pub(crate) fn root_hover(
     name: &str,
     cancellation: &CancellationToken,
 ) -> Result<Option<String>, Cancelled> {
+    let lang = snapshot.ui_language();
     let entry = contract_entry(snapshot, kind, name, cancellation)?;
     let scopes = &entry.scopes;
     if scopes.root_conflict && scopes.possible.is_empty() {
         return Ok(Some(
-            "- No combination of entry scope and `ROOT` satisfies this script.".into(),
+            lang.pick(
+                "- No combination of entry scope and `ROOT` satisfies this script.",
+                "- 没有能满足此脚本的入口作用域和 `ROOT` 组合。",
+            )
+            .into(),
         ));
     }
     if scopes.roots_by_entry.is_empty() {
@@ -376,17 +409,27 @@ pub(crate) fn root_hover(
             .iter()
             .map(|r| format!("`{r}`"))
             .collect::<Vec<_>>()
-            .join(" or ");
+            .join(lang.pick(" or ", " 或 "));
         if entries.len() == snapshot.ir().scopes.types.len() {
-            lines.push(format!("- `ROOT` must be {allowed}."));
+            lines.push(text::localized!(
+                lang,
+                "- `ROOT` must be {allowed}.",
+                "- `ROOT` 必须为 {allowed}。"
+            ));
         } else if entries.len() == scopes.possible.len() {
-            let from = entries.join("` or `");
-            lines.push(format!(
-                "- Entry scope must be `{from}`. `ROOT` must be {allowed}."
+            let from = entries.join(lang.pick("` or `", "` 或 `"));
+            lines.push(text::localized!(
+                lang,
+                "- Entry scope must be `{from}`. `ROOT` must be {allowed}.",
+                "- 入口作用域必须为 `{from}`，`ROOT` 必须为 {allowed}。"
             ));
         } else {
-            let from = entries.join("` or `");
-            lines.push(format!("- In `{from}` scope, `ROOT` must be {allowed}."));
+            let from = entries.join(lang.pick("` or `", "` 或 `"));
+            lines.push(text::localized!(
+                lang,
+                "- In `{from}` scope, `ROOT` must be {allowed}.",
+                "- 在 `{from}` 作用域中，`ROOT` 必须为 {allowed}。"
+            ));
         }
     }
     Ok(Some(lines.join("\n")))

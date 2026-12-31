@@ -41,6 +41,20 @@ lets an empty mod offer definition completions without loading the vanilla
 scripts. Keep this off for arbitrary library names. Enabling it does not
 register engine commands or create targets for Go to Definition.
 
+### Rule documentation languages
+
+Keep the English note in the rule and add one `["English source", "中文译文"]` pair to the
+appropriate file in [i18n/eu4/zh-CN/docs](i18n/eu4/zh-CN/docs/). Identical notes share a translation.
+When editing a note, update the exact source string and preserve each inline code span in
+the translation. Keep the old pair if another rule still uses that wording.
+The [context labels](i18n/eu4/zh-CN/contexts.json) translate the category headings shown
+above fields. Nested schemas use their outer category, without the `_file` or `_body` suffix.
+
+The game crate embeds this catalog separately from the compiled rules. A translation change
+leaves the rule hash and editor identifiers unchanged. The server selects the display text
+using the client's LSP locale and falls back to the English source for unknown notes.
+Run `cargo test -p game --test rule_documentation` to check coverage and inline code.
+
 ## Check and regenerate
 
 From the repository root:
@@ -53,6 +67,7 @@ cargo run --locked -p tools -- documentation write
 cargo run --locked -p tools -- documentation check
 cargo test --locked -p game --lib first_party_fields_enums_and_builtins_have_nonempty_author_docs
 cargo test --locked -p game --lib first_party_script_parameter_documentation
+cargo test --locked -p game --test rule_documentation
 cargo test --locked -p ide --lib tests::documentation::
 ```
 

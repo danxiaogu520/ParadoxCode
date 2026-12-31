@@ -561,6 +561,25 @@ impl SyntaxErrorKind {
     }
 }
 
+/// Message identity and source snippets are cached independently of UI language.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) enum SyntaxMessage {
+    ClosingDelimiter(char),
+    TopLevelValue,
+    Character(String),
+    MissingValue(String),
+    ExpectedValue(String),
+    Block,
+    ParameterCondition,
+    ConditionEnd,
+    ParameterEnd,
+    StringEnd,
+    Operator,
+    LocalisationKey,
+    LocalisationValue,
+    LocalisationEnd,
+}
+
 /// A stable, source-ranged syntax diagnostic candidate.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SyntaxError {
@@ -568,16 +587,75 @@ pub struct SyntaxError {
     pub kind: SyntaxErrorKind,
     /// Source range associated with the error.
     pub range: TextRange,
-    /// Human-readable explanation.
-    pub message: String,
+    message: SyntaxMessage,
 }
 
 impl SyntaxError {
-    pub(crate) fn new(kind: SyntaxErrorKind, range: TextRange, message: impl Into<String>) -> Self {
+    /// Render the original token in the display language of the requesting session.
+    #[must_use]
+    pub fn localized_message(&self, lang: text::UiLanguage) -> String {
+        use SyntaxMessage as Message;
+        match &self.message {
+            Message::ClosingDelimiter(value) => {
+                text::localized!(lang, "unexpected `{value}`", "多余的结束符 `{value}`")
+            }
+            Message::TopLevelValue => lang
+                .pick(
+                    "a top-level script value must be assigned to a key",
+                    "顶层脚本值必须赋给一个键",
+                )
+                .to_owned(),
+            Message::Character(value) => text::localized!(
+                lang,
+                "unexpected character `{value}`",
+                "意外的字符 `{value}`"
+            ),
+            Message::MissingValue(value) => {
+                text::localized!(lang, "`{value}` is missing a value", "`{value}` 缺少值")
+            }
+            Message::ExpectedValue(value) => text::localized!(
+                lang,
+                "expected a value, found `{value}`",
+                "此处应填写值，实际为 `{value}`"
+            ),
+            Message::Block => lang
+                .pick("script block is missing `}`", "脚本块缺少 `}`")
+                .to_owned(),
+            Message::ParameterCondition => lang
+                .pick("parameter block is missing a condition", "参数块缺少条件")
+                .to_owned(),
+            Message::ConditionEnd => lang
+                .pick("parameter condition is missing `]`", "参数条件缺少 `]`")
+                .to_owned(),
+            Message::ParameterEnd => lang
+                .pick("parameter block is missing `]`", "参数块缺少 `]`")
+                .to_owned(),
+            Message::StringEnd => lang
+                .pick("quoted string is missing `\"`", "字符串缺少结束引号 `\"`")
+                .to_owned(),
+            Message::Operator => lang
+                .pick("invalid operator `?`", "无效的运算符 `?`")
+                .to_owned(),
+            Message::LocalisationKey => lang
+                .pick("localisation line is missing a key", "本地化行缺少键")
+                .to_owned(),
+            Message::LocalisationValue => lang
+                .pick("localisation entry is missing a value", "本地化条目缺少值")
+                .to_owned(),
+            Message::LocalisationEnd => lang
+                .pick(
+                    "localisation string is missing `\"`",
+                    "本地化字符串缺少结束引号 `\"`",
+                )
+                .to_owned(),
+        }
+    }
+
+    pub(crate) fn new(kind: SyntaxErrorKind, range: TextRange, message: SyntaxMessage) -> Self {
         Self {
             kind,
             range,
-            message: message.into(),
+            message,
         }
     }
 
@@ -590,7 +668,12 @@ impl SyntaxError {
 
 impl fmt::Display for SyntaxError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}: {}", self.code(), self.message)
+        write!(
+            formatter,
+            "{}: {}",
+            self.code(),
+            self.localized_message(text::UiLanguage::English)
+        )
     }
 }
 

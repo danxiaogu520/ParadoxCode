@@ -641,6 +641,7 @@ fn ready_pass_publishes_when_scan_completes_after_shutdown() {
         .iter()
         .position(|value| value["method"] == "pdc/ready")
         .expect("pdc/ready notification after the initial scan");
+    assert_eq!(responses[ready_at]["params"]["vanillaReady"], false);
     assert!(
         shutdown_at < ready_at,
         "the scan gate must keep the initial scan in flight until `shutdown` is answered"

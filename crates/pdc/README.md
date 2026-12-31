@@ -17,6 +17,19 @@ Clients sending only deprecated `rootUri` are rejected. Initialization and confi
 are implemented in [initialize.rs](src/initialize.rs); advertised capabilities come from that code.
 The server embeds the first-party rules and accepts no external rule source path.
 
+The server reads the optional LSP `initialize.locale` once per session. VS Code supplies its
+display language automatically. Tags with primary language `zh` use Simplified Chinese.
+Other tags and missing locales use English. To request Chinese from another client, include
+`"locale": "zh-CN"` alongside `"capabilities"`. Restart the session after a language change.
+
+Diagnostics, quick fixes, editor messages and built-in rule notes in hovers, completions and
+search results follow this preference. Chinese sessions can also find rules by their original
+English descriptions. Untranslated notes fall back to English. Script identifiers,
+diagnostic codes, edits and game text retain their original values.
+`initializationOptions.preferredLocalisationLanguages` selects the game text independently.
+Clients can read the boolean `vanillaReady` on `pdc/ready` to check whether the Vanilla source
+root was installed without parsing translated messages.
+
 Use [VS Code's generated configuration reference](../../editors/vscode/REFERENCE.md#settings)
 as a guide to shared `paradoxcode` settings, while respecting the server's initialization contract.
 Editor defaults need not equal defaults for an independent LSP client.
@@ -88,7 +101,7 @@ cargo run --locked -p tools -- --help
 Selected dependency indexes replace live scans for that root. Rebuild them when their source
 changes. Both index and syntax caches use the LSP release version from workspace `Cargo.toml`.
 Every version change forces regeneration; old indexes cannot substitute for a failed rebuild.
-No separate cache schema version or analyzer build hash is maintained. Rule fingerprints remain
+The parse cache also uses a separate namespace for structured syntax errors. Rule fingerprints remain
 available for audit identity. Cache mechanics are documented with [their implementation](../engine/src/index_cache/mod.rs).
 
 Published versions are immutable. For development builds that change semantics without changing

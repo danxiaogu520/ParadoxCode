@@ -125,7 +125,7 @@ impl LspServer {
             let mut in_flight = BTreeMap::<DocumentId, InFlightDiagnostics>::new();
             let mut in_flight_requests = HashMap::<RequestId, InFlightRequest>::new();
             let mut in_flight_initialize = None::<InFlightInitialize>;
-            let mut initialize_progress_token = None::<String>;
+            let mut initialize_progress_token = None;
             let mut ready_logged = false;
             // Only retain the identity. Replacing an index must release the
             // old memo even if the next preparation is still in flight.
@@ -278,10 +278,7 @@ impl LspServer {
                                 "pdc ready — workspace indexed".to_owned(),
                             ),
                         )?;
-                        write_message(
-                            &mut output,
-                            &ready_notification(snapshot.revision(), snapshot.source_files().len()),
-                        )?;
+                        write_message(&mut output, &ready_notification(&snapshot))?;
                         ready_logged = true;
                         self.arm_background_reindex();
                         self.request_workspace_diagnostics();
@@ -698,18 +695,21 @@ impl LspServer {
                             };
                         write_message(&mut output, &response)?;
                         self.trace_decision(&mut output, "initialize finished".to_owned())?;
-                        if let Some(token) = initialize_progress_token.take() {
+                        if let Some((token, lang)) = initialize_progress_token.take() {
                             let message = if response.get("result").is_some() {
-                                format!(
+                                text::localized!(
+                                    lang,
                                     "Ready — {} source file(s) indexed",
+                                    "已就绪，已为 {} 个源文件建立索引",
                                     self.host.snapshot().source_files().len()
                                 )
                             } else if response.get("error").and_then(|error| error.get("code"))
                                 == Some(&json!(REQUEST_CANCELLED))
                             {
-                                "Initialization cancelled".to_owned()
+                                lang.pick("Initialization cancelled", "已取消初始化")
+                                    .to_owned()
                             } else {
-                                "Initialization failed".to_owned()
+                                lang.pick("Initialization failed", "初始化失败").to_owned()
                             };
                             write_message(&mut output, &work_done_progress_end(&token, &message))?;
                         }
@@ -891,8 +891,10 @@ impl LspServer {
                                         Err(error) => {
                                             write_message(
                                                 &mut output,
-                                                &show_warning_notification(format!(
-                                                    "Workspace diagnostics failed: {error}"
+                                                &show_warning_notification(text::localized!(
+                                                    self.host.ui_language(),
+                                                    "Workspace diagnostics failed: {error}",
+                                                    "工作区诊断失败：{error}"
                                                 )),
                                             )?;
                                         }

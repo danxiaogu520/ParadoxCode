@@ -34,24 +34,34 @@ impl LspServer {
         let mut candidate = self.host.clone();
         let sender = event_sender.clone();
         let scan_gate = self.scan_gate.clone();
+        let lang = self.host.ui_language();
         let progress_token = format!("pdc-scan-{}", progress_nonce());
         let progress: Option<Box<dyn Fn(usize, usize) + Send + Sync>> =
             if self.client_work_done_progress {
                 write_message(output, &work_done_progress_create(&progress_token))?;
                 write_message(
                     output,
-                    &work_done_progress_begin(&progress_token, "Scanning workspace…"),
+                    &work_done_progress_begin(
+                        &progress_token,
+                        lang.pick("Scanning workspace…", "正在扫描工作区…"),
+                    ),
                 )?;
                 Some(Box::new(progress_sender(
                     sender.clone(),
                     progress_token.clone(),
-                    "Scanning workspace",
-                    "Indexing workspace files",
+                    lang.pick("Scanning workspace", "正在扫描工作区"),
+                    lang.pick("Indexing workspace files", "正在为工作区文件建立索引"),
                 )))
             } else {
                 write_message(
                     output,
-                    &show_info_notification("Scanning workspace in the background…".to_owned()),
+                    &show_info_notification(
+                        lang.pick(
+                            "Scanning workspace in the background…",
+                            "正在后台扫描工作区…",
+                        )
+                        .to_owned(),
+                    ),
                 )?;
                 None
             };
@@ -121,6 +131,7 @@ impl LspServer {
         auto_vanilla: Option<AutoVanillaConfiguration>,
         output: &mut W,
     ) -> Result<CacheWorkersSpawned, LspError> {
+        let lang = self.host.ui_language();
         let mut spawned = CacheWorkersSpawned {
             index: None,
             index_progress_token: None,
@@ -155,19 +166,26 @@ impl LspServer {
                     write_message(output, &work_done_progress_create(&progress_token))?;
                     write_message(
                         output,
-                        &work_done_progress_begin(&progress_token, "Loading Vanilla index…"),
+                        &work_done_progress_begin(
+                            &progress_token,
+                            lang.pick("Loading Vanilla index…", "正在加载原版索引…"),
+                        ),
                     )?;
                     Some(Box::new(progress_sender(
                         sender.clone(),
                         progress_token.clone(),
-                        "Loading Vanilla index",
-                        "Loading Vanilla index",
+                        lang.pick("Loading Vanilla index", "正在加载原版索引"),
+                        lang.pick("Loading Vanilla index", "正在加载原版索引"),
                     )))
                 } else {
                     write_message(
                         output,
                         &show_info_notification(
-                            "Vanilla index is being loaded in the background…".to_owned(),
+                            lang.pick(
+                                "Vanilla index is being loaded in the background…",
+                                "正在后台加载原版索引…",
+                            )
+                            .to_owned(),
                         ),
                     )?;
                     None
@@ -196,6 +214,7 @@ impl LspServer {
             scope.spawn(move || {
                 let log_ref: &(dyn Fn(&str) + Sync) = &log;
                 let result = run_index_cache_load(IndexCacheLoadRequest {
+                    lang,
                     path: &path,
                     rules,
                     ir,
@@ -233,19 +252,26 @@ impl LspServer {
                     write_message(output, &work_done_progress_create(&progress_token))?;
                     write_message(
                         output,
-                        &work_done_progress_begin(&progress_token, "Building Vanilla index…"),
+                        &work_done_progress_begin(
+                            &progress_token,
+                            lang.pick("Building Vanilla index…", "正在构建原版索引…"),
+                        ),
                     )?;
                     Some(Box::new(progress_sender(
                         sender.clone(),
                         progress_token.clone(),
-                        "Discovering Vanilla files",
-                        "Indexing Vanilla files",
+                        lang.pick("Discovering Vanilla files", "正在查找原版文件"),
+                        lang.pick("Indexing Vanilla files", "正在为原版文件建立索引"),
                     )))
                 } else {
                     write_message(
                         output,
                         &show_info_notification(
-                            "Vanilla index is being built in the background…".to_owned(),
+                            lang.pick(
+                                "Vanilla index is being built in the background…",
+                                "正在后台构建原版索引…",
+                            )
+                            .to_owned(),
                         ),
                     )?;
                     None
@@ -271,6 +297,7 @@ impl LspServer {
             scope.spawn(move || {
                 let log_ref: &(dyn Fn(&str) + Sync) = &log;
                 let result = crate::vanilla::run_auto_vanilla_setup_with_options_and_limits(
+                    lang,
                     &configuration,
                     rules,
                     ir,
@@ -322,19 +349,26 @@ impl LspServer {
                     write_message(output, &work_done_progress_create(&progress_token))?;
                     write_message(
                         output,
-                        &work_done_progress_begin(&progress_token, "Loading dependency index…"),
+                        &work_done_progress_begin(
+                            &progress_token,
+                            lang.pick("Loading dependency index…", "正在加载依赖索引…"),
+                        ),
                     )?;
                     Some(Box::new(progress_sender(
                         sender.clone(),
                         progress_token.clone(),
-                        "Loading dependency index",
-                        "Indexing dependency files",
+                        lang.pick("Loading dependency index", "正在加载依赖索引"),
+                        lang.pick("Indexing dependency files", "正在为依赖文件建立索引"),
                     )))
                 } else {
                     write_message(
                         output,
                         &show_info_notification(
-                            "Dependency indexes are being loaded in the background…".to_owned(),
+                            lang.pick(
+                                "Dependency indexes are being loaded in the background…",
+                                "正在后台加载依赖索引…",
+                            )
+                            .to_owned(),
                         ),
                     )?;
                     None
@@ -356,6 +390,7 @@ impl LspServer {
             };
             scope.spawn(move || {
                 let results = crate::dependency::run_dependency_cache_loads(
+                    lang,
                     dependency_caches,
                     rules,
                     ir,

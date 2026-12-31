@@ -14,6 +14,7 @@ impl SnapshotRequestContext {
     /// text. Refusals contain no transformed output; damaged views retain original
     /// bytes for repair. Supplied buffer bytes take precedence over disk contents.
     pub(super) fn transcode_decode(&self, params: Option<&Value>) -> Result<Value, RpcError> {
+        let lang = self.snapshot.ui_language();
         let params = typed_params::<TranscodeDecodeParams>(params, "transcode decode")?;
         self.ensure_active()?;
         let path = transcode_target_path(&params.path)?;
@@ -22,19 +23,34 @@ impl SnapshotRequestContext {
         };
         let bytes = match params.bytes.as_deref() {
             Some(hex) => decode_hex(hex).ok_or_else(|| {
-                RpcError::new(INVALID_PARAMS, "bytes must be an even-length hex string")
+                RpcError::new(
+                    INVALID_PARAMS,
+                    lang.pick(
+                        "bytes must be an even-length hex string",
+                        "字节必须是长度为偶数的十六进制字符串",
+                    ),
+                )
             })?,
             None => std::fs::read(&path).map_err(|error| {
                 RpcError::new(
                     INVALID_PARAMS,
-                    format!("cannot read {}: {error}", params.path),
+                    text::localized!(
+                        lang,
+                        "cannot read {}: {error}",
+                        "无法读取 {}：{error}",
+                        params.path
+                    ),
                 )
             })?,
         };
         if bytes.len() > MAX_TEXT_DIAGNOSTIC_BYTES {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("transcode is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes per file"),
+                text::localized!(
+                    lang,
+                    "transcode is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes per file",
+                    "每个文件最多可转码 {MAX_TEXT_DIAGNOSTIC_BYTES} 字节"
+                ),
             ));
         }
         let profile_name = transcode_profile_name(profile);
@@ -74,22 +90,38 @@ impl SnapshotRequestContext {
     /// triples. Invalid localisation UTF-8, damaged triples or unencodable text
     /// refuse the entire operation; nothing is written by the server.
     pub(super) fn transcode_encode(&self, params: Option<&Value>) -> Result<Value, RpcError> {
+        let lang = self.snapshot.ui_language();
         let params = typed_params::<TranscodeEncodeParams>(params, "transcode encode")?;
         self.ensure_active()?;
         let path = transcode_target_path(&params.path)?;
         let bytes = decode_hex(&params.bytes).ok_or_else(|| {
-            RpcError::new(INVALID_PARAMS, "bytes must be an even-length hex string")
+            RpcError::new(
+                INVALID_PARAMS,
+                lang.pick(
+                    "bytes must be an even-length hex string",
+                    "字节必须是长度为偶数的十六进制字符串",
+                ),
+            )
         })?;
         if bytes.len() > MAX_TEXT_DIAGNOSTIC_BYTES {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("transcode is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes per file"),
+                text::localized!(
+                    lang,
+                    "transcode is limited to {MAX_TEXT_DIAGNOSTIC_BYTES} bytes per file",
+                    "每个文件最多可转码 {MAX_TEXT_DIAGNOSTIC_BYTES} 字节"
+                ),
             ));
         }
         let Some(profile) = self.transcode_profile_for(&path) else {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("path is not eligible for transcoding: {}", params.path),
+                text::localized!(
+                    lang,
+                    "path is not eligible for transcoding: {}",
+                    "此路径不支持转码：{}",
+                    params.path
+                ),
             ));
         };
         Ok(file_conversion_result(transcode::encode_buffer(

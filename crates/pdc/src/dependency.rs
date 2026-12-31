@@ -23,6 +23,7 @@ pub(crate) type DependencySetupOutcome =
 /// disk work completes out of order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_dependency_cache_loads(
+    lang: text::UiLanguage,
     configs: Vec<DependencyIndexCache>,
     rules: RuleSet,
     ir: Arc<RulesIr>,
@@ -69,6 +70,7 @@ pub(crate) fn run_dependency_cache_loads(
                         break;
                     };
                     let result = run_dependency_cache_load(
+                        lang,
                         config,
                         worker_rules.clone(),
                         Arc::clone(&worker_ir),
@@ -106,6 +108,7 @@ pub(crate) fn run_dependency_cache_loads(
 /// LSP version mismatch triggers regeneration. A failed rebuild rejects stale semantic shards.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_dependency_cache_load(
+    lang: text::UiLanguage,
     config: &DependencyIndexCache,
     rules: RuleSet,
     ir: Arc<RulesIr>,
@@ -150,7 +153,12 @@ pub(crate) fn run_dependency_cache_load(
                 loaded
             }
             Err(engine::IndexCacheError::Cancelled) => {
-                return Err("dependency cache loading was cancelled".to_owned());
+                return Err(lang
+                    .pick(
+                        "dependency cache loading was cancelled",
+                        "已取消加载依赖缓存",
+                    )
+                    .to_owned());
             }
             Err(error) => {
                 if let Some(log) = log {
@@ -164,14 +172,12 @@ pub(crate) fn run_dependency_cache_load(
                     engine::IndexCacheError::LspVersionMismatch { .. }
                         | engine::IndexCacheError::InvalidMetadata("lsp_version")
                 ) {
-                    return build_dependency_cache(
+                    return build_dependency_cache(lang,
                         config, &rules, &ir, &profile, scan_limits, log, progress,
-                        cancellation, "Dependency index regeneration",
-                    ).map(|cache| (cache, format!(
-                        "Dependency {} index was regenerated for LSP version {} and loaded from {}",
+                        cancellation, lang.pick("Dependency index regeneration", "重新生成依赖索引"),
+                    ).map(|cache| (cache, text::localized!(lang, "Dependency {} index was regenerated for LSP version {} and loaded from {}", "已为语言服务器版本 {1} 重新生成依赖模组 {0} 的索引，并从 {2} 加载",
                         config.root.path.display(), engine::LSP_VERSION, config.index_path.display()
-                    ))).map_err(|rebuild_error| format!(
-                        "{rebuild_error}; refusing to install the dependency cache: {error}"
+                    ))).map_err(|rebuild_error| text::localized!(lang, "{rebuild_error}; refusing to install the dependency cache: {error}", "{rebuild_error}，无法安装依赖缓存：{error}"
                     ));
                 }
                 // The old file is unusable (missing, corrupt, or from an older schema); remove it so
@@ -180,14 +186,17 @@ pub(crate) fn run_dependency_cache_load(
                     Ok(()) => {}
                     Err(remove_error) if remove_error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(remove_error) => {
-                        return Err(format!(
+                        return Err(text::localized!(
+                            lang,
                             "dependency cache for {} could not be replaced at {}: {remove_error}",
+                            "无法替换 {} 在 {} 的依赖缓存：{remove_error}",
                             config.root.path.display(),
                             config.index_path.display()
                         ));
                     }
                 }
                 return build_dependency_cache(
+                    lang,
                     config,
                     &rules,
                     &ir,
@@ -196,13 +205,15 @@ pub(crate) fn run_dependency_cache_load(
                     log,
                     progress,
                     cancellation,
-                    "Dependency index build",
+                    lang.pick("Dependency index build", "构建依赖索引"),
                 )
                 .map(|cache| {
                     (
                         cache,
-                        format!(
+                        text::localized!(
+                            lang,
                             "Dependency {} index was built and loaded from {}",
+                            "已构建依赖模组 {} 的索引，并从 {} 加载",
                             config.root.path.display(),
                             config.index_path.display()
                         ),
@@ -247,8 +258,10 @@ pub(crate) fn run_dependency_cache_load(
                 }
                 Ok((
                     loaded,
-                    format!(
+                    text::localized!(
+                        lang,
                         "Dependency {} symbols verified and loaded from {}",
+                        "已验证依赖模组 {} 的符号，并从 {} 加载",
                         config.root.path.display(),
                         config.index_path.display()
                     ),
@@ -265,15 +278,19 @@ pub(crate) fn run_dependency_cache_load(
                 let save = loaded.save_with_progress(&config.index_path, progress);
                 let suffix = match save {
                     Ok(()) => String::new(),
-                    Err(error) => format!(
+                    Err(error) => text::localized!(
+                        lang,
                         "; refreshed content could not be saved to {}: {error}",
+                        "，无法将刷新后的内容保存到 {}：{error}",
                         config.index_path.display()
                     ),
                 };
                 Ok((
                     loaded,
-                    format!(
+                    text::localized!(
+                        lang,
                         "Dependency {} symbols refreshed against {} and loaded from {}{suffix}",
+                        "已根据 {1} 刷新依赖模组 {0} 的符号，并从 {2} 加载{suffix}",
                         config.root.path.display(),
                         config.root.path.display(),
                         config.index_path.display()
@@ -282,8 +299,10 @@ pub(crate) fn run_dependency_cache_load(
             }
             Err(error) => Ok((
                 loaded,
-                format!(
+                text::localized!(
+                    lang,
                     "Dependency {} symbols loaded from {}; refresh skipped: {error}",
+                    "已从 {1} 加载依赖模组 {0} 的符号，已跳过刷新：{error}",
                     config.root.path.display(),
                     config.index_path.display()
                 ),
@@ -302,6 +321,7 @@ pub(crate) fn run_dependency_cache_load(
 /// Scans one dependency directory and writes its cache file atomically.
 #[allow(clippy::too_many_arguments)]
 fn build_dependency_cache(
+    lang: text::UiLanguage,
     config: &DependencyIndexCache,
     rules: &RuleSet,
     ir: &Arc<RulesIr>,
@@ -313,7 +333,9 @@ fn build_dependency_cache(
     activity: &str,
 ) -> Result<IndexCache, String> {
     if cancellation.is_cancelled() {
-        return Err("dependency index build was cancelled".to_owned());
+        return Err(lang
+            .pick("dependency index build was cancelled", "已取消构建依赖索引")
+            .to_owned());
     }
     if let Some(log) = log {
         log(&format!(
@@ -328,8 +350,10 @@ fn build_dependency_cache(
     let scan_report = host
         .refresh_source_roots_cancellable_with_progress(cancellation, progress)
         .map_err(|error| {
-            format!(
+            text::localized!(
+                lang,
                 "{activity} failed while indexing {}: {error}",
+                "{activity}时无法为 {} 建立索引：{error}",
                 config.root.path.display()
             )
         })?;
@@ -351,8 +375,13 @@ fn build_dependency_cache(
             "{activity} phase: materializing the persistent index representation"
         ));
     }
-    let cache = IndexCache::from_snapshot(&host.snapshot())
-        .map_err(|error| format!("{activity} failed: {error}"))?;
+    let cache = IndexCache::from_snapshot(&host.snapshot()).map_err(|error| {
+        text::localized!(
+            lang,
+            "{activity} failed: {error}",
+            "{activity}失败：{error}"
+        )
+    })?;
     if let Some(log) = log {
         log(&format!(
             "{activity}: cache built in {:.1} ms",
@@ -369,8 +398,10 @@ fn build_dependency_cache(
     cache
         .save_with_progress(&config.index_path, progress)
         .map_err(|error| {
-            format!(
+            text::localized!(
+                lang,
                 "{activity} could not be saved to {}: {error}",
+                "{activity}时无法保存到 {}：{error}",
                 config.index_path.display()
             )
         })?;
@@ -416,6 +447,7 @@ mod tests {
 
         let rules = runtime_rules().expect("embedded rules");
         let results = run_dependency_cache_loads(
+            text::UiLanguage::English,
             configs,
             rules.clone(),
             Arc::new(RulesIr::empty()),
@@ -479,6 +511,7 @@ mod tests {
         let rules = rules::RuleSet::from_ir_catalog(&ir);
         let load = |cancel: &WorkspaceScanToken| {
             run_dependency_cache_load(
+                text::UiLanguage::English,
                 &config,
                 rules.clone(),
                 ir.clone(),
@@ -568,6 +601,7 @@ mod tests {
             .unwrap();
         fs::write(&event, "country_event = { id = new.2 }").unwrap();
         let (rebuilt, message) = run_dependency_cache_load(
+            text::UiLanguage::English,
             &DependencyIndexCache {
                 root,
                 index_path: path.clone(),
@@ -649,6 +683,7 @@ mod tests {
 
         let ir = game::eu4::first_party_ir().expect("embedded rules-v2 IR");
         let result = run_dependency_cache_load(
+            text::UiLanguage::English,
             &DependencyIndexCache { root, index_path },
             rules.clone(),
             Arc::clone(&ir),

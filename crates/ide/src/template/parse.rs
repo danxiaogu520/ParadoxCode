@@ -17,12 +17,24 @@ pub(crate) enum TemplateParseLimit {
 }
 
 impl TemplateParseLimit {
-    pub(crate) const fn message(self) -> &'static str {
+    pub(crate) const fn localized_message(self, lang: text::UiLanguage) -> &'static str {
         match self {
-            Self::Depth => "quoted script nesting exceeds the analysis depth limit",
-            Self::CarrierBytes => "quoted script exceeds the analysis payload limit",
-            Self::TotalBytes => "quoted scripts exceed the analysis byte budget",
-            Self::Nodes => "quoted scripts exceed the analysis node budget",
+            Self::Depth => lang.pick(
+                "quoted script nesting exceeds the analysis depth limit",
+                "带引号脚本的嵌套超出分析深度限制",
+            ),
+            Self::CarrierBytes => lang.pick(
+                "quoted script exceeds the analysis payload limit",
+                "带引号的脚本超出单次分析大小限制",
+            ),
+            Self::TotalBytes => lang.pick(
+                "quoted scripts exceed the analysis byte budget",
+                "带引号的脚本超出分析字节上限",
+            ),
+            Self::Nodes => lang.pick(
+                "quoted scripts exceed the analysis node budget",
+                "带引号的脚本超出分析节点上限",
+            ),
         }
     }
 }

@@ -11,6 +11,7 @@ use text::TextRange;
 /// blank lines. Facts callers need to branch on (such as whether a localisation preview
 /// attached) ride along as fields so callers never string-match rendered output.
 pub(crate) struct HoverModel {
+    pub(super) lang: text::UiLanguage,
     pub(crate) preview: Option<PreviewTarget>,
     pub(crate) title: String,
     pub(crate) sections: Vec<String>,
@@ -22,8 +23,9 @@ pub(crate) struct HoverModel {
 }
 
 impl HoverModel {
-    pub(crate) fn new(title: String) -> Self {
+    pub(crate) fn new(lang: text::UiLanguage, title: String) -> Self {
         Self {
+            lang,
             preview: None,
             title,
             sections: Vec::new(),
@@ -41,6 +43,7 @@ impl HoverModel {
 
     /// A declaration can have a note both as a symbol and as a matched field.
     pub(crate) fn push_documentation(&mut self, text: &str) {
+        let text = game::rule_documentation(self.lang, text);
         let text = text.lines().collect::<Vec<_>>().join("  \n");
         if !self.documentation.contains(&text) {
             self.documentation.push(text);
@@ -74,7 +77,11 @@ impl HoverModel {
 
     pub(crate) fn set_definition(&mut self, label: &str, location: Location) {
         let link = self.source_link(label, location);
-        self.definition = Some(format!("Defined in {link}"));
+        self.definition = Some(text::localized!(
+            self.lang,
+            "Defined in {link}",
+            "定义于 {link}"
+        ));
     }
 
     pub(crate) fn push_localisation(
@@ -85,16 +92,24 @@ impl HoverModel {
             return;
         }
         self.has_localisation_preview |= rows.iter().any(|row| row.location.is_some());
-        let section = crate::localisation::localisation_preview_section(rows, |label, location| {
-            self.source_link(label, location)
-        });
+        let section = crate::localisation::localisation_preview_section(
+            self.lang,
+            rows,
+            |label, location| self.source_link(label, location),
+        );
         self.push_section(section);
     }
 
     /// Renders the title and sections joined by blank lines.
     pub(crate) fn render(&self) -> String {
-        let docs = (!self.documentation.is_empty())
-            .then(|| format!("#### Documentation\n\n{}", self.documentation.join("\n\n")));
+        let docs = (!self.documentation.is_empty()).then(|| {
+            text::localized!(
+                self.lang,
+                "#### Documentation\n\n{}",
+                "#### 说明\n\n{}",
+                self.documentation.join("\n\n")
+            )
+        });
         std::iter::once(self.title.as_str())
             .chain(self.sections.iter().map(String::as_str))
             .chain(docs.as_deref())

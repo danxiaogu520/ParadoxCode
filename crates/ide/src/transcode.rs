@@ -6,6 +6,7 @@ use parser::FileFormat;
 use text::TextRange;
 
 pub(crate) fn transcode_diagnostics(
+    lang: text::UiLanguage,
     input: &ParsedInput,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
@@ -27,6 +28,10 @@ pub(crate) fn transcode_diagnostics(
         DiagnosticCode::UnsupportedScriptEncoding,
         Severity::Warning,
         range,
-        "ParadoxCode does not support this encoding.".to_owned(),
+        lang.pick(
+            "ParadoxCode does not support this encoding.",
+            "ParadoxCode 不支持此编码。",
+        )
+        .to_owned(),
     )])
 }

@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 use crate::{LSP_VERSION, SourceFile};
 
 const MAX_PARSE_CACHE_BYTES: u64 = 64 * 1024 * 1024;
-const CACHE_NAMESPACE: &[u8] = b"paradoxcode/parse-cache\0";
+const CACHE_NAMESPACE: &[u8] = b"paradoxcode/parse-cache/v2\0";
 static WRITE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// A user-local directory containing independent syntax-tree cache entries.

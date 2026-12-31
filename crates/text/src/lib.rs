@@ -4,6 +4,9 @@
 //! the lowest layer in the `ParadoxCode` dependency graph.
 
 mod absolute;
+mod language;
+
+pub use language::UiLanguage;
 
 pub use absolute::AbsPath;
 

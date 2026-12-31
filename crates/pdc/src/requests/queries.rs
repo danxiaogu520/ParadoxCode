@@ -102,13 +102,19 @@ impl SnapshotRequestContext {
                     break;
                 }
                 let source = ir.provenance_of(field_id).map(|source| serde_json::json!({"file":ir.strings.resolve(source.file),"pointer":ir.strings.resolve(source.pointer)}));
+                let documentation = field.doc.map(|doc| {
+                    game::rule_documentation(self.snapshot.ui_language(), ir.strings.resolve(doc))
+                        .chars()
+                        .take(MAX_RULE_DOCUMENTATION_CHARS)
+                        .collect::<String>()
+                });
                 entries.push(serde_json::json!({
                         "id": format!("ir:{}:{}", schema_id.index(), field_id.index()),
                         "context": context, "schema": schema_id.index(), "field":field_id.index(),
                         "key":label, "shape": ir.shape(field_id).map(|shape| format!("{shape:?}").to_ascii_lowercase()),
                         "allowedScopes":allowed, "pushScope": field.scope.as_ref().and_then(|scope| scope.push).map(|name| ir.strings.resolve(name)),
                         "deprecated":field.deprecated, "card":{"min":field.card.min,"max":field.card.max},
-                        "documentation":field.doc.map(|doc| ir.strings.resolve(doc).chars().take(MAX_RULE_DOCUMENTATION_CHARS).collect::<String>()),"source":source
+                        "documentation":documentation,"source":source
                     }));
             }
             if truncated {

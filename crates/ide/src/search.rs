@@ -368,7 +368,12 @@ pub fn editor_localisations_with_epoch(
             if let Some(parts) = parts {
                 for (file, part) in batch.iter().zip(parts.into_iter().flatten()) {
                     cancellation.checkpoint()?;
-                    retain_localisation_file(&mut data, LocalisationInput::Disk(file.id), part);
+                    retain_localisation_file(
+                        snapshot.ui_language(),
+                        &mut data,
+                        LocalisationInput::Disk(file.id),
+                        part,
+                    );
                 }
                 continue;
             }
@@ -427,7 +432,7 @@ pub fn editor_localisations_with_epoch(
                     cancellation,
                 )?
             };
-            retain_localisation_file(&mut data, key, part);
+            retain_localisation_file(snapshot.ui_language(), &mut data, key, part);
         }
     }
     let suppressed = twin_suppressed_overlays(snapshot);
@@ -468,7 +473,7 @@ pub fn editor_localisations_with_epoch(
                 cancellation,
             )?)
         };
-        retain_localisation_file(&mut data, key, part);
+        retain_localisation_file(snapshot.ui_language(), &mut data, key, part);
     }
     data.scan_notes = snapshot
         .scan_report()
@@ -478,8 +483,10 @@ pub fn editor_localisations_with_epoch(
         .map(|issue| format!("{}: {}", issue.path.display(), issue.detail))
         .collect();
     if snapshot.scan_report().skipped_entries > 0 {
-        data.scan_notes.push(format!(
+        data.scan_notes.push(text::localized!(
+            snapshot.ui_language(),
             "workspace scan skipped {} entries; some sources may be missing",
+            "工作区扫描跳过了 {} 个条目，可能缺少部分来源",
             snapshot.scan_report().skipped_entries
         ));
     }
@@ -763,7 +770,7 @@ fn load_localisation_file(
     let mut part = match input {
         Some(input) => collect_localisations(snapshot, &input, budget, cancellation)?,
         None => {
-            notes.push(format!("{}: full localisation values unavailable; restore source files or refresh the index", file.logical_path.as_str()));
+            notes.push(text::localized!(snapshot.ui_language(), "{}: full localisation values unavailable; restore source files or refresh the index", "{}：无法获取完整译文，请恢复源文件或刷新索引", file.logical_path.as_str()));
             LocalisationFile {
                 source: Arc::from(""),
                 descriptor: None,
@@ -790,13 +797,14 @@ fn load_localisation_file(
 }
 
 fn retain_localisation_file(
+    lang: text::UiLanguage,
     data: &mut EditorLocalisations,
     key: LocalisationInput,
     part: Arc<LocalisationFile>,
 ) {
     if data.retained_bytes.saturating_add(part.retained_bytes) > LOCALISATION_BYTES {
         data.budget_reached = true;
-        data.limitations.push("Full localisation corpus exceeded the 256 MiB search budget; results are partial. Reduce the configured roots or languages in the source data.".to_owned());
+        data.limitations.push(lang.pick("Full localisation corpus exceeded the 256 MiB search budget; results are partial. Reduce the configured roots or languages in the source data.", "完整译文超出 256 MiB 搜索限制，仅显示部分结果。请减少配置的源目录或源数据中的语言。").to_owned());
         return;
     }
     data.retained_bytes += part.retained_bytes;
@@ -815,6 +823,7 @@ fn collect_localisations(
     budget: usize,
     cancellation: &CancellationToken,
 ) -> Result<LocalisationFile, Cancelled> {
+    let lang = snapshot.ui_language();
     let root = input
         .file
         .and_then(|id| snapshot.source_files().get(&id).map(|file| file.root_id))
@@ -855,7 +864,7 @@ fn collect_localisations(
         budget_reached: false,
     };
     if unreliable_encoded_text(&input.source) {
-        data.limitations.push("An editor buffer contains replacement characters alongside encoded text; decoded matching is limited. Open a reliable decoded view before searching that content.".to_owned());
+        data.limitations.push(snapshot.ui_language().pick("An editor buffer contains replacement characters alongside encoded text; decoded matching is limited. Open a reliable decoded view before searching that content.", "编辑器缓冲区同时包含替换字符和已编码文本，解码匹配受限。请在正确解码的视图中搜索。").to_owned());
     }
     let ParsedContent::Text(parsed) = &input.parsed;
     let mut language: Arc<str> = Arc::from("");
@@ -930,7 +939,7 @@ fn collect_localisations(
             + folded_key.as_ref().map_or(0, |key| key.len());
         if data.retained_bytes.saturating_add(added) > budget {
             data.budget_reached = true;
-            data.limitations.push("Full localisation corpus exceeded the 256 MiB search budget; results are partial. Reduce the configured roots or languages in the source data.".to_owned());
+            data.limitations.push(lang.pick("Full localisation corpus exceeded the 256 MiB search budget; results are partial. Reduce the configured roots or languages in the source data.", "完整译文超出 256 MiB 搜索限制，仅显示部分结果。请减少配置的源目录或源数据中的语言。").to_owned());
             break;
         }
         data.retained_bytes += added;
@@ -946,13 +955,15 @@ fn collect_localisations(
         });
     }
     if missing_value {
-        data.limitations.push(format!(
+        data.limitations.push(text::localized!(
+            snapshot.ui_language(),
             "{}: some localisation entries have no complete parsed value",
+            "{}：部分本地化条目的值未能完整解析",
             input.path.as_ref().map_or("document", |path| path.as_str())
         ));
     }
     if missing_language {
-        data.limitations.push("Some localisation entries have no parsed language header; language coverage is incomplete.".to_owned());
+        data.limitations.push(snapshot.ui_language().pick("Some localisation entries have no parsed language header; language coverage is incomplete.", "部分本地化条目缺少可解析的语言标头，语言覆盖不完整。").to_owned());
     }
     Ok(data)
 }

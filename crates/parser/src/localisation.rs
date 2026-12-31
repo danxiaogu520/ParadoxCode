@@ -1,6 +1,7 @@
 use super::{
     CstKind, ParseParts, SyntaxError, SyntaxErrorKind, SyntaxToken, SyntaxTreeBuilder, TokenKind,
 };
+use crate::cst::SyntaxMessage;
 
 pub(crate) fn parse(source: &str) -> ParseParts {
     let mut parser = Parser::new(source);
@@ -96,7 +97,7 @@ impl<'source> Parser<'source> {
                 SyntaxErrorKind::InvalidLocalisationEntry,
                 start,
                 line_end,
-                "localisation line is missing a key",
+                SyntaxMessage::LocalisationKey,
             );
             return Some(self.node(CstKind::Error, start, line_end, 0));
         }
@@ -179,7 +180,7 @@ impl<'source> Parser<'source> {
                 SyntaxErrorKind::InvalidLocalisationEntry,
                 line_end,
                 line_end,
-                "localisation entry is missing a value",
+                SyntaxMessage::LocalisationValue,
             );
             if line.as_bytes().get(position) == Some(&b'#') {
                 let comment_start = start + position;
@@ -254,7 +255,7 @@ impl<'source> Parser<'source> {
                 SyntaxErrorKind::UnterminatedLocalisationString,
                 start,
                 line_end,
-                "localisation string is missing `\"`",
+                SyntaxMessage::LocalisationEnd,
             );
         }
         let comment = closing.and_then(|end| self.inline_comment(end, line_end));
@@ -300,7 +301,7 @@ impl<'source> Parser<'source> {
         Some(self.node(CstKind::Comment, comment_start, line_end, 0))
     }
 
-    fn error(&mut self, kind: SyntaxErrorKind, start: usize, end: usize, message: &'static str) {
+    fn error(&mut self, kind: SyntaxErrorKind, start: usize, end: usize, message: SyntaxMessage) {
         self.errors
             .push(SyntaxError::new(kind, super::range(start, end), message));
     }

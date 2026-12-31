@@ -121,21 +121,29 @@ pub(crate) fn matcher_matches_with_context(
 }
 
 fn unknown_key_context(
+    lang: text::UiLanguage,
     definitions: &EnclosingRanges<'_, hir::HirDefinition>,
     context: Option<&str>,
     property: &hir::HirProperty,
 ) -> String {
     if let Some(context) = context {
-        return format!(" in {} `{context}` block", indefinite_article(context));
+        let article = indefinite_article(context);
+        return text::localized!(
+            lang,
+            " in {article} `{context}` block",
+            "（`{context}` 块中）"
+        );
     }
     definitions
         .containing(property.range)
         .min_by_key(|definition| definition.range.len())
         .map_or(String::new(), |definition| {
-            format!(
-                " in {} `{}` definition",
-                indefinite_article(&definition.kind),
-                definition.kind
+            let kind = &definition.kind;
+            let article = indefinite_article(kind);
+            text::localized!(
+                lang,
+                " in {article} `{kind}` definition",
+                "（`{kind}` 定义中）"
             )
         })
 }
@@ -178,7 +186,7 @@ impl<'a> TemplateAdvice<'a> {
         for &(other, schema) in contexts.iter() {
             if other != current && ir.lookup_key(schema,key).any(|id| matches!(ir.matcher(ir.field(id).key), Matcher::Literal(name) if ir.strings().resolve(*name).eq_ignore_ascii_case(key))) {
                 let message = self.messages.entry((current, other))
-                    .or_insert_with(|| misplaced_template_hint(ir, current, other, schema));
+                    .or_insert_with(|| misplaced_template_hint(snapshot.ui_language(),ir, current, other, schema));
                 return Some(format!("`{key}` {message}"));
             }
         }
@@ -186,7 +194,13 @@ impl<'a> TemplateAdvice<'a> {
     }
 }
 
-fn misplaced_template_hint(ir: &RulesIr, current: &str, other: &str, schema: SchemaId) -> String {
+fn misplaced_template_hint(
+    lang: text::UiLanguage,
+    ir: &RulesIr,
+    current: &str,
+    other: &str,
+    schema: SchemaId,
+) -> String {
     let branch = ir.schema_by_name(current).and_then(|parent| {
         ir.fields(parent).into_iter().find_map(|id| {
             let field = ir.field(id);
@@ -204,14 +218,18 @@ fn misplaced_template_hint(ir: &RulesIr, current: &str, other: &str, schema: Sch
                 .then_some((ir.strings().resolve(*branch), guard))
         })
     });
-    let mut message = format!(
-        "is {} {other} and cannot be used inside {} {current} block",
-        indefinite_article(other),
-        indefinite_article(current)
+    let other_article = indefinite_article(other);
+    let current_article = indefinite_article(current);
+    let mut message = text::localized!(
+        lang,
+        "is {other_article} {other} and cannot be used inside {current_article} {current} block",
+        "属于 {other}，不能在 {current} 块内使用"
     );
     if let Some((branch, guard)) = branch {
-        message.push_str(&format!(
-            ". Put the condition in the `{guard}` block of an `{branch}` statement."
+        message.push_str(&text::localized!(
+            lang,
+            ". Put the condition in the `{guard}` block of an `{branch}` statement.",
+            "。请将条件放入 `{branch}` 语句的 `{guard}` 块中。"
         ));
     }
     message
@@ -230,22 +248,24 @@ fn asset_category(ir: &RulesIr, matcher: MatcherId) -> Option<&str> {
 
 /// Diagnostic expectations preserve the public message contract. Hover can use
 /// the more compact matcher description without changing diagnostic identities.
-fn diagnostic_description(ir: &RulesIr, matcher: MatcherId) -> String {
+fn diagnostic_description(lang: text::UiLanguage, ir: &RulesIr, matcher: MatcherId) -> String {
     match ir.matcher(matcher) {
         Matcher::Ref(RefTarget::Type {
             type_id, subtype, ..
         }) => {
             let name = ir.strings().resolve(ir.type_info(*type_id).name);
-            subtype.map_or_else(
-                || format!("{} `{name}` name", indefinite_article(name)),
-                |subtype| {
-                    format!(
-                        "{} `{}` `{name}` name",
-                        indefinite_article(ir.strings().resolve(subtype)),
-                        ir.strings().resolve(subtype)
-                    )
-                },
-            )
+            if let Some(subtype) = subtype {
+                let subtype = ir.strings().resolve(*subtype);
+                let article = indefinite_article(subtype);
+                text::localized!(
+                    lang,
+                    "{article} `{subtype}` `{name}` name",
+                    "`{subtype}` `{name}` 名称"
+                )
+            } else {
+                let article = indefinite_article(name);
+                text::localized!(lang, "{article} `{name}` name", "`{name}` 名称")
+            }
         }
         Matcher::ScopedEnum {
             scope: Some(scope),
@@ -254,20 +274,38 @@ fn diagnostic_description(ir: &RulesIr, matcher: MatcherId) -> String {
             let target = ir.strings().resolve(*scope);
             let rows = &ir.enum_info(*id).rows;
             if rows.len() > 5 {
-                format!("a supported `{target}` scope")
+                text::localized!(
+                    lang,
+                    "a supported `{target}` scope",
+                    "支持的 `{target}` 作用域"
+                )
             } else {
-                format!(
+                text::localized!(
+                    lang,
                     "a `{target}` scope from {}",
-                    describe(ir, matcher).trim_start_matches("one of ")
+                    "以下 `{target}` 作用域之一：{}",
+                    describe(lang, ir, matcher)
+                        .trim_start_matches(lang.pick("one of ", "以下之一："))
                 )
             }
         }
-        Matcher::Int { min, max } => diagnostic_range("whole number", *min, *max),
-        Matcher::Float { decimal, min, max } => {
-            diagnostic_range(if *decimal { "decimal" } else { "number" }, *min, *max)
+        Matcher::Int { min, max } => {
+            diagnostic_range(lang, lang.pick("whole number", "整数"), *min, *max)
         }
-        Matcher::Enum { id } => format!(
+        Matcher::Float { decimal, min, max } => diagnostic_range(
+            lang,
+            if *decimal {
+                lang.pick("decimal", "小数")
+            } else {
+                lang.pick("number", "数值")
+            },
+            *min,
+            *max,
+        ),
+        Matcher::Enum { id } => text::localized!(
+            lang,
             "one of {}",
+            "以下之一：{}",
             ir.enum_info(*id)
                 .rows
                 .iter()
@@ -277,19 +315,32 @@ fn diagnostic_description(ir: &RulesIr, matcher: MatcherId) -> String {
         ),
         Matcher::Union(items) => items
             .iter()
-            .map(|item| diagnostic_description(ir, *item))
+            .map(|item| diagnostic_description(lang, ir, *item))
             .collect::<Vec<_>>()
-            .join(", or "),
-        _ => describe(ir, matcher),
+            .join(lang.pick(", or ", "，或 ")),
+        _ => describe(lang, ir, matcher),
     }
 }
 
-fn diagnostic_range<T: std::fmt::Display>(name: &str, min: Option<T>, max: Option<T>) -> String {
+fn diagnostic_range<T: std::fmt::Display>(
+    lang: text::UiLanguage,
+    name: &str,
+    min: Option<T>,
+    max: Option<T>,
+) -> String {
     match (min, max) {
-        (Some(min), Some(max)) => format!("a {name} between {min} and {max}"),
-        (Some(min), None) => format!("a {name} of at least {min}"),
-        (None, Some(max)) => format!("a {name} of at most {max}"),
-        (None, None) => format!("a {name}"),
+        (Some(min), Some(max)) => text::localized!(
+            lang,
+            "a {name} between {min} and {max}",
+            "{min} 到 {max} 之间的{name}"
+        ),
+        (Some(min), None) => {
+            text::localized!(lang, "a {name} of at least {min}", "不小于 {min} 的{name}")
+        }
+        (None, Some(max)) => {
+            text::localized!(lang, "a {name} of at most {max}", "不大于 {max} 的{name}")
+        }
+        (None, None) => text::localized!(lang, "a {name}", "{name}"),
     }
 }
 
@@ -360,7 +411,11 @@ fn severity(value: RuleSeverity) -> Severity {
     }
 }
 
-fn form_failure_message(ir: &RulesIr, forms: &[rules::ir::BlockForm]) -> String {
+fn form_failure_message(
+    lang: text::UiLanguage,
+    ir: &RulesIr,
+    forms: &[rules::ir::BlockForm],
+) -> String {
     // A required field with one literal exception can be explained directly.
     if let [left, right] = forms {
         let (required, exception) = if left.counts.is_empty() {
@@ -378,16 +433,18 @@ fn form_failure_message(ir: &RulesIr, forms: &[rules::ir::BlockForm]) -> String 
             && let [test] = &*exception.values
         {
             let field = ir.field(test.field);
-            let selector = matcher_key_name(ir, field.key);
+            let selector = matcher_key_name(lang, ir, field.key);
             let expected = ir.strings().resolve(test.expected);
             let input = match field.repeat {
-                Some(rules::source::RepeatPolicy::First) => "the first",
-                Some(rules::source::RepeatPolicy::Last) => "the last",
-                None => "the",
+                Some(rules::source::RepeatPolicy::First) => lang.pick("the first", "第一个"),
+                Some(rules::source::RepeatPolicy::Last) => lang.pick("the last", "最后一个"),
+                None => lang.pick("the", ""),
             };
             let name = ir.strings().resolve(*name);
-            return format!(
-                "this block requires at least one `{name}` unless {input} `{selector}` value is `{expected}`"
+            return text::localized!(
+                lang,
+                "this block requires at least one `{name}` unless {input} `{selector}` value is `{expected}`",
+                "除非{input} `{selector}` 的值为 `{expected}`，否则此代码块至少需要一个 `{name}`"
             );
         }
     }
@@ -399,7 +456,7 @@ fn form_failure_message(ir: &RulesIr, forms: &[rules::ir::BlockForm]) -> String 
                 .map(|(ids, card)| {
                     let name = ids
                         .first()
-                        .map(|id| matcher_key_name(ir, ir.field(*id).key))
+                        .map(|id| matcher_key_name(lang, ir, ir.field(*id).key))
                         .unwrap_or_default();
                     let bounds = match card.max {
                         Some(max) if max == card.min => card.min.to_string(),
@@ -409,10 +466,10 @@ fn form_failure_message(ir: &RulesIr, forms: &[rules::ir::BlockForm]) -> String 
                     format!("`{name}` × {bounds}")
                 })
                 .chain(form.values.iter().map(|test| {
-                    let name = matcher_key_name(ir, ir.field(test.field).key);
+                    let name = matcher_key_name(lang, ir, ir.field(test.field).key);
                     let prefix = match ir.field(test.field).repeat {
-                        Some(rules::source::RepeatPolicy::First) => "first ",
-                        Some(rules::source::RepeatPolicy::Last) => "last ",
+                        Some(rules::source::RepeatPolicy::First) => lang.pick("first ", "第一个 "),
+                        Some(rules::source::RepeatPolicy::Last) => lang.pick("last ", "最后一个 "),
                         None => "",
                     };
                     format!("{prefix}`{name} = {}`", ir.strings.resolve(test.expected))
@@ -421,14 +478,18 @@ fn form_failure_message(ir: &RulesIr, forms: &[rules::ir::BlockForm]) -> String 
                 .join(", ")
         })
         .collect::<Vec<_>>()
-        .join("; or ");
-    format!("block must match one of these forms: {forms}")
+        .join(lang.pick("; or ", "；或 "));
+    text::localized!(
+        lang,
+        "block must match one of these forms: {forms}",
+        "此代码块必须符合以下形式之一：{forms}"
+    )
 }
 
-fn matcher_key_name(ir: &RulesIr, matcher: MatcherId) -> String {
+fn matcher_key_name(lang: text::UiLanguage, ir: &RulesIr, matcher: MatcherId) -> String {
     match ir.matcher(matcher) {
         Matcher::Literal(value) => ir.strings().resolve(*value).to_owned(),
-        _ => describe(ir, matcher),
+        _ => describe(lang, ir, matcher),
     }
 }
 
@@ -457,19 +518,21 @@ pub(crate) fn field_context(ir: &RulesIr, schema: SchemaId, field: FieldId) -> S
 }
 
 fn control_lints(
+    lang: text::UiLanguage,
     ir: &RulesIr,
     hir: &HirFile,
     facts: &impl SymbolFacts,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Diagnostic>, Cancelled> {
-    hir::checking::control_lints(ir, hir, facts, None, &mut || cancellation.checkpoint()).map(
-        |evidence| {
-            evidence
-                .into_iter()
-                .map(diagnostic_from_constraint)
-                .collect()
-        },
-    )
+    hir::checking::control_lints_localized(lang, ir, hir, facts, None, &mut || {
+        cancellation.checkpoint()
+    })
+    .map(|evidence| {
+        evidence
+            .into_iter()
+            .map(diagnostic_from_constraint)
+            .collect()
+    })
 }
 
 fn diagnostic_from_constraint(evidence: hir::checking::ConstraintEvidence) -> Diagnostic {

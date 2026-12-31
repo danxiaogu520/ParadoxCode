@@ -734,7 +734,7 @@ pub(crate) fn modifier_scope_diagnostics(
                 }
                 for (class, keys) in incompatible {
                     diagnostics.push(crate::Diagnostic::new(crate::DiagnosticCode::ModifierScopeMismatch, crate::Severity::Information, scalar.range,
-                        format!("modifier `{}` applies {class}-class attributes ({}) in {application} scope", scalar.value, keys.join(", "))));
+                        text::localized!(snapshot.ui_language(), "modifier `{}` applies {class}-class attributes ({}) in {application} scope", "修正 `{}` 在 {application} 作用域中使用了 {class} 类属性（{}）", scalar.value, keys.join(", "))));
                 }
             }
         }

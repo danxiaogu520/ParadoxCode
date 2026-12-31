@@ -640,7 +640,7 @@ mod tests {
                 schema,
                 ScopeState::initial(hir::ScopeValue::known_single("country")),
                 &[],
-                hir::template_instance::InstanceGoal::Validation,
+                hir::template_instance::InstanceGoal::Validation(text::UiLanguage::English),
                 &mut || Ok::<(), ()>(()),
             )
             .unwrap();
@@ -799,7 +799,7 @@ mod tests {
             schema,
             ScopeState::initial(hir::ScopeValue::known_single("country")),
             &[],
-            hir::template_instance::InstanceGoal::Validation,
+            hir::template_instance::InstanceGoal::Validation(text::UiLanguage::English),
             &mut || Ok::<(), ()>(()),
         )
         .unwrap();

@@ -23,6 +23,7 @@ tempfile = "3"
 
 [build-dependencies]
 rules = { path = "../rules" }
+serde_json = "1"
 
 [[test]]
 name = "mission_roundtrip"
