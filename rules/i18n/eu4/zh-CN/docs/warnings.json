@@ -1,0 +1,6 @@
+[
+  ["EU4 1.37.5 caches this great project while loading the project database. Later growth can invalidate the reference and crash evaluation or tooltips. The Harmony great-project trigger repair handles this case.", "EU4 1.37.5 会在加载数据库时缓存此伟大工程。数据库扩容后，引用可能失效，导致求值或显示提示时崩溃。Harmony 的伟大工程触发器修复可处理此问题。"],
+  ["The downstream trade node is already loaded. Define each source node before its downstream nodes, including across files.", "下游贸易节点已加载。请先定义上游节点，再定义下游节点，跨文件时也需遵守此顺序。"],
+  ["This province already occurs in a trade node membership list. Each province can belong to only one trade node.", "该省份已列入贸易节点。每个省份只能属于一个贸易节点。"],
+  ["This event is already registered for this on action. The loader skips this occurrence when merging the later definition.", "此事件已注册到该 on action。合并后续定义时，游戏会跳过此重复项。"]
+]

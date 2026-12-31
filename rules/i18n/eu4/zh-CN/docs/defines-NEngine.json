@@ -1,0 +1,4 @@
+[
+  ["Event polling interval in days. Setting it to `1` increases CPU load. Triggered events and other dispatch paths need separate timing checks. Vanilla 1.37.5 default `20`.", "事件轮询间隔，以天为单位。设为 `1` 会增加 CPU 负担。触发式事件和其他分派方式的时机须另行检查。原版 1.37.5 的默认值为 `20`。"],
+  ["Number of trigger calls per profiling sample. Vanilla 1.37.5 default `1000`.", "每个性能分析样本的触发条件调用次数。原版 1.37.5 的默认值为 `1000`。"]
+]

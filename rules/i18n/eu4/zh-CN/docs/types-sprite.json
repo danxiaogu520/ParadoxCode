@@ -1,0 +1,3 @@
+[
+  ["**Vanilla 1.37.5** · Shared text sprite of `DeclineButton`, `AgreeButton` and `CenterOK` in `DefaultPopup`. If caption and background disappear together, check their cached texture and the visible parent chain.", "**原版 1.37.5** · `DefaultPopup` 中 `DeclineButton`、`AgreeButton` 和 `CenterOK` 共用的文字图像。若标题与背景同时消失，请检查缓存的贴图和各级父控件的可见性。"]
+]

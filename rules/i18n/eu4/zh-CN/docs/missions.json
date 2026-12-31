@@ -1,0 +1,19 @@
+[
+  ["Whether the AI may claim missions in this series. Individual missions can also specify this flag.", "AI 能否领取本系列的任务奖励。单个任务也可以设置此标志。"],
+  ["A generic series can yield its slot to an eligible non-generic series. When two files appear to conflict, compare their eligibility and positions as well as their load order.", "通用系列可将槽位让给符合条件的非通用系列。若两个文件看似冲突，请同时比较适用条件、任务位置和加载顺序。"],
+  ["Copied to each mission as it is read. Later changes only affect subsequent missions.", "读取每个任务时，将此设置复制给该任务。之后修改只会影响后续任务。"],
+  ["Country conditions for using this series. Check competing series in the same column, including variants that require different DLC.", "国家使用此系列的条件。请检查同列的其他系列，尤其是要求不同 DLC 的变体。"],
+  ["Load-time conditions for the series, separate from the country conditions in potential.", "加载系列时检查的条件。potential 中的国家条件另行判断。"],
+  ["Column number from the left, starting at 1. The stock interface has five columns. Check the layout in `countrymissionsview.gui` before extending it. A file prefix such as `99_` only influences file order.", "从左往右的列号，从 1 开始。原版界面有五列。扩展前请先检查 `countrymissionsview.gui` 中的布局。`99_` 等文件名前缀只影响文件顺序。"],
+  ["Declare a mission under its series. Declaration order matters for implicit rows. Use the actual mission ID for references and the localisation keys `<id>_title` and `<id>_desc`.", "在系列中声明任务。未指定行号时，声明顺序决定任务所在行。引用时请使用实际任务 ID，本地化键为 `<id>_title` 和 `<id>_desc`。"],
+  ["Whether the AI may claim this mission.", "AI 能否领取此任务的奖励。"],
+  ["AI priority for pursuing this objective. The generic army mission uses `factor = 10` to describe a military budget allowance. Other missions use weights such as 0 or 500. Avoid interpreting every factor as a percentage.", "AI 追求此目标的优先级。通用陆军任务用 `factor = 10` 表示允许的军事预算，其他任务也会使用 0 或 500 等权重。请勿一律将 factor 视为百分比。"],
+  ["Historical completion date for later starts. Check a fresh start on either side of this date as well as the normal in-game trigger.", "较晚开局时采用的历史完成日期。请分别从此日期前后开新局测试，并检查游戏中的常规触发条件。"],
+  ["Reward applied on completion in country scope. Keep manual previews synchronized with hidden grants and delayed events. Coptic missions copy event bonuses, and `ARB_madrassa` uses a capital-scope preview before a hidden event.", "任务完成后在国家作用域中发放的奖励。请让手写预览与隐藏奖励及延迟事件保持一致。科普特任务会复制事件奖励，`ARB_madrassa` 则先在首都作用域中预览，再触发隐藏事件。"],
+  ["Overrides the shield setting in effect when this mission was read.", "覆盖读取该任务时生效的盾徽设置。"],
+  ["Sprite for the mission button. Use the sprite identifier registered by the interface, for example `mission_build_up_to_force_limit`.", "任务按钮所用的图像。请使用在界面中注册的图像标识符，例如 `mission_build_up_to_force_limit`。"],
+  ["Explicit row within this column, counting from 1. Missions without an explicit position follow script order. Check `required_missions` separately for prerequisites.", "此列中的指定行号，从 1 开始。未指定位置的任务按脚本顺序排列。前置条件请另查 `required_missions`。"],
+  ["Select map highlights for this mission in province scope. `ROOT` is the country following the mission tree. Keep highlights consistent with ownership and subject clauses in the completion trigger.", "在省份作用域内选择此任务要在地图上高亮的省份。`ROOT` 是使用这棵任务树的国家。高亮条件应与任务完成条件中的所有权及属国条款一致。"],
+  ["Append prerequisite mission IDs across lists in declaration order. Positioning a mission below another does not by itself require the earlier mission to be completed.", "按声明顺序追加各列表中的前置任务 ID。仅将一个任务排在另一个任务下方，不会自动要求先完成上面的任务。"],
+  ["Country conditions to complete the mission. The UI uses them for its requirements tooltip. Guard income-based calculations when the relevant source may have no income.", "完成任务所需的国家条件。界面据此生成需求提示。按收入计算时，请处理相关来源可能没有收入的情况。"]
+]

@@ -1,0 +1,6 @@
+[
+  ["**Vanilla 1.37.5** · Short date template used by `GetDate`. Check `LONG_EU3_DATE_STRING` separately. Some GUI controls have a fixed order. Do not translate script, log or save date syntax.", "**原版 1.37.5** · `GetDate` 使用的短日期模板。请另行检查 `LONG_EU3_DATE_STRING`。部分 GUI 控件的日期顺序固定。请保留脚本、日志和存档中的日期格式。"],
+  ["**Vanilla 1.37.5** · Long date template used by `GetDateText` and many tooltips. Check full and abbreviated month keys separately. The top bar can still use a fixed order.", "**原版 1.37.5** · `GetDateText` 和许多提示使用的长日期模板。月份全名和缩写的本地化键须分别检查。顶栏仍可能使用固定顺序。"],
+  ["**Vanilla 1.37.5** · Review the livestock and grain previews together when changing `shalosh_regalim_modifier`. Both mention the 365-day duration independently of the hidden event grant.", "**原版 1.37.5** · 修改 `shalosh_regalim_modifier` 时请同时检查牲畜和谷物的预览。两处都独立写明持续 365 天，隐藏事件实际授予的时长不会自动更新这两处文字。"],
+  ["**Vanilla 1.37.5** · Inserted into a larger start-screen description. Preserve the trailing `\\n` that separates paragraphs.", "**原版 1.37.5** · 这段文本会插入开局界面的长描述中。请保留末尾用于分段的 `\\n`。"]
+]
