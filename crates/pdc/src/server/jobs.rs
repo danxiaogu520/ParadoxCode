@@ -20,8 +20,17 @@ pub(crate) struct InitializeTaskResult {
     pub(super) result: Result<PreparedInitialize, RpcError>,
 }
 
+#[derive(Debug, Default, Clone)]
+pub(crate) struct CachePolicy {
+    pub(crate) vanilla: Option<PathBuf>,
+    pub(crate) read_only: bool,
+    pub(crate) dependencies: Vec<DependencyIndexCache>,
+}
+
 #[derive(Debug)]
 pub(crate) struct PreparedInitialize {
+    pub(crate) live_settings: crate::workspace::LiveSettings,
+    pub(crate) cache_policy: CachePolicy,
     pub(crate) host: AnalysisHost,
     pub(crate) result: Value,
     pub(crate) warnings: Vec<String>,
@@ -211,6 +220,8 @@ pub(crate) struct WorkspaceFormatSummary {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WorkspaceCommand {
     Reindex,
+    Rebuild(Option<SourceRootKind>),
+    ReloadLocalisation,
     Validate,
 }
 
@@ -268,17 +279,19 @@ pub(crate) type WorkspaceDiagnosticsCache =
     std::sync::RwLock<std::collections::BTreeMap<engine::SourceFileId, CachedWorkspaceDiagnostics>>;
 
 #[derive(Debug)]
+pub(crate) enum WorkspaceDiagnosticCoverage {
+    /// All closed files with findings, including those beyond the publication limit.
+    Full { current_uris: BTreeSet<String> },
+    /// Only deleted or now-clean files from this batch may lose their diagnostics.
+    Changed { clear_uris: Vec<String> },
+}
+
+#[derive(Debug)]
 pub(crate) struct WorkspaceValidationResult {
     pub(crate) summary: WorkspaceValidationSummary,
-    /// Notifications for the bounded prefix of closed Project files. Files beyond the
-    /// publication budget remain represented by `current_uris` so previously published entries
-    /// can be retained rather than flooding the client with clears.
+    /// A full pass publishes a bounded prefix of closed files with findings.
     pub(crate) publications: Vec<WorkspaceDiagnosticPublication>,
-    pub(crate) current_uris: Vec<String>,
-    /// Whether this validation walked the whole Project. A full walk
-    /// answers the queued post-ready pass; an incremental watched-file batch
-    /// covers only the files it touched and must leave that pass queued.
-    pub(crate) full_workspace: bool,
+    pub(crate) coverage: WorkspaceDiagnosticCoverage,
     /// False for a manual validation launched with publication disabled.
     pub(crate) publish_diagnostics: bool,
     /// Newly computed closed-file summaries and any serialized notifications.

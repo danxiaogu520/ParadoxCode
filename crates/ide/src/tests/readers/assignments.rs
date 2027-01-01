@@ -128,6 +128,29 @@ fn token_limits_measure_the_reader_payload_and_recheck_template_joins() {
 }
 
 #[test]
+fn quoted_token_limits_count_both_bytes_of_physical_crlf() {
+    // EU4 counts line endings inside quoted script. A 510-byte value with
+    // LF can become too long after a Windows checkout.
+    let mut host = eu4_host(game::eu4::bootstrap_rules());
+    let prefix = "x".repeat(508);
+    let script = format!(
+        "country_event = {{ id = 9 hidden = yes is_triggered_only = yes immediate = {{
+            log = \"{prefix}\ny\"
+            log = \"{prefix}\r\ny\"
+        }} }}"
+    );
+    let id = open(&mut host, "events/line_endings.txt", &script);
+    let ds = diagnostics(&host.snapshot(), &id);
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].code, DiagnosticCode::TokenLimit);
+    let range = ds[0].range;
+    assert_eq!(
+        &script[range.start() as usize..range.end() as usize],
+        format!("\"{prefix}\r\ny\"")
+    );
+}
+
+#[test]
 fn unkeyed_values_require_a_closed_schema_and_a_direct_owner() {
     let mut host = eu4_host(game::eu4::bootstrap_rules());
     let text = "country_event = {

@@ -185,6 +185,7 @@ fn unavailable_explicit_cache_is_rebuilt_from_discovered_source() {
     };
     let (cache, message) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            read_only: false,
             lang: text::UiLanguage::English,
             path: &explicit,
             rules: rules.clone(),
@@ -211,6 +212,7 @@ fn unavailable_explicit_cache_is_rebuilt_from_discovered_source() {
     // A second start finds a matching cache and loads it directly.
     let (_, second) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            read_only: false,
             lang: text::UiLanguage::English,
             path: &explicit,
             rules: rules.clone(),
@@ -318,6 +320,7 @@ fn unavailable_user_level_cache_rebuild_records_the_resolved_source() {
     let rules = game::eu4::runtime_rules().expect("rules");
     let (cache, message) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            read_only: false,
             lang: text::UiLanguage::English,
             path: &cache_path,
             rules: rules.clone(),
@@ -354,6 +357,7 @@ fn unavailable_user_level_cache_rebuild_records_the_resolved_source() {
     fs::write(&cache_path, b"not a vanilla cache").expect("corrupt cache again");
     let (_, second) = run_index_cache_load_with_options(
         IndexCacheLoadRequest {
+            read_only: false,
             lang: text::UiLanguage::English,
             path: &cache_path,
             rules: rules.clone(),
@@ -643,4 +647,251 @@ fn missing_dependency_index_cache_is_built_in_the_background() {
         "built dependency definition is queryable after install"
     );
     fs::remove_dir_all(container).expect("cleanup");
+}
+
+#[test]
+fn cache_only_uses_recorded_cache_without_discovery_advice() {
+    let (root, _) = temp_workspace_dir();
+    let automatic = AutoVanillaConfiguration {
+        descriptor: game::eu4::INSTALL_DESCRIPTOR,
+        user_paths: UserPaths {
+            config_file: root.join("user/config.toml"),
+            cache_root: root.join("user/cache"),
+        },
+        source_override: None,
+    };
+    for recorded in [None, Some(root.join("user/cache/eu4/vanilla.pdcindex"))] {
+        let mut configuration = UserConfiguration::default();
+        let game = configuration.games.entry("eu4".to_owned()).or_default();
+        game.auto_discovery_attempted = true;
+        game.vanilla_cache = recorded.clone();
+        configuration
+            .save(&automatic.user_paths.config_file)
+            .unwrap();
+        let mut resolved = ResolvedSourceRoots {
+            vanilla_mode: crate::workspace::VanillaMode::CacheOnly,
+            ..ResolvedSourceRoots::default()
+        };
+        let mut warnings = Vec::new();
+        assert!(
+            apply_user_vanilla_configuration(
+                text::UiLanguage::English,
+                &mut resolved,
+                Some(&automatic),
+                "eu4",
+                &mut warnings,
+            )
+            .is_none()
+        );
+        assert_eq!(resolved.index_cache, recorded);
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cache_only_never_rebuilds_a_stale_index() {
+    let (container, _) = temp_workspace_dir();
+    let path = stale_cache_fixture(&container);
+    let before = fs::read(&path).unwrap();
+    let input = frames([
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "workspaceFolders":[{"uri":file_uri_string(&container.join("workspace")),"name":"test"}],
+            "capabilities":{},"initializationOptions":{"vanillaMode":"cacheOnly","vanillaIndexCache":path}}}),
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}),
+        json!({"jsonrpc":"2.0","method":"exit"}),
+    ]);
+    let mut server = eu4_server(InitializeOptions).unwrap();
+    server
+        .run_transport(Cursor::new(input), &mut Vec::new())
+        .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert!(
+        !server
+            .snapshot()
+            .source_roots()
+            .iter()
+            .any(|root| root.kind == SourceRootKind::Vanilla)
+    );
+    fs::remove_dir_all(container).unwrap();
+}
+
+#[test]
+fn explicit_rebuild_replaces_an_installed_dependency_without_restarting() {
+    let (container, _) = temp_workspace_dir();
+    let workspace = container.join("workspace");
+    let dependency = container.join("dependency");
+    let cache = container.join("dependency.pdcindex");
+    fs::create_dir_all(workspace.join("events")).unwrap();
+    fs::create_dir_all(dependency.join("events")).unwrap();
+    fs::write(
+        dependency.join("events/a.txt"),
+        "country_event = { id = dep.1 }\n",
+    )
+    .unwrap();
+    let mut server = eu4_server(InitializeOptions).unwrap();
+    let snapshot = server.snapshot();
+    let output = SharedOutput::new();
+    let synced = output.clone();
+    let shared = cache.clone();
+    let events = dependency.join("events");
+    // A second window may have refreshed the on-disk index before this window asks
+    // for a refresh. The first window must drop deleted files and install new ones.
+    let update_from_another_window: ReadAction = Some(Box::new(move || {
+        synced.wait_for(|message| message["id"] == 3);
+        fs::remove_file(events.join("a.txt")).unwrap();
+        fs::write(events.join("b.txt"), "country_event = { id = dep.2 }\n").unwrap();
+        IndexCache::load(&shared)
+            .unwrap()
+            .refresh_with_ir(
+                snapshot.rules(),
+                snapshot.game_profile(),
+                &snapshot.ir_handle(),
+            )
+            .unwrap()
+            .save(&shared)
+            .unwrap();
+    }));
+    let input = ScriptedReader::new([
+        (
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "workspaceFolders":[{"uri":file_uri_string(&workspace),"name":"test"}],"capabilities":{},
+            "initializationOptions":{"dependencies":[{"id":"dep","path":dependency,"index":cache}]}}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":2,"method":"workspace/executeCommand",
+            "params":{"command":"pdc/rebuildIndexes","arguments":["dependencies"]}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":3,"method":"workspace/executeCommand",
+            "params":{"command":"pdc/reloadLocalisation","arguments":["french"]}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":4,"method":"workspace/executeCommand",
+            "params":{"command":"pdc/reindexWorkspace","arguments":[]}}),
+            update_from_another_window,
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":5,"method":"shutdown","params":{}}),
+            None,
+        ),
+        (json!({"jsonrpc":"2.0","method":"exit"}), None),
+    ]);
+    server.run_transport(input, output.clone()).unwrap();
+    let responses = output.frames();
+    let snapshot = server.snapshot();
+    assert_eq!(snapshot.localisation_preview_language(), "french");
+    for id in [2, 3, 4] {
+        let response = responses.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(response["result"]["sourceFiles"], 1, "{response}");
+    }
+    assert!(
+        snapshot
+            .index()
+            .active_definition("event", "dep.1")
+            .is_none()
+    );
+    assert!(
+        snapshot
+            .index()
+            .active_definition("event", "dep.2")
+            .is_some()
+    );
+    assert_eq!(IndexCache::load(&cache).unwrap().source_files().len(), 1);
+    fs::remove_dir_all(container).unwrap();
+}
+
+#[test]
+fn custom_vanilla_cache_follows_the_selected_installation_and_survives_failed_rebuilds() {
+    let (root, _) = temp_workspace_dir();
+    let project = root.join("project");
+    fs::create_dir(&project).unwrap();
+    let uri = file_uri_string(&project);
+    let previous = fixture_vanilla_source(&root.join("previous"));
+    let selected = fixture_vanilla_source(&root.join("selected"));
+    let moved = root.join("uninstalled");
+    let index = root.join("custom.pdcindex");
+    let config_file = root.join("settings/config.toml");
+    let mut configuration = UserConfiguration::default();
+    let game = configuration.games.entry("eu4".into()).or_default();
+    game.vanilla_source = Some(previous.clone());
+    game.auto_discovery_attempted = true;
+    configuration.save(&config_file).unwrap();
+    let automatic = AutoVanillaConfiguration {
+        descriptor: game::eu4::INSTALL_DESCRIPTOR,
+        user_paths: UserPaths {
+            config_file,
+            cache_root: root.join("user/cache"),
+        },
+        source_override: None,
+    };
+    let run = |mode: &str, source: &std::path::Path, target: &std::path::Path| {
+        let input = frames([
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "workspaceFolders":[{"uri":uri,"name":"test"}],"capabilities":{},
+                "initializationOptions":{"vanillaMode":mode,"gameDirectory":source,"vanillaIndexCache":target}
+            }}),
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}),
+            json!({"jsonrpc":"2.0","method":"exit"}),
+        ]);
+        let mut server = eu4_server(InitializeOptions)
+            .unwrap()
+            .with_auto_vanilla(automatic.clone());
+        let mut output = Vec::new();
+        server
+            .run_transport(Cursor::new(input), &mut output)
+            .unwrap();
+        let responses = decode_frames(&output);
+        assert!(
+            responses
+                .iter()
+                .any(|v| v["id"] == 1 && v.get("result").is_some()),
+            "{responses:?}"
+        );
+        let snapshot = server.snapshot();
+        assert!(
+            snapshot
+                .source_roots()
+                .iter()
+                .any(|r| r.kind == SourceRootKind::Project)
+        );
+        snapshot
+            .source_roots()
+            .iter()
+            .find(|r| r.kind == SourceRootKind::Vanilla)
+            .map(|r| r.path.clone())
+    };
+
+    fs::write(&index, b"broken index").unwrap();
+    assert_eq!(run("disabled", &moved, &index), None);
+    assert_eq!(run("auto", &moved, &index), None);
+    assert_eq!(fs::read(&index).unwrap(), b"broken index");
+    assert_eq!(
+        run("auto", &selected, &index),
+        Some(AbsPath::normalize(&selected))
+    );
+    let bytes = fs::read(&index).unwrap();
+    assert_eq!(
+        run("cacheOnly", &moved, &index),
+        Some(AbsPath::normalize(&selected))
+    );
+    assert_eq!(fs::read(&index).unwrap(), bytes);
+    assert_eq!(
+        run("auto", &previous, &index),
+        Some(AbsPath::normalize(&previous))
+    );
+    let unrelated = root.join("notes.txt");
+    fs::write(&unrelated, b"keep").unwrap();
+    assert_eq!(run("auto", &selected, &unrelated), None);
+    assert_eq!(fs::read(&unrelated).unwrap(), b"keep");
+    fs::remove_dir_all(root).unwrap();
 }

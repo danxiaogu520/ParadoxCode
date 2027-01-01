@@ -377,7 +377,8 @@ impl AnalysisHost {
             }
             self.index = Arc::new(index);
             let dropped = self.discard_stale_disk_documents(&previous_paths, refreshed);
-            self.scan_report = Arc::new(report.clone());
+            // The returned batch report covers only the changed paths. Keep the
+            // last full scan (including exclusions and all live root IDs) in the snapshot.
             self.next_revision();
             self.query_cache
                 .advance_index(self.revision, dropped || !templates_unchanged);

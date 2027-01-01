@@ -97,6 +97,9 @@ fn format_workspace_rewrites_scripts_and_reports_a_summary() {
         initialize["result"]["capabilities"]["executeCommandProvider"]["commands"],
         json!([
             "pdc/reindexWorkspace",
+            "pdc/rebuildIndexes",
+            "pdc/reloadLocalisation",
+            "pdc/validateWorkspace",
             "validateWorkspace",
             "pdc/formatWorkspace"
         ])

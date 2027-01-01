@@ -352,16 +352,24 @@ fn push_archive_entry(
 
 /// Splits a virtual archive path (`<zip path>!<entry path>`) back into its parts.
 ///
-/// The separator is matched from the right so a `!` inside a directory name of the
-/// archive location cannot be mistaken for the split point; archive entry names come
-/// from the game data and never contain it.
+/// Only the separator following a ZIP extension denotes an archive. Mods often
+/// use a leading exclamation mark to control the load order of ordinary files.
+/// Both the directory containing the ZIP and its members can include that mark.
 pub fn split_archive_path(path: &std::path::Path) -> Option<(PathBuf, String)> {
     let text = path.to_str()?;
-    let (zip_path, entry) = text.rsplit_once('!')?;
-    if zip_path.is_empty() || entry.is_empty() {
-        return None;
-    }
-    Some((PathBuf::from(zip_path), entry.to_owned()))
+    text.rmatch_indices('!').find_map(|(at, _)| {
+        // Path::extension strips a trailing separator in "folder.zip/!file".
+        let prefix = &text[..at];
+        let entry = &text[at + 1..];
+        if entry.is_empty()
+            || !prefix
+                .get(at.checked_sub(4)?..)?
+                .eq_ignore_ascii_case(".zip")
+        {
+            return None;
+        }
+        Some((PathBuf::from(prefix), entry.to_owned()))
+    })
 }
 
 /// Reads the raw bytes of one zip entry addressed through a virtual scan path.

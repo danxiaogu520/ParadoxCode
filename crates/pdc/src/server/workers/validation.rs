@@ -18,6 +18,10 @@ impl DiagnosticCounts {
         counts
     }
 
+    fn is_empty(self) -> bool {
+        self.errors == 0 && self.warnings == 0 && self.infos == 0 && self.hints == 0
+    }
+
     pub(super) fn add_to(self, summary: &mut WorkspaceValidationSummary) {
         summary.validated_files = summary.validated_files.saturating_add(1);
         summary.total_errors = summary.total_errors.saturating_add(self.errors);
@@ -80,7 +84,7 @@ impl Validation<'_> {
             if entry.content != content
                 || entry.context != self.context
                 || entry.filters != self.filters
-                || (publish && entry.payload.is_none())
+                || (publish && !entry.counts.is_empty() && entry.payload.is_none())
             {
                 return None;
             }
@@ -97,6 +101,50 @@ impl Validation<'_> {
             entry,
             reused: true,
         })
+    }
+
+    /// Resolve cache hits before starting workers. Empty counts need no serialized
+    /// payload, even on a pass that will publish other files.
+    fn batch(
+        &self,
+        work: &[(&engine::SourceFile, Option<&engine::DocumentSnapshot>)],
+        publish: bool,
+        check: &(impl Fn() -> Result<(), WorkspaceError> + Sync),
+    ) -> Result<Vec<OnceLock<Outcome>>, WorkspaceError> {
+        let mut outcomes = Vec::with_capacity(work.len());
+        let mut pending = Vec::new();
+        for (index, &(file, document)) in work.iter().enumerate() {
+            check()?;
+            let content = if document.is_some() {
+                0
+            } else {
+                let source = self.snapshot.source_text(file.id).expect("indexed source");
+                let content = content_fingerprint(source);
+                if let Some(hit) = self.cached(file.id, content, publish) {
+                    outcomes.push(OnceLock::from(hit));
+                    continue;
+                }
+                content
+            };
+            outcomes.push(OnceLock::new());
+            pending.push((index, content));
+        }
+        crate::validation_workers::run(
+            &pending,
+            crate::MAX_WORKSPACE_VALIDATION_WORKERS,
+            |&(index, content)| {
+                check()?;
+                let (file, document) = work[index];
+                let result = self.analyze(content, file.id, document, publish)?;
+                assert!(
+                    outcomes[index].set(result).is_ok(),
+                    "unique validation slot"
+                );
+                Ok::<_, WorkspaceError>(())
+            },
+        )?;
+        check()?;
+        Ok(outcomes)
     }
 
     fn analyze(
@@ -123,22 +171,18 @@ impl Validation<'_> {
         let diagnostics =
             source_file_diagnostics_with_cancellation(self.snapshot, file, &self.cancellation)
                 .map_err(|_| WorkspaceError::Cancelled)?;
-        let line_index = (!diagnostics.is_empty()).then(|| LineIndex::new(state.source()));
         let filtered = filter_diagnostics(diagnostics, self.rules);
         let counts = DiagnosticCounts::from_diagnostics(&filtered);
         let related_context = (publish && filtered.iter().any(|item| !item.related.is_empty()))
             .then(|| self.related_context());
-        let payload = if publish {
-            let values = match line_index {
-                Some(lines) => filtered_diagnostic_values(
-                    filtered,
-                    Some(self.snapshot),
-                    &lines,
-                    state.source(),
-                    self.rules,
-                ),
-                None => Vec::new(),
-            };
+        let payload = if publish && !filtered.is_empty() {
+            let values = filtered_diagnostic_values(
+                filtered,
+                Some(self.snapshot),
+                &LineIndex::new(state.source()),
+                state.source(),
+                self.rules,
+            );
             Some(encode_workspace_publication(values).map_err(|error| {
                 WorkspaceError::Io(io::Error::other(format!(
                     "failed to serialize workspace diagnostics: {error}"
@@ -195,6 +239,7 @@ pub(super) fn workspace_validation_result(
     let mut files = snapshot
         .source_files()
         .values()
+        .filter(|file| !snapshot.excludes_diagnostics(file.logical_path.as_str()))
         .filter(|file| {
             snapshot
                 .source_roots()
@@ -227,7 +272,7 @@ pub(super) fn workspace_validation_result(
             .then_with(|| left.physical_path.cmp(&right.physical_path))
     });
 
-    let mut summary = WorkspaceValidationSummary {
+    let summary = WorkspaceValidationSummary {
         total_files: files.len(),
         ..WorkspaceValidationSummary::default()
     };
@@ -237,28 +282,13 @@ pub(super) fn workspace_validation_result(
         .filter(|document| document.source() == DocumentSource::Overlay)
         .filter_map(|document| document.path().map(|path| (path, document)))
         .collect::<HashMap<_, _>>();
-    // Select the prefix before fan-out. Reused and freshly computed
-    // notifications must consume exactly the same publication budget.
-    let mut remaining = if publish_diagnostics {
-        MAX_WORKSPACE_DIAGNOSTIC_PUBLICATIONS
-    } else {
-        0
-    };
-    let mut work = Vec::with_capacity(files.len());
-    for file in files {
-        scan_cancellation.checkpoint()?;
-        let document = open_documents.get(file.physical_path.as_path()).copied();
-        let uri = if publish_diagnostics && document.is_none() {
-            FileUri::from_path(&file.physical_path)
-                .ok()
-                .map(FileUri::into_string)
-        } else {
-            None
-        };
-        let publish = uri.is_some() && remaining > 0;
-        remaining -= usize::from(publish);
-        work.push((file.id, document, uri, publish));
-    }
+    let work = files
+        .into_iter()
+        .map(|file| {
+            let document = open_documents.get(file.physical_path.as_path()).copied();
+            (file, document)
+        })
+        .collect::<Vec<_>>();
 
     let pass = Validation {
         snapshot: &snapshot,
@@ -269,28 +299,6 @@ pub(super) fn workspace_validation_result(
         cache: diagnostics_cache,
         cancellation: CancellationToken::new(),
     };
-    // Resolve cheap summary hits before creating threads. A repeated pass
-    // on an unchanged workspace has no pending parse jobs.
-    let mut outcomes = Vec::with_capacity(work.len());
-    let mut pending = Vec::new();
-    for (index, &(file, document, _, publish)) in work.iter().enumerate() {
-        scan_cancellation.checkpoint()?;
-        let content = if document.is_some() {
-            0
-        } else {
-            let source = snapshot.source_text(file).expect("indexed source");
-            let content = content_fingerprint(source);
-            if let Some(hit) = pass.cached(file, content, publish) {
-                outcomes.push(OnceLock::from(hit));
-                continue;
-            }
-            content
-        };
-        outcomes.push(OnceLock::new());
-        pending.push((index, content));
-    }
-    // Each worker owns at most one file's raw diagnostics and line index.
-    // Completion order never affects counts, publication order or the cap.
     let check = || {
         scan_cancellation.checkpoint()?;
         if host.live_revision() != base_revision || pass.cancellation.is_cancelled() {
@@ -299,64 +307,81 @@ pub(super) fn workspace_validation_result(
         }
         Ok(())
     };
-    crate::validation_workers::run(
-        &pending,
-        crate::MAX_WORKSPACE_VALIDATION_WORKERS,
-        |&(index, content)| {
-            check()?;
-            let (file, document, _, publish) = &work[index];
-            let result = pass.analyze(content, *file, *document, *publish)?;
-            assert!(
-                outcomes[index].set(result).is_ok(),
-                "unique validation slot"
-            );
-            Ok::<_, WorkspaceError>(())
+    let mut result = WorkspaceValidationResult {
+        summary,
+        publications: Vec::new(),
+        coverage: WorkspaceDiagnosticCoverage::Full {
+            current_uris: BTreeSet::new(),
         },
-    )?;
-    check()?;
-    let mut current_uris = Vec::new();
-    let mut publications = Vec::new();
-    let mut cache_updates = Vec::new();
-    let mut reused_files = 0;
-    for ((file, _, uri, publish), outcome) in work.into_iter().zip(outcomes) {
-        match outcome
-            .into_inner()
-            .expect("every validation slot completed")
-        {
-            Outcome::Overlay(counts) => counts.add_to(&mut summary),
-            Outcome::Closed { entry, reused } => {
-                entry.counts.add_to(&mut summary);
-                if let Some(uri) = uri {
-                    if publish {
-                        let (payload, hash) = entry
-                            .payload
-                            .as_ref()
-                            .expect("published file has a payload");
-                        publications.push(WorkspaceDiagnosticPublication {
-                            uri: uri.clone(),
-                            payload: Arc::clone(payload),
-                            hash: *hash,
-                        });
-                    }
-                    current_uris.push(uri);
-                }
-                if reused {
-                    reused_files += 1;
-                } else {
-                    cache_updates.push((file, entry));
-                }
-            }
+        publish_diagnostics,
+        cache_updates: Vec::new(),
+        reused_files: 0,
+    };
+    let mut rest = work.as_slice();
+    while !rest.is_empty() {
+        // A clean file must not displace a later problem. Walk ordered batches so
+        // the cap remains deterministic without retaining payloads for the whole
+        // project. Avoid tiny batches when the budget is almost exhausted.
+        let remaining = MAX_WORKSPACE_DIAGNOSTIC_PUBLICATIONS - result.publications.len();
+        let publish = publish_diagnostics && remaining > 0;
+        let size = if publish {
+            remaining.max(128).min(rest.len())
+        } else {
+            rest.len()
+        };
+        let (batch, tail) = rest.split_at(size);
+        rest = tail;
+        let outcomes = pass.batch(batch, publish, &check)?;
+        for (&(file, _), outcome) in batch.iter().zip(outcomes) {
+            result.accept(
+                file,
+                outcome
+                    .into_inner()
+                    .expect("every validation slot completed"),
+            );
         }
     }
-    Ok(WorkspaceValidationResult {
-        summary,
-        publications,
-        current_uris,
-        full_workspace: true,
-        publish_diagnostics,
-        cache_updates,
-        reused_files,
-    })
+    Ok(result)
+}
+
+impl WorkspaceValidationResult {
+    fn accept(&mut self, file: &engine::SourceFile, outcome: Outcome) {
+        let (mut entry, reused) = match outcome {
+            Outcome::Overlay(counts) => return counts.add_to(&mut self.summary),
+            Outcome::Closed { entry, reused } => (entry, reused),
+        };
+        entry.counts.add_to(&mut self.summary);
+        if self.publish_diagnostics
+            && !entry.counts.is_empty()
+            && let Ok(uri) = FileUri::from_path(&file.physical_path)
+        {
+            let uri = uri.into_string();
+            if self.publications.len() < MAX_WORKSPACE_DIAGNOSTIC_PUBLICATIONS {
+                let (payload, hash) = entry
+                    .payload
+                    .as_ref()
+                    .expect("published file has a payload");
+                self.publications.push(WorkspaceDiagnosticPublication {
+                    uri: uri.clone(),
+                    payload: Arc::clone(payload),
+                    hash: *hash,
+                });
+            } else {
+                // The final batch can cross the limit. Cache only the counts
+                // for unselected files, just like the remaining count-only work.
+                entry.payload = None;
+                entry.related_context = None;
+            }
+            if let WorkspaceDiagnosticCoverage::Full { current_uris } = &mut self.coverage {
+                current_uris.insert(uri);
+            }
+        }
+        if reused {
+            self.reused_files += 1;
+        } else {
+            self.cache_updates.push((file.id, entry));
+        }
+    }
 }
 
 #[test]
@@ -402,5 +427,61 @@ fn cached_related_locations_follow_newlines_at_the_same_byte_offset() {
         assert_eq!(result.reused_files, reused);
         cache.write().unwrap().extend(result.cache_updates);
     }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn publishing_skips_clean_files_reuses_empty_counts_and_clears_fixed_files_once() {
+    use crate::tests::{decode_frames, eu4_server, temp_workspace_dir};
+    use engine::{SourceRoot, SourceRootId, WorkspaceChange};
+    let (root, _) = temp_workspace_dir();
+    let events = root.join("events");
+    fs::create_dir_all(&events).unwrap();
+    fs::write(events.join("a.txt"), "# clean\n").unwrap();
+    let broken = events.join("z.txt");
+    fs::write(&broken, "scope = nowhere\n").unwrap();
+    let mut server = eu4_server(InitializeOptions).unwrap();
+    server
+        .host
+        .apply_change(WorkspaceChange::SetSourceRoots(vec![SourceRoot::new(
+            SourceRootId::new(1),
+            SourceRootKind::Project,
+            AbsPath::normalize(&root),
+        )]));
+    let run = |server: &LspServer, publish| {
+        workspace_validation_result(
+            &server.host,
+            &WorkspaceScanToken::new(),
+            &BTreeMap::new(),
+            publish,
+            &server.workspace_diagnostics_cache,
+        )
+        .unwrap()
+    };
+    server.host.refresh_source_roots().unwrap();
+    server.cache_workspace_diagnostics(&run(&server, false));
+    let result = run(&server, true);
+    assert_eq!(result.summary.validated_files, 2);
+    assert_eq!(result.reused_files, 1);
+    assert_eq!(result.publications.len(), 1);
+    assert!(result.publications[0].uri.ends_with("/events/z.txt"));
+    let mut output = Vec::new();
+    server
+        .publish_workspace_diagnostics(&mut output, &result)
+        .unwrap();
+
+    fs::write(broken, "# fixed\n").unwrap();
+    server.host.refresh_source_roots().unwrap();
+    for _ in 0..2 {
+        let result = run(&server, true);
+        assert!(result.publications.is_empty());
+        server
+            .publish_workspace_diagnostics(&mut output, &result)
+            .unwrap();
+    }
+    let frames = decode_frames(&output);
+    assert_eq!(frames.len(), 2);
+    assert_eq!(frames[0]["params"]["uri"], frames[1]["params"]["uri"]);
+    assert_eq!(frames[1]["params"]["diagnostics"], json!([]));
     fs::remove_dir_all(root).unwrap();
 }

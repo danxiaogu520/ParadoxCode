@@ -48,26 +48,31 @@ const imports = id => {
         findChineseFontMod: () => { fontDiscoveries++; return '/font'; },
     };
     if (id === '../localisation/transparent') return { realUriOf: doc => doc.uri };
-    if (id === './fonts') return realRequire(join(extension, 'out/preview/fonts.js'));
+    if (id === '../assets/workspace') return workspaceModule;
+    if (id === '../workspaceModel') return realRequire(join(extension, 'out/workspaceModel.js'));
+    if (id === '../preview/fonts' || id === './fonts') return realRequire(join(extension, 'out/preview/fonts.js'));
     if (id === '../hover/cards') return realRequire(join(extension, 'out/hover/cards.js'));
     if (id === '../i18n' || id === 'vscode-languageclient/node') return {};
     return realRequire(id);
 };
+const workspaceModule = {};
+runInNewContext(readFileSync(join(extension, 'out/assets/workspace.js'), 'utf8'),
+    { Date: { now: () => now }, require: imports, exports: workspaceModule });
 runInNewContext(`(function(require, module, exports) { ${readFileSync(join(extension, 'out/preview/panel.js'), 'utf8')}\n})`,
     { Date: { now: () => now } })(imports, module, module.exports);
 const panelClass = module.exports.MissionPreviewPanel;
-const initialStore = panelClass.store();
-for (let i = 0; i < 100; i++) assert.equal(panelClass.store(), initialStore);
+const initialStore = workspaceModule.workspaceAssets();
+for (let i = 0; i < 100; i++) assert.equal(workspaceModule.workspaceAssets(), initialStore);
 assert.equal(discoveries, 1);
 assert.equal(fontDiscoveries, 0, 'local fonts skip Workshop discovery');
 settings['preview.gameFonts'] = true;
-panelClass.store();
+workspaceModule.workspaceAssets();
 assert.equal(fontDiscoveries, 1, 'bitmap fonts opt in to Workshop discovery');
 settings['preview.chineseFontMod'] = '/new-font';
-panelClass.store();
+workspaceModule.workspaceAssets();
 assert.equal(discoveries, 3, 'settings immediately invalidate discovery');
 now = 30_000;
-panelClass.store();
+workspaceModule.workspaceAssets();
 assert.equal(discoveries, 4, 'new installations are discovered periodically');
 delete settings['preview.gameFonts'];
 
@@ -304,7 +309,7 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     const imports = id => {
         if (id === 'vscode') return api;
         if (id === './fonts') return realRequire(join(extension, 'out/preview/fonts.js'));
-        if (id === './panel') return { MissionPreviewPanel: { store: () => store } };
+        if (id === '../assets/workspace') return { workspaceAssets: () => store };
         if (id === '../assets') return realRequire(join(extension, 'out/assets.js'));
         if (id === '../hover/cards') return realRequire(join(extension, 'out/hover/cards.js'));
         if (id === '../localisation/transparent') return { openTextDocumentForNavigation: async uri => ({ uri }) };
@@ -410,7 +415,7 @@ const webResources = { cspSource: 'https://preview.test', asWebviewUri: path => 
     const imports = id => {
         if (id === 'vscode') return api;
         if (id === './fonts') return realRequire(join(extension, 'out/preview/fonts.js'));
-        if (id === './panel') return { MissionPreviewPanel: { store: () => store } };
+        if (id === '../assets/workspace') return { workspaceAssets: () => store };
         if (id === '../assets') return realRequire(join(extension, 'out/assets.js'));
         if (id === '../hover/cards') return realRequire(join(extension, 'out/hover/cards.js'));
         if (id === '../localisation/transparent') return { openTextDocumentForNavigation: async uri => ({ uri }) };

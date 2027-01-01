@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
-import { FRAME_SPRITE, FontAssets, GameAssetStore, findChineseFontMod, findGameDirectory } from '../assets';
+import { FRAME_SPRITE, type FontAssets, type GameAssetStore } from '../assets';
+import { workspaceAssets } from '../assets/workspace';
 import { parseLocFormat } from '../hover/cards';
 import { previewFontFamily, useGameFonts } from './fonts';
 import { openTextDocumentForNavigation, realUriOf } from '../localisation/transparent';
@@ -309,70 +310,10 @@ export class MissionPreviewPanel {
         void panel.webview.postMessage(message);
     }
 
-    /** Client-side asset store, rebuilt when its source directories change. */
-    private static assetStore: GameAssetStore | undefined;
-    private static assetStoreKey: string | undefined;
-    private static assetConfigurationKey: string | undefined;
-    private static assetDiscoveryTime = 0;
     /** Fonts are large payloads: post them once per store generation and panel. */
-    private static postedFonts: { panel: vscode.WebviewPanel; key: string } | undefined;
+    private static postedFonts: { panel: vscode.WebviewPanel; store: GameAssetStore } | undefined;
     /** Tracks the URLs actually posted to this panel, independently of the decode cache. */
     private static postedTextures: { panel: vscode.WebviewPanel; urls: Map<string, string> } | undefined;
-
-    static invalidateStore(): void {
-        this.assetStore = undefined;
-        this.postedFonts = undefined;
-    }
-
-    /** Builds the shared client-side asset store, rebuilt when its source
-     * directories change. Shared with the hover texture preview middleware. */
-    public static store(): GameAssetStore {
-        const config = vscode.workspace.getConfiguration('paradoxcode');
-        const gameFonts = useGameFonts(config);
-        const configuredGame = config.get<string>('gameDirectory', '');
-        const configuredFont = config.get<string>('preview.chineseFontMod', '');
-        const configuredMod = config.get<string>('modDirectory', '');
-        const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
-        const configurationKey = JSON.stringify([configuredGame, configuredFont, configuredMod, gameFonts, folders]);
-        const now = Date.now();
-        // Workshop discovery performs synchronous filesystem reads. Keep it
-        // off every hover, completion resolve and preview edit; periodically
-        // discover newly installed fonts while settings changes take effect immediately.
-        if (MissionPreviewPanel.assetStore && MissionPreviewPanel.assetConfigurationKey === configurationKey
-            && now - MissionPreviewPanel.assetDiscoveryTime < 30_000) {
-            return MissionPreviewPanel.assetStore;
-        }
-        const gameDirectory = findGameDirectory(configuredGame) ?? '';
-        // The Chinese bitmap font is not shipped with the game: resolve the
-        // mod that remaps vic_18 (setting override > newest workshop match).
-        const chineseFontDirectory = gameFonts
-            ? findChineseFontMod(gameDirectory || undefined, configuredFont)
-            : undefined;
-        // The mod side of the texture lookup: an explicit mod directory,
-        // else the workspace folders — the same roots the server treats as
-        // the Project source root.
-        const modRoots: string[] = [];
-        const modDirectory = config.get<string>('modDirectory', '');
-        if (modDirectory.trim() !== '') {
-            modRoots.push(modDirectory);
-        }
-        for (const folder of vscode.workspace.workspaceFolders ?? []) {
-            modRoots.push(folder.uri.fsPath);
-        }
-        const uniqueModRoots = [...new Set(modRoots)];
-        const key = `${gameDirectory}\0${chineseFontDirectory ?? ''}\0${uniqueModRoots.join('\0')}`;
-        if (!MissionPreviewPanel.assetStore || MissionPreviewPanel.assetStoreKey !== key) {
-            MissionPreviewPanel.assetStore = new GameAssetStore(
-                gameDirectory || undefined,
-                chineseFontDirectory,
-                uniqueModRoots,
-            );
-            MissionPreviewPanel.assetStoreKey = key;
-        }
-        MissionPreviewPanel.assetConfigurationKey = configurationKey;
-        MissionPreviewPanel.assetDiscoveryTime = now;
-        return MissionPreviewPanel.assetStore;
-    }
 
     /** Decodes referenced sprites and flags on the client and posts changed URLs. */
     private static async postAssets(
@@ -397,8 +338,7 @@ export class MissionPreviewPanel {
                 wanted.add(arrow.texture);
             }
         }
-        const store = MissionPreviewPanel.store();
-        const fontsKey = MissionPreviewPanel.assetStoreKey ?? '';
+        const store = workspaceAssets();
         const [sprites, flagUrls] = await Promise.all([
             store.spriteUrls([...wanted], wanted),
             store.flagUrls(tags),
@@ -410,19 +350,17 @@ export class MissionPreviewPanel {
             gameFonts &&
             (!MissionPreviewPanel.postedFonts ||
                 MissionPreviewPanel.postedFonts.panel !== panel ||
-                MissionPreviewPanel.postedFonts.key !== fontsKey)
+                MissionPreviewPanel.postedFonts.store !== store)
         ) {
-            const loaded = await store.loadFonts();
-            if (loaded.english || loaded.chinese) {
-                fonts = loaded;
-            }
+            // An empty payload removes fonts supplied by a previous root.
+            fonts = await store.loadFonts();
+        } else if (!gameFonts && MissionPreviewPanel.postedFonts?.panel === panel) {
+            fonts = {};
         }
         if (MissionPreviewPanel.panel !== panel || MissionPreviewPanel.requestSequence !== requestId) {
             return;
         }
-        if (gameFonts) {
-            MissionPreviewPanel.postedFonts = { panel, key: fontsKey };
-        }
+        MissionPreviewPanel.postedFonts = gameFonts ? { panel, store } : undefined;
         const delivered = MissionPreviewPanel.postedTextures?.panel === panel
             ? MissionPreviewPanel.postedTextures.urls
             : new Map<string, string>();

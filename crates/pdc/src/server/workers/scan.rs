@@ -199,9 +199,7 @@ impl LspServer {
                 cancellation,
                 is_load: true,
             });
-            // The user-level auto configuration survives `apply_user_vanilla_configuration`,
-            // so an unavailable configured cache can still fall back to discovery.
-            let auto_vanilla = self.auto_vanilla.clone();
+            let read_only = self.cache_policy.read_only;
             let log = {
                 let sender = event_sender.clone();
                 move |message: &str| {
@@ -214,6 +212,7 @@ impl LspServer {
             scope.spawn(move || {
                 let log_ref: &(dyn Fn(&str) + Sync) = &log;
                 let result = run_index_cache_load(IndexCacheLoadRequest {
+                    read_only,
                     lang,
                     path: &path,
                     rules,

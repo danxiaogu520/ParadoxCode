@@ -113,7 +113,12 @@ impl SnapshotRequestContext {
         let mut files = Vec::new();
         for file in self.snapshot.source_files().values() {
             self.ensure_active()?;
-            if !roots.contains(&file.root_id) || self.snapshot.file_state(file.id).is_none() {
+            if !roots.contains(&file.root_id)
+                || self
+                    .snapshot
+                    .excludes_diagnostics(file.logical_path.as_str())
+                || self.snapshot.file_state(file.id).is_none()
+            {
                 continue;
             }
             // Evicted frontends are still eligible. The rule category tells
@@ -201,6 +206,7 @@ impl SnapshotRequestContext {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct Page<'a> {
+            revision: u64,
             offset: usize,
             next_offset: Option<usize>,
             total: usize,
@@ -244,6 +250,7 @@ impl SnapshotRequestContext {
         }
         self.ensure_active()?;
         Ok(Page {
+            revision: self.snapshot.revision(),
             offset: params.offset,
             next_offset: (end < total).then_some(end),
             total,

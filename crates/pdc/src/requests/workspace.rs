@@ -6,7 +6,6 @@ use super::{
 };
 use crate::INVALID_PARAMS;
 use crate::protocol::{RpcError, cancelled_error, disk_file_uri, typed_params, typed_value};
-use engine::SourceRootKind;
 use game::mission::geometry::{self};
 use ide::Severity;
 use ide::localisation_values_by_key;
@@ -18,6 +17,7 @@ use std::sync::Arc;
 use text::{LineIndex, LogicalPath};
 
 struct WorkspaceCounts {
+    by_root: BTreeMap<u32, usize>,
     script_files: usize,
     localisation_files: usize,
     definitions: BTreeMap<String, usize>,
@@ -34,10 +34,12 @@ impl SnapshotRequestContext {
         if let Some(counts) = cache.get(revision, KEY) {
             return Ok(counts);
         }
+        let mut by_root = BTreeMap::new();
         let mut script_files = 0_usize;
         let mut localisation_files = 0_usize;
         for file in self.snapshot.source_files().values() {
             self.ensure_active()?;
+            *by_root.entry(file.root_id.get()).or_default() += 1;
             let Some(category) = self.snapshot.rules().classify(&file.logical_path) else {
                 continue;
             };
@@ -58,6 +60,7 @@ impl SnapshotRequestContext {
             *references.entry(&reference.kind).or_default() += 1;
         }
         let counts = Arc::new(WorkspaceCounts {
+            by_root,
             script_files,
             localisation_files,
             definitions,
@@ -87,25 +90,7 @@ impl SnapshotRequestContext {
             ));
         }
         self.ensure_active()?;
-        let roots = self
-            .snapshot
-            .source_roots()
-            .iter()
-            .map(|root| {
-                let kind = match root.kind {
-                    SourceRootKind::Vanilla => "vanilla",
-                    SourceRootKind::Dependency => "dependency",
-                    SourceRootKind::Project => "project",
-                };
-                serde_json::json!({
-                    "id": root.id.get(),
-                    "kind": kind,
-                    "path": root.path,
-                    "order": root.order,
-                    "writable": root.writable,
-                })
-            })
-            .collect::<Vec<_>>();
+        let roots = super::workspace_roots(&self.snapshot);
         let counts = self.workspace_counts()?;
         let scan = self.snapshot.scan_report();
         Ok(serde_json::json!({
@@ -114,6 +99,9 @@ impl SnapshotRequestContext {
             "irHash": self.snapshot.ir_fingerprint(),
             "revision": self.snapshot.revision(),
             "roots": roots,
+            "maxWorkers": self.snapshot.scan_limits().max_workers,
+            "language": self.snapshot.localisation_preview_language(),
+            "filesByRoot": counts.by_root,
             "fileCountsScope": "all indexed roots",
             "fileCounts": {
                 "script": counts.script_files,
@@ -441,10 +429,7 @@ impl SnapshotRequestContext {
     /// Returns the immutable source-root/file view used by the VS Code Explorer contribution.
     /// The response contains no file contents: it is only a stable, read-only navigation model
     /// for project, dependency, and Vanilla roots.
-    pub(super) fn workspace_files(
-        &self,
-        params: Option<&Value>,
-    ) -> Result<impl Serialize + '_, RpcError> {
+    pub(super) fn workspace_files(&self) -> Result<impl Serialize + '_, RpcError> {
         #[derive(Serialize)]
         #[serde(rename_all = "camelCase")]
         struct File<'a> {
@@ -463,34 +448,8 @@ impl SnapshotRequestContext {
             files: Vec<File<'a>>,
         }
 
-        if params.is_some() {
-            // Keep this request intentionally parameterless so clients cannot turn it into an
-            // unbounded file enumeration protocol.
-            return Err(RpcError::new(
-                INVALID_PARAMS,
-                "workspace files does not accept parameters",
-            ));
-        }
         self.ensure_active()?;
-        let roots = self
-            .snapshot
-            .source_roots()
-            .iter()
-            .map(|root| {
-                let kind = match root.kind {
-                    SourceRootKind::Vanilla => "vanilla",
-                    SourceRootKind::Dependency => "dependency",
-                    SourceRootKind::Project => "project",
-                };
-                serde_json::json!({
-                    "id": root.id.get(),
-                    "kind": kind,
-                    "path": root.path,
-                    "order": root.order,
-                    "writable": root.writable,
-                })
-            })
-            .collect::<Vec<_>>();
+        let roots = super::workspace_roots(&self.snapshot);
         if self.snapshot.source_files().len() > MAX_WORKSPACE_FILES {
             return Err(RpcError::new(
                 INVALID_PARAMS,

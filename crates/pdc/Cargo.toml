@@ -12,6 +12,7 @@ publish = false
 
 [dependencies]
 dunce = "1.0"
+tempfile = "3"
 game = { path = "../game" }
 parser = { path = "../parser" }
 rules = { path = "../rules" }
@@ -27,7 +28,6 @@ serde_json = { version = "1.0", features = ["raw_value"] }
 
 [dev-dependencies]
 rusqlite = { version = "0.43", features = ["bundled", "hooks"] }
-tempfile = "3"
 
 # The crate keeps its short `pdc` name internally, but the shipped executable carries the
 # user-facing product name.

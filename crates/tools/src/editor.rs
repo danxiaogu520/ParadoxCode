@@ -175,7 +175,10 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         ("hover.texturePreview", json!(true)),
         ("hover.missionCard", json!(true)),
         ("hover.eventCard", json!(true)),
-        ("workspaceWideDiagnostics", json!(false)),
+        ("diagnostics.scope", json!("openFiles")),
+        ("localisation.language", json!("english")),
+        ("indexing.maxWorkers", json!(0)),
+        ("logging.level", json!("info")),
     ] {
         require(
             properties[format!("paradoxcode.{name}")]["default"] == default,
@@ -187,23 +190,34 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         .as_array()
         .ok_or("missing commands")?;
     for name in [
-        "showPreview",
-        "showGuiPreview",
-        "showEventPreview",
-        "refreshPreview",
-        "showMissionPreview",
-        "installServer",
-        "selectServer",
-        "selectGameDirectory",
-        "reloadServer",
-        "openModdingGuide",
-        "openOutput",
-        "exportDiagnostics",
-        "openMissionIconPicker",
-        "addDependency",
-        "removeDependency",
-        "openDependencySettings",
-        "updateIndexCaches",
+        "preview.open",
+        "preview.refresh",
+        "preview.pickMissionIcon",
+        "workspace.search",
+        "workspace.manageDependencies",
+        "workspace.format",
+        "workspace.showStatus",
+        "game.selectDirectory",
+        "indexing.refresh",
+        "indexing.rebuild",
+        "diagnostics.fixAll",
+        "diagnostics.export",
+        "diagnostics.validateWorkspace",
+        "guide.search",
+        "localisation.openDecoded",
+        "localisation.openOriginal",
+        "localisation.toggleOriginal",
+        "localisation.encode",
+        "localisation.decode",
+        "localisation.selectLanguage",
+        "server.install",
+        "server.select",
+        "server.restart",
+        "logging.open",
+        "logging.setLevel",
+        "configuration.open",
+        "configuration.inspect",
+        "workspace.refreshLoadedFiles",
     ] {
         let command = commands
             .iter()
@@ -299,7 +313,7 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
             .as_array()
             .is_some_and(|a| {
                 a.iter().any(|m| {
-                    m["command"] == "paradoxcode.openMissionIconPicker"
+                    m["command"] == "paradoxcode.preview.pickMissionIcon"
                         && m["when"] == "paradoxcodeMissionFile"
                 })
             }),
@@ -310,8 +324,8 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
         "extension.displayName",
         "walkthrough.gettingStarted.title",
         "walkthrough.vanillaData.description",
-        "commands.showMissionPreview.title",
-        "configuration.serverPath.description",
+        "commands.preview.open.title",
+        "configuration.server.path.description",
     ] {
         require(
             en[key].is_string() && zh[key].is_string(),
@@ -332,9 +346,14 @@ pub fn check(root: &Path) -> Result<Vec<String>, String> {
             );
         }
     }
-    let extension = fs::read_to_string(ext.join("src/extension.ts")).map_err(|e| e.to_string())?;
+    let extension =
+        fs::read_to_string(ext.join("src/server/launch.ts")).map_err(|e| e.to_string())?;
     let settings = fs::read_to_string(ext.join("src/settings.ts")).map_err(|e| e.to_string())?;
-    require(settings.contains("options.workspaceWideDiagnostics = config.get<boolean>('workspaceWideDiagnostics', false)"),"workspace diagnostics default must be forwarded",&mut errors);
+    require(
+        settings.contains("'diagnostics.scope': 'diagnosticsScope'"),
+        "workspace diagnostics default must be forwarded",
+        &mut errors,
+    );
     for pattern in regex::Regex::new(r"\{ pattern: '(\*\*/common/[^']+)' \}")
         .unwrap()
         .captures_iter(&extension)
@@ -420,6 +439,7 @@ fn package_contract(root: &Path) -> Result<(), String> {
         "l10n/bundle.l10n.json",
         "l10n/bundle.l10n.zh-cn.json",
         "media/renderer.js",
+        "media/workspace.css",
         "media/assets.js",
         "media/arrows.js",
         "media/controls.js",
@@ -537,6 +557,7 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
                 for name in [
                     "assets.mjs",
                     "explorer.mjs",
+                    "workspace.mjs",
                     "guide.mjs",
                     "grammar.mjs",
                     "sync.mjs",
@@ -549,6 +570,7 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
                     "diagnostics.mjs",
                     "transparent.mjs",
                     "encoding.mjs",
+                    "settingsMigration.mjs",
                 ] {
                     process::run(
                         process::command("node").arg(root.join("editors/vscode/test").join(name)),

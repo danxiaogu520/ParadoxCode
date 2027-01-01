@@ -18,7 +18,7 @@ export function pickerHost(store, postMessage, vscode = {}) {
         require(id) {
             if (id === 'vscode') return vscode;
             if (id === '../i18n') return {};
-            if (id === '../preview/panel') return { MissionPreviewPanel: { store: () => store } };
+            if (id === '../assets/workspace') return { workspaceAssets: () => store };
             return require(id);
         },
     }, { filename: file });

@@ -1,7 +1,7 @@
 //! Immutable workspace view used by analysis queries.
 
-use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rules::ir::RulesIr;
@@ -13,7 +13,7 @@ use index::{DocumentSnapshot, FileState, PreparedDocument};
 use index::{LocalisationPreviewMap, Reference, WorkspaceIndex};
 use vfs::{
     DocumentId, DocumentSource, LocalisationPreview, ResolvedCandidate, SourceFile, SourceFileId,
-    SourceRoot, SourceRootKind, WorkspaceScanLimits, WorkspaceScanReport,
+    SourceRoot, SourceRootId, SourceRootKind, WorkspaceScanLimits, WorkspaceScanReport,
 };
 
 /// Default language for workspace previews, using the first configured preference
@@ -50,12 +50,15 @@ pub struct AnalysisSnapshot {
     pub(crate) file_states: Arc<BTreeMap<SourceFileId, Arc<FileState>>>,
     pub(crate) index: Arc<WorkspaceIndex>,
     pub(crate) scan_report: Arc<WorkspaceScanReport>,
+    pub(crate) installed_caches: Arc<BTreeSet<SourceRootId>>,
     pub(crate) installed_index_revision: u64,
     pub(crate) localisation_previews: Arc<LocalisationPreviewMap>,
     pub(crate) query_cache: Arc<SnapshotQueryCache>,
     pub(crate) entry_scope_memo: Arc<rules::template::TemplateMemo>,
     pub(crate) scan_limits: WorkspaceScanLimits,
     pub(crate) scan_filters: Arc<vfs::WorkspaceScanFilters>,
+    pub(crate) diagnostic_exclusions: Arc<vfs::WorkspaceScanFilters>,
+    pub(crate) diagnostics_off: bool,
     pub(crate) ui_language: text::UiLanguage,
     pub(crate) preferred_localisation_languages: Arc<[String]>,
     pub(crate) completion_source_layers: Arc<[SourceRootKind]>,
@@ -412,10 +415,23 @@ impl AnalysisSnapshot {
         &self.localisation_previews
     }
 
+    /// Whether the root is backed by a mounted index, independently of watcher updates.
+    #[must_use]
+    pub fn is_cached_root(&self, id: SourceRootId) -> bool {
+        self.installed_caches.contains(&id)
+    }
+
     /// Returns the bounded report from the latest successful source-root scan.
     #[must_use]
     pub fn scan_report(&self) -> &WorkspaceScanReport {
         &self.scan_report
+    }
+
+    /// Shares the bounded report so clients can observe scan changes even when
+    /// the indexed file catalogue has not changed.
+    #[must_use]
+    pub fn scan_report_handle(&self) -> Arc<WorkspaceScanReport> {
+        Arc::clone(&self.scan_report)
     }
 
     /// Resolves one logical path, retaining lower-priority candidates as shadowed entries.
@@ -518,6 +534,16 @@ impl AnalysisSnapshot {
     #[must_use]
     pub fn localisation_preview_language(&self) -> &str {
         localisation_preview_target_language(&self.preferred_localisation_languages)
+    }
+
+    /// Automatic publication can be disabled independently of explicit validation.
+    pub fn diagnostics_off(&self) -> bool {
+        self.diagnostics_off
+    }
+
+    /// Exclusions apply to logical mod paths, including decoded localisation documents.
+    pub fn excludes_diagnostics(&self, path: &str) -> bool {
+        self.diagnostic_exclusions.ignores_file(path)
     }
 
     /// Returns the source layers eligible to contribute workspace completion members.

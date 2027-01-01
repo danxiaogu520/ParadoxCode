@@ -302,6 +302,9 @@
             return;
         }
         if (data.type === 'error') {
+            clearTimeout(searchTimer);
+            sprites.length = 0;
+            count.textContent = '';
             showMessage(data.message);
         }
     });

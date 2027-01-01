@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { LanguageClient } from 'vscode-languageclient/node';
 import { openTextDocumentForNavigation, realUriOf } from './localisation/transparent';
 import { searchPanelStrings, webviewI18nMessage } from './i18n';
-import type { WorkspaceFileRoot } from './explorer';
+import type { WorkspaceFileRoot } from './workspaceModel';
 
 interface SearchLocation {
     uri: string;
@@ -168,30 +168,12 @@ export class SearchPanel implements vscode.Disposable {
             const context = await client.sendRequest('pdc/editorSearchContext', token.token);
             if (contextSequence === this.contextSequence && panel === this.panel && client === this.getClient()) {
                 const roots = (context as { roots: WorkspaceFileRoot[] }).roots;
-                this.nameRoots(roots);
                 this.watchSources(roots);
                 this.post({ type: 'context', context });
             }
         } catch (error) {
             if (!token.token.isCancellationRequested && contextSequence === this.contextSequence && panel === this.panel) this.post({ type: 'error', message: String(error) });
         } finally { if (this.contextCancellation === token) this.contextCancellation = undefined; token.dispose(); }
-    }
-
-    private nameRoots(roots: WorkspaceFileRoot[]): void {
-        const base = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-        const configured = vscode.workspace.getConfiguration?.('paradoxcode')
-            .get<{ id: string; path: string }[]>('dependencies', []) ?? [];
-        const canonical = (value: string) => {
-            const absolute = path.isAbsolute(value) ? value : path.resolve(base ?? '.', value);
-            const resolved = path.normalize(absolute);
-            return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-        };
-        for (const root of roots) {
-            if (root.kind !== 'dependency') continue;
-            const names = configured.filter(item => typeof item.id === 'string' && typeof item.path === 'string'
-                && (path.isAbsolute(item.path) || base !== undefined) && canonical(item.path) === canonical(root.path));
-            if (names.length === 1) root.name = names[0].id;
-        }
     }
 
     private async search(params: unknown, sequence: unknown): Promise<void> {

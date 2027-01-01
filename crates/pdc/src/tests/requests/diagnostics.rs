@@ -106,7 +106,7 @@ fn missing_localisation_offers_input_in_the_project_and_no_destructive_source_ed
     let text = "country_event = { id = 1 hidden = yes title = demo_title }";
     let responses = session(
         &base,
-        json!({"preferredLocalisationLanguages":["french"]}),
+        json!({"localisationLanguage":"french"}),
         vec![
             open(&uri, text),
             actions(2, &uri, "quickfix", text.len()),

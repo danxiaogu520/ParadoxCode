@@ -63,7 +63,7 @@
 
 VS Code 在 LSP `initialize.locale` 中发送显示语言。Rust 服务端每次初始化时选择一次语言。
 `zh`、`zh-CN`、`zh-Hans` 和其他 `zh` 变体共用简体中文译文，其余语言和未提供语言时使用英文。
-更改 VS Code 显示语言并重新加载窗口后生效。`paradoxcode.localisation.preferredLanguages` 只影响游戏文本。
+更改 VS Code 显示语言并重新加载窗口后生效。`paradoxcode.localisation.language` 只影响游戏文本。
 
 - 固定字符串用 `lang.pick("English", "中文")`。带参数的文案用 `text::localized!(lang, "…", "…", args)`，两个格式串都由 Rust 编译器检查。切换语序时可以使用 `{1}`、`{0}`。
 - 从当前 `AnalysisSnapshot` 读取 `ui_language()`。持久化语法树只保存错误类型和源码片段，避免将会话语言写入缓存。

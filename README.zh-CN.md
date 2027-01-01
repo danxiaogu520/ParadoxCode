@@ -32,14 +32,14 @@ code --install-extension paradoxcode.paradoxcode-vscode
 ```
 
 1. 在 VS Code 中打开模组根目录，也就是包含 `common/` 或 `events/` 的那一层。确认来源可靠后，信任该工作区。
-2. 打开一个脚本文件。如果扩展未找到游戏，在 ParadoxCode 入门向导中选择 EU4 安装目录。
+2. 打开脚本后，点击状态栏里的 **ParadoxCode**，查看服务器和索引状态。根据提示选择 EU4 安装目录或检查只读索引。
 3. 选中一个事件 ID，在命令面板中运行 **ParadoxCode: 搜索**，查找它在当前模组、依赖模组和原版游戏中的定义。
 
 手动安装 VSIX 和故障排查见[安装指南](editors/vscode/GUIDE.md#setup)。使用其他编辑器时，可通过标准输入输出接入 [Rust 语言服务器](crates/pdc/README.md#other-editors)。
 
 ## 编辑器功能
 
-- **排查覆盖关系**。两个模组包含同路径文件时，按来源筛选[搜索结果](editors/vscode/GUIDE.md#search)，确认最终生效的定义。
+- **排查覆盖关系**。在[ParadoxCode 资源](editors/vscode/GUIDE.md#workspace-status-and-resources)里右键文件，选择**查看文件覆盖关系与对比**，确认当前生效的版本，或并排对比两个模组的文件。
 - **边写边检查**。通过补全和悬停提示查看规则，在“问题”面板中查看[诊断信息](crates/ide/DIAGNOSTICS.md)，也可以在可写的模组文件中重命名符号。
 - **查游戏机制**。在钩子或具体的 Lua 键上[悬停查看说明](editors/vscode/GUIDE.md#rule-documentation)，核对作用域、执行时机和数值单位。命令面板中的 **ParadoxCode: 搜索 EU4 模组开发指南** 可离线查阅[中文示例](rules/eu4-guide/README.md)。
 - **从译文反查脚本**。用玩家看到的一段文字搜索本地化条目，再通过键名查找引用它的脚本。

@@ -23,7 +23,7 @@ export interface SpriteEntry {
 /** One sprite of the merged index plus the root kind that provided it. */
 export interface CataloguedSprite extends SpriteEntry {
     /** `vanilla` = the game installation, `mod` = a mod root (workspace or
-     * explicit `paradoxcode.modDirectory`), which overrides vanilla by name. */
+     * explicit `paradoxcode.workspace.modDirectory`), which overrides vanilla by name. */
     origin: 'vanilla' | 'mod';
 }
 

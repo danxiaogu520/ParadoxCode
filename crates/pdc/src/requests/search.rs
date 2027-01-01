@@ -86,10 +86,7 @@ impl SnapshotRequestContext {
             ));
         }
         self.ensure_active()?;
-        let roots = self.snapshot.source_roots().iter().map(|root| json!({
-            "id":root.id.get(), "kind": match root.kind { SourceRootKind::Project => "project", SourceRootKind::Dependency => "dependency", SourceRootKind::Vanilla => "vanilla" },
-            "path":root.path, "order":root.order, "writable":root.writable,
-        })).collect::<Vec<_>>();
+        let roots = super::workspace_roots(&self.snapshot);
         let kinds = ide::search::editor_definition_kinds(&self.snapshot, &self.cancellation)
             .map_err(cancelled_error)?;
         let ir = self.snapshot.ir();

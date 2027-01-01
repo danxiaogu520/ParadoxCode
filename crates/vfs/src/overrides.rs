@@ -88,16 +88,26 @@ impl DirectoryOverrides {
     /// Whether a source with this load priority is hidden by a higher layer.
     #[must_use]
     pub fn hides(&self, priority: u64, path: &LogicalPath) -> bool {
-        self.entries.iter().any(|(order, prefix)| {
-            if *order <= priority {
-                return false;
-            }
-            let prefix = prefix.as_str();
-            let path = path.as_str();
-            path.get(..prefix.len())
-                .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
-                && path.as_bytes().get(prefix.len()) == Some(&b'/')
-        })
+        self.masking_directory(priority, path).is_some()
+    }
+
+    /// Highest-priority descriptor directory hiding this logical file, if any.
+    #[must_use]
+    pub fn masking_directory(&self, priority: u64, path: &LogicalPath) -> Option<(u64, &str)> {
+        let path = path.as_str();
+        // Both live and cached prefixes are sorted by ascending load order.
+        self.entries
+            .iter()
+            .rev()
+            .take_while(|(order, _)| *order > priority)
+            .find_map(|(order, prefix)| {
+                let prefix = prefix.as_str();
+                (path
+                    .get(..prefix.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+                    && path.as_bytes().get(prefix.len()) == Some(&b'/'))
+                .then_some((*order, prefix))
+            })
     }
 
     /// Retain the layer prefixes without retaining all bound source identities.
@@ -125,6 +135,15 @@ impl DirectoryOverrides {
     /// always assigned by the consuming workspace.
     pub fn paths(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|(_, path)| path.as_str())
+    }
+
+    /// Masks owned by this layer, in canonical logical-path form. Editor asset
+    /// lookups use the bound descriptor data rather than reading descriptors again.
+    pub fn paths_for(&self, root: &SourceRoot) -> impl Iterator<Item = &str> {
+        let priority = root_priority(root);
+        self.entries
+            .iter()
+            .filter_map(move |(order, path)| (*order == priority).then_some(path.as_str()))
     }
 
     /// Reconstruct an offline layer from normalized cache metadata.
@@ -351,6 +370,32 @@ mod tests {
         );
         assert!(!listing.hides_file(id(3)));
         assert!(previous.hides_file(id(3)));
+    }
+
+    #[test]
+    fn mask_explanations_use_highest_matching_layer_across_cached_and_live_descriptors() {
+        let root = |id, kind| {
+            SourceRoot::new(
+                SourceRootId::new(id),
+                kind,
+                text::AbsPath::normalize(&std::env::temp_dir().join(id.to_string())),
+            )
+        };
+        let dep = root(1, SourceRootKind::Dependency);
+        let project = root(2, SourceRootKind::Project);
+        let mut masks = DirectoryOverrides::default();
+        masks.add_descriptor(&project, "replace_path = events", "replace_path");
+        masks.add_cached(&dep, &["events/sub".to_owned(), "common".to_owned()]);
+        let path = LogicalPath::parse("Events/sub/example.txt").unwrap();
+        assert_eq!(masks.masking_directory(0, &path), Some((2, "events")));
+        assert_eq!(masks.masking_directory(2, &path), None);
+        let path = LogicalPath::parse("common/other.txt").unwrap();
+        assert_eq!(masks.masking_directory(0, &path), Some((1, "common")));
+        assert_eq!(
+            masks.paths_for(&dep).collect::<Vec<_>>(),
+            ["common", "events/sub"]
+        );
+        assert_eq!(masks.paths_for(&project).collect::<Vec<_>>(), ["events"]);
     }
 
     #[test]

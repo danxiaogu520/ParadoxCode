@@ -175,7 +175,21 @@ impl AnalysisHost {
             cached_previews.merge(cache_previews);
         }
 
+        // Reinstalling a persistent layer replaces all its files, including deleted ones.
+        // Only previously installed caches qualify, so collisions with live sources still fail.
+        let replacing = cached_root_ids
+            .intersection(&self.installed_caches)
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let keep = |id: SourceFileId| {
+            self.source_files
+                .get(&id)
+                .is_none_or(|file| !replacing.contains(&file.root_id))
+        };
         for (id, file) in self.source_files.iter() {
+            if replacing.contains(&file.root_id) {
+                continue;
+            }
             if let Some(cached) = files.insert(*id, file.clone()) {
                 return Err(IndexCacheError::InvalidData(format!(
                     "file id collision between {} and {}",
@@ -184,7 +198,13 @@ impl AnalysisHost {
                 )));
             }
         }
-        shards.extend(self.index.shards.values().cloned());
+        shards.extend(
+            self.index
+                .shards
+                .values()
+                .filter(|shard| keep(shard.file_id))
+                .cloned(),
+        );
         // One combined build sets the case policy and derives the lookup maps together, so the
         // merged cache + workspace shards are not rebuilt twice.
         let overrides = self.directory_overrides_with_caches(&roots, &files, &replacements);
@@ -201,10 +221,13 @@ impl AnalysisHost {
         // `replace_position_ranges` once per Project file would repeatedly rebuild the
         // complete (often-million-entry) position map and turn cache installation quadratic.
         let cached_position_count = cached_positions.len();
-        let existing_positions = self.index.position_ranges();
+        let mut existing_positions = self.index.position_ranges().clone();
+        if !replacing.is_empty() {
+            existing_positions.retain_files(keep);
+        }
         let existing_position_count = existing_positions.len();
         let mut position_ranges = cached_positions;
-        position_ranges.merge(existing_positions.clone());
+        position_ranges.merge(existing_positions);
         debug_assert_eq!(
             position_ranges.len(),
             cached_position_count.saturating_add(existing_position_count),
@@ -275,6 +298,9 @@ impl AnalysisHost {
             .collect::<rustc_hash::FxHashSet<SourceFileId>>();
         let installed = {
             let mut installed = (*self.installed_localisation_previews).clone();
+            if !replacing.is_empty() {
+                installed.retain_files(keep);
+            }
             installed.merge(cached_previews);
             Arc::new(installed)
         };
@@ -290,9 +316,10 @@ impl AnalysisHost {
         self.installed_localisation_previews = installed;
         self.rebuild_serving_localisation_previews();
         self.cached_replacements = replacements;
-        self.installed_caches.extend(cached_root_ids);
-        if !lazy_reference_sources.is_empty() {
+        Arc::make_mut(&mut self.installed_caches).extend(cached_root_ids);
+        if !lazy_reference_sources.is_empty() || !replacing.is_empty() {
             let mut sources = (*self.reference_sources).clone();
+            sources.retain(|id, _| !replacing.contains(id));
             for (root_id, store) in lazy_reference_sources {
                 sources.insert(root_id, store);
             }

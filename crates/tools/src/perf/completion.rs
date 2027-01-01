@@ -83,7 +83,7 @@ fn run(args: &Args, root: &Path, output: &Path) -> Result<String, String> {
     let samples = args.number("--samples", 30)?;
     let interval = Duration::from_millis(args.number("--interval-ms", 25)? as u64);
     let mut options =
-        json!({"modDirectory":workspace,"workspaceWideDiagnostics":false,"vanillaMode":"disabled"});
+        json!({"modDirectory":workspace,"diagnosticsScope":"openFiles","vanillaMode":"disabled"});
     if let Some(path) = args.path("--cache") {
         options["vanillaIndexCache"] = json!(std::path::absolute(path).map_err(|e| e.to_string())?);
         options["vanillaMode"] = json!("auto");

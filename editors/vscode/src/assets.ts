@@ -108,7 +108,7 @@ export function loadEventPreviewScript(): string {
 export class GameAssetStore {
     private readonly gameDirectory: string | undefined;
     private readonly chineseFontDirectory: string | undefined;
-    /** Mod roots (explicit mod directory, then workspace folders). */
+    /** Mod roots in descending server priority (project first). */
     private readonly modRoots: readonly string[];
     private spriteIndex: Map<string, CataloguedSprite> | undefined;
     private foldedSpriteIndex: Map<string, CataloguedSprite> | undefined;
@@ -129,6 +129,7 @@ export class GameAssetStore {
         gameDirectory: string | undefined,
         chineseFontDirectory: string | undefined,
         modRoots: readonly string[] = [],
+        private readonly masks: ReadonlyMap<string, readonly string[]> = new Map(),
     ) {
         this.gameDirectory = gameDirectory;
         this.chineseFontDirectory = chineseFontDirectory;
@@ -273,6 +274,7 @@ export class GameAssetStore {
                 if (!root) {
                     continue;
                 }
+                if (this.hidden(root, candidate)) continue;
                 const file = probeFile(root, candidate);
                 if (file !== undefined) {
                     return file;
@@ -296,6 +298,7 @@ export class GameAssetStore {
                 const folders = fs.readdirSync(base, { withFileTypes: true });
                 for (const folder of folders) {
                     if (!folder.isDirectory()) continue;
+                    if (this.hidden(root, `gfx/interface/${folder.name}/${filename}`)) continue;
                     const candidate = path.join(base, folder.name, filename);
                     if (fs.lstatSync(candidate, { throwIfNoEntry: false })?.isFile()) matches.add(candidate);
                 }
@@ -563,6 +566,7 @@ export class GameAssetStore {
                     if (!root) {
                         continue;
                     }
+                    if (this.hidden(root, `${normalized}.fnt`)) continue;
                     const fntFile = probeFile(root, `${normalized}.fnt`);
                     if (!fntFile) {
                         continue;
@@ -611,24 +615,21 @@ export class GameAssetStore {
         return probeFont(roots, candidates);
     }
 
+    private hidden(root: string, logical: string): boolean {
+        const masks = this.masks.get(root);
+        if (!masks?.length) return false;
+        const key = logical.toLowerCase();
+        return masks.some(prefix => key.startsWith(prefix + '/'));
+    }
+
     private loadVanillaFontIndex(): Map<string, BitmapFontEntry> {
-        if (!this.vanillaFontIndex) {
-            this.vanillaFontIndex = this.gameDirectory
-                ? buildBitmapFontIndex(this.readGfxFiles(path.join(this.gameDirectory, 'interface')))
-                : new Map();
-        }
-        return this.vanillaFontIndex;
+        this.loadCatalogues();
+        return this.vanillaFontIndex!;
     }
 
     private loadModFontIndex(): Map<string, BitmapFontEntry> {
-        if (!this.modFontIndex) {
-            const files: string[] = [];
-            for (const root of this.modRoots) {
-                files.push(...this.readGfxFiles(path.join(root, 'interface')));
-            }
-            this.modFontIndex = buildBitmapFontIndex(files);
-        }
-        return this.modFontIndex;
+        this.loadCatalogues();
+        return this.modFontIndex!;
     }
 
     private loadChineseFontIndex(): Map<string, BitmapFontEntry> {
@@ -642,8 +643,10 @@ export class GameAssetStore {
 
     private fontSources(): { id: 'english' | 'chinese'; root: string | undefined }[] {
         return [
-            { id: 'english', root: this.gameDirectory },
-            { id: 'chinese', root: this.chineseFontDirectory },
+            { id: 'english', root: [...this.modRoots, this.gameDirectory].find(root =>
+                root && !this.hidden(root, 'gfx/fonts/vic_18.fnt') && probeFile(root, 'gfx/fonts/vic_18.fnt')) },
+            { id: 'chinese', root: this.chineseFontDirectory ?? this.modRoots.find(root =>
+                !this.hidden(root, 'gfx/fonts/zh-hans-16.fnt') && probeFile(root, 'gfx/fonts/zh-hans-16.fnt')) },
         ];
     }
 
@@ -683,27 +686,34 @@ export class GameAssetStore {
     }
 
     private loadSpriteIndex(): Map<string, CataloguedSprite> {
+        this.loadCatalogues();
+        return this.spriteIndex!;
+    }
+
+    private loadCatalogues(): void {
+        if (this.spriteIndex) return;
+        // A higher-priority .gfx file replaces the whole lower file, even entries
+        // omitted from the replacement. Build both maps in the same bounded walk.
+        const seen = new Set<string>();
+        const modFiles = this.modRoots.flatMap(root => this.readGfxFiles(path.join(root, 'interface'), seen));
         const gameFiles = this.gameDirectory
-            ? this.readGfxFiles(path.join(this.gameDirectory, 'interface'))
-            : [];
-        const modFiles: string[] = [];
-        for (const root of this.modRoots) {
-            modFiles.push(...this.readGfxFiles(path.join(root, 'interface')));
-        }
+            ? this.readGfxFiles(path.join(this.gameDirectory, 'interface'), seen) : [];
+        this.modFontIndex = buildBitmapFontIndex(modFiles);
+        this.vanillaFontIndex = buildBitmapFontIndex(gameFiles);
         const index = new Map<string, CataloguedSprite>();
         for (const [name, entry] of buildSpriteIndex(gameFiles)) {
             index.set(name, { ...entry, origin: 'vanilla' });
         }
-        // Mod definitions replace vanilla ones for the same sprite name.
         for (const [name, entry] of buildSpriteIndex(modFiles)) {
             index.set(name, { ...entry, origin: 'mod' });
         }
-        return index;
+        this.spriteIndex = index;
     }
 
     /** Reads the `.gfx` sources under one `interface` directory (bounded,
      * alphabetically ordered walk so first-wins merging stays deterministic). */
-    private readGfxFiles(interfaceDirectory: string): string[] {
+    private readGfxFiles(interfaceDirectory: string, seen = new Set<string>()): string[] {
+        const root = path.dirname(interfaceDirectory);
         const sources: string[] = [];
         const walk = (directory: string, depth: number): void => {
             if (depth > 3 || sources.length >= MAX_SPRITE_INDEX_FILES) {
@@ -717,11 +727,16 @@ export class GameAssetStore {
             }
             entries.sort((a, b) => a.name.localeCompare(b.name));
             for (const entry of entries) {
+                if (sources.length >= MAX_SPRITE_INDEX_FILES) return;
                 const full = path.join(directory, entry.name);
+                const relative = path.relative(root, full).split(path.sep).join('/').toLowerCase();
+                if (this.hidden(root, relative)) continue;
                 if (entry.isDirectory()) {
                     walk(full, depth + 1);
                 } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.gfx')) {
                     try {
+                        if (seen.has(relative)) continue;
+                        seen.add(relative);
                         sources.push(fs.readFileSync(full, 'latin1'));
                     } catch {
                         // Unreadable file: skip it.

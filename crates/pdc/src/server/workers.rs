@@ -1,5 +1,6 @@
 mod documents;
 mod format;
+mod maintenance;
 mod requests;
 mod scan;
 mod validation;
@@ -77,7 +78,7 @@ fn changed_files_validation_result(
         ..WorkspaceValidationSummary::default()
     };
     let mut publications = Vec::new();
-    let mut current_uris = Vec::new();
+    let mut clear_uris = Vec::new();
     let cancellation = CancellationToken::new();
     for change in changes {
         if scan_cancellation.is_cancelled() {
@@ -88,17 +89,7 @@ fn changed_files_validation_result(
             Err(_) => continue,
         };
         if change.kind == DiskFileChangeKind::Deleted {
-            current_uris.push(uri.clone());
-            let payload = encode_workspace_publication(Vec::<Value>::new()).map_err(|error| {
-                WorkspaceError::Io(io::Error::other(format!(
-                    "failed to serialize changed-file diagnostics: {error}"
-                )))
-            })?;
-            publications.push(WorkspaceDiagnosticPublication {
-                uri,
-                payload: payload.0,
-                hash: payload.1,
-            });
+            clear_uris.push(uri);
             summary.validated_files = summary.validated_files.saturating_add(1);
             continue;
         }
@@ -108,6 +99,9 @@ fn changed_files_validation_result(
         else {
             continue;
         };
+        if snapshot.excludes_diagnostics(file.logical_path.as_str()) {
+            continue;
+        }
         if open_documents.contains_key(&file.physical_path) {
             // Open overlays are re-diagnosed by the document worker after the
             // host commit; publishing here would race its newer text.
@@ -119,11 +113,14 @@ fn changed_files_validation_result(
         let diagnostics =
             source_file_diagnostics_with_cancellation(&snapshot, file.id, &cancellation)
                 .map_err(|_| WorkspaceError::Cancelled)?;
-        let line_index = LineIndex::new(state.source());
-        let source = state.source_handle();
         let filtered = filter_diagnostics(diagnostics, diagnostic_rules);
         DiagnosticCounts::from_diagnostics(&filtered).add_to(&mut summary);
-        current_uris.push(uri.clone());
+        if filtered.is_empty() {
+            clear_uris.push(uri);
+            continue;
+        }
+        let line_index = LineIndex::new(state.source());
+        let source = state.source_handle();
         let values = filtered_diagnostic_values(
             filtered,
             Some(&snapshot),
@@ -145,8 +142,7 @@ fn changed_files_validation_result(
     Ok(WorkspaceValidationResult {
         summary,
         publications,
-        current_uris,
-        full_workspace: false,
+        coverage: WorkspaceDiagnosticCoverage::Changed { clear_uris },
         publish_diagnostics: true,
         cache_updates: Vec::new(),
         reused_files: 0,
@@ -194,10 +190,35 @@ impl LspServer {
         };
         let command = match params.command.as_str() {
             "pdc/reindexWorkspace" | "reindexWorkspace" => WorkspaceCommand::Reindex,
+            "pdc/reloadLocalisation" => WorkspaceCommand::ReloadLocalisation,
+            "pdc/rebuildIndexes" => {
+                WorkspaceCommand::Rebuild(match params.arguments.first().and_then(Value::as_str) {
+                    Some("project") => Some(SourceRootKind::Project),
+                    Some("dependencies") => Some(SourceRootKind::Dependency),
+                    Some("vanilla") => Some(SourceRootKind::Vanilla),
+                    Some("all") => None,
+                    _ => return false,
+                })
+            }
             "pdc/validateWorkspace" | "validateWorkspace" => WorkspaceCommand::Validate,
             _ => return false,
         };
-        let _ = params.arguments;
+        let language = if command == WorkspaceCommand::ReloadLocalisation {
+            let Some(value) = params
+                .arguments
+                .first()
+                .and_then(Value::as_str)
+                .and_then(|v| crate::workspace::normalize_language(v).ok())
+            else {
+                return false;
+            };
+            Some(value)
+        } else {
+            None
+        };
+        let cache_policy = self.cache_policy.clone();
+        let publish_once = command == WorkspaceCommand::Validate
+            && params.arguments.first().and_then(Value::as_str) == Some("publish");
         self.mark_activity();
 
         let base_revision = self.host.snapshot().revision();
@@ -218,17 +239,20 @@ impl LspServer {
         let id = id.clone();
         scope.spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                candidate
-                    .refresh_source_roots_cancellable_with_progress(&worker_cancellation, None)
+                if let Some(language) = language {
+                    candidate.set_preferred_localisation_languages(vec![language]);
+                }
+                maintenance::refresh(&mut candidate, &cache_policy, command, &worker_cancellation)
                     .and_then(|_| {
                         let summary = (command == WorkspaceCommand::Validate
-                            || publish_workspace_diagnostics)
+                            || (command != WorkspaceCommand::ReloadLocalisation
+                                && publish_workspace_diagnostics))
                             .then(|| {
                                 workspace_validation_result(
                                     &candidate,
                                     &worker_cancellation,
                                     &diagnostic_rules,
-                                    publish_workspace_diagnostics,
+                                    publish_workspace_diagnostics || publish_once,
                                     &diagnostics_cache,
                                 )
                             })

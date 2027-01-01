@@ -26,7 +26,7 @@ Diagnostics, quick fixes, editor messages and built-in rule notes in hovers, com
 search results follow this preference. Chinese sessions can also find rules by their original
 English descriptions. Untranslated notes fall back to English. Script identifiers,
 diagnostic codes, edits and game text retain their original values.
-`initializationOptions.preferredLocalisationLanguages` selects the game text independently.
+`initializationOptions.localisationLanguage` selects the game text independently.
 Clients can read the boolean `vanillaReady` on `pdc/ready` to check whether the Vanilla source
 root was installed without parsing translated messages.
 
@@ -38,6 +38,68 @@ On-disk scripts can use UTF-8 with or without a BOM, UTF-16LE or UTF-16BE with
 a BOM, and Windows-1252 as the EU4 fallback. `pdc/formatWorkspace` writes scripts
 back in their original encoding. For open documents, send the editor's decoded
 Unicode text through the standard LSP document notifications.
+
+## Workspace inventory
+
+Check `capabilities.experimental.pdcWorkspaceView == 1` in the initialize response.
+After the initial scan and index preparation, `pdc/ready` reports `revision`, `sourceFiles`,
+`projectScanned`, `vanillaReady`, `scanIssues`, `skippedEntries` and `roots`. The server sends the same shape
+in `pdc/workspaceChanged` after changes to the inventory, descriptor masks or scan report.
+The notifications describe workspace state. An ordinary document edit can advance the
+revision without changing that state.
+
+Use `pdc/workspaceSummary` for counts and bounded scan details. The root list contains
+`id`, `kind`, `name`, `path`, `order`, `writable`, `source` (`live` or `cache`) and
+`replacePaths`. Larger order values have higher priority. The scan report covers the
+last full scan of live roots. File counts include mounted indexes and watched changes.
+`scanIssues` includes notices about unreadable spans in files retained by the index.
+`skippedEntries` counts only skipped files and directories. Recovered files appear in the
+scan details and are not listed as rejected by the layers view.
+
+Send `pdc/workspaceFiles` with one of the following parameter objects. The server reads
+the inventory in the snapshot. It does not walk arbitrary directories or return file contents.
+
+| Parameters | Result |
+| --- | --- |
+| `{ "view": "roots" }` | Current revision and source roots |
+| `{ "view": "directory", "rootId": 1, "path": "events", "limit": 200 }` | Immediate directories with matching descendant counts, followed by files |
+| `{ "view": "layers", "path": "events/example.txt" }` | Physical versions in descending priority, active and overlay flags, descriptor masks, profile eligibility, retained scan issues and `excludedBy` (`file`, `directory` or `null`) |
+
+Use a returned root ID and normalized relative paths with `/` separators. The empty directory
+path selects the root. Directory requests accept `filter` (`all`, `active`, `overridden`,
+`readOnly`) and a case-insensitive `query` substring of the logical path. Both paged views
+accept `limit` from 1 to 500, defaulting to 200. Each response includes `revision`,
+`total` and `nextOffset`. If `nextOffset` is non-null, send it as `offset` along with the
+same `revision` and filters. Discard previous pages and start over on error `-32801`.
+File IDs in paged views are decimal strings. The parameterless inventory retains its
+32,768-entry limit. Use paged views for large workspaces.
+
+## Live settings and workspace maintenance
+
+Use the same flat names in `initializationOptions` and `workspace/didChangeConfiguration.settings`
+for `diagnosticsScope` (`off`, `openFiles`, `workspace`), `diagnosticRules`, `diagnosticExcludeFiles`,
+`ignoreFilePatterns`, `ignoreDirectories`, `completionSourceLayers`, `performanceProfile`,
+`maxWorkers` (0 uses the profile, 1–32 overrides it), `backgroundReindexIntervalMinutes`
+and `backgroundReindexIdleSeconds`. The server validates an entire patch before applying it.
+Use a single string for `localisationLanguage`. Clients upgrading from 0.9 must update their
+own initialization options. The automatic migration applies to VS Code settings only.
+
+| Old client option | Replacement |
+| --- | --- |
+| `workspaceWideDiagnostics` | `diagnosticsScope` with `workspace` for true and `openFiles` for false |
+| `preferredLocalisationLanguages` | `localisationLanguage` with the first language, defaulting to `english` |
+| `ignoreFiles`, `ignoreDirs` | `ignoreFilePatterns`, `ignoreDirectories` |
+| `vanillaMode` values `off`, `cache-only`, `cache_only` | `disabled` or `cacheOnly` |
+| `completionSourceLayers` entry `dependency` | `dependencies` |
+
+Use `workspace/executeCommand` with the following IDs. These operations support request cancellation.
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `pdc/reindexWorkspace` | `[]` | Refresh live roots and changed writable cache sources |
+| `pdc/rebuildIndexes` | One of `project`, `dependencies`, `vanilla`, `all` | Reparse the selected sources |
+| `pdc/reloadLocalisation` | A language identifier | Reload game text while retaining the session |
+| `pdc/validateWorkspace` | `[]` or `["publish"]` | Return counts, optionally publish closed-file results once |
 
 ## Diagnostic rules and code actions
 

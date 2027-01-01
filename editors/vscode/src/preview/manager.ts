@@ -1,3 +1,4 @@
+import { invalidateAssets } from '../assets/workspace';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -67,6 +68,7 @@ export class PreviewManager {
                 localResourceRoots: [vscode.Uri.joinPath(this.root, 'media')],
             });
         this.panel = panel;
+        void vscode.commands.executeCommand('setContext', 'paradoxcodePreviewOpen', true);
         panel.onDidDispose(() => this.clear());
         this.listeners.push(
             this.frame.listen<{ type: string; action: string; value: unknown }>(message => {
@@ -110,7 +112,7 @@ export class PreviewManager {
             vscode.workspace.onDidSaveTextDocument(document => {
                 // The texture catalog reads .gfx files from disk, so invalidate it only on save.
                 const gfx = /\.gfx$/i.test(document.uri.fsPath);
-                if (gfx) MissionPreviewPanel.invalidateStore();
+                if (gfx) invalidateAssets();
                 const mode = refreshMode();
                 if (mode === 'onSave' || (mode === 'always' && gfx)) this.schedule(document);
             }),
@@ -167,7 +169,8 @@ export class PreviewManager {
         this.pending?.cancel();
         this.event?.cancel();
         clearTimeout(this.timer);
-        this.timer = setTimeout(() => void this.refresh(), 160);
+        this.timer = setTimeout(() => void this.refresh(),
+            vscode.workspace.getConfiguration('paradoxcode.preview').get<number>('refreshDelayMs', 300));
     }
 
     async show(kind?: PreviewKind, target?: PreviewTarget): Promise<void> {
@@ -327,6 +330,7 @@ export class PreviewManager {
     }
 
     private clear(): void {
+        void vscode.commands.executeCommand('setContext', 'paradoxcodePreviewOpen', false);
         this.unmount();
         this.panel = undefined;
         this.sources = {};

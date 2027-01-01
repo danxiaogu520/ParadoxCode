@@ -3,6 +3,7 @@ pub(crate) use actions::{FIX_ALL, input_data};
 mod completion;
 mod conversion;
 mod hover;
+mod inventory;
 mod preview;
 mod queries;
 mod reply;
@@ -10,6 +11,7 @@ mod search;
 mod tokens;
 mod workspace;
 mod workspace_diagnostics;
+pub(crate) use inventory::workspace_roots;
 
 #[cfg(test)]
 pub(crate) use completion::strip_snippet_placeholders;
@@ -376,8 +378,11 @@ impl SnapshotRequestContext {
                 self.workspace_symbols(params)?,
                 "workspace symbols response",
             ),
+            "pdc/workspaceFiles" if params.is_some_and(|params| !params.is_null()) => {
+                reply.typed(self.inventory_page(params)?, "workspace inventory page")
+            }
             "pdc/workspaceFiles" => {
-                reply.typed(self.workspace_files(params)?, "workspace files response")
+                reply.typed(self.workspace_files()?, "workspace files response")
             }
             "textDocument/codeAction" => {
                 reply.typed(self.code_action(params)?, "code action response")

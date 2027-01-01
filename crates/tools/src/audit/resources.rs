@@ -402,7 +402,7 @@ pub fn review(
                     let missing = found.iter().all(|e| {
                         e["source"]
                             .as_str()
-                            .and_then(|s| s.split_once('!'))
+                            .and_then(|s| vfs::split_archive_path(Path::new(s)))
                             .is_some_and(|(archive, _)| !source.join(archive).is_file())
                     });
                     set(

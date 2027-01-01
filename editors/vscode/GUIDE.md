@@ -9,8 +9,9 @@
 1. Install [ParadoxCode from Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=paradoxcode.paradoxcode-vscode).
 2. Open and trust the Mod folder, then open an EU4 script or localisation file.
 3. The Marketplace package starts its bundled server without a separate download.
-4. If discovery misses your game installation, use the installation picker in the ParadoxCode
-   walkthrough. Select your EU4 installation, rather than a text-only corpus copy.
+4. Click **ParadoxCode** in the status bar to see startup and indexing progress. In automatic
+   mode, choose your EU4 installation if discovery misses it. In `cacheOnly` mode, check
+   `paradoxcode.vanilla.indexPath`. Disabling Vanilla skips both prompts.
 
 The extension's **Get Started** walkthrough supplies the current command labels and guided setup.
 For offline installation, transfer the matching `paradoxcode-vscode-<version>-<platform>.vsix`
@@ -18,21 +19,43 @@ from [GitHub Releases](https://github.com/danxiaogu520/ParadoxCode/releases) and
 **Extensions: Install from VSIX**. Choose the extension host platform (`win32-x64`, `linux-x64`,
 `linux-arm64`, `darwin-x64` or `darwin-arm64`), including when working remotely.
 
-`paradoxcode.serverPath` overrides the bundled server. If the bundle is unavailable (including
+`paradoxcode.server.path` overrides the bundled server. If the bundle is unavailable (including
 the universal VSIX), the extension checks its verified cache and PATH, then follows
 `paradoxcode.server.installPolicy` for checksum-verified GitHub downloads. Supported targets and archive names are defined in
 [server-distribution.json](server-distribution.json).
 
+**Select Language Server** lets you return from a custom path to the bundled binary or
+automatic selection. A custom server with a different version can run if it supports the
+required workspace protocol and localisation reload. The overview shows the version
+difference. An incompatible server produces a recovery prompt. Select a matching binary
+or restore automatic selection. With `server.installPolicy` set to `never`, downloads
+require an explicit **Install or Update Language Server** action.
+
+## Upgrading from 0.9
+
+The transition release copies explicit settings once per user profile and workspace.
+Open each project with this release to process its workspace settings. Existing new
+values win at the same scope. The old keys remain for rollback and may be flagged as
+unknown. After checking **Inspect Effective Settings**, remove unused old entries.
+[Settings and command replacements](MIGRATION.md) lists changes for custom keybindings.
+
 ## Workspace and dependencies
 
 Open the directory containing the Mod's `common`, `events`, or other game folders.
-Use the dependency commands from the Command Palette to add, remove, or reorder dependency roots.
-The ordered `paradoxcode.dependencies` array may select live source roots or persistent indexes.
-When an explicitly selected dependency index becomes stale, rebuild it or remove its `index`
-field to resume live scanning. Unsaved editor buffers participate in analysis.
+Run **ParadoxCode: Manage Dependencies** to add or remove a Mod, change its path or
+descriptor, switch between live scanning and a persistent cache, or adjust its priority.
+The last entry has the highest priority.
+The ordered `paradoxcode.workspace.dependencies` array may select live source roots or persistent indexes.
+Run **Refresh Indexes** to check disk changes in live roots and writable persistent
+indexes. **Rebuild Indexes** reparses the selected layer and replaces its index.
+The picker lists the current Mod, loaded dependencies and any writable Vanilla index.
+In `auto` mode, `paradoxcode.game.directory` selects the installation used to build
+the Vanilla index, including a custom `paradoxcode.vanilla.indexPath`. In `cacheOnly`
+mode, the server ignores the game directory and never rebuilds the Vanilla index.
+Unsaved editor buffers remain open during maintenance.
 
 The server reads `descriptor.mod` inside a Mod by default. Set
-`paradoxcode.modDescriptor` to select another launcher `.mod` file. A dependency
+`paradoxcode.workspace.modDescriptor` to select another launcher `.mod` file. A dependency
 can set its own `descriptor` alongside `id` and `path`. A `replace_path` entry
 hides lower-priority files under that directory. An override at the same
 relative path replaces the entire lower file, including symbols that the
@@ -42,8 +65,37 @@ Vanilla discovery and indexing are guided by the walkthrough. The `paradoxcode.v
 control whether local Vanilla data is discovered or an existing cache is required. Configured
 exclusions prune generated files before indexing. Use the reference for exact properties and defaults.
 
-Expand **ParadoxCode Loaded Files** in the Explorer to fetch the indexed file list. The view starts collapsed
-in new workspaces and reuses its list until you refresh it or restart the server.
+### Workspace status and resources
+
+Click **ParadoxCode** in the status bar or run **Show Workspace Status**. The overview
+shows the server path and version, indexed file counts, the last full scan and the
+effective source order. The current Mod comes first, followed by dependencies from
+highest to lowest priority and then Vanilla. The overview can open the existing settings,
+language, diagnostics, dependency and index commands. If startup fails, you can still
+select a different binary or open the logs.
+
+The scan summary separates skipped entries from encoding warnings. Files with recovered
+text remain searchable. Review the affected text against the original before editing.
+
+Once the server is ready, previews, hover images and the icon picker share its root
+order and `replace_path` rules. Live changes under `interface` and `gfx` invalidate
+the shared assets. With manual preview refresh, use the preview's refresh button to
+redraw the panel. A cached index can supply symbols even when the original images
+are unavailable.
+
+Expand **ParadoxCode Resources** in Explorer to browse the index. Each expanded directory
+loads up to 200 entries at a time. **Load more** continues that directory. The read-only
+label describes the server's edit policy for a source. It does not change file permissions.
+Use **Filter Loaded Files** on the view toolbar to select active, overridden or read-only
+entries and match part of a relative path. Select **All files** with an empty query to clear
+the filter. **Refresh Resource Tree** fetches the latest index view. **Refresh Indexes**
+checks the sources on disk.
+
+Use **Inspect File Layers and Compare** on a resource, an Explorer file or an editor
+to see which versions contribute at the same logical path. A descriptor mask shows its
+owner and prefix. Select another version under **Compare** to open a diff with the
+higher-priority file on the right. For a missing file, start from Explorer or the editor.
+The inspector can open the matching exclusion setting or show a retained scan issue.
 
 ## Diagnostics and language features
 
@@ -73,9 +125,14 @@ opens an editable localisation buffer. Check the language and save it when ready
 edits that need no author decision. You can also request `source.fixAll.paradoxcode`
 from VS Code's source actions.
 
-`paradoxcode.diagnosticIgnoreFiles` hides matching files in the Problems view.
-Workspace-wide diagnostics controls publication for closed files. Validation
-commands can still compute a complete workspace summary.
+`paradoxcode.diagnostics.scope` defaults to `openFiles`. Choose `workspace` to include
+closed project files or `off` to stop automatic publication. **Validate Workspace**
+checks the project once without changing this preference. It counts all findings and
+publishes results for up to 2,000 closed files with diagnostics. Each file can display
+up to 1,000 entries, including a notice when results are truncated.
+**Export Workspace Diagnostics** writes every file page to JSON with the same per-file limit. `paradoxcode.diagnostics.excludeFiles` skips matching files during
+validation while retaining their symbols. To omit files from the live index, use
+`paradoxcode.workspace.excludeFiles` and `paradoxcode.workspace.excludeDirectories`.
 
 ### Rule documentation
 
@@ -249,24 +306,23 @@ Hover a mission or a prerequisite in `required_missions` and choose **Locate in 
 
 ### Mission Tree Preview
 
-Open a mission file under `common/missions` or `missions`, then choose **Open Mission Tree Preview
-to the Side**. The preview supports live refresh, source navigation, texture-backed nodes, keyboard
+Open a mission file under `common/missions` or `missions`, then choose **Open Preview to the Side**. The preview supports live refresh, source navigation, texture-backed nodes, keyboard
 navigation, and zoom controls. The view keeps its pan and zoom across refreshes, fitting only when
 a different mission file is opened. The search box finds missions by localised title or id;
 opening a result jumps to its source definition and centers the canvas on the node. A **Series**
 panel mirrors the canvas layout column by column (`Slot N` blocks wrapping left to right) with a
 checkbox per mission series: hidden series keep their canvas position but drop out of the canvas,
 dependency arrows, search result highlighting, and the diagnostic summary, and each document
-remembers its hidden set for the session. Run **Refresh Mission Tree Preview** from the Command
-Palette for a manual refresh. Run **Open Mission Icon Picker** from the Command Palette or the
+remembers its hidden set for the session. Run **Refresh Preview** from the Command
+Palette for a manual refresh. Run **Choose Mission Icon** from the Command Palette or the
 mission editor's context menu.
 
 ## Transparent Localisation (Chinese)
 
 Choose **ParadoxCode › Localisation: Encoding Mode** in workspace settings. It applies to
-`localisation/**/*.yml`, including `replace/`. **Automatic** is the default. The previous
-`transparentEncoding` preference is honoured until a mode is set explicitly. A legacy
-`autoOpen: off` opts out of automatic management.
+`localisation/**/*.yml`, including `replace/`. **Automatic** is the default. Select **Manual** to control conversion yourself.
+**Select Localisation Language** changes the language used by search, hovers and previews.
+The VS Code display language independently selects the extension UI language.
 
 - In **Manual**, the editor-title Encode and Decode commands convert the current YML buffer,
   including unsaved text, as one undoable edit spanning the first through last changed lines. Running either command from Explorer opens the
@@ -302,16 +358,22 @@ extension defaults; editor-neutral initialization behavior belongs to the
 
 ## Troubleshooting
 
-- Server missing or download failed: inspect the ParadoxCode output channel, installation policy,
-  selected executable, and whether a matching release exists. A source checkout may be newer than
-  the published release; point it at your locally built server.
-- No language features: trust the workspace, open a recognized game file, and check the active
-  language mode and server output. The extension's language/activation registrations live in
-  [package.json](package.json).
-- Missing symbols or textures: check the selected Mod, dependency order, game installation, and
-  Vanilla policy. A text-only corpus does not contain the game's image assets.
-- Settings changed: many server settings apply live; executable/installation changes require
-  restarting the server. Reload it from the Command Palette when diagnosing configuration changes.
+- If the server is missing, check the installation policy, selected executable and
+  ParadoxCode output channel. A source checkout may require a locally built server.
+- If language features are unavailable, trust the workspace, open a recognized game file
+  and check the language mode. See the registrations in [package.json](package.json).
+- For missing symbols or textures, inspect file layers, Mod priority and the Vanilla
+  policy. A text-only corpus does not contain image assets.
+- **Inspect Effective Settings** shows the scope supplying each setting. **View JSON**
+  in the overview opens the detailed workspace report. Keybindings can call
+  `paradoxcode.workspace.showStatus` with `{ "format": "json" }` to open it directly.
+- Use **Copy Sanitized Report** for an issue. This copies version numbers, platform,
+  server state, selected modes and counts. Detailed JSON, logs and settings can contain
+  local paths. Protocol traces can contain file contents. Use **Set Log Level** to switch
+  back to `info` after debugging.
+- Changes to diagnostics, completion, indexing and logging apply live. Scan exclusions trigger
+  a rescan. Changing the executable, project roots, dependencies, game directory or Vanilla
+  selection starts a new server session. **Restart Language Server** is also available manually.
 - YML conversion refused. Consult the diagnostic guide and repair the original content before retrying.
 
 For a bug, use the [issue template](https://github.com/danxiaogu520/ParadoxCode/issues/new/choose)

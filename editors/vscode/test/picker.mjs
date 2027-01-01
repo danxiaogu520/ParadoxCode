@@ -292,3 +292,22 @@ for (const suffix of ['# comment', '}']) {
         assert.equal(output, `icon = mission_new${suffix}`);
     });
 }
+
+test('removing the last source clears searchable sprites and invalidates pending image decodes', async () => {
+    const h = pickerWebview();
+    const pending = Promise.withResolvers();
+    const messages = [];
+    const picker = pickerHost({ spriteIconUrls: () => pending.promise, spriteCatalog: () => new Map() },
+        message => { messages.push(message); h.receive(message); }, { l10n: { t: value => value } });
+    catalog(h, 2);
+    h.frame();
+    const old = picker.postImages(['mission_0']);
+    await picker.postCatalog();
+    pending.resolve({ mission_0: { url } });
+    await old;
+    assert.deepEqual(messages.map(item => item.type), ['error']);
+    h.search('mission_0');
+    h.debounce();
+    h.flushFrames();
+    assert.deepEqual(h.tiles(), []);
+});

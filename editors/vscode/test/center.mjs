@@ -113,7 +113,12 @@ const events = doc('events/demo.txt', 'country_event = { id = example.1 }');
 const documents = [gui, events, mission];
 let mode = 'always', created = 0;
 const editor = document => ({ document, selection: { active: { line: 1, character: 2 } } });
+const contexts = new Map();
 const api = {
+    commands: { executeCommand(command, key, value) {
+        assert.equal(command, 'setContext');
+        contexts.set(key, value);
+    } },
     CancellationTokenSource: class {
         token = { isCancellationRequested: false };
         cancel() { this.token.isCancellationRequested = true; }
@@ -123,7 +128,7 @@ const api = {
     Uri: { parse: name => name, joinPath: (base, ...parts) => join(base.fsPath ?? base, ...parts) },
     workspace: {
         textDocuments: documents, getWorkspaceFolder: () => ({ uri: { fsPath: '/mod' } }),
-        getConfiguration: () => ({ get: (key, fallback) => key === 'refreshMode' ? mode : fallback }),
+        getConfiguration: () => ({ get: (key, fallback) => key === 'refreshMode' ? mode : key === 'refreshDelayMs' ? 80 : fallback }),
         openTextDocument: uri => documents.find(d => d.uri.toString() === uri),
         onDidChangeTextDocument: changed.listen, onDidSaveTextDocument: saved.listen, onDidCloseTextDocument: closed.listen,
     },
@@ -147,8 +152,7 @@ function load(id, base = join(root, 'out')) {
     return exports;
 }
 const { PreviewManager, previewKind } = load('./preview/manager');
-const { MissionPreviewPanel } = load('./preview/panel');
-MissionPreviewPanel.store = () => ({
+load('./assets/workspace').workspaceAssets = () => ({
     spriteTexture: () => undefined, flagUrls: () => new Map(), spriteUrls: () => ({}),
 });
 const calls = [];
@@ -183,6 +187,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 210));
 assert.equal(previewKind(doc('common/ideas/a.txt')), undefined);
 assert.equal(previewKind(doc('sub\\events\\test.TXT')), 'event');
 await manager.show();
+assert.equal(contexts.get('paradoxcodePreviewOpen'), true);
 assert.match(panel.webview.html, /data-preview="gui"/);
 assert.equal(messages.length, 0, 'layout waits for webview ready');
 const first = page();
@@ -275,6 +280,7 @@ assert.equal(messages.at(-1).tag, undefined, 'refresh preserves the webview choi
 slow = Promise.withResolvers();
 const pending = manager.refresh();
 manager.dispose();
+assert.equal(contexts.get('paradoxcodePreviewOpen'), false);
 assert.equal(calls.at(-1).token.isCancellationRequested, true);
 slow.reject(new Error('late'));
 await pending;

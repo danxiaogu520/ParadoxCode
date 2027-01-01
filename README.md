@@ -32,14 +32,14 @@ code --install-extension paradoxcode.paradoxcode-vscode
 ```
 
 1. Open your mod’s root folder in VS Code, the one containing `common/` or `events/`. Trust the workspace if you trust its contents.
-2. Open a script. If ParadoxCode can’t find EU4, select the game installation in the **Get Started** walkthrough.
+2. Open a script and click **ParadoxCode** in the status bar. Check startup progress, choose your EU4 installation or verify a read-only index.
 3. Select an event ID and run **ParadoxCode: Search** from the Command Palette to find its definition across your mod, dependencies and the base game.
 
 See [setup and troubleshooting](editors/vscode/GUIDE.md#setup) for VSIX installation. For other editors, connect the [Rust language server](crates/pdc/README.md#other-editors) over stdio.
 
 ## Inside the editor
 
-- **Trace overrides.** Filter [search results](editors/vscode/GUIDE.md#search) by source to see which definition wins when two mods use the same file path.
+- **Trace overrides.** Right-click a file in [ParadoxCode Resources](editors/vscode/GUIDE.md#workspace-status-and-resources) and choose **Inspect File Layers and Compare** to see which mod wins or open a side-by-side diff.
 - **Check scripts as you edit.** Use completions and rule hovers, inspect [diagnostics](crates/ide/DIAGNOSTICS.md) in the Problems panel and rename symbols in writable mod files.
 - **Look up game behaviour.** Read [scope and timing notes](editors/vscode/GUIDE.md#rule-documentation) on individual hooks, check Lua settings by table, or try examples from the [EU4 modding guide (中文)](rules/eu4-guide/README.md).
 - **Find text by what players see.** Search for a translated phrase, open its localisation key and follow references back to the script.

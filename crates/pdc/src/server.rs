@@ -20,7 +20,7 @@ use interactive::InteractiveWorkers;
 use engine::{
     AnalysisHost, AnalysisSnapshot, DiskFileChange, DiskFileChangeKind, DocumentId, DocumentSource,
     GlobIncludePatterns, IndexCache, PreparedDocument, SourceRootKind, WorkspaceError,
-    WorkspaceScanFilters, WorkspaceScanReport, WorkspaceScanToken,
+    WorkspaceScanReport, WorkspaceScanToken,
 };
 use game::DiscoveryToken;
 use ide::{
@@ -134,12 +134,18 @@ fn work_done_progress_end(token: &str, message: &str) -> Value {
 /// initialize response returns before the workspace scan, and Vanilla/dependency indexes may
 /// still be loading in the background, so editors need a separate, protocol-level signal before
 /// presenting the server as fully ready.
-fn ready_notification(snapshot: &AnalysisSnapshot) -> Value {
+fn workspace_notification(snapshot: &AnalysisSnapshot, method: &str) -> Value {
+    let scan = snapshot.scan_report();
     json!({
         "jsonrpc": JSON_RPC_VERSION,
-        "method": "pdc/ready",
+        "method": method,
         "params": {
             "state": "ready",
+            "roots": crate::requests::workspace_roots(snapshot),
+            "scanIssues": scan.issues.len() + scan.omitted_issues,
+            "skippedEntries": scan.skipped_entries,
+            "projectScanned": snapshot.source_roots().iter().any(|root|
+                root.kind == SourceRootKind::Project && scan.scanned_roots.contains(&root.id)),
             "revision": snapshot.revision(),
             "sourceFiles": snapshot.source_files().len(),
             "vanillaReady": snapshot.source_roots().iter().any(|root| root.kind == SourceRootKind::Vanilla),
@@ -289,10 +295,11 @@ pub struct LspServer {
     /// Include globs deciding which workspace-relative script files are eligible for the
     /// transparent-localisation view; shared with snapshot request contexts.
     pub(crate) transparent_script_globs: Arc<GlobIncludePatterns>,
-    /// Whether automatic and explicit workspace refreshes also publish diagnostics for closed
-    /// Project files. The bounded publication path is enabled by default and can be disabled
-    /// by clients that only want diagnostics for open documents.
+    /// Publish closed-file diagnostics automatically only in workspace scope.
+    /// Explicit validation can request one publication without changing the scope.
     pub(crate) workspace_wide_diagnostics: bool,
+    pub(crate) live_settings: crate::workspace::LiveSettings,
+    pub(crate) cache_policy: CachePolicy,
     /// Whether an automatic closed-file validation pass is waiting for a quiet worker slot.
     pub(crate) workspace_diagnostics_pending: bool,
     /// Client-requested LSP trace level, captured from the initialize `trace`
@@ -372,6 +379,8 @@ impl LspServer {
             diagnostic_rules: Arc::new(BTreeMap::new()),
             transparent_script_globs: Arc::new(GlobIncludePatterns::default()),
             workspace_wide_diagnostics: crate::workspace::DEFAULT_WORKSPACE_WIDE_DIAGNOSTICS,
+            live_settings: Default::default(),
+            cache_policy: Default::default(),
             workspace_diagnostics_pending: false,
             client_trace: "off".to_owned(),
             scan_pending: false,
@@ -515,34 +524,29 @@ impl LspServer {
     }
 
     /// Publishes the bounded closed-file diagnostic batch returned by a workspace worker and
-    /// clears entries that disappeared from the refreshed Project. Files beyond the worker's
-    /// publication budget remain in `workspace_diagnostic_uris`, so a large workspace does not
-    /// generate a second storm of empty notifications just because it was truncated.
+    /// clears diagnostics for removed, excluded or now-clean files. Files with findings
+    /// beyond the publication budget remain in `current_uris` so their last results survive.
     pub(crate) fn publish_workspace_diagnostics<W: Write>(
         &mut self,
         output: &mut W,
         result: &WorkspaceValidationResult,
     ) -> Result<(), LspError> {
-        if result.full_workspace {
-            // A whole-workspace validation answers the queued post-ready pass. An
-            // incremental watched-file batch covers only the files it touched;
-            // clearing the flag there would drop the initial closed-file
-            // publication whenever a watched change lands between `ready` and
-            // the pass spawn.
-            self.workspace_diagnostics_pending = false;
-            let current = result.current_uris.iter().cloned().collect::<BTreeSet<_>>();
-            let stale = self
-                .workspace_published_diagnostics
-                .keys()
-                .filter(|uri| !current.contains(*uri))
-                .cloned()
-                .collect::<Vec<_>>();
-            for uri in stale
-                .into_iter()
-                .take(crate::MAX_WORKSPACE_DIAGNOSTIC_CLEARS)
-            {
+        let stale = match &result.coverage {
+            WorkspaceDiagnosticCoverage::Full { current_uris } => {
+                // Only a full pass answers the queued post-ready validation.
+                self.workspace_diagnostics_pending = false;
+                self.workspace_published_diagnostics
+                    .keys()
+                    .filter(|uri| !current_uris.contains(*uri))
+                    .take(crate::MAX_WORKSPACE_DIAGNOSTIC_CLEARS)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            }
+            WorkspaceDiagnosticCoverage::Changed { clear_uris } => clear_uris.clone(),
+        };
+        for uri in stale {
+            if self.workspace_published_diagnostics.remove(&uri).is_some() {
                 write_message(output, &diagnostics_notification(&uri, json!([]), None))?;
-                self.workspace_published_diagnostics.remove(&uri);
             }
         }
         for publication in &result.publications {
@@ -567,12 +571,11 @@ impl LspServer {
     /// An accepted manual validation can reuse counts even with notifications
     /// disabled. Never merge candidate results until their revision is accepted.
     fn cache_workspace_diagnostics(&self, result: &WorkspaceValidationResult) {
-        if result.cache_updates.is_empty() && !result.full_workspace {
+        let full_workspace = matches!(result.coverage, WorkspaceDiagnosticCoverage::Full { .. });
+        if result.cache_updates.is_empty() && !full_workspace {
             return;
         }
-        let live = result
-            .full_workspace
-            .then(|| self.host.snapshot().source_files_handle());
+        let live = full_workspace.then(|| self.host.snapshot().source_files_handle());
         let mut cache = self
             .workspace_diagnostics_cache
             .write()

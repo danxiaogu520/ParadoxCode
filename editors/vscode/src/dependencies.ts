@@ -13,9 +13,9 @@ const DEPENDENCY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 function dependencySettings(): DependencySetting[] {
     const raw = vscode.workspace
         .getConfiguration('paradoxcode')
-        .get<unknown>('dependencies', []);
+        .get<unknown>('workspace.dependencies', []);
     if (!Array.isArray(raw)) {
-        throw new Error(vscode.l10n.t('paradoxcode.dependencies must be an array'));
+        throw new Error(vscode.l10n.t('paradoxcode.workspace.dependencies must be an array'));
     }
     const dependencies: DependencySetting[] = [];
     for (const [index, value] of raw.entries()) {
@@ -25,19 +25,19 @@ function dependencySettings(): DependencySetting[] {
             || typeof (value as { id?: unknown }).id !== 'string'
             || typeof (value as { path?: unknown }).path !== 'string'
         ) {
-            throw new Error(vscode.l10n.t('paradoxcode.dependencies[{0}] must contain string id and path', index));
+            throw new Error(vscode.l10n.t('paradoxcode.workspace.dependencies[{0}] must contain string id and path', index));
         }
         const id = (value as { id: string }).id.trim();
         const dependencyPath = (value as { path: string }).path.trim();
         const configuredIndex = (value as { index?: unknown }).index;
         if (!id || !dependencyPath) {
-            throw new Error(vscode.l10n.t('paradoxcode.dependencies[{0}] must contain non-empty id and path', index));
+            throw new Error(vscode.l10n.t('paradoxcode.workspace.dependencies[{0}] must contain non-empty id and path', index));
         }
         if (!DEPENDENCY_ID_PATTERN.test(id)) {
-            throw new Error(vscode.l10n.t('paradoxcode.dependencies[{0}] has invalid id "{1}"', index, id));
+            throw new Error(vscode.l10n.t('paradoxcode.workspace.dependencies[{0}] has invalid id "{1}"', index, id));
         }
         if (configuredIndex !== undefined && typeof configuredIndex !== 'string') {
-            throw new Error(vscode.l10n.t('paradoxcode.dependencies[{0}].index must be a string', index));
+            throw new Error(vscode.l10n.t('paradoxcode.workspace.dependencies[{0}].index must be a string', index));
         }
         const entry: DependencySetting = { id, path: dependencyPath };
         const descriptor = (value as { descriptor?: unknown }).descriptor;
@@ -76,19 +76,8 @@ function workspaceConfigurationTarget(): vscode.WorkspaceFolder | undefined {
 export async function openDependencySettings(): Promise<void> {
     await vscode.commands.executeCommand(
         'workbench.action.openSettings',
-        '@id:paradoxcode.dependencies',
+        '@id:paradoxcode.workspace.dependencies',
     );
-}
-
-// Cache refresh rides the restart: at initialize the server loads every persistent
-// dependency/Vanilla cache and incrementally refreshes it against its source
-// directory (fingerprint diff; only changed files are re-parsed). Cached roots are
-// not file-watched mid-session, so this command is the manual pickup path.
-export function updateIndexCaches(restart: () => void): void {
-    void vscode.window.showInformationMessage(
-        vscode.l10n.t('ParadoxCode: refreshing persistent index caches — the language server is restarting…'),
-    );
-    restart();
 }
 
 export async function addDependency(): Promise<void> {
@@ -155,7 +144,7 @@ export async function addDependency(): Promise<void> {
         {
             label: vscode.l10n.t('Persistent index cache (recommended)'),
             description: vscode.l10n.t('Loads a .pdcindex and re-checks only the files that changed.'),
-            detail: vscode.l10n.t('Pros: fast startup even for large mods. Cons: changes made while the server runs are picked up only after Update Index Caches.'),
+            detail: vscode.l10n.t('Pros: fast startup even for large mods. Cons: changes made while the server runs are picked up only after Refresh Indexes.'),
             value: 'index',
         },
         {
@@ -196,7 +185,7 @@ export async function addDependency(): Promise<void> {
     dependencies.push(entry);
     try {
         await vscode.workspace.getConfiguration('paradoxcode').update(
-            'dependencies',
+            'workspace.dependencies',
             dependencies,
             vscode.ConfigurationTarget.Workspace,
         );
@@ -214,62 +203,76 @@ export async function addDependency(): Promise<void> {
     }
 }
 
-export async function removeDependency(): Promise<void> {
-    if (!workspaceConfigurationTarget()) {
-        void vscode.window.showWarningMessage(
-            vscode.l10n.t('ParadoxCode: open a workspace before removing a dependency.'),
-        );
-        return;
-    }
-    let dependencies: DependencySetting[];
-    try {
-        dependencies = dependencySettings();
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        void vscode.window.showErrorMessage(vscode.l10n.t('ParadoxCode: {0}', message));
-        return;
-    }
-    if (dependencies.length === 0) {
-        void vscode.window.showInformationMessage(vscode.l10n.t('ParadoxCode: no workspace dependencies are configured.'));
-        return;
-    }
-    const selected = await vscode.window.showQuickPick(
-        dependencies.map((dependency, index) => ({
-            label: dependency.id,
-            description: dependency.path,
-            detail: dependency.index
-                ? vscode.l10n.t('index: {0}', dependency.index)
-                : vscode.l10n.t('live scan'),
-            index,
+export async function manageDependencies(): Promise<void> {
+    const root = workspaceConfigurationTarget()?.uri.fsPath;
+    if (!root) return;
+    const dependencies = dependencySettings();
+    const choice = await vscode.window.showQuickPick([
+        { label: vscode.l10n.t('$(add) Add Dependency'), index: -1 },
+        { label: vscode.l10n.t('$(gear) Open Dependency Settings'), index: -2 },
+        ...dependencies.map((entry, index) => ({
+            label: entry.id, description: entry.path, detail: entry.index ?? vscode.l10n.t('Live scan'), index,
         })),
-        {
-            title: vscode.l10n.t('Remove a ParadoxCode dependency'),
-            placeHolder: vscode.l10n.t('Choose a dependency'),
-        },
-    );
-    if (!selected) {
+    ], { title: vscode.l10n.t('Manage Dependencies (lowest to highest priority)') });
+    if (!choice) return;
+    const i = choice.index;
+    if (i === -1) return addDependency();
+    if (i === -2) return openDependencySettings();
+    const entry = dependencies[i];
+    const original = JSON.stringify(dependencies);
+    const action = await vscode.window.showQuickPick([
+        ...(i + 1 < dependencies.length ? [{ label: vscode.l10n.t('Increase Priority'), id: 'up' }] : []),
+        ...(i > 0 ? [{ label: vscode.l10n.t('Decrease Priority'), id: 'down' }] : []),
+        { label: vscode.l10n.t('Change Mod Directory'), id: 'path' },
+        { label: vscode.l10n.t('Choose Descriptor'), id: 'descriptor' },
+        ...(entry.descriptor ? [{ label: vscode.l10n.t('Use Default Descriptor'), id: 'reset' }] : []),
+        { label: entry.index ? vscode.l10n.t('Switch to Live Scan') : vscode.l10n.t('Use Persistent Index'), id: 'index' },
+        { label: vscode.l10n.t('Remove'), id: 'remove' },
+    ], { title: entry.id });
+    if (!action) return;
+    switch (action.id) {
+        case 'up':
+        case 'down':
+            dependencies.splice(i, 1);
+            dependencies.splice(i + (action.id === 'up' ? 1 : -1), 0, entry);
+            break;
+        case 'reset': delete entry.descriptor; break;
+        case 'path':
+        case 'descriptor': {
+            const directory = action.id === 'path';
+            const selected = await vscode.window.showOpenDialog({
+                canSelectFiles: !directory, canSelectFolders: directory, canSelectMany: false,
+                filters: directory ? undefined : { Mod: ['mod'] },
+            });
+            if (!selected?.[0]) return;
+            entry[action.id] = portableWorkspacePath(root, selected[0].fsPath);
+            break;
+        }
+        case 'index': {
+            if (entry.index) {
+                delete entry.index;
+                break;
+            }
+            const uri = await vscode.window.showSaveDialog({
+                defaultUri: vscode.Uri.file(path.join(root, '.pdc', 'indexes', entry.id + '.pdcindex')),
+                filters: { ParadoxCode: ['pdcindex'] },
+            });
+            if (!uri) return;
+            entry.index = portableWorkspacePath(root, uri.fsPath);
+            break;
+        }
+        case 'remove': {
+            const remove = vscode.l10n.t('Remove');
+            if (await vscode.window.showWarningMessage(vscode.l10n.t('Remove dependency {0}?', entry.id),
+                { modal: true }, remove) !== remove) return;
+            dependencies.splice(i, 1);
+            break;
+        }
+    }
+    if (JSON.stringify(dependencySettings()) !== original) {
+        void vscode.window.showWarningMessage(vscode.l10n.t('Dependencies changed. Reopen the dependency list.'));
         return;
     }
-    const removeButton = vscode.l10n.t('Remove');
-    const confirmation = await vscode.window.showWarningMessage(
-        vscode.l10n.t('Remove dependency {0}?', selected.label),
-        { modal: true },
-        removeButton,
-    );
-    if (confirmation !== removeButton) {
-        return;
-    }
-    dependencies.splice(selected.index, 1);
-    try {
-        await vscode.workspace.getConfiguration('paradoxcode').update(
-            'dependencies',
-            dependencies,
-            vscode.ConfigurationTarget.Workspace,
-        );
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        void vscode.window.showErrorMessage(vscode.l10n.t('ParadoxCode: could not save dependency: {0}', message));
-        return;
-    }
-    void vscode.window.showInformationMessage(vscode.l10n.t('ParadoxCode: removed dependency {0}.', selected.label));
+    await vscode.workspace.getConfiguration('paradoxcode').update(
+        'workspace.dependencies', dependencies, vscode.ConfigurationTarget.Workspace);
 }

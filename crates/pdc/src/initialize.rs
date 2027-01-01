@@ -136,6 +136,10 @@ pub(crate) fn prepare_initialize_candidate(
     // values on the engine host means every immutable snapshot and background clone observes the
     // same user configuration without leaking editor settings into analysis code.
     host.set_scan_limits(resolved.scan_limits);
+    host.set_diagnostic_policy(
+        resolved.diagnostics_off,
+        resolved.diagnostic_exclusions.clone(),
+    );
     host.set_preferred_localisation_languages(resolved.preferred_localisation_languages.clone());
     host.set_completion_source_layers(resolved.completion_source_layers.clone());
     if let Some(log) = callbacks.log {
@@ -178,51 +182,39 @@ pub(crate) fn prepare_initialize_candidate(
             None => log("Vanilla index candidate: automatic discovery or user configuration"),
         }
     }
-    let selected_game_directory = resolved.game_directory.clone();
-    let auto_vanilla_with_source = auto_vanilla.map(|configuration| {
-        let mut configuration = configuration.clone();
-        if let Some(source) = selected_game_directory {
-            configuration.source_override = Some(source);
-        }
-        configuration
-    });
+    // The installation selected in the editor also applies when rebuilding a
+    // custom cache. A read-only session never needs a discovery fallback.
+    let auto_vanilla_with_source = auto_vanilla
+        .filter(|config| config.descriptor.game_id == game_id)
+        .cloned()
+        .map(|mut config| {
+            if let Some(source) = resolved.game_directory.take() {
+                config.source_override = Some(source);
+            }
+            config
+        });
     if let Some(log) = callbacks.log {
         log("Initialization phase: applying user-level Vanilla configuration");
     }
     let user_vanilla_started = std::time::Instant::now();
-    let mut auto_vanilla = apply_user_vanilla_configuration(
-        lang,
-        &mut resolved,
-        auto_vanilla_with_source.as_ref(),
-        host.snapshot().rules().game_id(),
-        &mut warnings,
-    );
-    match resolved.vanilla_mode {
-        VanillaMode::Auto => {}
-        VanillaMode::CacheOnly => {
-            if auto_vanilla.is_some() {
-                warnings.push(
-                    lang.pick(
-                        "vanilla.mode=cacheOnly: automatic Vanilla discovery/build is disabled",
-                        "vanilla.mode=cacheOnly：已禁用自动查找原版游戏和构建索引",
-                    )
-                    .to_owned(),
-                );
-            }
-            auto_vanilla = None;
+    let auto_vanilla = if resolved.vanilla_mode == VanillaMode::Disabled {
+        None
+    } else {
+        let discovery = apply_user_vanilla_configuration(
+            lang,
+            &mut resolved,
+            auto_vanilla_with_source.as_ref(),
+            &game_id,
+            &mut warnings,
+        );
+        if resolved.vanilla_mode == VanillaMode::CacheOnly || !scan_workspace {
+            None
+        } else if resolved.index_cache.is_some() {
+            auto_vanilla_with_source
+        } else {
+            discovery
         }
-        VanillaMode::Disabled => {
-            resolved.index_cache = None;
-            auto_vanilla = None;
-            warnings.push(
-                lang.pick(
-                    "vanilla.mode=disabled: Vanilla symbols and automatic cache setup are disabled",
-                    "vanilla.mode=disabled：已禁用原版符号和自动缓存设置",
-                )
-                .to_owned(),
-            );
-        }
-    }
+    };
     if let Some(log) = callbacks.log {
         let selection = match (resolved.index_cache.as_ref(), auto_vanilla.is_some()) {
             (Some(path), _) => format!("cache selected at {}", path.display()),
@@ -334,6 +326,9 @@ pub(crate) fn prepare_initialize_candidate(
             execute_command_provider: Some(ExecuteCommandOptions {
                 commands: vec![
                     "pdc/reindexWorkspace".to_owned(),
+                    "pdc/rebuildIndexes".to_owned(),
+                    "pdc/reloadLocalisation".to_owned(),
+                    "pdc/validateWorkspace".to_owned(),
                     "validateWorkspace".to_owned(),
                     "pdc/formatWorkspace".to_owned(),
                 ],
@@ -367,7 +362,7 @@ pub(crate) fn prepare_initialize_candidate(
                     work_done_progress_options: WorkDoneProgressOptions::default(),
                 }),
             ),
-            experimental: Some(serde_json::json!({"pdcQueryPagination":true,"pdcHiddenEventOptions":true,"pdcScanDetails":true})),
+            experimental: Some(serde_json::json!({"pdcWorkspaceView":1,"pdcQueryPagination":true,"pdcHiddenEventOptions":true,"pdcScanDetails":true})),
             ..ServerCapabilities::default()
         },
         server_info: Some(ServerInfo {
@@ -381,6 +376,16 @@ pub(crate) fn prepare_initialize_candidate(
     })?;
     result["capabilities"]["experimental"]["pdcWholeFileTranscode"] = serde_json::Value::Bool(true);
     Ok(PreparedInitialize {
+        live_settings: resolved.live,
+        cache_policy: crate::server::CachePolicy {
+            vanilla: index_cache.clone().or_else(|| {
+                auto_vanilla
+                    .as_ref()
+                    .map(|config| config.user_paths.vanilla_cache(&game_id))
+            }),
+            read_only: resolved.vanilla_mode == VanillaMode::CacheOnly,
+            dependencies: resolved.dependency_caches.clone(),
+        },
         host,
         result,
         warnings,

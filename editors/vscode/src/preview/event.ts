@@ -1,3 +1,4 @@
+import { workspaceAssets } from '../assets/workspace';
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { Location } from 'vscode-languageserver-protocol';
@@ -13,7 +14,6 @@ import {
     type TextureImageData,
 } from '../assets';
 import { EVENT_DESC_COLORS, isPreviewLocation, parseHoverCardResponse, parseLocFormat, type HoverCardWire } from '../hover/cards';
-import { MissionPreviewPanel } from './panel';
 import type { PreviewFrame } from './shell';
 import { previewFontFamily, useGameFonts } from './fonts';
 import { openTextDocumentForNavigation } from '../localisation/transparent';
@@ -84,7 +84,7 @@ const OPTION_MIN_HEIGHT = 31;
 
 async function eventPage(card: HoverCardWire, generation: number, uri: string, webview: vscode.Webview, fontRoot: vscode.Uri) {
     const event = card.event!;
-    const store = MissionPreviewPanel.store();
+    const store = workspaceAssets();
     const assets = card.cardAssets ?? {};
     const config = vscode.workspace.getConfiguration('paradoxcode');
     const gameFontsEnabled = useGameFonts(config);

@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { convertBytes, convertChunks } from './codec';
+import { pathRelative, globToRegExp } from '../paths';
 import { replaceFile } from './replace';
 
 export const PDCLOC_SCHEME = 'pdcloc';
@@ -82,6 +83,16 @@ function* changedPoints(points: ViewPoint[], change: vscode.TextDocumentContentC
 function diagnoseView(document: vscode.TextDocument, diagnostics: vscode.DiagnosticCollection,
     scans: WeakMap<vscode.TextDocument, ViewScan>, changes?: readonly vscode.TextDocumentContentChangeEvent[]): void {
     if (document.uri.scheme !== PDCLOC_SCHEME) return;
+    const config = vscode.workspace.getConfiguration('paradoxcode');
+    const real = realUriOf(document.uri)!;
+    const root = vscode.workspace.getWorkspaceFolder(real)?.uri.fsPath;
+    const relative = root ? pathRelative(root, real.fsPath) : real.fsPath;
+    if (config.get('diagnostics.scope') === 'off'
+        || config.get<string[]>('diagnostics.excludeFiles', []).some(pattern => globToRegExp(pattern).test(relative))) {
+        scans.delete(document);
+        diagnostics.delete(document.uri);
+        return;
+    }
     const previous = scans.get(document);
     if (previous && changes?.length === 0 && previous.version === document.version) return;
     let candidates: Iterable<ViewPoint> | undefined;
@@ -535,16 +546,8 @@ async function endPeek(foreground = true): Promise<void> {
     restoreLine(editor, line);
 }
 
-/** Honour legacy settings until the workspace chooses a management mode. */
 function automaticMode(): boolean {
-    const config = vscode.workspace.getConfiguration('paradoxcode.localisation');
-    const mode = config.inspect<string>('encodingMode');
-    const legacy = config.inspect<boolean>('transparentEncoding');
-    for (const scope of ['workspaceFolderValue', 'workspaceValue', 'globalValue'] as const) {
-        if (mode?.[scope] !== undefined) return mode[scope] === 'automatic';
-        if (legacy?.[scope] !== undefined) return legacy[scope] === true && config.get('autoOpen') !== 'off';
-    }
-    return mode?.defaultValue === 'automatic' && config.get('autoOpen') !== 'off';
+    return vscode.workspace.getConfiguration('paradoxcode.localisation').get<string>('encodingMode', 'automatic') === 'automatic';
 }
 
 /** Whether an open editor — raw or decoded view — holds unsaved changes for `real`. */
@@ -706,7 +709,7 @@ export async function activateTransparentLocalisation(
     );
     statusItem.name = 'ParadoxCode Decoded View';
     statusItem.text = `$(eye) ${vscode.l10n.t('EU4dll')}`;
-    statusItem.command = 'paradoxcode.localisation.revealOriginal';
+    statusItem.command = 'paradoxcode.localisation.openOriginal';
 
     const updateStatus = (): void => {
         const active = vscode.window.activeTextEditor?.document.uri;
@@ -737,10 +740,10 @@ export async function activateTransparentLocalisation(
     // Manual one-shot transcoding works with the transparent pipeline off;
     // with it on, the handlers answer with a pointer to the setting instead.
     disposables.push(
-        vscode.commands.registerCommand('paradoxcode.localisation.encodeFile', (uri) =>
+        vscode.commands.registerCommand('paradoxcode.localisation.encode', (uri) =>
             convertFileManually('encode', uri),
         ),
-        vscode.commands.registerCommand('paradoxcode.localisation.decodeFile', (uri) =>
+        vscode.commands.registerCommand('paradoxcode.localisation.decode', (uri) =>
             convertFileManually('decode', uri),
         ),
         vscode.window.onDidChangeActiveTextEditor(updateEntryContext),
@@ -785,11 +788,11 @@ export async function activateTransparentLocalisation(
             vscode.commands.registerCommand('paradoxcode.localisation.openDecoded', (uri) =>
                 void openDecodedView(uri),
             ),
-            vscode.commands.registerCommand('paradoxcode.localisation.revealOriginal', () =>
+            vscode.commands.registerCommand('paradoxcode.localisation.openOriginal', () =>
                 void revealOriginal(),
             ),
-            vscode.commands.registerCommand('paradoxcode.localisation.peekOriginal', () =>
-                void peekOriginal(),
+            vscode.commands.registerCommand('paradoxcode.localisation.toggleOriginal', () =>
+                peek ? endPeek() : peekOriginal(),
             ),
             vscode.commands.registerCommand('paradoxcode.localisation.endPeek', () =>
                 void endPeek(),
@@ -839,11 +842,10 @@ export async function activateTransparentLocalisation(
         autoOpenDocument(vscode.window.activeTextEditor?.document);
     };
     disposables.push(vscode.workspace.onDidChangeConfiguration(change => {
-        if (change.affectsConfiguration('paradoxcode.diagnostics.rules')) {
+        if (change.affectsConfiguration('paradoxcode.diagnostics') || change.affectsConfiguration('paradoxcode.diagnostics.rules')) {
             for (const doc of vscode.workspace.textDocuments) diagnoseView(doc, diagnostics, scans);
         }
-        if (change.affectsConfiguration('paradoxcode.localisation.encodingMode')
-            || change.affectsConfiguration('paradoxcode.localisation.transparentEncoding')) updateMode();
+        if (change.affectsConfiguration('paradoxcode.localisation.encodingMode')) updateMode();
     }));
     updateMode();
 
