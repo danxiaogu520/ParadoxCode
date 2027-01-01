@@ -3,7 +3,6 @@ use super::NameCommand;
 use crate::suggest::best_spelling;
 use crate::support::ascii_case_cmp;
 use hir::localisation::Vocabulary;
-use std::borrow::Cow;
 
 pub(crate) struct Commands<'a> {
     pub words: Vocabulary<'a>,
@@ -16,7 +15,8 @@ pub(crate) struct Commands<'a> {
 #[derive(Default)]
 pub(crate) struct Advice<'a> {
     pub replacement: Option<&'a str>,
-    pub reason: Option<Cow<'a, str>>,
+    pub translated: bool,
+    pub case_choices: Option<Vec<String>>,
 }
 
 impl<'a> Commands<'a> {
@@ -42,7 +42,7 @@ impl<'a> Commands<'a> {
     }
 
     /// Call only for a command that did not resolve on this receiver.
-    pub fn advice(&self, lang: text::UiLanguage, name: &str, fuzzy: bool) -> Advice<'a> {
+    pub fn advice(&self, name: &str, fuzzy: bool) -> Advice<'a> {
         // Translate a foreign spelling by symbol identity. Distinct estates may
         // share a display name, in which case a replacement would be speculative.
         let mut foreign = self.generated.iter().filter(|c| c.name == name);
@@ -61,10 +61,8 @@ impl<'a> Commands<'a> {
             };
             return Advice {
                 replacement,
-                reason: Some(Cow::Borrowed(lang.pick(
-                    "This command is generated from the translated name in the current language.",
-                    "此命令由当前语言下的译名生成。",
-                ))),
+                translated: true,
+                case_choices: None,
             };
         }
         let candidates = || {
@@ -90,33 +88,59 @@ impl<'a> Commands<'a> {
                 } else {
                     best_spelling(name, same_case_fold())
                 };
-                let reason = if replacement.is_none() {
-                    let choices = same_case_fold()
-                        .take(4)
-                        .map(|s| format!("`{s}`"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    Cow::Owned(text::localized!(
-                        lang,
-                        "Check the capitalisation against {choices}.",
-                        "请对照 {choices} 检查大小写。"
-                    ))
+                let choices = if replacement.is_none() {
+                    same_case_fold().take(4).map(str::to_owned).collect()
                 } else {
-                    Cow::Borrowed(lang.pick(
-                        "Text command names are case-sensitive.",
-                        "文本命令名区分大小写。",
-                    ))
+                    Vec::new()
                 };
                 return Advice {
                     replacement,
-                    reason: Some(reason),
+                    translated: false,
+                    case_choices: Some(choices),
                 };
             }
             return Advice {
                 replacement: best_spelling(name, candidates()),
-                reason: None,
+                ..Default::default()
             };
         }
         Advice::default()
     }
+}
+
+/// Shared presentation for hover and diagnostics.
+pub(crate) fn advice_reason(
+    lang: text::UiLanguage,
+    translated: bool,
+    choices: Option<&[String]>,
+) -> Option<String> {
+    if translated {
+        return Some(
+            lang.pick(
+                "This command is generated from the translated name in the current language.",
+                "此命令由当前语言下的译名生成。",
+            )
+            .to_owned(),
+        );
+    }
+    let choices = choices?;
+    if choices.is_empty() {
+        return Some(
+            lang.pick(
+                "Text command names are case-sensitive.",
+                "文本命令名区分大小写。",
+            )
+            .into(),
+        );
+    }
+    let choices = choices
+        .iter()
+        .map(|s| format!("`{s}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(text::localized!(
+        lang,
+        "Check the capitalisation against {choices}.",
+        "请对照 {choices} 检查大小写。"
+    ))
 }

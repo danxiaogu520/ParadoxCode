@@ -47,8 +47,7 @@ impl LspServer {
             snapshot,
             cancellation.clone(),
             self.completion_preferences,
-            Arc::clone(&self.ignored_diagnostic_codes),
-            Arc::clone(&self.diagnostic_severity_overrides),
+            Arc::clone(&self.diagnostic_rules),
             Arc::clone(&self.transparent_script_globs),
             Arc::clone(&self.semantic_tokens_cache),
         );
@@ -288,9 +287,8 @@ impl LspServer {
         let mut candidate = self.host.clone();
         let sender = event_sender.clone();
         let publish_workspace_diagnostics = self.workspace_wide_diagnostics;
-        let ignored_diagnostic_codes = Arc::clone(&self.ignored_diagnostic_codes);
         let diagnostics_cache = std::sync::Arc::clone(&self.workspace_diagnostics_cache);
-        let diagnostic_severity_overrides = Arc::clone(&self.diagnostic_severity_overrides);
+        let diagnostic_rules = Arc::clone(&self.diagnostic_rules);
         *in_flight = Some(InFlightDiskChanges {
             base_revision,
             cancellation,
@@ -306,8 +304,7 @@ impl LspServer {
                                     workspace_validation_result(
                                         &candidate,
                                         &worker_cancellation,
-                                        &ignored_diagnostic_codes,
-                                        &diagnostic_severity_overrides,
+                                        &diagnostic_rules,
                                         true,
                                         &diagnostics_cache,
                                     )
@@ -328,8 +325,7 @@ impl LspServer {
                                         &candidate,
                                         &worker_changes,
                                         &worker_cancellation,
-                                        &ignored_diagnostic_codes,
-                                        &diagnostic_severity_overrides,
+                                        &diagnostic_rules,
                                     )
                                 })
                                 .transpose()?;

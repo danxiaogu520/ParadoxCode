@@ -63,8 +63,7 @@ fn changed_files_validation_result(
     host: &AnalysisHost,
     changes: &[DiskFileChange],
     scan_cancellation: &WorkspaceScanToken,
-    ignored_diagnostic_codes: &HashSet<String>,
-    diagnostic_severity_overrides: &BTreeMap<String, Option<Severity>>,
+    diagnostic_rules: &BTreeMap<String, Option<Severity>>,
 ) -> Result<WorkspaceValidationResult, WorkspaceError> {
     let snapshot = host.snapshot();
     let open_documents = snapshot
@@ -122,16 +121,16 @@ fn changed_files_validation_result(
                 .map_err(|_| WorkspaceError::Cancelled)?;
         let line_index = LineIndex::new(state.source());
         let source = state.source_handle();
-        let filtered = filter_diagnostics_with_ignored_and_overrides(
-            diagnostics,
-            &line_index,
-            &source,
-            ignored_diagnostic_codes,
-            diagnostic_severity_overrides,
-        );
+        let filtered = filter_diagnostics(diagnostics, diagnostic_rules);
         DiagnosticCounts::from_diagnostics(&filtered).add_to(&mut summary);
         current_uris.push(uri.clone());
-        let values = filtered_diagnostic_values(filtered, Some(&snapshot), &line_index, &source);
+        let values = filtered_diagnostic_values(
+            filtered,
+            Some(&snapshot),
+            &line_index,
+            &source,
+            diagnostic_rules,
+        );
         let payload = encode_workspace_publication(values).map_err(|error| {
             WorkspaceError::Io(io::Error::other(format!(
                 "failed to serialize changed-file diagnostics: {error}"
@@ -205,9 +204,8 @@ impl LspServer {
         let cancellation = WorkspaceScanToken::new();
         let worker_cancellation = cancellation.clone();
         let publish_workspace_diagnostics = self.workspace_wide_diagnostics;
-        let ignored_diagnostic_codes = Arc::clone(&self.ignored_diagnostic_codes);
         let diagnostics_cache = std::sync::Arc::clone(&self.workspace_diagnostics_cache);
-        let diagnostic_severity_overrides = Arc::clone(&self.diagnostic_severity_overrides);
+        let diagnostic_rules = Arc::clone(&self.diagnostic_rules);
         let mut candidate = self.host.clone();
         let sender = event_sender.clone();
         self.background_reindex_due = None;
@@ -229,8 +227,7 @@ impl LspServer {
                                 workspace_validation_result(
                                     &candidate,
                                     &worker_cancellation,
-                                    &ignored_diagnostic_codes,
-                                    &diagnostic_severity_overrides,
+                                    &diagnostic_rules,
                                     publish_workspace_diagnostics,
                                     &diagnostics_cache,
                                 )
@@ -399,9 +396,8 @@ impl LspServer {
         let base_revision = self.host.snapshot().revision();
         let cancellation = WorkspaceScanToken::new();
         let worker_cancellation = cancellation.clone();
-        let ignored_diagnostic_codes = Arc::clone(&self.ignored_diagnostic_codes);
         let diagnostics_cache = std::sync::Arc::clone(&self.workspace_diagnostics_cache);
-        let diagnostic_severity_overrides = Arc::clone(&self.diagnostic_severity_overrides);
+        let diagnostic_rules = Arc::clone(&self.diagnostic_rules);
         let candidate = self.host.clone();
         let sender = event_sender.clone();
         self.workspace_diagnostics_pending = false;
@@ -414,8 +410,7 @@ impl LspServer {
                 workspace_validation_result(
                     &candidate,
                     &worker_cancellation,
-                    &ignored_diagnostic_codes,
-                    &diagnostic_severity_overrides,
+                    &diagnostic_rules,
                     true,
                     &diagnostics_cache,
                 )
@@ -479,9 +474,8 @@ impl LspServer {
         let mut candidate = self.host.clone();
         let sender = event_sender.clone();
         let publish_workspace_diagnostics = self.workspace_wide_diagnostics;
-        let ignored_diagnostic_codes = Arc::clone(&self.ignored_diagnostic_codes);
         let diagnostics_cache = std::sync::Arc::clone(&self.workspace_diagnostics_cache);
-        let diagnostic_severity_overrides = Arc::clone(&self.diagnostic_severity_overrides);
+        let diagnostic_rules = Arc::clone(&self.diagnostic_rules);
         self.background_reindex_due = None;
         *in_flight = Some(InFlightBackgroundReindex {
             base_revision,
@@ -497,8 +491,7 @@ impl LspServer {
                                 workspace_validation_result(
                                     &candidate,
                                     &worker_cancellation,
-                                    &ignored_diagnostic_codes,
-                                    &diagnostic_severity_overrides,
+                                    &diagnostic_rules,
                                     true,
                                     &diagnostics_cache,
                                 )

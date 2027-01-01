@@ -28,8 +28,16 @@ pub fn parse_file(source: &str) -> LoadedFile {
 #[must_use]
 pub fn parse_file_with_spec(source: &str, spec: &rules::ProfileMissionViewSpec) -> LoadedFile {
     let parsed = parser::parse(parser::FileFormat::Script, source);
+    extract_file(&parsed, spec)
+}
+
+/// Extracts mission data from the same CST used by diagnostics and comment directives.
+pub(crate) fn extract_file(
+    parsed: &ParsedFile,
+    spec: &rules::ProfileMissionViewSpec,
+) -> LoadedFile {
     let mut warnings = Vec::new();
-    let trees = extract_trees(&parsed, &mut warnings, spec);
+    let trees = extract_trees(parsed, &mut warnings, spec);
     LoadedFile {
         file: MissionFile { trees },
         syntax_errors: parsed.errors().to_vec(),

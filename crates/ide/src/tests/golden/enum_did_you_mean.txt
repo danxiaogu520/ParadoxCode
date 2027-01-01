@@ -3,7 +3,7 @@
 //   trigger = { mode = histori }
 //   
 diagnostics:
-- code=InvalidValue severity=Error certainty=certain range=19..26
+- code=value.invalid-enum severity=Error certainty=certain range=19..26
   message: invalid value `histori` for `mode`; did you mean `historic`?
   expected: one of `historic`, `dynamic`
-  fix*: Did you mean 'historic'? [19..26] -> "\"historic\""
+  fix* (requiresReview): Did you mean 'historic'? [19..26] -> "\"historic\""

@@ -89,7 +89,7 @@ fn unresolved_symbol_is_diagnosed_without_a_definition() {
     assert!(
         diagnostics
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::UnresolvedReference)
     );
     assert!(definition(&host.snapshot(), &id, 8).is_empty());
 }

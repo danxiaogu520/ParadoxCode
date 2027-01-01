@@ -4,7 +4,7 @@
 //     missing =
 //   
 diagnostics:
-- code=SyntaxError severity=Error certainty=certain range=10..24
+- code=syntax.unclosed-block severity=Error certainty=certain range=10..24
   message: script block is missing `}`
-- code=SyntaxError severity=Error certainty=certain range=14..24
+- code=syntax.missing-value severity=Error certainty=certain range=14..24
   message: `missing` is missing a value

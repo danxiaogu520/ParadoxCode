@@ -82,7 +82,7 @@ function host(initial, bundle) {
 }
 
 const unsupported = {
-    source: 'ide', code: 'UnsupportedScriptEncoding',
+    source: 'ide', code: 'encoding.unsupported-script',
     range: { start: { line: 0, character: 2 }, end: { line: 0, character: 3 } },
 };
 
@@ -187,18 +187,17 @@ test('ignore ordinary and intact text, unrelated diagnostics, hidden documents a
     assert.match(h.dialogs[0].title, /inactive\.txt/);
 });
 
-test('a delayed legacy diagnostic must still point at a marker in the active file', () => {
+test('a delayed diagnostic must still point at a marker in the active file', () => {
     const active = doc('# x\n# \x10-N');
     const h = host(active);
-    const legacy = { ...unsupported, code: 'LocalisationBrokenEscapeSequence' };
-    active.diagnostics = [legacy];
+    active.diagnostics = [unsupported];
     h.events.diagnostics({ uris: [active.uri] });
     assert.deepEqual(h.messages, []);
     active.diagnostics = [];
     active.text = '# \x10\n';
     active.version++;
     h.events.change({ document: active });
-    active.diagnostics = [{ ...legacy, code: { value: legacy.code, target: {} } }];
+    active.diagnostics = [{ ...unsupported, code: { value: unsupported.code, target: {} } }];
     h.events.diagnostics({ uris: [active.uri] });
     h.events.diagnostics({ uris: [active.uri] });
     assert.equal(h.messages.length, 1);

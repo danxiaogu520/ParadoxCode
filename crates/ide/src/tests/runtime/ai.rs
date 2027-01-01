@@ -13,10 +13,11 @@ fn modifier_parsers_separate_boolean_fields_unit_selectors_and_plain_modifier_li
             is_banner_modifier = yes expire_message_type = log_entry }",
         );
         assert!(
-            !ds.iter().any(|d| matches!(
-                d.code,
-                DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-            )),
+            !ds.iter().any(|d| d.code.is_unknown_name()
+                || matches!(
+                    d.code,
+                    DiagnosticCode::InvalidEnum | DiagnosticCode::InvalidBoolean
+                )),
             "{path} {ds:?}"
         );
         let ds = check(
@@ -24,7 +25,11 @@ fn modifier_parsers_separate_boolean_fields_unit_selectors_and_plain_modifier_li
             "entry = { cb_on_religious_enemies = 1 is_imperial_modifier = 1
             is_scholar_modifier = bad is_banner_modifier = no }",
         );
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 4, "{path} {ds:?}");
+        assert_eq!(
+            count(&ds, DiagnosticCode::InvalidBoolean) + count(&ds, DiagnosticCode::InvalidEnum),
+            4,
+            "{path} {ds:?}"
+        );
     }
     for (path, body) in [
         (
@@ -51,10 +56,8 @@ fn modifier_parsers_separate_boolean_fields_unit_selectors_and_plain_modifier_li
     ] {
         let ds = check(path, &format!("entry = {{ {body} }}"));
         assert!(
-            !ds.iter().any(|d| matches!(
-                d.code,
-                DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-            )),
+            !ds.iter()
+                .any(|d| d.code.is_value_issue() || d.code.is_unknown_name()),
             "{path} {ds:?}"
         );
     }
@@ -156,13 +159,12 @@ fn diplomatic_ai_entries_use_the_arithmetic_reader_and_a_separate_guard() {
         change_variable = { ai_value = 2.5 }
     ",
     );
-    for code in [
-        DiagnosticCode::UnknownKey,
-        DiagnosticCode::InvalidValue,
-        DiagnosticCode::Cardinality,
-    ] {
-        assert_eq!(count(&valid, code), 0, "{valid:?}");
-    }
+    assert!(
+        !valid.iter().any(|d| d.code.is_unknown_name()
+            || d.code.is_value_issue()
+            || d.code.is_field_count_issue()),
+        "{valid:?}"
+    );
     let invalid = probe(
         "
         check_variable = { which = ai_value value = 1 }
@@ -177,7 +179,8 @@ fn diplomatic_ai_entries_use_the_arithmetic_reader_and_a_separate_guard() {
         "{invalid:?}"
     );
     assert_eq!(
-        count(&invalid, DiagnosticCode::InvalidValue),
+        count(&invalid, DiagnosticCode::InvalidNumber)
+            + count(&invalid, DiagnosticCode::InvalidValue),
         2,
         "{invalid:?}"
     );
@@ -225,7 +228,7 @@ fn conversion_weights_read_the_last_policy_flag_even_after_the_weights() {
         let ds = diagnostics(&host.snapshot(), &id);
         let errors: Vec<_> = ds
             .iter()
-            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .filter(|d| d.code == DiagnosticCode::InvalidContext)
             .collect();
         assert_eq!(
             errors.len(),

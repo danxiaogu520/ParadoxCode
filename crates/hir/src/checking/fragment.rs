@@ -1,8 +1,8 @@
 //! Check a rendered fragment against the selected schema and collect constraint evidence.
 
 use super::{
-    ConstraintEvidence, IssueKind, display_ranges, matcher_has_scope, matcher_has_value_query,
-    matcher_key_label, operator_issue, query_selector_explanation, query_selector_failures,
+    ConstraintEvidence, Explanation, IssueKind, display_ranges, matcher_has_scope,
+    matcher_has_value_query, matcher_key_label, operator_issue, query_selector_failures,
     scalar_outcome_with_context, scalar_reader_warning, scalar_validation_cancellable_with_context,
     scalar_validation_with_context, scope_expression_allowed, script_token_issues,
 };
@@ -18,30 +18,11 @@ pub fn check_fragment<E>(
     source: &crate::template_text::RenderedTemplate,
     checkpoint: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<crate::analysis::Analysis<Vec<ConstraintEvidence>>, E> {
-    check_fragment_localized(
-        text::UiLanguage::English,
-        ir,
-        hir,
-        facts,
-        source,
-        checkpoint,
-    )
-}
-
-/// Check the same constraints with explanations in the requested language.
-pub fn check_fragment_localized<E>(
-    lang: text::UiLanguage,
-    ir: &RulesIr,
-    hir: &crate::HirFile,
-    facts: &dyn SymbolFacts,
-    source: &crate::template_text::RenderedTemplate,
-    checkpoint: &mut dyn FnMut() -> Result<(), E>,
-) -> Result<crate::analysis::Analysis<Vec<ConstraintEvidence>>, E> {
     use crate::analysis::{Analysis, ResidualReason, Validation};
     let mut coverage = hir.analysis_coverage().clone();
     // A parameter can grow a token past the reader limit after substitution.
     // Literal tokens were already checked in their source document.
-    let mut result = script_token_issues(lang, ir, hir.syntax(), checkpoint)?;
+    let mut result = script_token_issues(ir, hir.syntax(), checkpoint)?;
     // The first structural gap invalidates the whole remaining suffix.
     // Find it once for the immutable rendering, not once per statement.
     let frontier = source.structural_frontier();
@@ -63,7 +44,7 @@ pub fn check_fragment_localized<E>(
                 severity: rules::source::Severity::Error,
                 kind: IssueKind::Syntax,
                 range: error.range,
-                explanation: error.localized_message(lang),
+                explanation: Explanation::Syntax(error.clone()),
                 container: hir.syntax().root().range(),
             });
         }
@@ -99,12 +80,7 @@ pub fn check_fragment_localized<E>(
             severity: rules::source::Severity::Error,
             kind: IssueKind::Value,
             range: overload.range,
-            explanation: lang
-                .pick(
-                    "no rule overload accepts this complete block",
-                    "没有匹配整个代码块的规则",
-                )
-                .into(),
+            explanation: Explanation::NoOverload,
             container: overload.container,
         });
     }
@@ -166,12 +142,7 @@ pub fn check_fragment_localized<E>(
                     IssueKind::Value
                 },
                 range: scalar.range,
-                explanation: text::localized!(
-                    lang,
-                    "unkeyed value `{}` does not satisfy its container rule",
-                    "无键值 `{}` 不符合所在代码块的规则",
-                    scalar.value
-                ),
+                explanation: Explanation::Unkeyed(scalar.value.to_string()),
                 container: context.range,
             });
         } else if checked == Validation::Unknown {
@@ -201,7 +172,7 @@ pub fn check_fragment_localized<E>(
             coverage.residuals.insert(ResidualReason::Binding);
             continue;
         }
-        if let Some(mut issue) = operator_issue(lang, ir, hir, property) {
+        if let Some(mut issue) = operator_issue(ir, hir, property) {
             issue.container = property.range;
             result.push(issue);
             continue;
@@ -268,7 +239,7 @@ pub fn check_fragment_localized<E>(
                             range: query_context
                                 .source_range(ir.strings().resolve(selector))
                                 .unwrap_or(property.key_range),
-                            explanation: query_selector_explanation(lang, ir, selector, state),
+                            explanation: Explanation::Selector { selector, state },
                             container: parent.range,
                         });
                     }
@@ -319,21 +290,11 @@ pub fn check_fragment_localized<E>(
                 },
                 range: property.key_range,
                 explanation: if value_query {
-                    text::localized!(
-                        lang,
-                        "`{}` does not satisfy its dependent value query",
-                        "`{}` 不符合关联值查询的要求",
-                        property.key
-                    )
+                    Explanation::Dependent(property.key.to_string())
                 } else if recognized {
-                    text::localized!(
-                        lang,
-                        "`{}` has an incompatible value shape",
-                        "`{}` 的值类型不匹配",
-                        property.key
-                    )
+                    Explanation::Shape(property.key.to_string())
                 } else {
-                    text::localized!(lang, "unknown key `{}`", "未知的键 `{}`", property.key)
+                    Explanation::UnknownKey(property.key.to_string())
                 },
                 container: parent.range,
             });
@@ -365,11 +326,12 @@ pub fn check_fragment_localized<E>(
                 severity: rules::source::Severity::Error,
                 kind: IssueKind::Scope,
                 range: property.key_range,
-                explanation: text::localized!(
-                    lang,
-                    "`{}` is not valid in this scope",
-                    "`{}` 在此作用域中无效",
-                    property.key
+                explanation: super::scope_mismatch(
+                    ir,
+                    &property.key,
+                    &candidates,
+                    &parent.state,
+                    facts,
                 ),
                 container: parent.range,
             });
@@ -453,7 +415,7 @@ pub fn check_fragment_localized<E>(
                         range: query_context
                             .source_range(ir.strings().resolve(selector))
                             .unwrap_or(property.key_range),
-                        explanation: query_selector_explanation(lang, ir, selector, state),
+                        explanation: Explanation::Selector { selector, state },
                         container: parent.range,
                     });
                 }
@@ -464,48 +426,63 @@ pub fn check_fragment_localized<E>(
                     if matcher_has_scope(ir, matcher) && crate::is_ir_scope_link(ir, &scalar.value))
             });
             result.push(ConstraintEvidence {
-                severity: if scope_operand { IssueKind::Scope.severity() } else { ir.field(selected).severity },
-                kind: if scope_operand { IssueKind::Scope } else { IssueKind::Value },
+                severity: if scope_operand {
+                    IssueKind::Scope.severity()
+                } else {
+                    ir.field(selected).severity
+                },
+                kind: if scope_operand {
+                    IssueKind::Scope
+                } else {
+                    IssueKind::Value
+                },
                 range: property
                     .scalar
                     .as_ref()
                     .map_or(property.value_range.unwrap_or(property.range), |scalar| {
                         scalar.range
                     }),
-                explanation: property.scalar.as_ref().map_or_else(
-                    || text::localized!(lang, "value of `{}` does not satisfy its rule", "`{}` 的值不符合规则", property.key),
-                    |scalar| {
-                        let value = scalar.value.chars().take(160).collect::<String>();
-                        let suffix = if value.len() < scalar.value.len() {
-                            "..."
-                        } else {
-                            ""
-                        };
-                        if scope_operand {
-                            if let Some(ScopeValue::Known(types)) =
-                                crate::ir_scope_register_value(ir, &parent.state, &scalar.value)
-                                && let [actual] = types.as_ref()
-                            {
-                                return text::localized!(lang, "`{value}{suffix}` resolves to `{actual}`, which `{}` cannot use as its operand in this call", "`{value}{suffix}` 解析为 `{actual}`，`{}` 在本次调用中不能将其用作操作数",
-                                    property.key
-                                );
-                            }
-                            return text::localized!(lang, "scope operand `{value}{suffix}` is not valid for `{}` in this call", "本次调用中的作用域操作数 `{value}{suffix}` 对 `{}` 无效",
-                                property.key
-                            );
+                explanation: {
+                    let key = property.key.to_string();
+                    let value = property.scalar.as_ref().map(|scalar| {
+                        let mut snippet = scalar.value.chars().take(160).collect::<String>();
+                        if snippet.len() < scalar.value.len() {
+                            snippet.push_str("...");
                         }
-                        text::localized!(lang, "value `{value}{suffix}` of `{}` does not satisfy its rule", "`{}` 的值 `{value}{suffix}` 不符合规则",
-                            property.key
-                        )
-                    },
-                ),
+                        snippet
+                    });
+                    if let (true, Some(scalar), Some(value)) =
+                        (scope_operand, property.scalar.as_ref(), value.as_ref())
+                    {
+                        let actual = match crate::ir_scope_register_value(
+                            ir,
+                            &parent.state,
+                            &scalar.value,
+                        ) {
+                            Some(ScopeValue::Known(types)) if types.len() == 1 => {
+                                Some(types[0].to_string())
+                            }
+                            _ => None,
+                        };
+                        Explanation::Operand {
+                            key,
+                            value: value.clone(),
+                            actual,
+                        }
+                    } else {
+                        Explanation::Value {
+                            key,
+                            value,
+                            field: (scoped.len() == 1).then_some(selected),
+                        }
+                    }
+                },
                 container: parent.range,
             });
         }
         if accepted
             && let Some(scalar) = &property.scalar
             && let Some((range, explanation)) = scalar_reader_warning(
-                lang,
                 ir,
                 rules::ir::ScalarRead::occurrence(selected, &scalar.value, scalar.range),
                 &parent.state,
@@ -562,31 +539,27 @@ pub fn check_fragment_localized<E>(
                 severity: rules::source::Severity::Error,
                 kind: IssueKind::Cardinality,
                 range: text::TextRange::empty(context.range.start()),
-                explanation: lang
-                    .pick(
-                        "container does not satisfy any allowed field form",
-                        "代码块不符合任何允许的字段形式",
-                    )
-                    .into(),
+                explanation: Explanation::InvalidForm,
                 container: context.range,
             });
         }
         for issue in occurrences.violations(ir, context.schema, &context.state, partial) {
             let label = matcher_key_label(ir, ir.field(issue.field).key);
-            let max = issue.maximum.map_or(String::new(), |max| {
-                text::localized!(lang, ", maximum {max}", "，最多 {max} 个")
-            });
             result.push(ConstraintEvidence {
                 severity: rules::source::Severity::Error,
                 kind: IssueKind::Cardinality,
                 range: text::TextRange::empty(context.range.start()),
-                explanation: text::localized!(lang, "container field count for `{label}` violates its rule: found {}, minimum {}{max}", "代码块中 `{label}` 的数量不符合规则，实际有 {} 个，至少需要 {} 个{max}",issue.count,issue.minimum),
+                explanation: Explanation::Count {
+                    label: label.to_string(),
+                    count: issue.count,
+                    min: issue.minimum,
+                    max: issue.maximum,
+                },
                 container: context.range,
             });
         }
     }
     result.extend(super::control::check_controls(
-        lang,
         ir,
         hir,
         facts,

@@ -321,5 +321,10 @@
   "U+{0} at byte {1} cannot be encoded for EU4.": "U+{0} at byte {1} cannot be encoded for EU4.",
   "Finish editing the decoded view before converting the original buffer.": "Finish editing the decoded view before converting the original buffer.",
   "The document or encoding mode changed during conversion. Retry the command.": "The document or encoding mode changed during conversion. Retry the command.",
-  "Use UTF-8 or UTF-8 with BOM for this localisation buffer.": "Use UTF-8 or UTF-8 with BOM for this localisation buffer."
+  "Use UTF-8 or UTF-8 with BOM for this localisation buffer.": "Use UTF-8 or UTF-8 with BOM for this localisation buffer.",
+  "Condition for the limit block": "Condition for the limit block",
+  "New file: {0}": "New file: {0}",
+  "Choose a localisation file for {0}": "Choose a localisation file for {0}",
+  "Translation for {0}": "Translation for {0}",
+  "Check the language header and existing key before adding {0}.": "Check the language header and existing key before adding {0}."
 }

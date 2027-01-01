@@ -42,12 +42,12 @@ use crate::initialize::{
 };
 use crate::protocol::{
     LspError, RequestId, RpcError, cancel_initialize_from_notification,
-    cancel_request_from_notification, diagnostic_values_with_ignored_and_overrides,
-    diagnostics_notification, document_error, filter_diagnostics_with_ignored_and_overrides,
-    filtered_diagnostic_values, is_execute_command_message, is_exit_notification,
-    is_initialize_control_message, is_snapshot_request, is_snapshot_request_message,
-    log_message_notification, parse_file_uri_str, raw_diagnostics_notification,
-    request_id_from_lsp, show_info_notification, show_warning_notification, typed_params,
+    cancel_request_from_notification, diagnostic_values_with_rules, diagnostics_notification,
+    document_error, filter_diagnostics, filtered_diagnostic_values, is_execute_command_message,
+    is_exit_notification, is_initialize_control_message, is_snapshot_request,
+    is_snapshot_request_message, log_message_notification, parse_file_uri_str,
+    raw_diagnostics_notification, request_id_from_lsp, show_info_notification,
+    show_warning_notification, typed_params,
 };
 use crate::requests::{CompletionPreferences, SnapshotRequestContext};
 use crate::text::{apply_document_changes, changed_document_len};
@@ -284,10 +284,8 @@ pub struct LspServer {
     /// Next eligible background re-scan deadline. It is armed once the initial workspace/index
     /// setup is ready and reset after each pass or live cadence change.
     pub(crate) background_reindex_due: Option<Instant>,
-    /// Diagnostic categories hidden from published diagnostics and diagnostic query responses.
-    pub(crate) ignored_diagnostic_codes: Arc<HashSet<String>>,
     /// Per-category severity remapping applied to all analysis diagnostics at the protocol edge.
-    pub(crate) diagnostic_severity_overrides: Arc<BTreeMap<String, Option<Severity>>>,
+    pub(crate) diagnostic_rules: Arc<BTreeMap<String, Option<Severity>>>,
     /// Include globs deciding which workspace-relative script files are eligible for the
     /// transparent-localisation view; shared with snapshot request contexts.
     pub(crate) transparent_script_globs: Arc<GlobIncludePatterns>,
@@ -371,8 +369,7 @@ impl LspServer {
             background_reindex_idle_seconds: 15,
             last_activity: Instant::now(),
             background_reindex_due: None,
-            ignored_diagnostic_codes: Arc::new(HashSet::new()),
-            diagnostic_severity_overrides: Arc::new(BTreeMap::new()),
+            diagnostic_rules: Arc::new(BTreeMap::new()),
             transparent_script_globs: Arc::new(GlobIncludePatterns::default()),
             workspace_wide_diagnostics: crate::workspace::DEFAULT_WORKSPACE_WIDE_DIAGNOSTICS,
             workspace_diagnostics_pending: false,

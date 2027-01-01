@@ -155,7 +155,7 @@ fn key_recovery_keeps_other_shapes_patterns_and_context() {
         ),
         (
             "ADD_prestige",
-            DiagnosticCode::InvalidValue,
+            DiagnosticCode::InvalidShape,
             "expects a scalar value",
         ),
         (
@@ -183,7 +183,10 @@ fn misplaced_keys_keep_their_own_spelling_and_context() {
     let snapshot = host.snapshot();
     let mut advice = TemplateAdvice::default();
     for key in ["has_country_flag", "HAS_COUNTRY_FLAG", "is_year"] {
-        let message = advice.misplaced_key(&snapshot, "effect", key).unwrap();
+        let message = advice
+            .misplaced_key(&snapshot, "effect", key)
+            .unwrap()
+            .render(snapshot.ir(), snapshot.ui_language());
         assert!(
             message.starts_with(&format!("`{key}` is a trigger")),
             "{message}"
@@ -192,7 +195,8 @@ fn misplaced_keys_keep_their_own_spelling_and_context() {
     }
     let message = advice
         .misplaced_key(&snapshot, "trigger", "add_prestige")
-        .unwrap();
+        .unwrap()
+        .render(snapshot.ir(), snapshot.ui_language());
     assert!(message.contains("is an effect"), "{message}");
     assert!(
         advice
@@ -263,7 +267,8 @@ fn production_diagnostics_and_completion_use_first_party_ir_facts() {
     let call_diagnostics = crate::diagnostics::diagnostics(&host.snapshot(), &call_id);
     assert!(
         call_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::Cardinality && diagnostic.message.contains("AMOUNT")
+            diagnostic.code == DiagnosticCode::MissingArgument
+                && diagnostic.message.contains("AMOUNT")
         }),
         "required Template parameter should be diagnosed: {call_diagnostics:#?}"
     );
@@ -275,10 +280,11 @@ fn production_diagnostics_and_completion_use_first_party_ir_facts() {
     let valid_snapshot = host.snapshot();
     let valid_diagnostics = crate::diagnostics::diagnostics(&valid_snapshot, &valid_id);
     assert!(
-        !valid_diagnostics.iter().any(|diagnostic| matches!(
-            diagnostic.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-        )),
+        !valid_diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code.is_value_issue()
+                || diagnostic.code.is_unknown_name()
+                || diagnostic.code == DiagnosticCode::MissingArgument),
         "unexpected IR diagnostics for a valid event: {valid_diagnostics:#?}"
     );
     let cursor = u32::try_from(valid_source.find("  }").expect("empty immediate block") + 1)

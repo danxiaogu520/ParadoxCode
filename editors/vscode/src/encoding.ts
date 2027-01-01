@@ -52,7 +52,7 @@ function unsupportedMarkerLine(document: vscode.TextDocument): number | undefine
         const code = typeof diagnostic.code === 'object' ? diagnostic.code.value : diagnostic.code;
         // Also recognize older servers. Ignore stale ranges after a reload.
         return diagnostic.source === 'ide'
-            && (code === 'UnsupportedScriptEncoding' || code === 'LocalisationBrokenEscapeSequence')
+            && code === 'encoding.unsupported-script'
             && /^[\u0010-\u0013]$/.test(document.getText(diagnostic.range));
     });
     return marker?.range.start.line;

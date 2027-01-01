@@ -6,7 +6,7 @@ fn semantic_rule_severity_reaches_editor_diagnostic() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     let invalid_value = diagnostics
         .iter()
-        .find(|item| item.code == DiagnosticCode::InvalidValue)
+        .find(|item| item.code == DiagnosticCode::InvalidBoolean)
         .expect("invalid semantic rules value diagnostic");
     assert_eq!(invalid_value.severity, 2);
     // Rule provenance stays on the structured field; the message itself must
@@ -58,8 +58,7 @@ fn severity_review_unknown_keys_are_errors_and_known_keys_are_accepted() {
     let terrain_results = diagnostics(&host.snapshot(), &id);
     assert!(
         terrain_results.iter().all(|diagnostic| {
-            diagnostic.code != DiagnosticCode::UnknownKey
-                || !diagnostic.message.contains("grasslands")
+            !diagnostic.code.is_unknown_name() || !diagnostic.message.contains("grasslands")
         }),
         "terrain names must be accepted: {terrain_results:?}"
     );
@@ -77,8 +76,7 @@ fn severity_review_unknown_keys_are_errors_and_known_keys_are_accepted() {
     let technology_results = diagnostics(&host.snapshot(), &technology);
     assert!(
         technology_results.iter().all(|diagnostic| {
-            diagnostic.code != DiagnosticCode::UnknownKey
-                || !diagnostic.message.contains("adm_tech")
+            !diagnostic.code.is_unknown_name() || !diagnostic.message.contains("adm_tech")
         }),
         "technology table keys must be accepted: {technology_results:?}"
     );
@@ -112,7 +110,7 @@ fn severity_review_color_overflow_is_a_warning_and_missing_ruler_an_error() {
     let overflow = natives_results
         .iter()
         .find(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue && diagnostic.message.contains("400")
+            diagnostic.code == DiagnosticCode::OutOfRange && diagnostic.message.contains("400")
         })
         .unwrap_or_else(|| panic!("color overflow must be reported: {natives_results:?}"));
     assert_eq!(overflow.severity, 2, "clamped color values are warnings");
@@ -131,7 +129,7 @@ fn severity_review_color_overflow_is_a_warning_and_missing_ruler_an_error() {
     let missing_ruler = event_results
         .iter()
         .find(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::UnresolvedReference
                 && diagnostic.message.contains("set_ruler")
         })
         .unwrap_or_else(|| panic!("missing exiled ruler must be reported: {event_results:?}"));

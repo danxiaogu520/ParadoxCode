@@ -562,7 +562,7 @@ impl SyntaxErrorKind {
 }
 
 /// Message identity and source snippets are cached independently of UI language.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub(crate) enum SyntaxMessage {
     ClosingDelimiter(char),
     TopLevelValue,
@@ -581,7 +581,7 @@ pub(crate) enum SyntaxMessage {
 }
 
 /// A stable, source-ranged syntax diagnostic candidate.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 pub struct SyntaxError {
     /// Stable error category.
     pub kind: SyntaxErrorKind,
@@ -591,6 +591,17 @@ pub struct SyntaxError {
 }
 
 impl SyntaxError {
+    /// Size of owned snippets when cloning a diagnostic into a bounded cache.
+    #[must_use]
+    pub fn payload_bytes(&self) -> usize {
+        match &self.message {
+            SyntaxMessage::Character(s)
+            | SyntaxMessage::MissingValue(s)
+            | SyntaxMessage::ExpectedValue(s) => s.len(),
+            _ => 0,
+        }
+    }
+
     /// Render the original token in the display language of the requesting session.
     #[must_use]
     pub fn localized_message(&self, lang: text::UiLanguage) -> String {

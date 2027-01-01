@@ -192,7 +192,7 @@ fn callable_queries_share_direct_missing_argument_inference_without_restricting_
         assert_eq!(
             issues
                 .iter()
-                .any(|issue| issue.code == DiagnosticCode::Cardinality
+                .any(|issue| issue.code == DiagnosticCode::MissingArgument
                     && issue.message.contains("parameter")),
             !eligible,
             "direct invocation {name}: {issues:?}"

@@ -517,8 +517,8 @@ mod tests {
             .unwrap();
         zip.finish().unwrap();
         let range = json!({"start":{"line":0,"character":14},"end":{"line":0,"character":26}});
-        let texture = json!({"severity":1,"code":"UnknownTexturePath","range":range,"message":"texture file `gfx/card.tga` not found in any mod, game, or DLC pack root"});
-        let picture = json!({"severity":1,"code":"InvalidValue","range":range,"message":"invalid value `dlc_card` for `picture`\nexpected a sprite name"});
+        let texture = json!({"severity":1,"code":"asset.missing-file","range":range,"message":"texture file `gfx/card.tga` not found in any mod, game, or DLC pack root"});
+        let picture = json!({"severity":1,"code":"value.invalid","range":range,"message":"invalid value `dlc_card` for `picture`\nexpected a sprite name"});
         let input = json!({"status":"passed","tool_errors":[],"summary":{"errors":3},"inputs":{"source":source,"server_identity":{"version":"0.4.2"},"rules":{"rule_hash":"frozen","source_format_version":13}},"files":[{"path":"input.txt","physical_path":source.join("input.txt"),"encoding":"utf-8","diagnostics":[texture,texture,picture]}]});
         report::write(&root.join("report.json"), &input).unwrap();
         let args = Args::parse(
@@ -540,9 +540,9 @@ mod tests {
                 .map(|e| e["id"].as_str().unwrap())
                 .collect::<Vec<_>>(),
             [
-                "5f16af683ca389480401377e1e47db7965e603ff52a9fd94c022524a75cfacce",
-                "04d22e557dd72bd6e78bbe802556e6a026d954e03e7dfa9445afbb59223e0142",
-                "2c603e36898f9e7855181d59419d03a8654175add09a1baea22539005310e47b"
+                "0f2363be864d72b181eff37d040f23a090371ae0e2c3dd6a33a040341fe8ab26",
+                "b07408c6aa38cf3a76a7e63f8452349b3c02662d54f0a964f573f6cecfe6bb3c",
+                "3f9ea13a44d0fb3a97d2b61814667620377766ac86b82551774cf38569373eeb"
             ]
         );
         assert_eq!(

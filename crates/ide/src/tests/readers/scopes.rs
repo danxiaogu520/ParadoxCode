@@ -32,7 +32,12 @@ fn quoted_scope_errors_follow_each_consumed_call_and_keep_direct_operands() {
     let ds = diagnostics(&host.snapshot(), &file);
     let actual = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| {
+            matches!(
+                d.code,
+                DiagnosticCode::InvalidContext | DiagnosticCode::InvalidOperand
+            )
+        })
         .map(|d| (d.range.start() as usize, d.range.len() as usize))
         .collect::<Vec<_>>();
     let mut want = text
@@ -79,7 +84,7 @@ fn a_valid_scope_argument_cannot_fix_an_incompatible_literal_root() {
     expected.push((text.rfind("capital_scope").unwrap(), "capital_scope"));
     assert_eq!(ds.len(), expected.len(), "{ds:?}");
     for (d, (start, token)) in ds.iter().zip(expected) {
-        assert_eq!(d.code, DiagnosticCode::WrongScope, "{d:?}");
+        assert_eq!(d.code, DiagnosticCode::InvalidContext, "{d:?}");
         assert_eq!(d.range.start() as usize, start, "{d:?}");
         assert_eq!(d.range.len() as usize, token.len(), "{d:?}");
         let rejected = if token == "pc_relay" {
@@ -262,12 +267,17 @@ fn expanded_calls_check_the_input_of_a_link_even_when_the_body_accepts_its_outpu
     let ds = diagnostics(&host.snapshot(), &file);
     let scopes = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| d.code == DiagnosticCode::InvalidContext)
         .map(|d| d.range.start() as usize)
         .collect::<Vec<_>>();
     let key = call.rfind("pc_move").unwrap();
     assert_eq!(scopes, [key, key, call.rfind("owner").unwrap()], "{ds:?}");
     assert_eq!(ds.len(), 3, "{ds:?}");
+    for d in &ds {
+        assert!(d.message.contains("`country`"), "{d:?}");
+        assert_eq!(d.expected.as_deref(), Some("`province`"));
+        assert!(d.fixes.is_empty(), "do not patch a projected token: {d:?}");
+    }
     assert_ne!(ds[0].message, ds[1].message);
 }
 
@@ -449,7 +459,7 @@ fn nested_root_requirements_refresh_after_edits_and_respect_cancellation() {
         let ds = diagnostics(snapshot, &file);
         assert_eq!(ds.len(), usize::from(!allowed), "{ds:?}");
         if let Some(d) = ds.first() {
-            assert_eq!(d.code, DiagnosticCode::WrongScope);
+            assert_eq!(d.code, DiagnosticCode::InvalidOperand);
             assert_eq!(d.range.start(), at);
         }
     };
@@ -513,7 +523,7 @@ fn forwarded_guard_is_unresolved_until_its_caller_selects_the_branch() {
     let ds = diagnostics(&snapshot, &file);
     assert_eq!(ds.len(), 3, "{ds:?}");
     for (d, token) in ds.iter().zip(["relay", "nested", "inverse"]) {
-        assert_eq!(d.code, DiagnosticCode::WrongScope, "{d:?}");
+        assert_eq!(d.code, DiagnosticCode::InvalidOperand, "{d:?}");
         assert_eq!(d.range.start(), text.rfind(token).unwrap() as u32, "{d:?}");
         assert_eq!(
             &text[d.range.start() as usize..d.range.end() as usize],
@@ -572,7 +582,7 @@ fn scalar_scope_operands_in_single_statement_scripts_follow_the_caller() {
     ];
     assert_eq!(ds.len(), expected.len(), "{ds:?}");
     for (d, (name, command)) in ds.iter().zip(expected) {
-        assert_eq!(d.code, DiagnosticCode::WrongScope, "{d:?}");
+        assert_eq!(d.code, DiagnosticCode::InvalidOperand, "{d:?}");
         assert_eq!(d.range.start(), src.find(name).unwrap() as u32);
         assert!(d.message.contains(command), "{d:?}");
         assert!(d.message.contains("resolves to `country`"), "{d:?}");

@@ -25,7 +25,7 @@ fn affixed_value_argument_validates_by_splicing_at_the_render_site() {
     // `zzz` splices to `zzz_rebels`, which no matcher accepts.
     assert!(
         diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidArgument
                 && diagnostic.message.contains("renders as `zzz_rebels`")
         }),
         "an unsplicable affixed argument must be flagged with its rendered form: {diagnostics:?}"
@@ -128,7 +128,7 @@ fn cached_runtime_branch_dynamic_recomputes_optional_parameters_from_the_templat
 
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::Cardinality
+            diagnostic.code == DiagnosticCode::MissingArgument
                 && diagnostic.message.contains("add_legitimacy_or_mil_power")
                 && diagnostic.message.contains("republican_tradition")
         }),
@@ -177,13 +177,13 @@ fn dynamic_calls_validate_required_and_duplicate_parameters() {
 
     let results = diagnostics(&host.snapshot(), &id);
     assert!(results.iter().any(|item| {
-        item.code == DiagnosticCode::Cardinality
+        item.code == DiagnosticCode::MissingArgument
             && item
                 .message
                 .contains("missing required parameter(s): `amount`")
     }));
     assert!(results.iter().any(|item| {
-        item.code == DiagnosticCode::Cardinality
+        item.code == DiagnosticCode::DuplicateArgument
             && item.severity == 2
             && item
                 .message
@@ -219,8 +219,7 @@ fn dynamic_definition_parameters_do_not_trigger_value_or_key_diagnostics() {
     let results = diagnostics(&host.snapshot(), &id);
     assert!(
         results.iter().all(|diagnostic| {
-            !(diagnostic.code == DiagnosticCode::InvalidValue
-                && diagnostic.message.contains("add_prestige"))
+            !(diagnostic.code.is_value_issue() && diagnostic.message.contains("add_prestige"))
                 && !(diagnostic.code == DiagnosticCode::UnknownKey
                     && diagnostic.message.contains("$EFFECT$"))
         }),
@@ -266,7 +265,7 @@ fn dynamic_rule_call_site_validates_argument_values_and_dispatch_keys() {
     let amount_start = u32::try_from(source.find("nope").expect("amount value")).expect("range");
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidArgument
                 && diagnostic.range
                     == TextRange::new(amount_start, amount_start + 4).expect("amount range")
                 && diagnostic
@@ -282,7 +281,7 @@ fn dynamic_rule_call_site_validates_argument_values_and_dispatch_keys() {
     let effect_start = u32::try_from(source.find(effect).expect("effect value")).expect("range");
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidArgument
                 && diagnostic.range
                     == TextRange::new(
                         effect_start,
@@ -365,7 +364,7 @@ fn dynamic_definitions_defer_parameterized_nested_invocations() {
     // non-numeric binding is rejected at the outer call site.
     assert!(
         call_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidArgument
                 && diagnostic
                     .message
                     .contains("for parameter `X` of scripted `wrapper2`")
@@ -377,7 +376,7 @@ fn dynamic_definitions_defer_parameterized_nested_invocations() {
     );
     assert!(
         call_diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidArgument
                 && diagnostic
                     .message
                     .contains("for parameter `X` of scripted `wrapper3`")
@@ -429,7 +428,8 @@ fn dynamic_missing_required_parameter_is_reported_once() {
     let missing = results
         .iter()
         .filter(|diagnostic| {
-            diagnostic.code == DiagnosticCode::Cardinality && diagnostic.message.contains("AMOUNT")
+            diagnostic.code == DiagnosticCode::MissingArgument
+                && diagnostic.message.contains("AMOUNT")
         })
         .collect::<Vec<_>>();
     assert_eq!(missing.len(), 1, "{results:?}");
@@ -471,7 +471,7 @@ fn dynamic_rule_arguments_reject_block_bindings_and_use_first_duplicate_scalar()
     let results = diagnostics(&host.snapshot(), &id);
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidArgument
                 && diagnostic
                     .message
                     .contains("is used as a scalar value in its body")
@@ -481,7 +481,7 @@ fn dynamic_rule_arguments_reject_block_bindings_and_use_first_duplicate_scalar()
     );
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::Cardinality
+            diagnostic.code == DiagnosticCode::DuplicateArgument
                 && diagnostic.severity == 2
                 && diagnostic.message.contains("provided more than once")
         }),
@@ -490,7 +490,7 @@ fn dynamic_rule_arguments_reject_block_bindings_and_use_first_duplicate_scalar()
     let first = source.find("nope").unwrap() as u32;
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue && diagnostic.range.start() == first
+            diagnostic.code == DiagnosticCode::InvalidArgument && diagnostic.range.start() == first
         }),
         "only the first scalar is read: {results:?}"
     );
@@ -632,10 +632,9 @@ fn unresolved_dynamic_placeholders_do_not_become_symbol_errors() {
     let results = diagnostics(&host.snapshot(), &id);
     assert!(
         results.iter().all(|diagnostic| {
-            !matches!(
-                diagnostic.code,
-                DiagnosticCode::InvalidValue | DiagnosticCode::UnknownLocalisationKey
-            ) || !diagnostic.message.contains('$')
+            !(diagnostic.code.is_value_issue()
+                || diagnostic.code == DiagnosticCode::UnknownLocalisationKey)
+                || !diagnostic.message.contains('$')
         }),
         "unbound definition parameters cannot be resolved before invocation: {results:?}"
     );

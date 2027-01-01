@@ -148,16 +148,11 @@ fn quoted_script_completion_preserves_unicode_crlf_and_nested_carrier_edits() {
                     );
                     host.apply_document_changes(&id, 2, &[engine::TextChange::full(source)])
                         .unwrap();
-                    assert!(
-                        !diagnostics(&host.snapshot(), &id)
-                            .iter()
-                            .any(|finding| matches!(
-                                finding.code,
-                                DiagnosticCode::Syntax
-                                    | DiagnosticCode::InvalidValue
-                                    | DiagnosticCode::UnknownKey
-                            ))
-                    );
+                    assert!(!diagnostics(&host.snapshot(), &id).iter().any(|finding| {
+                        finding.code.is_value_issue()
+                            || finding.code.is_unknown_name()
+                            || finding.code.matches("syntax.*")
+                    }));
                 }
             }
         }

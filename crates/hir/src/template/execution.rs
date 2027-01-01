@@ -23,6 +23,7 @@ impl<E> Interpreter<'_, E> {
     ) -> Result<(), E> {
         let memo = self.facts.template_memo();
         let mut work = vec![Task::Call {
+            via: None,
             kind: kind.to_ascii_lowercase(),
             name: name.to_owned(),
             env: Arc::new(env.clone()),
@@ -36,7 +37,7 @@ impl<E> Interpreter<'_, E> {
                 break;
             }
             match task {
-                Task::Exit(key, start, cache_key) => {
+                Task::Exit(key, start, cache_key, via) => {
                     if self.coverage.is_complete()
                         && let (Some(memo), Some(cache_key)) = (&memo, cache_key)
                     {
@@ -45,6 +46,15 @@ impl<E> Interpreter<'_, E> {
                             .iter()
                             .map(|site| {
                                 256 + site.query_context.estimated_bytes()
+                                    + site
+                                        .via
+                                        .iter()
+                                        .map(|call| {
+                                            std::mem::size_of_val(call)
+                                                + call.origin.0.len()
+                                                + call.origin.1.len()
+                                        })
+                                        .sum::<usize>()
                                     + site
                                         .token
                                         .fragments
@@ -67,10 +77,14 @@ impl<E> Interpreter<'_, E> {
                             bytes,
                         );
                     }
+                    // Memo entries are relative to the callee. Attach the caller only
+                    // after storing so another invocation cannot inherit this path.
+                    append_forwarding(&mut self.sites[start..], via);
                     self.visiting.remove(&key);
                     self.completed.insert(key);
                 }
                 Task::Call {
+                    via,
                     kind,
                     name,
                     env,
@@ -99,7 +113,9 @@ impl<E> Interpreter<'_, E> {
                         && let Some(cached) = memo.get::<MemoSites>(cache_key)
                     {
                         self.coverage.merge(&cached.coverage);
+                        let start = self.sites.len();
                         self.sites.extend(cached.sites.iter().cloned());
+                        append_forwarding(&mut self.sites[start..], via);
                         self.completed.insert(key);
                         continue;
                     }
@@ -137,7 +153,7 @@ impl<E> Interpreter<'_, E> {
                                 continue;
                             }
                         }
-                        work.push(Task::Exit(key, site_start, cache_key));
+                        work.push(Task::Exit(key, site_start, cache_key, via));
                         let query_context = Arc::new(active_program_context(
                             &template.program,
                             0,
@@ -259,6 +275,7 @@ impl<E> Interpreter<'_, E> {
         if token.fragments.iter().any(|part|matches!(part,TemplateFragment::Parameter{name,..} if name.as_ref() == self.parameter)) {
             self.sites.push(ParameterSite {
                 origin: self.origin.clone(),
+                via:Vec::new(),
                 domain,
                 scalar_field,
                 severity,
@@ -413,6 +430,10 @@ impl<E> Interpreter<'_, E> {
                         return Ok(());
                     }
                     work.push(Task::Call {
+                        via: (!self.parameter.is_empty()).then(|| super::ForwardingSite {
+                            origin: origin.clone(),
+                            range: property.key.range,
+                        }),
                         kind,
                         name: key.clone(),
                         env: Arc::new(child_env),
@@ -529,5 +550,16 @@ impl<E> Interpreter<'_, E> {
             }
         }
         Ok(())
+    }
+}
+
+/// A diagnostic only needs a short explanation. Keep deep expansions bounded.
+fn append_forwarding(sites: &mut [ParameterSite], via: Option<super::ForwardingSite>) {
+    if let Some(via) = via {
+        for site in sites {
+            if site.via.len() < 16 {
+                site.via.push(via.clone());
+            }
+        }
     }
 }

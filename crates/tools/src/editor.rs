@@ -546,6 +546,7 @@ pub fn execute(arguments: &[String]) -> Result<String, String> {
                     "format.mjs",
                     "server.mjs",
                     "search.mjs",
+                    "diagnostics.mjs",
                     "transparent.mjs",
                     "encoding.mjs",
                 ] {

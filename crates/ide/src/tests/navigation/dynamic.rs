@@ -110,11 +110,13 @@ fn dynamic_calls_resolve_scalar_and_block_forms_with_overlay_priority() {
 
     let snapshot = host.snapshot();
     let results = diagnostics(&snapshot, &use_id);
+    assert!(
+        !results.iter().any(|item| {
+            item.code.is_unknown_name() && item.message.contains("`overlay_effect`")
+        })
+    );
     assert!(!results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`overlay_effect`")
-    }));
-    assert!(!results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`overlay_block_effect`")
+        item.code.is_unknown_name() && item.message.contains("`overlay_block_effect`")
     }));
     assert!(results.iter().any(|item| {
         item.code == DiagnosticCode::UnknownKey && item.message.contains("`disk_effect`")
@@ -187,7 +189,7 @@ fn dynamic_calls_resolve_scalar_and_block_forms_with_overlay_priority() {
         diagnostics(&invalid_snapshot, &invalid_use_id)
             .iter()
             .any(|item| {
-                item.code == DiagnosticCode::Cardinality
+                item.code == DiagnosticCode::MissingArgument
                     && item.message.contains("`scalar_effect`")
                     && item
                         .message
@@ -206,9 +208,11 @@ fn dynamic_calls_resolve_scalar_and_block_forms_with_overlay_priority() {
     assert!(restored_results.iter().any(|item| {
         item.code == DiagnosticCode::UnknownKey && item.message.contains("`overlay_effect`")
     }));
-    assert!(!restored_results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`disk_effect`")
-    }));
+    assert!(
+        !restored_results
+            .iter()
+            .any(|item| { item.code.is_unknown_name() && item.message.contains("`disk_effect`") })
+    );
 
     fs::remove_dir_all(root).expect("cleanup");
 }
@@ -491,7 +495,7 @@ fn inserted_parameter_markers_keep_local_uncertainty_and_independent_errors() {
         analysis
             .diagnostics
             .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue && d.message.contains("always")),
+            .any(|d| d.code == DiagnosticCode::InvalidBoolean && d.message.contains("always")),
         "{:?}",
         analysis.diagnostics
     );

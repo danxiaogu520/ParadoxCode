@@ -21,7 +21,7 @@ fn script_operators_are_dialect_specific_and_report_the_operator_itself() {
     let operators = ds
         .iter()
         .map(|d| {
-            assert_eq!(d.code, DiagnosticCode::InvalidValue, "{d:?}");
+            assert_eq!(d.code, DiagnosticCode::InvalidOperator, "{d:?}");
             assert!(d.message.contains("unsupported script operator"), "{d:?}");
             &text[d.range.start() as usize..d.range.end() as usize]
         })
@@ -54,7 +54,7 @@ fn missing_equals_repairs_respect_nested_blocks_indentation_and_scalar_types() {
     let ds = diagnostics(&host.snapshot(), &id);
     assert_eq!(ds.len(), 5, "{ds:?}");
     for d in ds.iter().rev() {
-        assert_eq!(d.code, DiagnosticCode::InvalidValue);
+        assert_eq!(d.code, DiagnosticCode::MissingAssignment);
         assert!(d.message.contains("missing `=`"), "{d:?}");
         let [fix] = d.fixes.as_slice() else {
             panic!("{d:?}")
@@ -120,7 +120,7 @@ fn token_limits_measure_the_reader_payload_and_recheck_template_joins() {
         (9, Severity::Error, "510 bytes"),
         (12, Severity::Warning, "511 bytes"),
     ]) {
-        assert_eq!(d.code, DiagnosticCode::InvalidValue);
+        assert_eq!(d.code, DiagnosticCode::TokenLimit);
         assert_eq!(d.severity, severity, "{d:?}");
         assert_eq!(script[..d.range.start() as usize].lines().count(), line);
         assert!(d.message.contains(limit), "{d:?}");
@@ -244,7 +244,15 @@ fn list_readers_validate_the_values_and_resolve_the_expected_event_subtype() {
         let ds = diagnostics(&host.snapshot(), &id);
         let values = ds
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| {
+                matches!(
+                    d.code,
+                    DiagnosticCode::UnresolvedReference
+                        | DiagnosticCode::InvalidEnum
+                        | DiagnosticCode::InvalidNumber
+                        | DiagnosticCode::OutOfRange
+                )
+            })
             .map(|d| &source[d.range.start() as usize..d.range.end() as usize])
             .collect::<Vec<_>>();
         assert_eq!(values, rejected, "{path} {ds:?}");

@@ -1,7 +1,7 @@
 //! Round-trip and validation tests for the EU4 mission model (`game::eu4::mission`).
 
 use game::eu4::mission::{
-    MissionTree, apply_tree_edit, detect_style, parse_file, render_tree, validate,
+    Issue, MissionTree, apply_tree_edit, detect_style, parse_file, render_tree, validate,
 };
 
 const FIXTURE: &str = include_str!("fixtures/sample_missions.txt");
@@ -190,9 +190,18 @@ tree_a = {
 ";
     let file = load(source);
     let diagnostics = validate(&file);
-    let codes: Vec<&str> = diagnostics.iter().map(|d| d.code).collect();
-    assert!(codes.contains(&"duplicate-tree-id"), "{codes:?}");
-    assert!(codes.contains(&"duplicate-mission-id"), "{codes:?}");
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| matches!(d.issue, Issue::DuplicateTree(_))),
+        "{diagnostics:?}"
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| matches!(d.issue, Issue::DuplicateMission(_))),
+        "{diagnostics:?}"
+    );
 }
 
 #[test]
@@ -218,11 +227,13 @@ tree_b = {
     assert!(
         diagnostics
             .iter()
-            .any(|d| d.code == "dangling-required" && d.message.contains("ghost_mission")),
+            .any(|d| matches!(&d.issue, Issue::Missing{required,..} if required=="ghost_mission")),
         "{diagnostics:?}"
     );
     assert!(
-        diagnostics.iter().all(|d| d.code != "cross-tree-required"),
+        !diagnostics
+            .iter()
+            .any(|d| matches!(&d.issue,Issue::Missing{required,..} if required=="mission_a")),
         "cross-tree references are legal in 1.35+: {diagnostics:?}"
     );
 }
@@ -248,7 +259,9 @@ tree_b = {
     let file = load(source);
     let diagnostics = validate(&file);
     assert!(
-        diagnostics.iter().any(|d| d.code == "dependency-cycle"),
+        diagnostics
+            .iter()
+            .any(|d| matches!(d.issue, Issue::Cycle(_))),
         "{diagnostics:?}"
     );
 }
@@ -272,18 +285,8 @@ tree_a = {
 ";
     let file = load(source);
     let diagnostics = validate(&file);
-    let cycles: Vec<&str> = diagnostics
-        .iter()
-        .filter(|d| d.code == "dependency-cycle")
-        .map(|d| d.message.as_str())
-        .collect();
-    assert!(!cycles.is_empty(), "{diagnostics:?}");
-    assert!(
-        cycles
-            .iter()
-            .any(|c| c.contains("mission_a") && c.contains("mission_c")),
-        "cycle must mention all members: {cycles:?}"
-    );
+    assert!(diagnostics.iter().any(|d|matches!(&d.issue, Issue::Cycle(names)
+        if ["mission_a","mission_b","mission_c"].into_iter().all(|name|names.iter().any(|member|member==name)))),"cycle must mention all members: {diagnostics:?}");
 }
 
 #[test]
@@ -300,7 +303,9 @@ tree_a = {
     let file = load(source);
     let diagnostics = validate(&file);
     assert!(
-        diagnostics.iter().any(|d| d.code == "zero-position"),
+        diagnostics
+            .iter()
+            .any(|d| matches!(d.issue, Issue::ZeroPosition(_))),
         "{diagnostics:?}"
     );
 }

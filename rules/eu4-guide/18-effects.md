@@ -18,7 +18,7 @@ multiply_variable = { which = example_score which = example_rate }
 
 ### `set_variable`、`multiply_variable`、`subtract_variable` 的变量操作数
 
-第一个 `which` 指定写入变量，第二个 `which` 从另一变量读取。`value` 只读数字。比如 `multiply_variable = { which = score which = rate }` 把乘积写回 `score`。把变量名放到 `value` 会收到 `InvalidValue`。乘法将两个千分位整数的乘积除以 1000，向零截断。
+第一个 `which` 指定写入变量，第二个 `which` 从另一变量读取。`value` 只读数字。比如 `multiply_variable = { which = score which = rate }` 把乘积写回 `score`。把变量名放到 `value` 会收到 `value.invalid-number`。乘法将两个千分位整数的乘积除以 1000，向零截断。
 
 ### `divide_variable` 的零分母
 

@@ -168,7 +168,7 @@ pub fn data() -> serde_json::Value {
     "paradoxcode.hover.texturePreview",
     "paradoxcode.hover.missionCard",
     "paradoxcode.hover.eventCard",
-    "paradoxcode.diagnostics.severityOverrides",
+    "paradoxcode.diagnostics.rules",
     "paradoxcode.localisation.preferredLanguages",
     "paradoxcode.localisation.encodingMode",
     "paradoxcode.completion.sourceLayers",

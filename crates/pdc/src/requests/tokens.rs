@@ -246,7 +246,6 @@ mod semantic_tokens_request_tests {
                 Default::default(),
                 Arc::default(),
                 Arc::default(),
-                Arc::default(),
                 cache.clone(),
             )
         };

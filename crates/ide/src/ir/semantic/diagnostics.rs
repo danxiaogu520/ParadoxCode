@@ -1,14 +1,14 @@
 //! Check indexed schema facts and emit diagnostics at the relevant source depth.
 
 use super::{
-    TemplateAdvice, TemplateArguments, WorkspaceFacts, asset_category, control_lints, describe,
-    diagnostic_description, diagnostic_from_constraint, field_diagnostic, field_provenance,
-    form_failure_message, has_value_query, matcher_key_name, matcher_matches_with_context,
-    numeric_range_overflow, projected_matchers, scope_allows, scope_expression_allowed, severity,
-    spellings, template_argument_diagnostics, unknown_key_context,
+    TemplateAdvice, TemplateArguments, WorkspaceFacts, asset_category, control_lints,
+    diagnostic_from_constraint, field_diagnostic, field_provenance, has_value_query,
+    matcher_matches_with_context, numeric_range_overflow, projected_matchers, scope_allows,
+    scope_expression_allowed, severity, spellings, template_argument_diagnostics,
 };
+use crate::diagnostics::{Finding, Reason};
 use crate::support::ParsedInput;
-use crate::types::{CancellationToken, Cancelled, Diagnostic, DiagnosticCode, Severity};
+use crate::types::{CancellationToken, Cancelled, DiagnosticCode, Severity};
 use engine::AnalysisSnapshot;
 use hir::query::SchemaFactIndex;
 use hir::{HirFile, ScopeValue};
@@ -21,7 +21,7 @@ pub(crate) fn diagnostics(
     snapshot: &AnalysisSnapshot,
     input: &ParsedInput,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     cancellation.checkpoint()?;
     let (Some(hir), Some(path)) = (input.hir.as_deref(), input.path.as_ref()) else {
         return Ok(Vec::new());
@@ -51,15 +51,12 @@ fn schema_diagnostics(
     snapshot: &AnalysisSnapshot,
     hir: &HirFile,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     let mut result = schema_diagnostics_at_depth(snapshot, hir, cancellation, 0, false)?;
     result.extend(
-        hir::checking::script_token_issues(
-            snapshot.ui_language(),
-            snapshot.ir(),
-            hir.syntax(),
-            &mut || cancellation.checkpoint(),
-        )?
+        hir::checking::script_token_issues(snapshot.ir(), hir.syntax(), &mut || {
+            cancellation.checkpoint()
+        })?
         .into_iter()
         .map(diagnostic_from_constraint),
     );
@@ -68,13 +65,12 @@ fn schema_diagnostics(
         .limits
         .contains(&hir::analysis::AnalysisLimit::FactStability)
     {
-        result.push(Diagnostic::new(
+        result.push(Finding::at(
             DiagnosticCode::AnalysisIncomplete,
-            Severity::Information,
             TextRange::empty(hir.syntax().root().range().start()),
-            hir::analysis::AnalysisLimit::FactStability
-                .localized_message(snapshot.ui_language())
-                .to_owned(),
+            Reason::Limits {
+                limits: vec![hir::analysis::AnalysisLimit::FactStability],
+            },
         ));
     }
     Ok(result)
@@ -82,38 +78,38 @@ fn schema_diagnostics(
 
 #[allow(clippy::too_many_arguments)]
 fn append_selector_errors(
-    lang: text::UiLanguage,
     ir: &RulesIr,
     failures: impl IntoIterator<Item = (rules::ir::Symbol, rules::query::QueryState)>,
     source_range: impl Fn(&str) -> Option<TextRange>,
     container: TextRange,
     fallback: TextRange,
     seen: &mut BTreeSet<(TextRange, rules::ir::Symbol)>,
-    diagnostics: &mut Vec<Diagnostic>,
+    diagnostics: &mut Vec<Finding>,
 ) -> bool {
     let mut failed = false;
     for (selector, state) in failures {
         failed = true;
         if seen.insert((container, selector)) {
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::InvalidValue,
-                DiagnosticCode::InvalidValue.severity(),
+            diagnostics.push(Finding::at(
+                DiagnosticCode::InvalidSelector,
                 source_range(ir.strings().resolve(selector)).unwrap_or(fallback),
-                hir::checking::query_selector_explanation(lang, ir, selector, state),
+                Reason::Selector { selector, state },
             ));
         }
     }
     failed
 }
 
-fn insert_equals(lang: text::UiLanguage, key: &str, gap: TextRange, text: &str) -> crate::QuickFix {
+fn insert_equals(key: &str, gap: TextRange, text: &str) -> crate::QuickFix<Reason> {
     let (range, replacement) = if text.contains(['\n', '\r']) {
         (TextRange::empty(gap.start()), " =")
     } else {
         (gap, " = ")
     };
     crate::QuickFix::suggestion(
-        text::localized!(lang, "Insert `=` after `{key}`", "在 `{key}` 后插入 `=`"),
+        Reason::InsertEquals {
+            key: key.to_owned(),
+        },
         range,
         replacement.to_owned(),
     )
@@ -125,8 +121,7 @@ fn schema_diagnostics_at_depth(
     cancellation: &CancellationToken,
     template_depth: usize,
     partial_root: bool,
-) -> Result<Vec<Diagnostic>, Cancelled> {
-    let lang = snapshot.ui_language();
+) -> Result<Vec<Finding>, Cancelled> {
     let ir = snapshot.ir();
     let facts = WorkspaceFacts { snapshot };
     let schema_index = SchemaFactIndex::new(hir.schema_facts());
@@ -149,27 +144,22 @@ fn schema_diagnostics_at_depth(
         .iter()
         .filter(|overload| overload.validation == hir::analysis::Validation::Invalid)
     {
-        diagnostics.push(Diagnostic::new(
-            DiagnosticCode::InvalidValue,
-            Severity::Error,
+        diagnostics.push(Finding::at(
+            DiagnosticCode::InvalidCombination,
             overload.range,
-            lang.pick(
-                "no rule overload accepts this complete block",
-                "没有匹配整个代码块的规则",
-            )
-            .to_owned(),
+            Reason::NoOverload,
         ));
     }
     for (property, field_fact) in hir.properties_with_fields() {
         cancellation.checkpoint()?;
-        if let Some(issue) = hir::checking::operator_issue(lang, ir, hir, property) {
+        if let Some(issue) = hir::checking::operator_issue(ir, hir, property) {
             let mut diagnostic = diagnostic_from_constraint(issue);
             if property.operator.is_none()
                 && let Some(value) = property.value_range
                 && let Some(gap) = TextRange::new(property.key_range.end(), value.start())
                 && let Some(text) = hir.syntax().text(gap)
             {
-                diagnostic = diagnostic.with_fix(insert_equals(lang, &property.key, gap, text));
+                diagnostic = diagnostic.with_fix(insert_equals(&property.key, gap, text));
             }
             diagnostics.push(diagnostic);
             continue;
@@ -234,7 +224,6 @@ fn schema_diagnostics_at_depth(
                 hir::checking::query_selector_failures(ir, ir.field(id).key, &facts, &context)
             });
             if append_selector_errors(
-                lang,
                 ir,
                 failures,
                 |name| context.source_range(name),
@@ -269,25 +258,18 @@ fn schema_diagnostics_at_depth(
                 )
             });
             if let Some(id) = known {
-                let expected = match ir.shape(id) {
-                    Some(Shape::Scalar) => lang.pick("a scalar value", "一个标量值"),
-                    Some(Shape::Block) => lang.pick("a block", "一个代码块"),
-                    None => lang.pick("the declared value shape", "声明的值类型"),
-                };
                 diagnostics.push(field_diagnostic(
                     ir,
                     field_fact.schema,
                     id,
-                    Diagnostic::new(
-                        DiagnosticCode::InvalidValue,
+                    Finding::new(
+                        DiagnosticCode::InvalidShape,
                         severity(ir.field(id).severity),
                         property.value_range.unwrap_or(property.key_range),
-                        text::localized!(
-                            lang,
-                            "`{}` expects {expected}",
-                            "`{}` 需要{expected}",
-                            property.key
-                        ),
+                        Reason::Shape {
+                            key: property.key.to_string(),
+                            shape: ir.shape(id),
+                        },
                     ),
                 ));
             } else if !ir.schema(field_fact.schema).open
@@ -297,28 +279,22 @@ fn schema_diagnostics_at_depth(
                     .map(|field| ir.field(field).key)
                     .find(|matcher| has_value_query(ir, *matcher))
             {
-                let expected = projected_matchers(ir, query_matcher, snapshot, &context)
+                let mut ids = projected_matchers(ir, query_matcher, snapshot, &context)
                     .into_iter()
-                    .map(|(matcher, _)| diagnostic_description(lang, ir, matcher))
-                    .collect::<Vec<_>>()
-                    .join(lang.pick(" or ", " 或 "));
+                    .map(|(m, _)| m)
+                    .collect::<Vec<_>>();
+                if ids.is_empty() {
+                    ids.push(query_matcher);
+                }
                 diagnostics.push(
-                    Diagnostic::new(
+                    Finding::at(
                         DiagnosticCode::InvalidValue,
-                        DiagnosticCode::InvalidValue.severity(),
                         property.key_range,
-                        text::localized!(
-                            lang,
-                            "invalid branch value `{}`",
-                            "无效的分支值 `{}`",
-                            property.key
-                        ),
+                        Reason::Branch {
+                            key: property.key.to_string(),
+                        },
                     )
-                    .with_expected(if expected.is_empty() {
-                        describe(lang, ir, query_matcher)
-                    } else {
-                        expected
-                    }),
+                    .with_expected(Reason::Matchers { ids }),
                 );
             } else if !ir.schema(field_fact.schema).open {
                 let expected = ir
@@ -329,7 +305,7 @@ fn schema_diagnostics_at_depth(
                         keys.iter().copied().find_map(|id| {
                             let key = ir.field(id).key;
                             matches!(ir.matcher(key), Matcher::Ref(_) | Matcher::Enum { .. })
-                                .then(|| describe(lang, ir, key))
+                                .then_some(key)
                         })
                     })
                     .flatten();
@@ -337,25 +313,21 @@ fn schema_diagnostics_at_depth(
                     let kind = crate::ir::template::template_kind(ir, ir.field(id).key)?;
                     snapshot.rules().dynamic_definition_context(&kind)
                 });
-                diagnostics.push(Diagnostic::new(
+                diagnostics.push(Finding::at(
                     DiagnosticCode::UnknownKey,
-                    DiagnosticCode::UnknownKey.severity(),
                     property.key_range,
                     template
                         .and_then(|current| advice.misplaced_key(snapshot, current, &property.key))
-                        .unwrap_or_else(|| {
-                            text::localized!(
-                                lang,
-                                "unknown key `{}`{}{}",
-                                "未知的键 `{}`{}{}",
-                                property.key,
-                                unknown_key_context(lang, &definitions, template, property),
-                                expected.map_or(String::new(), |expected| text::localized!(
-                                    lang,
-                                    "; expected {expected}",
-                                    "，应为{expected}"
-                                ))
-                            )
+                        .unwrap_or_else(|| Reason::UnknownKey {
+                            key: property.key.to_string(),
+                            context: template.map(str::to_owned).or_else(|| {
+                                definitions
+                                    .containing(property.range)
+                                    .min_by_key(|d| d.range.len())
+                                    .map(|d| d.kind.to_string())
+                            }),
+                            block: template.is_some(),
+                            expected,
                         }),
                 ));
             }
@@ -409,14 +381,23 @@ fn schema_diagnostics_at_depth(
                 spelling = format!("on_harmonized_{suffix}");
             }
             if spelling != property.key.as_ref() {
-                diagnostics.push(Diagnostic::new(
-                    DiagnosticCode::UnknownKey,
-                    Severity::Warning,
-                    property.key_range,
-                    text::localized!(lang, "On-action names are case-sensitive. Use {spelling} to bind this callback.", "On-action 名称区分大小写。请使用 {spelling} 绑定此回调。"),
-                ).with_fix(crate::QuickFix::suggestion(
-                    text::localized!(lang, "Change to {spelling}", "改为 {spelling}"), property.key_range, spelling,
-                )));
+                diagnostics.push(
+                    Finding::new(
+                        DiagnosticCode::UnknownKey,
+                        Severity::Warning,
+                        property.key_range,
+                        Reason::Callback {
+                            spelling: spelling.clone(),
+                        },
+                    )
+                    .with_fix(crate::QuickFix::suggestion(
+                        Reason::ChangeCase {
+                            text: spelling.clone(),
+                        },
+                        property.key_range,
+                        spelling,
+                    )),
+                );
             }
         }
         let invalid_scalar =
@@ -431,13 +412,10 @@ fn schema_diagnostics_at_depth(
                     &mut || cancellation.checkpoint(),
                 )?;
                 if !checked.coverage.is_complete() {
-                    diagnostics.push(Diagnostic::new(
+                    diagnostics.push(Finding::at(
                         DiagnosticCode::AnalysisIncomplete,
-                        Severity::Information,
                         scalar.range,
-                        checked
-                            .coverage
-                            .localized_limit_description(snapshot.ui_language()),
+                        Reason::limits(&checked.coverage),
                     ));
                 }
                 checked.value == hir::analysis::Validation::Invalid
@@ -446,75 +424,53 @@ fn schema_diagnostics_at_depth(
             };
         blocks[slot].record(selected, property);
         if field.deprecated && field.deprecation_diagnostic.unwrap_or(true) {
-            let mut diagnostic = Diagnostic::new(
-                DiagnosticCode::InvalidValue,
+            let mut diagnostic = Finding::new(
+                DiagnosticCode::DeprecatedField,
                 severity(field.severity),
                 property.key_range,
-                text::localized!(lang, "`{}` is deprecated", "`{}` 已弃用", property.key),
+                Reason::Deprecated {
+                    key: property.key.to_string(),
+                },
             );
             diagnostic
                 .tags
                 .push(crate::types::DiagnosticTag::Deprecated);
             diagnostics.push(diagnostic);
         }
-        if let (Some(scope), Some(current)) = (&field.scope, parent_schema.state.current.first())
-            && !scope.scopes_in.is_empty()
-            && !scope_allows(ir, current, &scope.scopes_in)
-        {
-            let actual = match current {
-                ScopeValue::Known(names) => names
-                    .iter()
-                    .map(|name| name.as_ref())
-                    .collect::<Vec<_>>()
-                    .join("/"),
-                _ => lang.pick("any", "任意").to_owned(),
-            };
-            let expected = scope
-                .scopes_in
-                .iter()
-                .map(|scope| format!("`{}`", ir.strings().resolve(*scope)))
-                .collect::<Vec<_>>()
-                .join(lang.pick(" or ", " 或 "));
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::WrongScope,
-                    DiagnosticCode::WrongScope.severity(),
-                    property.key_range,
-                    text::localized!(
-                        lang,
-                        "`{}` is not available in scope `{actual}`",
-                        "`{}` 在 `{actual}` 作用域中不可用",
-                        property.key
-                    ),
-                )
-                .with_expected(expected),
-            );
-        }
-        if matches!(ir.matcher(field.key), Matcher::Link)
+        let invalid_field = matches!(
+            (&field.scope, parent_schema.state.current.first()),
+            (Some(scope), Some(current @ ScopeValue::Known(names)))
+                if !scope.scopes_in.is_empty()
+                    && !names.is_empty()
+                    && !scope_allows(ir, current, &scope.scopes_in)
+        );
+        let invalid_link = matches!(ir.matcher(field.key), Matcher::Link)
             && !scope_expression_allowed(
                 ir,
                 snapshot,
                 &property.key,
                 None,
                 Some(&parent_schema.state),
-            )
-        {
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::WrongScope,
-                DiagnosticCode::WrongScope.severity(),
+            );
+        if invalid_field || invalid_link {
+            diagnostics.push(Finding::at(
+                DiagnosticCode::InvalidContext,
                 property.key_range,
-                text::localized!(
-                    lang,
-                    "`{}` is not valid in this scope",
-                    "`{}` 在此作用域中无效",
-                    property.key
-                ),
+                Reason::Constraint {
+                    template: None,
+                    explanation: hir::checking::scope_mismatch(
+                        ir,
+                        &property.key,
+                        &[selected],
+                        &parent_schema.state,
+                        &facts,
+                    ),
+                },
             ));
         }
         if let Some(scalar) = &property.scalar
             && !binding_dependent(scalar.range)
             && let Some((range, message)) = hir::checking::scalar_reader_warning(
-                lang,
                 ir,
                 rules::ir::ScalarRead::occurrence(selected, &scalar.value, scalar.range),
                 &parent_schema.state,
@@ -522,11 +478,13 @@ fn schema_diagnostics_at_depth(
                 &context,
             )
         {
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::InvalidValue,
-                Severity::Warning,
+            diagnostics.push(Finding::at(
+                DiagnosticCode::ReaderWarning,
                 range,
-                message,
+                Reason::Constraint {
+                    template: None,
+                    explanation: message,
+                },
             ));
         }
         if let (FieldValue::Scalar(matcher), Some(scalar)) = (field.value, property.scalar.as_ref())
@@ -535,7 +493,6 @@ fn schema_diagnostics_at_depth(
         {
             let failures = hir::checking::query_selector_failures(ir, matcher, &facts, &context);
             if append_selector_errors(
-                lang,
                 ir,
                 failures,
                 |name| context.source_range(name),
@@ -549,61 +506,82 @@ fn schema_diagnostics_at_depth(
             let wrong_scope = hir::checking::matcher_has_scope(ir, matcher)
                 && hir::is_ir_scope_link(ir, &scalar.value);
             let texture = asset_category(ir, matcher);
-            let mut diagnostic = Diagnostic::new(
+            let code = if wrong_scope {
+                DiagnosticCode::InvalidOperand
+            } else if texture.is_some() {
+                DiagnosticCode::UnknownTexturePath
+            } else {
+                value_code(ir, matcher, &scalar.value)
+            };
+            let suggestion = if matches!(ir.matcher(matcher), Matcher::Enum { .. }) {
+                let names = spellings(ir, matcher, snapshot, "");
+                crate::suggest::best_suggestion(&scalar.value, names.iter().map(String::as_str))
+                    .map(str::to_owned)
+            } else {
+                None
+            };
+            let message = if let Some(category) = texture {
+                Reason::Asset {
+                    category: category.to_owned(),
+                    path: ir
+                        .game
+                        .profile
+                        .asset_path(category, &scalar.value)
+                        .into_owned(),
+                }
+            } else if matches!(
+                code,
+                DiagnosticCode::InvalidOperand | DiagnosticCode::UnknownTarget
+            ) {
+                let actual =
+                    match hir::ir_scope_register_value(ir, &parent_schema.state, &scalar.value) {
+                        Some(ScopeValue::Known(names)) => {
+                            names.iter().map(ToString::to_string).collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                Reason::Operand {
+                    key: property.key.to_string(),
+                    value: scalar.value.to_string(),
+                    actual,
+                }
+            } else {
+                Reason::Scalar {
+                    key: property.key.to_string(),
+                    value: scalar.value.to_string(),
+                    suggestion: suggestion.clone(),
+                }
+            };
+            let mut diagnostic = Finding::new(
+                code,
                 if wrong_scope {
-                    DiagnosticCode::WrongScope
-                } else if texture.is_some() {
-                    DiagnosticCode::UnknownTexturePath
-                } else {
-                    DiagnosticCode::InvalidValue
-                },
-                if wrong_scope {
-                    DiagnosticCode::WrongScope.severity()
+                    Severity::Error
                 } else {
                     severity(field.severity)
                 },
                 scalar.range,
-                if let Some(category) = texture {
-                    let path = ir.game.profile.asset_path(category, &scalar.value);
-                    let kind = if category.eq_ignore_ascii_case("gfx") {
-                        lang.pick("texture", "贴图")
-                    } else {
-                        category
-                    };
-                    text::localized!(
-                        lang,
-                        "{kind} file `{path}` not found in any mod, game, or DLC pack root",
-                        "在模组、游戏和 DLC 根目录中均未找到{kind}文件 `{path}`"
-                    )
-                } else {
-                    text::localized!(
-                        lang,
-                        "invalid value `{}` for `{}`",
-                        "`{1}` 的值 `{0}` 无效",
-                        scalar.value,
-                        property.key
-                    )
-                },
+                message,
             );
             if texture.is_none() {
-                diagnostic = diagnostic.with_expected(diagnostic_description(lang, ir, matcher));
+                diagnostic.expected = Some(Reason::Matchers { ids: vec![matcher] });
             }
-            if matches!(ir.matcher(matcher), Matcher::Enum { .. }) {
-                let names = spellings(ir, matcher, snapshot, "");
-                if let Some(candidate) =
-                    crate::suggest::best_suggestion(&scalar.value, names.iter().map(String::as_str))
-                {
-                    diagnostic
-                        .message
-                        .push_str(&crate::messages::did_you_mean(lang, Some(candidate)));
-                    diagnostic = diagnostic.with_fix(crate::QuickFix::suggestion(
-                        text::localized!(
-                            lang,
-                            "Did you mean '{candidate}'?",
-                            "是否改为“{candidate}”？"
-                        ),
+            if let Some(candidate) = suggestion {
+                diagnostic.fixes.push(crate::QuickFix::suggestion(
+                    Reason::Suggest {
+                        text: candidate.clone(),
+                    },
+                    scalar.range,
+                    format!(r#""{}""#, parser::encode_quoted_script_text(&candidate)),
+                ));
+            }
+            if code == DiagnosticCode::InvalidBoolean {
+                for choice in ["yes", "no"] {
+                    diagnostic.fixes.push(crate::QuickFix::replace(
+                        Reason::Replace {
+                            text: choice.into(),
+                        },
                         scalar.range,
-                        format!("\"{}\"", parser::encode_quoted_script_text(candidate)),
+                        choice.into(),
                     ));
                 }
             }
@@ -663,13 +641,12 @@ fn schema_diagnostics_at_depth(
             && let Some(rules::ir::ScalarOrigin::Explicit {
                 range: Some(range), ..
             }) = input.origin
-            && let Some(message) = crate::reader::summary(lang, ir, read)
+            && let Some(summary) = crate::reader::ReadSummary::capture(ir, read)
         {
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::InvalidValue,
-                Severity::Warning,
+            diagnostics.push(Finding::at(
+                DiagnosticCode::ReaderWarning,
                 range,
-                message,
+                Reason::Read { summary },
             ));
         }
         if !partial
@@ -677,56 +654,42 @@ fn schema_diagnostics_at_depth(
             && ir.match_forms(&schema.forms, |id| occurrences.count(id), &*context)
                 == rules::ir::FormMatch::Mismatch
         {
-            let mut diagnostic = Diagnostic::new(
-                DiagnosticCode::Cardinality,
-                DiagnosticCode::Cardinality.severity(),
+            let mut diagnostic = Finding::at(
+                DiagnosticCode::InvalidCombination,
                 owner_range(),
-                form_failure_message(lang, ir, &schema.forms),
+                Reason::Form {
+                    schema: fact.schema,
+                },
             );
             if let Some(read) = *execution
-                && let Some(note) = crate::reader::summary(lang, ir, read)
+                && let Some(summary) = crate::reader::ReadSummary::capture(ir, read)
             {
-                diagnostic.notes.push(note);
+                diagnostic.notes.push(Reason::Read { summary });
             }
             diagnostics.push(diagnostic);
         }
         for issue in occurrences.violations(ir, fact.schema, &fact.state, partial) {
             let field = ir.field(issue.field);
-            let (range, message) = if let Some((name, anchor)) = issue.excess {
-                let max = issue.maximum.expect("excess has a finite maximum");
-                let times = if max == 1 { "time" } else { "times" };
+            let (code, range, message) = if let Some((name, anchor)) = issue.excess {
                 (
+                    DiagnosticCode::DuplicateField,
                     anchor,
-                    text::localized!(
-                        lang,
-                        "`{name}` may occur at most {max} {times}",
-                        "`{name}` 最多可出现 {max} 次"
-                    ),
+                    Reason::Excess {
+                        name: name.to_string(),
+                        max: issue.maximum.expect("excess has a finite maximum"),
+                    },
                 )
             } else {
-                let name = matcher_key_name(lang, ir, field.key);
-                let min = issue.minimum;
-                let message = if min == 1 {
-                    text::localized!(
-                        lang,
-                        "this block is missing required key `{name}`",
-                        "此代码块缺少必填键 `{name}`"
-                    )
-                } else {
-                    text::localized!(
-                        lang,
-                        "`{name}` must occur at least {min} times",
-                        "`{name}` 至少要出现 {min} 次"
-                    )
-                };
-                (owner_range(), message)
+                (
+                    DiagnosticCode::MissingRequiredField,
+                    owner_range(),
+                    Reason::Required {
+                        matcher: field.key,
+                        min: issue.minimum,
+                    },
+                )
             };
-            let mut diagnostic = Diagnostic::new(
-                DiagnosticCode::Cardinality,
-                severity(field.severity),
-                range,
-                message,
-            );
+            let mut diagnostic = Finding::new(code, severity(field.severity), range, message);
             if issue.maximum.is_some_and(|max| issue.count > max)
                 && let Some(repeat) = field.repeat
                 && !partial
@@ -734,17 +697,11 @@ fn schema_diagnostics_at_depth(
                 && let rules::query::SiblingValue::Scalar(value) =
                     ir.effective_scalar(issue.field, &*context, &facts)
             {
-                let order = match repeat {
-                    rules::source::RepeatPolicy::First => lang.pick("first", "第一次"),
-                    rules::source::RepeatPolicy::Last => lang.pick("last", "最后一次"),
-                };
-                let key = matcher_key_name(lang, ir, field.key);
-                let selected = crate::hover::code_span(&format!("{key} = {value}"));
-                diagnostic.notes.push(text::localized!(
-                    lang,
-                    "The game reads the {order} assignment, {selected}.",
-                    "游戏采用{order}赋值 {selected}。"
-                ));
+                diagnostic.notes.push(Reason::Effective {
+                    key: field.key,
+                    value: value.to_string(),
+                    first: repeat == rules::source::RepeatPolicy::First,
+                });
             }
             diagnostics.push(field_diagnostic(ir, fact.schema, issue.field, diagnostic));
         }
@@ -801,41 +758,30 @@ fn schema_diagnostics_at_depth(
                     })
             {
                 diagnostics.push(
-                    Diagnostic::new(
-                        DiagnosticCode::InvalidValue,
-                        Severity::Error,
+                    Finding::at(
+                        DiagnosticCode::MissingAssignment,
                         value.range,
-                        text::localized!(
-                            lang,
-                            "missing `=` after `{}`",
-                            "`{}` 后缺少 `=`",
-                            value.value
-                        ),
+                        Reason::MissingOperator {
+                            key: value.value.to_string(),
+                        },
                     )
-                    .with_fix(insert_equals(lang, &value.value, gap, text)),
+                    .with_fix(
+                        insert_equals(&value.value, gap, text)
+                            .with_applicability(crate::FixApplicability::Safe),
+                    ),
                 );
                 values.next();
                 continue;
             }
             diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::InvalidValue,
-                    Severity::Error,
+                Finding::at(
+                    DiagnosticCode::UnexpectedItem,
                     value.range,
-                    text::localized!(
-                        lang,
-                        "unexpected unkeyed value `{}`",
-                        "此处不应出现无键值 `{}`",
-                        value.value
-                    ),
+                    Reason::Unkeyed {
+                        value: value.value.to_string(),
+                    },
                 )
-                .with_expected(
-                    lang.pick(
-                        "an assignment such as `key = value`",
-                        "形如 `key = value` 的赋值语句",
-                    )
-                    .to_owned(),
-                ),
+                .with_expected(Reason::Assignment),
             );
             continue;
         };
@@ -843,7 +789,6 @@ fn schema_diagnostics_at_depth(
         if !matcher_matches_with_context(ir, matcher, &value.value, &facts, &fact.state, &context) {
             let failures = hir::checking::query_selector_failures(ir, matcher, &facts, &context);
             if append_selector_errors(
-                lang,
                 ir,
                 failures,
                 |name| context.source_range(name),
@@ -855,36 +800,26 @@ fn schema_diagnostics_at_depth(
                 continue;
             }
             let overflow = numeric_range_overflow(ir, matcher, &value.value);
+            let code = value_code(ir, matcher, &value.value);
             diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::InvalidValue,
+                Finding::new(
+                    code,
                     if overflow {
                         Severity::Warning
                     } else {
-                        DiagnosticCode::InvalidValue.severity()
+                        code.severity()
                     },
                     value.range,
-                    if overflow {
-                        text::localized!(
-                            lang,
-                            "value `{}` is out of range",
-                            "值 `{}` 超出范围",
-                            value.value
-                        )
-                    } else {
-                        text::localized!(
-                            lang,
-                            "value `{}` is not valid here",
-                            "值 `{}` 在此处无效",
-                            value.value
-                        )
+                    Reason::Item {
+                        value: value.value.to_string(),
+                        overflow,
                     },
                 )
-                .with_expected(diagnostic_description(lang, ir, matcher)),
+                .with_expected(Reason::Matchers { ids: vec![matcher] }),
             );
         }
     }
-    diagnostics.extend(control_lints(lang, ir, hir, &facts, cancellation)?);
+    diagnostics.extend(control_lints(ir, hir, &facts, cancellation)?);
     if template_depth < 8 {
         diagnostics.extend(template_argument_diagnostics(
             snapshot,
@@ -894,15 +829,10 @@ fn schema_diagnostics_at_depth(
             template_depth,
         )?);
     } else {
-        diagnostics.push(Diagnostic::new(
+        diagnostics.push(Finding::at(
             DiagnosticCode::AnalysisIncomplete,
-            Severity::Information,
             hir.syntax().root().range(),
-            lang.pick(
-                "Template consumption exceeded the analysis depth limit",
-                "模板展开超出了分析深度限制",
-            )
-            .to_owned(),
+            Reason::ExpansionDepth,
         ));
     }
     let owners = std::cell::LazyCell::new(|| super::EnclosingRanges::new(properties, |p| p.range));
@@ -920,6 +850,39 @@ fn schema_diagnostics_at_depth(
         }
     }
     Ok(diagnostics)
+}
+
+/// Split only when the rule proves which domain rejected the token.
+/// A heterogeneous union has no unique failed alternative.
+pub(super) fn value_code(ir: &RulesIr, id: rules::ir::MatcherId, value: &str) -> DiagnosticCode {
+    use DiagnosticCode as Code;
+    match ir.matcher(id) {
+        Matcher::Bool => Code::InvalidBoolean,
+        Matcher::Int { .. } | Matcher::Float { .. } => {
+            if numeric_range_overflow(ir, id, value) {
+                Code::OutOfRange
+            } else {
+                Code::InvalidNumber
+            }
+        }
+        Matcher::Date => Code::InvalidDate,
+        Matcher::Enum { .. } | Matcher::Literal(_) => Code::InvalidEnum,
+        Matcher::Ref(_) => Code::UnresolvedReference,
+        Matcher::Scope(_) | Matcher::ScopedEnum { .. } | Matcher::Link => Code::UnknownTarget,
+        Matcher::Union(items) => {
+            if numeric_range_overflow(ir, id, value) {
+                return Code::OutOfRange;
+            }
+            let mut alternatives = items.iter().map(|m| value_code(ir, *m, value));
+            let first = alternatives.next().unwrap_or(Code::InvalidValue);
+            if alternatives.all(|other| other == first) {
+                first
+            } else {
+                Code::InvalidValue
+            }
+        }
+        _ => Code::InvalidValue,
+    }
 }
 
 #[cfg(test)]

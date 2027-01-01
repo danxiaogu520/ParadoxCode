@@ -1,8 +1,9 @@
 //! Diagnose template arguments and map findings to their original key ranges.
 
 use super::{WorkspaceFacts, constraint_code, severity};
+use crate::diagnostics::{Finding, Reason};
 use crate::template::parse::{TemplateParse, TemplateParseSession};
-use crate::types::{CancellationToken, Cancelled, Diagnostic, DiagnosticCode, Severity};
+use crate::types::{CancellationToken, Cancelled, DiagnosticCode, Severity};
 use engine::AnalysisSnapshot;
 use hir::HirFile;
 use rules::ir::{Matcher, MatcherId, RefTarget, RulesIr, TraitId};
@@ -19,8 +20,7 @@ pub(super) fn template_argument_diagnostics(
     arguments: TemplateArguments<'_>,
     cancellation: &CancellationToken,
     depth: usize,
-) -> Result<Vec<Diagnostic>, Cancelled> {
-    let lang = snapshot.ui_language();
+) -> Result<Vec<Finding>, Cancelled> {
     let ir = snapshot.ir();
     if ir.template_trait().is_none() {
         return Ok(Vec::new());
@@ -30,11 +30,10 @@ pub(super) fn template_argument_diagnostics(
         let mut end = 0;
         for guard in hir.parameter_conditionals() {
             if guard.range.start() < end {
-                diagnostics.push(Diagnostic::new(
-                    DiagnosticCode::InvalidValue,
-                    Severity::Error,
+                diagnostics.push(Finding::at(
+                    DiagnosticCode::NestedConditional,
                     guard.condition_range,
-                    lang.pick("optional script segments cannot nest because the first closing bracket ends the outer segment", "可选脚本片段不能嵌套，第一个右方括号就会结束外层片段").to_owned(),
+                    Reason::NestedConditional,
                 ));
             }
             end = end.max(guard.range.end());
@@ -49,11 +48,13 @@ pub(super) fn template_argument_diagnostics(
         {
             continue;
         }
-        let Some(summary) =
-            crate::semantic::dynamic_definition_summary(snapshot, kind, &property.key)
+        let Some(resolved) =
+            crate::semantic::resolve_dynamic_definition(snapshot, kind, &property.key)
         else {
             continue;
         };
+        let summary = resolved.summary;
+        let start = diagnostics.len();
         let state = crate::ir::template::invocation_state(hir, property);
         let child_path_len = property.path.len() + 1;
         let arguments = hir
@@ -76,27 +77,23 @@ pub(super) fn template_argument_diagnostics(
                 .any(|parameter| parameter.name == argument.key.as_ref())
             {
                 unexpected = true;
-                diagnostics.push(Diagnostic::new(
-                    DiagnosticCode::UnknownKey,
-                    DiagnosticCode::UnknownKey.severity(),
+                diagnostics.push(Finding::at(
+                    DiagnosticCode::UnknownArgument,
                     argument.key_range,
-                    text::localized!(
-                        lang,
-                        "unexpected parameter `{}` of scripted `{}` (known: {})",
-                        "脚本 `{1}` 不接受参数 `{0}`（已知参数为 {2}）",
-                        argument.key,
-                        summary.name,
-                        summary
-                            .parameters
-                            .iter()
-                            .map(|parameter| parameter.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
+                    Reason::UnknownParameter {
+                        parameter: argument.key.to_string(),
+                        name: summary.name.clone(),
+                        known: summary.parameters.iter().map(|p| p.name.clone()).collect(),
+                    },
                 ));
             }
         }
         if unexpected {
+            super::origins::definition(
+                &mut diagnostics[start..],
+                &summary.name,
+                &resolved.location,
+            );
             continue;
         }
         let inputs = crate::ir::template::invocation_inputs(hir, property);
@@ -110,13 +107,10 @@ pub(super) fn template_argument_diagnostics(
             &mut || cancellation.checkpoint(),
         )?;
         if !required.coverage.is_complete() {
-            diagnostics.push(Diagnostic::new(
+            diagnostics.push(Finding::at(
                 DiagnosticCode::AnalysisIncomplete,
-                Severity::Information,
                 property.key_range,
-                required
-                    .coverage
-                    .localized_limit_description(snapshot.ui_language()),
+                Reason::limits(&required.coverage),
             ));
         }
         let mut unconditional = required.unconditional.clone();
@@ -146,12 +140,10 @@ pub(super) fn template_argument_diagnostics(
                 crate::ir::template::analyse_body(snapshot, hir, property, None, cancellation)?
         {
             if !body.coverage.is_complete() {
-                diagnostics.push(Diagnostic::new(
+                diagnostics.push(Finding::at(
                     DiagnosticCode::AnalysisIncomplete,
-                    Severity::Information,
                     property.key_range,
-                    body.coverage
-                        .localized_limit_description(snapshot.ui_language()),
+                    Reason::limits(&body.coverage),
                 ));
             }
             for evidence in &body.evidence {
@@ -196,21 +188,31 @@ pub(super) fn template_argument_diagnostics(
                 if matches!(projection, Some(ArgumentProjection::CheckedAtDefinition)) {
                     continue;
                 }
-                let code = constraint_code(evidence.kind);
+                let code = constraint_code(evidence);
                 let range =
                     crate::ir::template::project_evidence_range(ir, &body, evidence, hir, property);
-                let diagnostic = Diagnostic::new(
+                let mut diagnostic = Finding::new(
                     code,
                     severity(evidence.severity),
                     range,
-                    text::localized!(
-                        lang,
-                        "Template `{}`: {}",
-                        "模板 `{}`：{}",
-                        summary.name,
-                        evidence.explanation
-                    ),
+                    Reason::Constraint {
+                        template: Some(summary.name.clone()),
+                        explanation: evidence.explanation.clone(),
+                    },
                 );
+                // Preserve the selected field after expansion. An ambiguous
+                // overload has no single expected matcher and keeps the general code.
+                if let hir::checking::Explanation::Value {
+                    value: Some(value),
+                    field: Some(field),
+                    ..
+                } = &evidence.explanation
+                    && let rules::ir::FieldValue::Scalar(matcher) = ir.field(*field).value
+                {
+                    diagnostic.code = super::diagnostics::value_code(ir, matcher, value);
+                    diagnostic.expected = Some(Reason::Matchers { ids: vec![matcher] });
+                }
+                super::origins::expansion(snapshot, &mut diagnostic, &body, evidence.range);
                 if let Some(ArgumentProjection::Rejection { site, value }) = projection {
                     projected_rejections.push((site, value.to_owned(), diagnostic));
                 } else {
@@ -234,13 +236,10 @@ pub(super) fn template_argument_diagnostics(
                     cancellation,
                 )?;
                 if !sites.coverage.is_complete() {
-                    diagnostics.push(Diagnostic::new(
+                    diagnostics.push(Finding::at(
                         DiagnosticCode::AnalysisIncomplete,
-                        Severity::Information,
                         argument.key_range,
-                        sites
-                            .coverage
-                            .localized_limit_description(snapshot.ui_language()),
+                        Reason::limits(&sites.coverage),
                     ));
                 }
                 if !scalar.quoted
@@ -248,8 +247,15 @@ pub(super) fn template_argument_diagnostics(
                         matches!(site.domain, crate::ir::template::Domain::Template { schema,.. } if ir.schema(schema).items.is_none())
                     })
                 {
-                    diagnostics.push(Diagnostic::new(DiagnosticCode::InvalidValue, Severity::Warning,
-                        scalar.range, text::localized!(lang, "parameter `{}` of scripted `{}` is spliced into a quoted script payload; provide its value as a quoted script", "脚本 `{1}` 的参数 `{0}` 会拼接到带引号的脚本中，请使用带引号的脚本作为参数值", argument.key, summary.name)));
+                diagnostics.push(Finding::new(
+                    DiagnosticCode::InvalidArgument,
+                    Severity::Warning,
+                    scalar.range,
+                    Reason::QuotedParameter {
+                        parameter: argument.key.to_string(),
+                        name: summary.name.clone(),
+                    },
+                ));
                 }
                 if scalar.quoted
                     && sites.iter().any(|site| {
@@ -263,11 +269,10 @@ pub(super) fn template_argument_diagnostics(
                         let mut session = TemplateParseSession::new(cancellation);
                         let parsed_payload = session.parse(raw, depth)?;
                         if let TemplateParse::Limited(reason) = &parsed_payload {
-                            diagnostics.push(Diagnostic::new(
+                            diagnostics.push(Finding::at(
                                 DiagnosticCode::AnalysisIncomplete,
-                                Severity::Information,
                                 scalar.range,
-                                reason.localized_message(snapshot.ui_language()).to_owned(),
+                                Reason::ParseLimit { limit: *reason },
                             ));
                         }
                         if let TemplateParse::Parsed(script) = parsed_payload {
@@ -276,7 +281,7 @@ pub(super) fn template_argument_diagnostics(
                             for error in script.parsed().errors() {
                                 cancellation.checkpoint()?;
                                 let mut diagnostic =
-                                    crate::diagnostics::diagnostic_from_syntax(lang, error);
+                                    crate::diagnostics::diagnostic_from_syntax(error);
                                 if let Some(relative) =
                                     script.source_map().decoded_range(diagnostic.range)
                                     && let Some(range) = TextRange::new(
@@ -301,7 +306,7 @@ pub(super) fn template_argument_diagnostics(
                         let same = |(usage, value, projected): &(
                             crate::ir::template::RejectionSite,
                             String,
-                            Diagnostic,
+                            Finding,
                         )| {
                             projected.range == scalar.range
                                 && projected.severity == severity(site.severity)
@@ -314,7 +319,7 @@ pub(super) fn template_argument_diagnostics(
                         // a second, misleading unknown-key/value error.
                         if projected_rejections
                             .iter()
-                            .any(|item| item.2.code == DiagnosticCode::WrongScope && same(item))
+                            .any(|item| item.2.code.depends_on_scope() && same(item))
                         {
                             false
                         } else if site.severity == RuleSeverity::Warning {
@@ -330,51 +335,45 @@ pub(super) fn template_argument_diagnostics(
                         crate::ir::template::Domain::Key { schema, .. } => Some(schema),
                         _ => None,
                     });
-                    let reason = key_site.map_or_else(
-                        || {
-                            lang.pick(
-                                "does not match its usage in the definition body",
-                                "与定义中的用法不符",
-                            )
-                            .to_owned()
-                        },
-                        |schema| {
-                            text::localized!(
-                                lang,
-                                "does not name a known {} key",
-                                "未指向已知的 {} 键",
-                                ir.strings().resolve(ir.schema(schema).name)
-                            )
-                        },
-                    );
                     let rendered = invalid.iter().find_map(|site| {
                         site.rendered_value(&argument.key, &scalar.value)
                             .filter(|value| value != scalar.value.as_ref())
                     });
-                    let reason = rendered.map_or(reason.clone(), |rendered| {
-                        text::localized!(
-                            lang,
-                            "renders as `{rendered}` at its usage site, which {reason}",
-                            "在使用处展开为 `{rendered}`，{reason}"
-                        )
-                    });
-                    diagnostics.push(Diagnostic::new(
-                        DiagnosticCode::InvalidValue,
+                    let mut finding = Finding::new(
+                        DiagnosticCode::InvalidArgument,
                         invalid
                             .iter()
                             .map(|site| severity(site.severity))
                             .min()
                             .unwrap_or(Severity::Error),
                         scalar.range,
-                        text::localized!(
-                            lang,
-                            "argument `{}` for parameter `{}` of scripted `{}` {reason}",
-                            "脚本 `{2}` 的参数 `{1}` 的值 `{0}` {reason}",
-                            scalar.value,
-                            argument.key,
-                            summary.name
-                        ),
-                    ));
+                        Reason::Argument {
+                            value: scalar.value.to_string(),
+                            parameter: argument.key.to_string(),
+                            name: summary.name.clone(),
+                            schema: key_site,
+                            rendered,
+                        },
+                    );
+                    let mut ids = invalid
+                        .iter()
+                        .filter_map(|site| {
+                            let id = site.scalar_field?;
+                            match ir.field(id).value {
+                                rules::ir::FieldValue::Scalar(matcher) => Some(matcher),
+                                _ => None,
+                            }
+                        })
+                        .collect::<Vec<_>>();
+                    ids.sort_unstable();
+                    ids.dedup();
+                    if !ids.is_empty() {
+                        finding.expected = Some(Reason::Matchers { ids });
+                    }
+                    for site in invalid {
+                        super::origins::parameter(snapshot, &mut finding, site, &argument.key);
+                    }
+                    diagnostics.push(finding);
                 }
             } else if !shadowed
                 && argument.scalar.is_none()
@@ -384,23 +383,24 @@ pub(super) fn template_argument_diagnostics(
                         .is_some_and(|text| text.trim_start().starts_with('{'))
                 })
             {
-                diagnostics.push(Diagnostic::new(
-                    DiagnosticCode::InvalidValue,
-                    DiagnosticCode::InvalidValue.severity(),
+                diagnostics.push(Finding::at(
+                    DiagnosticCode::InvalidArgument,
                     argument.value_range.unwrap_or(argument.range),
-                    text::localized!(lang, "parameter `{}` of scripted `{}` is used as a scalar value in its body and must be provided as one", "脚本 `{1}` 在定义中将参数 `{0}` 用作标量，请传入标量值", argument.key, summary.name),
+                    Reason::ScalarParameter {
+                        parameter: argument.key.to_string(),
+                        name: summary.name.clone(),
+                    },
                 ));
             }
             let count = counts.entry(argument.key.to_string()).or_default();
             *count = count.saturating_add(1);
             if *count > 1 {
-                diagnostics.push(Diagnostic::new(
-                    DiagnosticCode::Cardinality,
-                    Severity::Warning,
+                diagnostics.push(Finding::at(
+                    DiagnosticCode::DuplicateArgument,
                     argument.key_range,
-                    text::localized!(lang, "dynamic parameter `{}` is provided more than once and only its first value is used", "动态参数 `{}` 重复传入，仅第一个值生效",
-                        argument.key
-                    ),
+                    Reason::RepeatedParameter {
+                        parameter: argument.key.to_string(),
+                    },
                 ));
             }
         }
@@ -410,56 +410,29 @@ pub(super) fn template_argument_diagnostics(
                 .map(|(_, _, diagnostic)| diagnostic),
         );
         for (callee, names) in &required.missing_in_calls {
-            let listed = names
-                .iter()
-                .map(|name| format!("`{name}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::Cardinality,
-                DiagnosticCode::Cardinality.severity(),
+            diagnostics.push(Finding::at(
+                DiagnosticCode::MissingArgument,
                 property.key_range,
-                text::localized!(
-                    lang,
-                    "scripted `{}` calls `{callee}` without required parameter(s) {listed}",
-                    "脚本 `{}` 调用 `{callee}` 时缺少必填参数 {listed}",
-                    summary.name
-                ),
+                Reason::MissingCall {
+                    name: summary.name.clone(),
+                    callee: callee.to_string(),
+                    missing: names.iter().cloned().collect(),
+                },
             ));
         }
         if !missing.is_empty() {
-            let listed = missing
-                .iter()
-                .map(|name| format!("`{name}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let message = if unconditional.is_empty() {
-                text::localized!(
-                    lang,
-                    "dynamic definition `{}` requires parameter(s) {listed} in the active branch",
-                    "动态定义 `{}` 的当前分支需要参数 {listed}",
-                    summary.name
-                )
-            } else {
-                text::localized!(
-                    lang,
-                    "dynamic definition `{}` is missing required parameter(s): {listed}{}",
-                    "动态定义 `{}` 缺少必填参数 {listed}{}",
-                    summary.name,
-                    if property.scalar.is_some() {
-                        lang.pick("; provide them in a parameter block", "，请在参数块中提供")
-                    } else {
-                        ""
-                    }
-                )
-            };
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::Cardinality,
-                DiagnosticCode::Cardinality.severity(),
+            diagnostics.push(Finding::at(
+                DiagnosticCode::MissingArgument,
                 property.key_range,
-                message,
+                Reason::MissingParameters {
+                    name: summary.name.clone(),
+                    missing: missing.into_iter().collect(),
+                    conditional: unconditional.is_empty(),
+                    scalar: property.scalar.is_some(),
+                },
             ));
         }
+        super::origins::definition(&mut diagnostics[start..], &summary.name, &resolved.location);
     }
     Ok(diagnostics)
 }

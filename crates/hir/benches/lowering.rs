@@ -174,7 +174,10 @@ fn measure(ir: &RulesIr, label: &str, text: &str, count: usize) {
                 checked
                     .value
                     .iter()
-                    .filter(|issue| issue.explanation.starts_with("no rule overload"))
+                    .filter(|issue| matches!(
+                        issue.explanation,
+                        hir::checking::Explanation::NoOverload
+                    ))
                     .count(),
                 count
             );

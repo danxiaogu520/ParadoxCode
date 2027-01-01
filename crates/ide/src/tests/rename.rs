@@ -23,12 +23,11 @@ fn rename_updates_definition_and_resolved_references() {
     host.apply_document_changes(&id, 2, &[engine::TextChange::full(changed)])
         .expect("apply rename");
     assert!(diagnostics(&host.snapshot(), &id).iter().all(|item| {
-        !matches!(
-            item.code,
-            DiagnosticCode::InvalidValue
-                | DiagnosticCode::UnknownLocalisationKey
-                | DiagnosticCode::AmbiguousDefinition
-        )
+        !(item.code.is_value_issue()
+            || matches!(
+                item.code,
+                DiagnosticCode::UnknownLocalisationKey | DiagnosticCode::AmbiguousDefinition
+            ))
     }));
 }
 

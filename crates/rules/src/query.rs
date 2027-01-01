@@ -260,7 +260,7 @@ impl QueryContext for () {
 }
 
 /// Why a dependent domain could (or could not) be selected.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum QueryState {
     Resolved,
     Missing,

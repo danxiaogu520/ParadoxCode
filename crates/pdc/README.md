@@ -39,6 +39,29 @@ a BOM, and Windows-1252 as the EU4 fallback. `pdc/formatWorkspace` writes script
 back in their original encoding. For open documents, send the editor's decoded
 Unicode text through the standard LSP document notifications.
 
+## Diagnostic rules and code actions
+
+Supply `initializationOptions.diagnosticRules` as a map of selectors to `error`,
+`warning`, `info`, `hint` or `off`. To replace the map during a session, send a flat
+settings object in `workspace/didChangeConfiguration`. An empty map restores defaults.
+
+```json
+{ "settings": { "diagnosticRules": { "scope.*": "warning", "scope.invalid-operand": "error" } } }
+```
+
+See the [selector guide](../ide/DIAGNOSTICS.md#choosing-which-problems-to-show) for
+precedence and comment syntax. Diagnostic identity is independent of translated
+wording. `relatedInformation` may link to another document. The server converts each
+range using that document's UTF-16 line index.
+
+Use `textDocument/codeAction` with `context.only` set to `["quickfix"]` for individual
+suggestions or `["source.fixAll.paradoxcode"]` for non-conflicting safe edits across
+the document. Check `data.applicability`. Actions requiring author input carry
+`paradoxcode.promptDiagnosticFix` with a versioned source location and an input kind
+(`condition` or `localisation`). Only clients implementing the prompt should offer
+these commands. They have no automatic edit. The server never writes a translation
+in response to a diagnostic request.
+
 ## On-demand GUI, event and mission previews
 
 A resolved event or mission can add a `pdcPreview` field to a standard hover result. It carries

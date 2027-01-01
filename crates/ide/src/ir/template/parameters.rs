@@ -13,6 +13,8 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ParameterSite {
+    pub(crate) origin: (String, String),
+    pub(crate) via: Vec<hir::template::ForwardingSite>,
     pub(crate) scalar_field: Option<FieldId>,
     pub(crate) severity: rules::source::Severity,
     pub(crate) domain: Domain,

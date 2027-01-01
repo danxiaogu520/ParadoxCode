@@ -42,9 +42,9 @@ fn background_reindex_options_are_bounded_and_default_to_opt_in() {
             "preferredLocalisationLanguages": ["French", "english", "french"],
             "completionSourceLayers": ["project", "dependencies"],
             "performanceProfile": "conservative",
-            "diagnosticSeverityOverrides": {
-                "WrongScope": "warning",
-                "ModifierScopeMismatch": "off"
+            "diagnosticRules": {
+                "scope.invalid-context": "warning",
+                "scope.modifier-mismatch": "off"
             }
         })),
         &engine::WorkspaceScanToken::new(),
@@ -71,13 +71,11 @@ fn background_reindex_options_are_bounded_and_default_to_opt_in() {
         "conservative scans use the bounded worker profile"
     );
     assert_eq!(
-        advanced.diagnostic_severity_overrides.get("WrongScope"),
+        advanced.diagnostic_rules.get("scope.invalid-context"),
         Some(&Some(ide::Severity::Warning))
     );
     assert_eq!(
-        advanced
-            .diagnostic_severity_overrides
-            .get("ModifierScopeMismatch"),
+        advanced.diagnostic_rules.get("scope.modifier-mismatch"),
         Some(&None)
     );
 

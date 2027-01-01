@@ -123,7 +123,7 @@ fn ir_empty_custom_tooltips_are_valid_separators_without_relaxing_other_loc_fiel
     assert!(
         items
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue
+            .any(|item| item.code == DiagnosticCode::InvalidShape
                 && item.message.contains("custom_tooltip")),
         "{items:#?}"
     );
@@ -144,18 +144,20 @@ fn ir_forward_subject_declarations_and_repeated_history_effects_are_valid() {
     );
     let values = diagnostics(&host.snapshot(), &subject);
     assert!(
-        !values.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-        )),
+        !values.iter().any(|d| d.code.is_unknown_name()
+            || matches!(
+                d.code,
+                DiagnosticCode::DuplicateField | DiagnosticCode::UnresolvedReference
+            )),
         "{values:?}"
     );
     let values = diagnostics(&host.snapshot(), &country);
     assert!(
-        !values.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-        )),
+        !values.iter().any(|d| d.code.is_unknown_name()
+            || matches!(
+                d.code,
+                DiagnosticCode::DuplicateField | DiagnosticCode::UnresolvedReference
+            )),
         "{values:?}"
     );
     let invalid = open(
@@ -163,7 +165,12 @@ fn ir_forward_subject_declarations_and_repeated_history_effects_are_valid() {
         "history/countries/F01 - Invalid.txt",
         "primary_culture = first primary_culture = second",
     );
-    assert!(diagnostics(&host.snapshot(), &invalid).iter().any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("primary_culture")));
+    assert!(
+        diagnostics(&host.snapshot(), &invalid)
+            .iter()
+            .any(|d| d.code == DiagnosticCode::DuplicateField
+                && d.message.contains("primary_culture"))
+    );
 }
 
 #[test]
@@ -202,13 +209,10 @@ fn ir_age_technology_and_static_diplomacy_containers_validate_their_entries() {
     for id in [&age, &technology, &tables, &actions] {
         let values = diagnostics(&host.snapshot(), id);
         assert!(
-            !values.iter().any(|d| matches!(
-                d.code,
-                DiagnosticCode::UnknownKey
-                    | DiagnosticCode::InvalidValue
-                    | DiagnosticCode::WrongScope
-                    | DiagnosticCode::Cardinality
-            )),
+            !values.iter().any(|d| d.code.is_value_issue()
+                || d.code.is_unknown_name()
+                || d.code.is_field_count_issue()
+                || d.code.is_scope_error()),
             "{id:?}: {values:?}"
         );
     }
@@ -234,7 +238,10 @@ fn ir_age_technology_and_static_diplomacy_containers_validate_their_entries() {
     assert!(
         values
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| matches!(
+                d.code,
+                DiagnosticCode::InvalidNumber | DiagnosticCode::InvalidEnum
+            ))
             .count()
             >= 3,
         "{values:?}"
@@ -248,7 +255,12 @@ fn ir_age_technology_and_static_diplomacy_containers_validate_their_entries() {
     assert!(
         diagnostics(&host.snapshot(), &invalid)
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| matches!(
+                d.code,
+                DiagnosticCode::InvalidBoolean
+                    | DiagnosticCode::InvalidNumber
+                    | DiagnosticCode::InvalidValue
+            ))
             .count()
             >= 2
     );
@@ -298,10 +310,9 @@ fn ir_spliced_payloads_do_not_repeat_the_enclosing_guard_requirement() {
     );
     let items = diagnostics(&host.snapshot(), &valid);
     assert!(
-        !items.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-        )),
+        !items.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_field_count_issue()),
         "the outer limit is already provided by the template: {items:#?}"
     );
     let invalid = open(
@@ -312,7 +323,9 @@ fn ir_spliced_payloads_do_not_repeat_the_enclosing_guard_requirement() {
     assert!(
         diagnostics(&host.snapshot(), &invalid)
             .iter()
-            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("`limit`")),
+            .any(
+                |d| d.code == DiagnosticCode::MissingRequiredField && d.message.contains("`limit`")
+            ),
         "a nested complete block in the payload still needs its own guard"
     );
 }
@@ -342,7 +355,7 @@ fn ir_absolute_overlay_paths_are_classified_without_source_roots() {
         "country_event = { id = phase5.overlay picture = GFX_phase5_overlay }",
     );
     assert!(diagnostics(&host.snapshot(), &event).iter().all(|item| {
-        item.code != DiagnosticCode::InvalidValue || !item.message.contains("GFX_phase5_overlay")
+        !item.code.is_value_issue() || !item.message.contains("GFX_phase5_overlay")
     }));
 }
 
@@ -378,10 +391,9 @@ fn ir_inherited_logic_bodies_do_not_retain_wrapper_requirements() {
     let id = open(&mut host, "events/logic.txt", source);
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values.iter().any(|item| matches!(
-            item.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey
-        )),
+        !values
+            .iter()
+            .any(|item| item.code.is_unknown_name() || item.code.is_field_count_issue()),
         "{values:#?}"
     );
 
@@ -395,7 +407,7 @@ fn ir_inherited_logic_bodies_do_not_retain_wrapper_requirements() {
     for field in ["tooltip", "factor"] {
         assert!(
             diagnostics.iter().any(|item| {
-                item.code == DiagnosticCode::Cardinality && item.message.contains(field)
+                item.code == DiagnosticCode::MissingRequiredField && item.message.contains(field)
             }),
             "the wrapper still requires {field}: {diagnostics:#?}"
         );
@@ -411,7 +423,7 @@ fn ir_diagnostics_golden() {
     assert!(
         values
             .iter()
-            .any(|value| value.code == DiagnosticCode::InvalidValue)
+            .any(|value| value.code == DiagnosticCode::InvalidBoolean)
     );
     assert!(
         values
@@ -486,7 +498,7 @@ fn ir_known_keys_report_value_shape_and_rule_source() {
     let diagnostic = values
         .iter()
         .find(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidShape
                 && diagnostic.message.contains("scalar value")
         })
         .expect("known field has the wrong shape");
@@ -504,7 +516,7 @@ fn ir_known_keys_report_value_shape_and_rule_source() {
     assert!(
         !values
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::UnknownKey)
+            .any(|diagnostic| diagnostic.code.is_unknown_name())
     );
 }
 
@@ -532,8 +544,10 @@ fn ir_pattern_cardinality_counts_each_instance_key() {
     assert!(
         !diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::Cardinality
-                && diagnostic.message.contains("may occur"))
+            .any(
+                |diagnostic| diagnostic.code == DiagnosticCode::DuplicateField
+                    && diagnostic.message.contains("may occur")
+            )
     );
     let id = open(
         &mut host,
@@ -543,8 +557,10 @@ fn ir_pattern_cardinality_counts_each_instance_key() {
     assert!(
         diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::Cardinality
-                && diagnostic.message.contains("`one` may occur"))
+            .any(
+                |diagnostic| diagnostic.code == DiagnosticCode::DuplicateField
+                    && diagnostic.message.contains("`one` may occur")
+            )
     );
 }
 
@@ -555,13 +571,14 @@ fn ir_control_chains_and_value_branches_follow_field_declarations() {
     let id = open(&mut host, "events/control.txt", source);
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values.iter().any(|diagnostic| matches!(
-            diagnostic.code,
-            DiagnosticCode::OrphanElse
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::InvalidValue
-                | DiagnosticCode::Cardinality
-        )),
+        !values
+            .iter()
+            .any(|diagnostic| diagnostic.code.is_value_issue()
+                || diagnostic.code.is_unknown_name()
+                || matches!(
+                    diagnostic.code,
+                    DiagnosticCode::OrphanElse | DiagnosticCode::InvalidCombination
+                )),
         "{values:#?}"
     );
     let source = "country_event = { id = phase4.2 immediate = { trigger_switch = { on_trigger = always maybe = { add_prestige = 1 } no = { add_prestige = 2 } } } }";
@@ -619,12 +636,9 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
         assert!(
             !diagnostics(&host.snapshot(), &id)
                 .iter()
-                .any(|diagnostic| matches!(
-                    diagnostic.code,
-                    DiagnosticCode::Cardinality
-                        | DiagnosticCode::InvalidValue
-                        | DiagnosticCode::UnknownKey
-                )),
+                .any(|diagnostic| diagnostic.code.is_unknown_name()
+                    || diagnostic.code.is_field_count_issue()
+                    || diagnostic.code == DiagnosticCode::InvalidBoolean),
             "valid form rejected: {source}"
         );
     }
@@ -654,13 +668,16 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
             assert!(
                 issues
                     .iter()
-                    .any(|d| d.code == DiagnosticCode::InvalidValue),
+                    .any(|d| d.code == DiagnosticCode::InvalidBoolean),
                 "{issues:#?}"
             );
         }
         if index >= 2 {
             assert!(
-                issues.iter().any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("at most")) ,
+                issues
+                    .iter()
+                    .any(|d| d.code == DiagnosticCode::DuplicateField
+                        && d.message.contains("at most")),
                 "{issues:#?}"
             );
         }
@@ -682,8 +699,10 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
         assert!(
             diagnostics(&host.snapshot(), &id)
                 .iter()
-                .any(|diagnostic| diagnostic.code == DiagnosticCode::Cardinality
-                    && diagnostic.message.contains("forms")),
+                .any(
+                    |diagnostic| diagnostic.code == DiagnosticCode::InvalidCombination
+                        && diagnostic.message.contains("forms")
+                ),
             "invalid form accepted: {source}"
         );
     }
@@ -695,8 +714,10 @@ fn ir_block_forms_preserve_estate_loyalty_alternatives() {
     assert!(
         diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::Cardinality
-                && diagnostic.message.contains("`estate`")),
+            .any(
+                |diagnostic| diagnostic.code == DiagnosticCode::MissingRequiredField
+                    && diagnostic.message.contains("`estate`")
+            ),
         "unconditional required field was weakened"
     );
 }
@@ -759,14 +780,13 @@ fn unfinished_fact_discovery_does_not_turn_a_negative_key_lookup_into_an_error()
     assert!(
         !values
             .iter()
-            .any(|item| item.code == DiagnosticCode::UnknownKey
-                && item.message.contains("pending_key")),
+            .any(|item| item.code.is_unknown_name() && item.message.contains("pending_key")),
         "a miss in unfinished facts is unknown: {values:?}"
     );
     assert!(
         values
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue
+            .any(|item| item.code == DiagnosticCode::InvalidBoolean
                 && item.message.contains("independent")),
         "independent rejection must survive: {values:?}"
     );
@@ -880,10 +900,9 @@ fn completion_edit_round_trips_nested_carriers_and_literal_quote_values() {
     let patched = open(&mut host, "events/nested-carrier-applied.txt", &applied);
     let values = diagnostics(&host.snapshot(), &patched);
     assert!(
-        !values.iter().any(|value| matches!(
-            value.code,
-            DiagnosticCode::Syntax | DiagnosticCode::InvalidValue | DiagnosticCode::UnknownKey
-        )),
+        !values.iter().any(|value| value.code.is_value_issue()
+            || value.code.is_unknown_name()
+            || value.code.matches("syntax.*")),
         "{applied}\n{values:?}"
     );
     assert_eq!(

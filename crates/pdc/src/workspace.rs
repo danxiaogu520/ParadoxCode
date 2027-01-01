@@ -23,8 +23,7 @@ pub(crate) const DEFAULT_BACKGROUND_REINDEX_IDLE_SECONDS: u64 = 15;
 pub(crate) const DEFAULT_WORKSPACE_WIDE_DIAGNOSTICS: bool = false;
 const MAX_BACKGROUND_REINDEX_INTERVAL_MINUTES: u64 = 7 * 24 * 60;
 const MAX_BACKGROUND_REINDEX_IDLE_SECONDS: u64 = 24 * 60 * 60;
-pub(crate) const MAX_IGNORED_DIAGNOSTIC_CODES: usize = 256;
-const MAX_DIAGNOSTIC_SEVERITY_OVERRIDES: usize = 256;
+const MAX_DIAGNOSTIC_RULES: usize = 256;
 const MAX_PREFERRED_LOCALISATION_LANGUAGES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -67,9 +66,6 @@ struct WorkspaceInitializationOptions {
     /// Optional glob patterns for directories pruned before workspace discovery.
     #[serde(alias = "ignoreDirs")]
     ignore_directories: Option<Vec<String>>,
-    /// Optional diagnostic categories hidden from published LSP diagnostics.
-    #[serde(alias = "ignoreDiagnosticCodes")]
-    ignored_error_codes: Option<Vec<String>>,
     /// Whether workspace scans publish diagnostics for closed Project files.
     workspace_wide_diagnostics: Option<bool>,
     /// Vanilla symbol source policy. Defaults to automatic discovery/build.
@@ -84,7 +80,7 @@ struct WorkspaceInitializationOptions {
     /// Coarse bounded parsing-concurrency profile.
     performance_profile: Option<String>,
     /// Per-category diagnostic severity overrides (`error`, `warning`, `info`, `hint`, `off`).
-    diagnostic_severity_overrides: Option<BTreeMap<String, String>>,
+    diagnostic_rules: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
@@ -119,8 +115,6 @@ pub(crate) struct ResolvedSourceRoots {
     pub(crate) background_reindex_idle_seconds: u64,
     /// Bounded file and directory globs applied to live source-root scans.
     pub(crate) scan_filters: WorkspaceScanFilters,
-    /// Canonical wire-facing diagnostic categories hidden from LSP output.
-    pub(crate) ignored_diagnostic_codes: Vec<String>,
     /// Whether workspace refreshes publish diagnostics for closed Project files.
     pub(crate) workspace_wide_diagnostics: bool,
     /// Vanilla symbol source policy selected for this workspace.
@@ -137,7 +131,7 @@ pub(crate) struct ResolvedSourceRoots {
     /// Resource limits derived from the selected performance profile.
     pub(crate) scan_limits: WorkspaceScanLimits,
     /// Per-category diagnostic severity overrides.
-    pub(crate) diagnostic_severity_overrides: BTreeMap<String, Option<Severity>>,
+    pub(crate) diagnostic_rules: BTreeMap<String, Option<Severity>>,
 }
 
 /// A dependency configured with a persistent index cache.
@@ -201,8 +195,6 @@ pub(crate) fn resolve_source_roots(
             format!("invalid workspace ignore filters: {error}"),
         )
     })?;
-    let ignored_diagnostic_codes =
-        normalize_ignored_diagnostic_codes(project.ignored_error_codes.unwrap_or_default())?;
     let workspace_wide_diagnostics = project
         .workspace_wide_diagnostics
         .unwrap_or(DEFAULT_WORKSPACE_WIDE_DIAGNOSTICS);
@@ -226,9 +218,8 @@ pub(crate) fn resolve_source_roots(
     let performance_profile =
         normalize_performance_profile(project.performance_profile.as_deref())?;
     let scan_limits = scan_limits_for_performance_profile(performance_profile);
-    let diagnostic_severity_overrides = normalize_diagnostic_severity_overrides(
-        project.diagnostic_severity_overrides.unwrap_or_default(),
-    )?;
+    let diagnostic_rules =
+        normalize_diagnostic_rules(project.diagnostic_rules.unwrap_or_default())?;
     let game_directory = project
         .game_directory
         .as_deref()
@@ -421,7 +412,6 @@ pub(crate) fn resolve_source_roots(
         background_reindex_interval_minutes,
         background_reindex_idle_seconds,
         scan_filters,
-        ignored_diagnostic_codes,
         workspace_wide_diagnostics,
         vanilla_mode,
         preferred_localisation_languages,
@@ -429,7 +419,7 @@ pub(crate) fn resolve_source_roots(
         completion_source_layers,
         performance_profile,
         scan_limits,
-        diagnostic_severity_overrides,
+        diagnostic_rules,
     })
 }
 
@@ -540,68 +530,50 @@ pub(crate) fn normalize_completion_source_layers(
     Ok(normalized)
 }
 
-pub(crate) fn normalize_diagnostic_severity_overrides(
+/// Resolve selectors once per configuration change. The most specific
+/// domain wins and an exact code always outranks a domain.
+pub(crate) fn normalize_diagnostic_rules(
     values: BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, Option<Severity>>, RpcError> {
-    if values.len() > MAX_DIAGNOSTIC_SEVERITY_OVERRIDES {
+    if values.len() > MAX_DIAGNOSTIC_RULES {
         return Err(RpcError::new(
             INVALID_PARAMS,
-            format!(
-                "diagnosticSeverityOverrides accepts at most {MAX_DIAGNOSTIC_SEVERITY_OVERRIDES} entries"
-            ),
+            format!("diagnosticRules accepts at most {MAX_DIAGNOSTIC_RULES} entries"),
         ));
     }
-    let mut normalized = BTreeMap::new();
-    for (raw_code, raw_severity) in values {
-        let Some(code) = DiagnosticCode::parse_name(raw_code.trim()) else {
+    let mut rules = Vec::with_capacity(values.len());
+    for (selector, level) in values {
+        if !DiagnosticCode::valid_selector(&selector) {
             return Err(RpcError::new(
                 INVALID_PARAMS,
-                format!("unknown diagnostic code in diagnosticSeverityOverrides: {raw_code}"),
+                format!("unknown diagnostic selector in diagnosticRules: {selector}"),
             ));
-        };
-        let severity = match raw_severity.trim().to_ascii_lowercase().as_str() {
+        }
+        let severity = match level.as_str() {
             "error" => Some(Severity::Error),
-            "warning" | "warn" => Some(Severity::Warning),
-            "info" | "information" => Some(Severity::Information),
+            "warning" => Some(Severity::Warning),
+            "info" => Some(Severity::Information),
             "hint" => Some(Severity::Hint),
-            "off" | "none" => None,
-            value => {
+            "off" => None,
+            _ => {
                 return Err(RpcError::new(
                     INVALID_PARAMS,
                     format!(
-                        "diagnosticSeverityOverrides values must be error, warning, info, hint, or off (got {value})"
+                        "diagnosticRules values must be error, warning, info, hint, or off (got {level})"
                     ),
                 ));
             }
         };
-        normalized.insert(code.as_str().to_owned(), severity);
+        rules.push((selector, severity));
     }
-    Ok(normalized)
-}
-
-/// Validates and canonicalizes user-selected diagnostic categories. Unknown values are rejected so
-/// a typo cannot make a setting appear to work while silently suppressing nothing.
-pub(crate) fn normalize_ignored_diagnostic_codes(
-    values: Vec<String>,
-) -> Result<Vec<String>, RpcError> {
-    if values.len() > MAX_IGNORED_DIAGNOSTIC_CODES {
-        return Err(RpcError::new(
-            INVALID_PARAMS,
-            format!("ignoredErrorCodes accepts at most {MAX_IGNORED_DIAGNOSTIC_CODES} entries"),
-        ));
-    }
-    let mut normalized = Vec::with_capacity(values.len());
-    for value in values {
-        let trimmed = value.trim();
-        let Some(code) = DiagnosticCode::parse_name(trimmed) else {
-            return Err(RpcError::new(
-                INVALID_PARAMS,
-                format!("unknown diagnostic code in ignoredErrorCodes: {value}"),
-            ));
-        };
-        let canonical = code.as_str().to_owned();
-        if !normalized.iter().any(|existing| existing == &canonical) {
-            normalized.push(canonical);
+    let mut normalized = BTreeMap::new();
+    for code in DiagnosticCode::ALL {
+        if let Some((_, level)) = rules
+            .iter()
+            .filter(|(selector, _)| code.matches(selector))
+            .max_by_key(|(selector, _)| (selector == code.as_str(), selector.len()))
+        {
+            normalized.insert(code.as_str().to_owned(), *level);
         }
     }
     Ok(normalized)

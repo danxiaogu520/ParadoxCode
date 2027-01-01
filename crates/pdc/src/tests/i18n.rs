@@ -155,7 +155,27 @@ fn chinese_diagnostics_and_actions_preserve_protocol_and_script_data() {
             .iter_mut()
             .enumerate()
         {
-            diag["message"] = en[index]["diagnostics"][slot]["message"].clone();
+            let english = &en[index]["diagnostics"][slot];
+            diag["message"] = english["message"].clone();
+            // Only presentation fields may differ. Compare every edit and its range.
+            if let Some(fixes) = diag
+                .get_mut("data")
+                .and_then(|data| data.get_mut("fixes"))
+                .and_then(Value::as_array_mut)
+            {
+                for (i, fix) in fixes.iter_mut().enumerate() {
+                    assert!(!fix["title"].as_str().unwrap().is_empty());
+                    fix["title"] = english["data"]["fixes"][i]["title"].clone();
+                }
+            }
+            if let Some(related) = diag
+                .get_mut("relatedInformation")
+                .and_then(Value::as_array_mut)
+            {
+                for (i, site) in related.iter_mut().enumerate() {
+                    site["message"] = english["relatedInformation"][i]["message"].clone();
+                }
+            }
         }
     }
     assert_eq!(zh, en);
@@ -193,7 +213,7 @@ fn existing_snapshots_keep_their_own_language() {
         )
         .unwrap()
         .into_iter()
-        .find(|d| d.code == ide::DiagnosticCode::InvalidValue)
+        .find(|d| d.code == ide::DiagnosticCode::InvalidBoolean)
         .unwrap()
         .message
     };

@@ -136,20 +136,10 @@ export function clientMiddleware(
         },
         handleDiagnostics(uri, diagnostics, next) {
             const config = vscode.workspace.getConfiguration('paradoxcode');
-            const ignoredCodes = new Set(
-                config
-                    .get<string[]>('diagnosticIgnoreCodes', [])
-                    .filter((value): value is string => typeof value === 'string'),
-            );
             const patterns = diagnosticIgnorePatterns().map(globToRegExp);
             const relative = relativeDiagnosticPath(uri);
-            const filtered = diagnostics.filter((diagnostic) => {
-                const code = diagnostic.code === undefined ? undefined : String(diagnostic.code);
-                if (code && ignoredCodes.has(code)) {
-                    return false;
-                }
-                return !patterns.some((pattern) => pattern.test(relative) || pattern.test(uri.fsPath));
-            });
+            const filtered = patterns.some((pattern) => pattern.test(relative) || pattern.test(uri.fsPath))
+                ? [] : diagnostics;
             if (config.get<boolean>('diagnosticLogging', false)) {
                 log.appendLine(
                     `[diagnostics] ${relative}: ${filtered.length}/${diagnostics.length} published`,

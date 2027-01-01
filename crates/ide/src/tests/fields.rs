@@ -86,12 +86,9 @@ fn semantic_errors(host: &AnalysisHost, id: &DocumentId) -> Vec<crate::Diagnosti
     diagnostics(&host.snapshot(), id)
         .into_iter()
         .filter(|issue| {
-            matches!(
-                issue.code,
-                DiagnosticCode::UnknownKey
-                    | DiagnosticCode::InvalidValue
-                    | DiagnosticCode::WrongScope
-            )
+            issue.code.is_value_issue()
+                || issue.code.is_unknown_name()
+                || issue.code.is_scope_error()
         })
         .collect()
 }
@@ -376,10 +373,8 @@ fn field_queries_report_each_selector_failure_once_without_branch_noise() {
             "{errors:?}"
         );
         assert!(
-            !errors
-                .iter()
-                .any(|issue| issue.code == DiagnosticCode::UnknownKey
-                    && (issue.message.contains("`yes`") || issue.message.contains("`no`"))),
+            !errors.iter().any(|issue| issue.code.is_unknown_name()
+                && (issue.message.contains("`yes`") || issue.message.contains("`no`"))),
             "{errors:?}"
         );
     }

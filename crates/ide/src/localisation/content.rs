@@ -2,7 +2,7 @@
 mod commands;
 
 use crate::types::{CancellationToken, Cancelled};
-pub(crate) use commands::Commands;
+pub(crate) use commands::{Commands, advice_reason};
 use engine::AnalysisSnapshot;
 use parser::localisation_text::{Fragment, Part, fragments};
 use parser::{CstNode, ParsedFile};

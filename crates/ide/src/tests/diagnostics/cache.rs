@@ -389,7 +389,7 @@ fn overlay_without_physical_path_routes_dynamic_definition_directories() {
     assert!(
         call_diagnostics
             .iter()
-            .all(|diagnostic| diagnostic.code != DiagnosticCode::UnknownKey),
+            .all(|diagnostic| !diagnostic.code.is_unknown_name()),
         "the overlay definition must resolve at call sites: {call_diagnostics:?}"
     );
     std::fs::remove_dir_all(root).expect("cleanup");

@@ -47,7 +47,7 @@ exports.run = async function () {
             text: 'country_event = { id = owned.1 is_triggered_only = maybe mystery = yes option = { name = owned.option } }',
         }],
     }), 30_000, 'Diagnostics');
-    for (const code of ['InvalidValue', 'UnknownKey']) {
+    for (const code of ['value.invalid-boolean', 'schema.unknown-field']) {
         assert.ok(report.diagnostics.some(item => item.code === code), `Missing diagnostic ${code}`);
     }
     writeFileSync(join(root, 'verified'), `paradoxcode-vscode-${version}-${platform}.vsix`);

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -98,6 +98,8 @@ pub(crate) struct RpcError {
     pub(crate) code: i64,
     pub(crate) message: String,
 }
+
+/// Leave room for a marker only if a visible finding would be omitted.
 pub(crate) fn diagnostic_result_counts(total: usize, maximum: usize) -> (usize, usize) {
     if total <= maximum {
         (total, 0)
@@ -221,24 +223,22 @@ pub(crate) fn cancel_initialize_from_notification(
 /// Converts diagnostics for one snapshot document while applying both category suppression and
 /// user-selected severity remapping. The raw analysis values are adjusted before publication so
 /// truncation and all downstream aggregate counts observe the effective severity.
-pub(crate) fn diagnostic_values_with_ignored_and_overrides(
+pub(crate) fn diagnostic_values_with_rules(
     snapshot: &AnalysisSnapshot,
     id: &DocumentId,
     cancellation: &CancellationToken,
-    ignored: &HashSet<String>,
-    overrides: &BTreeMap<String, Option<Severity>>,
+    rules: &BTreeMap<String, Option<Severity>>,
 ) -> Option<Value> {
     let values = snapshot.document(id).map_or_else(Vec::new, |document| {
         let diagnostics = diagnostics_with_cancellation(snapshot, id, cancellation)
             .ok()
             .unwrap_or_default();
-        diagnostic_values_for_text_with_ignored_and_overrides(
+        diagnostic_values_for_text_with_rules(
             diagnostics,
             Some(snapshot),
             document.line_index(),
             document.text(),
-            ignored,
-            overrides,
+            rules,
         )
     });
     serde_json::to_value(values).ok()
@@ -250,68 +250,57 @@ pub(crate) fn diagnostic_values_for_text(
     line_index: &LineIndex,
     text: &str,
 ) -> Vec<LspDiagnostic> {
-    diagnostic_values_for_text_with_ignored_and_overrides(
-        diagnostics,
-        None,
-        line_index,
-        text,
-        &HashSet::new(),
-        &BTreeMap::new(),
-    )
+    diagnostic_values_for_text_with_rules(diagnostics, None, line_index, text, &BTreeMap::new())
 }
 
-#[cfg(test)]
-pub(crate) fn diagnostic_values_for_text_with_ignored(
-    diagnostics: Vec<Diagnostic>,
-    line_index: &LineIndex,
-    text: &str,
-    ignored: &HashSet<String>,
-) -> Vec<LspDiagnostic> {
-    diagnostic_values_for_text_with_ignored_and_overrides(
-        diagnostics,
-        None,
-        line_index,
-        text,
-        ignored,
-        &BTreeMap::new(),
-    )
-}
-
-pub(crate) fn diagnostic_values_for_text_with_ignored_and_overrides(
+pub(crate) fn diagnostic_values_for_text_with_rules(
     diagnostics: Vec<Diagnostic>,
     snapshot: Option<&AnalysisSnapshot>,
     line_index: &LineIndex,
     text: &str,
-    ignored: &HashSet<String>,
-    overrides: &BTreeMap<String, Option<Severity>>,
+    rules: &BTreeMap<String, Option<Severity>>,
 ) -> Vec<LspDiagnostic> {
-    let diagnostics = filter_diagnostics_with_ignored_and_overrides(
-        diagnostics,
-        line_index,
-        text,
-        ignored,
-        overrides,
-    );
-    filtered_diagnostic_values(diagnostics, snapshot, line_index, text)
+    let diagnostics = filter_diagnostics(diagnostics, rules);
+    filtered_diagnostic_values(diagnostics, snapshot, line_index, text, rules)
 }
 
-/// Render already-filtered results without re-reading source directives or
-/// reapplying settings to each code action and workspace publication.
+/// The publication marker is the only finding created after filtering.
+/// Its own rule controls whether it occupies the final publication slot.
 pub(crate) fn filtered_diagnostic_values(
-    diagnostics: Vec<Diagnostic>,
+    mut diagnostics: Vec<Diagnostic>,
     snapshot: Option<&AnalysisSnapshot>,
     line_index: &LineIndex,
     text: &str,
+    rules: &BTreeMap<String, Option<Severity>>,
 ) -> Vec<LspDiagnostic> {
     let lang = snapshot
         .map(AnalysisSnapshot::ui_language)
         .unwrap_or_default();
-    let (retained, omitted) =
-        diagnostic_result_counts(diagnostics.len(), MAX_PUBLISHED_DIAGNOSTICS);
+    if diagnostics.len() > MAX_PUBLISHED_DIAGNOSTICS {
+        let code = DiagnosticCode::Truncated;
+        if let Some(level) = effective_severity(code, code.severity(), rules) {
+            let (retained, omitted) =
+                diagnostic_result_counts(diagnostics.len(), MAX_PUBLISHED_DIAGNOSTICS);
+            diagnostics.truncate(retained);
+            // Anchor the marker on the final visible issue, not an unrelated line.
+            let anchor = diagnostics.last().map_or(TextRange::empty(0), |d| d.range);
+            diagnostics.push(Diagnostic::new(
+                code,
+                level,
+                anchor,
+                text::localized!(
+                    lang,
+                    "{omitted} more diagnostics were omitted (showing the first {retained})",
+                    "已省略另外 {omitted} 条诊断（仅显示前 {retained} 条）"
+                ),
+            ));
+        } else {
+            diagnostics.truncate(MAX_PUBLISHED_DIAGNOSTICS);
+        }
+    }
     let mut locations = snapshot.map(LocationRenderer::new);
-    let mut values = diagnostics
+    diagnostics
         .into_iter()
-        .take(retained)
         .map(|diagnostic| {
             let severity = match diagnostic.severity.lsp_number() {
                 1 => Some(DiagnosticSeverity::ERROR),
@@ -324,11 +313,15 @@ pub(crate) fn filtered_diagnostic_values(
                 .fixes
                 .iter()
                 .map(|fix| {
-                    json!({
-                        "title": fix.title,
-                        "range": range_to_lsp(line_index, text, fix.range),
-                        "newText": fix.new_text,
-                    })
+                    let mut data =
+                        json!({"title":fix.title,"applicability":fix.applicability.as_str()});
+                    if let ide::FixApplicability::RequiresInput(input) = &fix.applicability {
+                        data["input"] = crate::requests::input_data(input);
+                    } else {
+                        data["range"] = json!(range_to_lsp(line_index, text, fix.range));
+                        data["newText"] = json!(fix.new_text);
+                    }
+                    data
                 })
                 .collect::<Vec<_>>();
             // Notes and the violated constraint render as extra message
@@ -348,7 +341,14 @@ pub(crate) fn filtered_diagnostic_values(
                 range_to_lsp(line_index, text, diagnostic.range),
                 severity,
                 Some(NumberOrString::String(diagnostic.code.as_str().to_owned())),
-                Some("ide".to_owned()),
+                Some(
+                    if diagnostic.code == DiagnosticCode::Truncated {
+                        "pdc"
+                    } else {
+                        "ide"
+                    }
+                    .into(),
+                ),
                 message,
                 related_information,
                 None,
@@ -366,28 +366,7 @@ pub(crate) fn filtered_diagnostic_values(
             value.data = Some(metadata);
             value
         })
-        .collect::<Vec<_>>();
-    if omitted > 0 {
-        // Anchor the marker on the last retained diagnostic instead of (0,0):
-        // a squiggle at the top of the file points at nothing.
-        let anchor = values
-            .last()
-            .map_or(LspRange::default(), |value| value.range);
-        values.push(LspDiagnostic::new(
-            anchor,
-            Some(DiagnosticSeverity::INFORMATION),
-            Some(NumberOrString::String("DiagnosticsTruncated".to_owned())),
-            Some("pdc".to_owned()),
-            text::localized!(
-                lang,
-                "{omitted} more diagnostics were omitted (showing the first {retained})",
-                "已省略另外 {omitted} 条诊断（仅显示前 {retained} 条）"
-            ),
-            None,
-            None,
-        ));
-    }
-    values
+        .collect()
 }
 
 /// Converts related locations to LSP related information; unresolvable
@@ -407,7 +386,7 @@ fn related_information_for(
             })
         })
         .collect::<Vec<_>>();
-    (values.len() == related.len()).then_some(values)
+    (!values.is_empty()).then_some(values)
 }
 
 /// Base URL of the per-code diagnostic documentation; each code anchors to
@@ -422,12 +401,9 @@ fn code_description_for(code: DiagnosticCode) -> Option<lsp_types::CodeDescripti
             DiagnosticCode::ALL
                 .iter()
                 .filter_map(|&code| {
-                    let href = format!(
-                        "{DIAGNOSTIC_DOCS_URL}#{}",
-                        code.as_str().to_ascii_lowercase()
-                    )
-                    .parse::<Uri>()
-                    .ok()?;
+                    let href = format!("{DIAGNOSTIC_DOCS_URL}#{}", code.as_str().replace('.', ""))
+                        .parse::<Uri>()
+                        .ok()?;
                     Some((code, lsp_types::CodeDescription { href }))
                 })
                 .collect()
@@ -447,164 +423,35 @@ fn lsp_tags(tags: &[DiagnosticTag]) -> Option<Vec<lsp_types::DiagnosticTag>> {
     })
 }
 
-/// Applies workspace and source-level diagnostic suppressions before publication. Keeping this
-/// as a reusable raw-diagnostic pass lets workspace-wide validation aggregate the same filtered
-/// categories without duplicating the inline-directive rules.
-pub(crate) fn filter_diagnostics_with_ignored_and_overrides(
+/// Workspace rules are applied after document-local policy. Validation,
+/// actions and publication use the same normalized map.
+pub(crate) fn filter_diagnostics(
     diagnostics: Vec<Diagnostic>,
-    line_index: &LineIndex,
-    text: &str,
-    ignored: &HashSet<String>,
-    overrides: &BTreeMap<String, Option<Severity>>,
+    rules: &BTreeMap<String, Option<Severity>>,
 ) -> Vec<Diagnostic> {
-    let filter = DiagnosticFilter::new(line_index, text, ignored, overrides);
+    if rules.is_empty() {
+        return diagnostics;
+    }
     diagnostics
         .into_iter()
-        .filter_map(|d| filter.apply(d))
+        .filter_map(|d| apply_rule(d, rules))
         .collect()
 }
 
-type InlineIgnores = HashMap<u32, HashSet<DiagnosticCode>>;
-
-/// Reuse the same directive scan across diagnostics from the same source.
-/// Empty batches and globally ignored codes never need the source scan.
-pub(crate) struct DiagnosticFilter<'a> {
-    line_index: &'a LineIndex,
-    text: &'a str,
-    ignored: &'a HashSet<String>,
-    overrides: &'a BTreeMap<String, Option<Severity>>,
-    inline: std::cell::OnceCell<Option<InlineIgnores>>,
+pub(crate) fn effective_severity(
+    code: ide::DiagnosticCode,
+    level: Severity,
+    rules: &BTreeMap<String, Option<Severity>>,
+) -> Option<Severity> {
+    rules.get(code.as_str()).copied().unwrap_or(Some(level))
 }
 
-impl<'a> DiagnosticFilter<'a> {
-    pub(crate) fn new(
-        line_index: &'a LineIndex,
-        text: &'a str,
-        ignored: &'a HashSet<String>,
-        overrides: &'a BTreeMap<String, Option<Severity>>,
-    ) -> Self {
-        Self {
-            line_index,
-            text,
-            ignored,
-            overrides,
-            inline: std::cell::OnceCell::new(),
-        }
-    }
-
-    pub(crate) fn apply(&self, diagnostic: Diagnostic) -> Option<Diagnostic> {
-        if self.ignored.contains(diagnostic.code.as_str()) {
-            return None;
-        }
-        let diagnostic = apply_severity_override(diagnostic, self.overrides)?;
-        if let Some(directives) = self
-            .inline
-            .get_or_init(|| extract_inline_ignored_codes(self.text))
-            && let Some(position) = self
-                .line_index
-                .position(self.text, diagnostic.range.start())
-            && inline_diagnostic_suppressed(
-                directives,
-                position.line.saturating_add(1),
-                diagnostic.code,
-            )
-        {
-            return None;
-        }
-        Some(diagnostic)
-    }
-}
-
-fn apply_severity_override(
+pub(crate) fn apply_rule(
     mut diagnostic: Diagnostic,
-    overrides: &BTreeMap<String, Option<Severity>>,
+    rules: &BTreeMap<String, Option<Severity>>,
 ) -> Option<Diagnostic> {
-    match overrides.get(diagnostic.code.as_str()) {
-        Some(None) => None,
-        Some(Some(severity)) => {
-            diagnostic.severity = *severity;
-            Some(diagnostic)
-        }
-        None => Some(diagnostic),
-    }
-}
-
-/// The inline suppression directive accepted by CWTools-compatible source comments.
-const INLINE_IGNORE_DIRECTIVE: &str = "cwtools-ignore";
-
-/// Extracts one-based source-line directives without requiring comments to survive parsing.
-/// Check directive names only at comment markers, including multiple markers on a line.
-fn extract_inline_ignored_codes(text: &str) -> Option<InlineIgnores> {
-    if !text.contains('#') {
-        return None;
-    }
-    let mut directives = HashMap::new();
-    for (line_index, line) in text.lines().enumerate() {
-        let mut codes = None;
-        for (index, _) in line.match_indices('#') {
-            let rest = &line[index + 1..];
-            let after = rest.trim_start();
-            let Some(head) = after.get(..INLINE_IGNORE_DIRECTIVE.len()) else {
-                continue;
-            };
-            if !head.eq_ignore_ascii_case(INLINE_IGNORE_DIRECTIVE) {
-                continue;
-            }
-            let trailing = after
-                .get(INLINE_IGNORE_DIRECTIVE.len()..)
-                .unwrap_or_default();
-            if trailing
-                .chars()
-                .next()
-                .is_some_and(|character| !character.is_whitespace() && character != '#')
-            {
-                continue;
-            }
-            let values = trailing
-                .split('#')
-                .next()
-                .unwrap_or_default()
-                .split_whitespace()
-                .filter_map(DiagnosticCode::parse_name)
-                .collect::<HashSet<_>>();
-            codes = Some(values);
-            break;
-        }
-        if let Some(codes) = codes {
-            directives.insert(
-                u32::try_from(line_index)
-                    .unwrap_or(u32::MAX)
-                    .saturating_add(1),
-                codes,
-            );
-        }
-    }
-    (!directives.is_empty()).then_some(directives)
-}
-
-/// A directive on a line suppresses the named category on that line and its immediate neighbours.
-/// This supports both trailing comments and a standalone comment beside the offending line.
-fn inline_diagnostic_suppressed(
-    directives: &InlineIgnores,
-    line: u32,
-    code: DiagnosticCode,
-) -> bool {
-    let start = line.saturating_sub(1);
-    let end = line.saturating_add(1);
-    let mut candidate = start;
-    while candidate <= end {
-        if directives
-            .get(&candidate)
-            .is_some_and(|codes| codes.contains(&code))
-        {
-            return true;
-        }
-        if candidate == u32::MAX {
-            break;
-        }
-        candidate = candidate.saturating_add(1);
-    }
-    false
+    diagnostic.severity = effective_severity(diagnostic.code, diagnostic.severity, rules)?;
+    Some(diagnostic)
 }
 
 // json! serializes embedded Values into new trees. Move large payloads into

@@ -7,9 +7,7 @@ use rules::{GameProfile, ProfileMissionViewSpec};
 use std::collections::HashSet;
 
 pub use crate::eu4::mission::geometry;
-pub use crate::eu4::mission::{
-    Diagnostic, LoadedFile, Mission, MissionFile, MissionTree, Severity,
-};
+pub use crate::eu4::mission::{Diagnostic, Issue, LoadedFile, Mission, MissionFile, MissionTree};
 
 /// The mission view declared by a game package, independent of its game identity.
 #[derive(Clone, Copy)]
@@ -36,22 +34,16 @@ impl MissionView<'_> {
     pub fn parse(&self, source: &str) -> LoadedFile {
         crate::eu4::mission::load::parse_file_with_spec(source, self.spec)
     }
+    /// Extracts this view without reparsing a script document.
+    #[must_use]
+    pub fn extract(&self, parsed: &parser::ParsedFile) -> LoadedFile {
+        crate::eu4::mission::load::extract_file(parsed, self.spec)
+    }
     /// Writes a tree with this package's field spellings and stable role order.
     #[must_use]
     pub fn render(&self, tree: &MissionTree, style: &crate::eu4::mission::WriteStyle) -> String {
         crate::eu4::mission::write::render_tree_with_spec(tree, style, self.spec)
     }
-    /// Structural findings for a specific display language.
-    #[must_use]
-    pub fn validate_localized(
-        &self,
-        file: &MissionFile,
-        universe: &HashSet<String>,
-        lang: text::UiLanguage,
-    ) -> Vec<Diagnostic> {
-        crate::eu4::mission::validate_localized(file, universe, lang)
-    }
-
     /// Structural findings resolved against reachable workspace node names.
     #[must_use]
     pub fn validate(&self, file: &MissionFile, universe: &HashSet<String>) -> Vec<Diagnostic> {
@@ -84,7 +76,7 @@ mod tests {
         assert!(
             view.validate(&loaded.file, &HashSet::new())
                 .iter()
-                .any(|finding| finding.code == "dependency-cycle")
+                .any(|finding| matches!(finding.issue, Issue::Cycle(_)))
         );
         let rendered = view.render(
             &loaded.file.trees[0],

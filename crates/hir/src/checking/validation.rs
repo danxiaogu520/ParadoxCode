@@ -357,6 +357,61 @@ fn matching_link<'a>(
         .find(|link| pattern_matches(ir, &link.pattern, name, facts))
 }
 
+/// Explain a rejected field using the same link patterns as validation.
+/// For a compound link, the rejected segment may see a different scope.
+/// Avoid attributing that failure to the initial scope.
+pub fn scope_mismatch(
+    ir: &RulesIr,
+    key: &str,
+    fields: &[rules::ir::FieldId],
+    state: &ScopeState,
+    facts: &dyn SymbolFacts,
+) -> super::Explanation {
+    use rules::ir::ScopeRef;
+
+    let mut expected = Vec::new();
+    for &id in fields {
+        let field = ir.field(id);
+        if matches!(ir.matcher(field.key), Matcher::Link) {
+            if key.contains('.') {
+                return super::Explanation::InvalidContext {
+                    key: key.to_owned(),
+                    actual: Vec::new(),
+                    expected: Vec::new(),
+                };
+            }
+            if let Some(link) = matching_link(ir, key, facts)
+                && !scope_part_allowed(ir, key, None, Some(state), Some(link))
+            {
+                for from in &link.from {
+                    if let ScopeRef::Type(scope) = from
+                        && !expected.contains(scope)
+                    {
+                        expected.push(*scope);
+                    }
+                }
+                continue;
+            }
+        }
+        if let Some(scope) = &field.scope {
+            for entry in &scope.scopes_in {
+                if !expected.contains(entry) {
+                    expected.push(*entry);
+                }
+            }
+        }
+    }
+    let actual = match state.current.first() {
+        Some(ScopeValue::Known(names)) => names.iter().map(ToString::to_string).collect(),
+        _ => Vec::new(),
+    };
+    super::Explanation::InvalidContext {
+        key: key.to_owned(),
+        actual,
+        expected,
+    }
+}
+
 fn scope_part_allowed(
     ir: &RulesIr,
     name: &str,

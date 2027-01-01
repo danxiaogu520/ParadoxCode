@@ -414,10 +414,11 @@ pub(crate) fn render_expanded_impl<E>(
                                         severity: rules::source::Severity::Error,
                                         kind: crate::checking::IssueKind::Key,
                                         range: argument.key_range,
-                                        explanation: format!(
-                                            "unexpected parameter `{name}` of scripted `{}`",
-                                            property.key
-                                        ),
+                                        explanation:
+                                            crate::checking::Explanation::UnknownParameter {
+                                                key: property.key.to_string(),
+                                                parameter: name.to_string(),
+                                            },
                                         container: property.range,
                                     });
                             }
@@ -482,11 +483,11 @@ pub(crate) fn render_expanded_impl<E>(
                                         severity: rules::source::Severity::Error,
                                         kind: crate::checking::IssueKind::Cardinality,
                                         range: property.key_range,
-                                        explanation: format!(
-                                            "scripted `{}` is missing required parameter(s) {}",
-                                            property.key,
-                                            missing.join(", ")
-                                        ),
+                                        explanation:
+                                            crate::checking::Explanation::MissingParameters {
+                                                key: property.key.to_string(),
+                                                names: missing,
+                                            },
                                         container: property.range,
                                     });
                             }

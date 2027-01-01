@@ -3,12 +3,12 @@
 //   trigger = { target = NOWHERE scope = NOWHERE target = capital }
 //   
 diagnostics:
-- code=InvalidValue severity=Error certainty=certain range=21..28
-  message: invalid value `NOWHERE` for `target`
+- code=scope.unknown-target severity=Error certainty=certain range=21..28
+  message: invalid scope target `NOWHERE` for `target`
   expected: a `country` scope
-- code=InvalidValue severity=Error certainty=certain range=37..44
-  message: invalid value `NOWHERE` for `scope`
+- code=scope.unknown-target severity=Error certainty=certain range=37..44
+  message: invalid scope target `NOWHERE` for `scope`
   expected: a `country` scope
-- code=WrongScope severity=Error certainty=certain range=54..61
-  message: invalid value `capital` for `target`
+- code=scope.invalid-operand severity=Error certainty=certain range=54..61
+  message: invalid scope target `capital` for `target`
   expected: a `country` scope

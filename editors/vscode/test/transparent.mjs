@@ -61,7 +61,7 @@ function host(root, settings = {}) {
         StatusBarAlignment: { Left: 1 },
         Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
         Range: class { constructor(...args) { this.args = args; } },
-        DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2 },
+        DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
         FileSystemError: { NoPermissions: message => new Error(message), Unavailable: message => new Error(message) },
         l10n: { t: (message, ...args) => message.replace(/\{(\d+)\}/g, (_, i) => args[i]) },
         commands: {
@@ -440,6 +440,27 @@ try {
         assert.equal(state.issues.length, 0);
     });
 
+    await test('encoding rules apply live to existing decoded views and prefer exact matches', async () => {
+        const state = host(root, { encodingMode: 'automatic' });
+        await state.activate();
+        const doc = state.document('localisation/rules.yml', '文\x12😀');
+        doc.uri = doc.uri.with({ scheme: 'pdcloc' });
+        state.emit('open', doc);
+        assert.equal(state.issues.length, 2);
+        const update = rules => {
+            state.settings['diagnostics.rules'] = rules;
+            state.emit('configuration', { affectsConfiguration: key => key === 'paradoxcode.diagnostics.rules' });
+        };
+        update({ 'encoding.*': 'off', 'encoding.unencodable': 'hint' });
+        assert.equal(state.issues.length, 1);
+        assert.equal(state.issues[0].code, 'encoding.unencodable');
+        assert.equal(state.issues[0].severity, 3);
+        update({});
+        assert.equal(state.issues.length, 2);
+        assert.equal(state.issues[0].severity, 0);
+        assert.equal(state.issues[1].severity, 1);
+    });
+
     await test('decoded view diagnostics reuse clean scans and track sparse UTF-16 edits', async () => {
         const state = host(root, { encodingMode: 'automatic' });
         await state.activate();
@@ -454,7 +475,7 @@ try {
         const check = () => {
             const expected = Array.from(doc.text.matchAll(/[\x10-\x13\u0100-\u0fff\u{10000}-\u{10ffff}]/gu),
                 ({ index, 0: text }) => [
-                    text.codePointAt(0) < 0x100 ? 'LocalisationMixedEncoding' : 'LocalisationUnencodableCodePoint',
+                    text.codePointAt(0) < 0x100 ? 'encoding.mixed' : 'encoding.unencodable',
                     doc.positionAt(index), doc.positionAt(index + text.length),
                 ]);
             assert.deepEqual(Array.from(state.issues, issue => [issue.code, ...issue.range.args]), expected);

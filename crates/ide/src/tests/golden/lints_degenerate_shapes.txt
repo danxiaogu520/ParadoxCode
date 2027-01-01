@@ -21,28 +21,31 @@
 //   country_event = { id = lint.2 trigger = { add_prestige = 1 } option = { name = lint.2.a } }
 //   
 diagnostics:
-- code=LogicalContainer severity=Warning certainty=certain range=48..51
+- code=flow.logical-container severity=Warning certainty=certain range=48..51
   message: `NOT` with multiple conditions is true only when none of them hold (an AND of NOTs).
-- code=ConstantCondition severity=Warning certainty=certain range=48..85
+- code=flow.constant-condition severity=Warning certainty=certain range=48..85
   message: this logic container is always false
-- code=LogicalContainer severity=Warning certainty=certain range=90..92
+- code=flow.logical-container severity=Warning certainty=certain range=90..92
   message: `OR` with a single condition is equivalent to the condition itself; the wrapper can be removed
-- code=InvalidValue severity=Warning certainty=certain range=116..125
+- code=reference.unresolved severity=Warning certainty=certain range=116..125
   message: invalid value `lint_flag` for `has_country_flag`
   expected: a `country_flag` name
-- code=LogicalContainer severity=Warning certainty=certain range=132..135
+- code=flow.logical-container severity=Warning certainty=certain range=132..135
   message: empty `AND` container is always true
-- code=UnknownLocalisationKey severity=Warning certainty=certain range=166..174
+- code=localisation.missing-key severity=Warning certainty=certain range=166..174
   message: unknown localisation key `lint.1.a`
-- code=ConstantCondition severity=Warning certainty=certain range=179..181
+  fix (requiresInput): Add `lint.1.a` to a localisation file… [166..174] -> ""
+- code=flow.constant-condition severity=Warning certainty=certain range=179..181
   message: `limit` of this `if` is always true; the branch wrapper is redundant
-- code=UnknownLocalisationKey severity=Warning certainty=certain range=355..363
+- code=localisation.missing-key severity=Warning certainty=certain range=355..363
   message: unknown localisation key `lint.1.b`
-- code=OrphanElse severity=Error certainty=certain range=368..372
+  fix (requiresInput): Add `lint.1.b` to a localisation file… [355..363] -> ""
+- code=flow.orphan-else severity=Error certainty=certain range=368..372
   message: orphan `else`: it must directly follow an `if`/`else_if` block or be nested inside one
-- code=UnknownKey severity=Error certainty=certain range=400..416
+- code=schema.unknown-field severity=Error certainty=certain range=400..416
   message: `has_country_flag` is a trigger and cannot be used inside an effect block. Put the condition in the `limit` block of an `if` statement.
-- code=UnknownKey severity=Error certainty=certain range=477..489
+- code=schema.unknown-field severity=Error certainty=certain range=477..489
   message: `add_prestige` is an effect and cannot be used inside a trigger block
-- code=UnknownLocalisationKey severity=Warning certainty=certain range=514..522
+- code=localisation.missing-key severity=Warning certainty=certain range=514..522
   message: unknown localisation key `lint.2.a`
+  fix (requiresInput): Add `lint.2.a` to a localisation file… [514..522] -> ""

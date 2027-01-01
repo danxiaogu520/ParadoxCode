@@ -44,7 +44,7 @@ fn legacy_escape_variants_do_not_offer_conversion_or_normalization() {
     assert!(
         !diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::ScriptLegacyEscapeVariant),
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::UnsupportedScriptEncoding),
         "a canonical file must not be flagged"
     );
 
@@ -63,7 +63,6 @@ fn legacy_escape_variants_do_not_offer_conversion_or_normalization() {
     )
     .expect("open legacy script");
     let codes = transcode_codes(&host, &legacy_id);
-    assert!(!codes.contains(&DiagnosticCode::ScriptLegacyEscapeVariant));
     assert!(!codes.contains(&DiagnosticCode::UnsupportedScriptEncoding));
 }
 
@@ -141,7 +140,7 @@ fn unsupported_script_encoding_has_a_neutral_warning() {
     );
     assert_eq!(
         DiagnosticCode::parse_name("LocalisationBrokenEscapeSequence"),
-        Some(DiagnosticCode::UnsupportedScriptEncoding)
+        None
     );
 }
 

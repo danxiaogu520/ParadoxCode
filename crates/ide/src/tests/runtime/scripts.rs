@@ -74,18 +74,19 @@ fn scripted_arguments_are_exact_first_bound_and_selected_before_expansion() {
             .filter(|d| d.message.contains("provided more than once"))
             .count();
         assert_eq!(
-            count(&ds, DiagnosticCode::UnknownKey),
+            count(&ds, DiagnosticCode::UnknownArgument),
             unknown,
             "{call}: {ds:?}"
         );
         assert_eq!(duplicate_count, repeated, "{call}: {ds:?}");
         assert_eq!(
-            count(&ds, DiagnosticCode::InvalidValue),
+            count(&ds, DiagnosticCode::InvalidArgument),
             invalid,
             "{call}: {ds:?}"
         );
         assert_eq!(
-            count(&ds, DiagnosticCode::Cardinality),
+            count(&ds, DiagnosticCode::MissingArgument)
+                + count(&ds, DiagnosticCode::DuplicateArgument),
             repeated + missing,
             "{call}: {ds:?}"
         );
@@ -141,7 +142,11 @@ fn lua_defines_check_literal_tables_and_overrides_without_evaluating_code() {
         "#,
         );
         assert_eq!(count(&ds, DiagnosticCode::UnknownKey), 2, "{ds:#?}");
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 9, "{ds:#?}");
+        assert_eq!(
+            ds.iter().filter(|d| d.code.matches("value.*")).count(),
+            9,
+            "{ds:#?}"
+        );
         assert_eq!(
             ds.iter()
                 .filter(|d| d.severity == crate::Severity::Warning)
@@ -385,7 +390,14 @@ fn scripted_reference_warnings_belong_to_the_call_that_supplies_the_value() {
         let ds = diagnostics(&snapshot, file);
         let values = ds
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| {
+                matches!(
+                    d.code,
+                    DiagnosticCode::InvalidValue
+                        | DiagnosticCode::UnresolvedReference
+                        | DiagnosticCode::InvalidArgument
+                )
+            })
             .map(|d| {
                 assert_eq!(d.severity, crate::Severity::Warning, "{ds:?}");
                 &text[d.range.start() as usize..d.range.end() as usize]
@@ -405,7 +417,7 @@ fn scripted_reference_warnings_belong_to_the_call_that_supplies_the_value() {
     .unwrap();
     for file in [&triggers, &id] {
         let ds = diagnostics(&host.snapshot(), file);
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+        assert!(!ds.iter().any(|d| d.code.is_value_issue()), "{ds:?}");
     }
 }
 
@@ -418,13 +430,26 @@ fn scripted_arguments_preserve_the_consuming_fields_severity() {
     host.open_document(id.clone(), 1,
         "country_event = { id = 735 hidden = yes is_triggered_only = yes trigger = { optional_attr = { estate = all } strict_attr = { estate = all } } }".into(), None).unwrap();
     let ds = diagnostics(&host.snapshot(), &id);
-    for (name, expected) in [
-        ("optional_attr", crate::Severity::Warning),
-        ("strict_attr", crate::Severity::Error),
+    for (name, code, expected) in [
+        (
+            "optional_attr",
+            DiagnosticCode::UnresolvedReference,
+            crate::Severity::Warning,
+        ),
+        (
+            "strict_attr",
+            DiagnosticCode::UnresolvedReference,
+            crate::Severity::Warning,
+        ),
+        (
+            "strict_attr",
+            DiagnosticCode::InvalidArgument,
+            crate::Severity::Error,
+        ),
     ] {
         let d = ds
             .iter()
-            .find(|d| d.code == DiagnosticCode::InvalidValue && d.message.contains(name))
+            .find(|d| d.code == code && d.message.contains(name))
             .unwrap_or_else(|| panic!("{ds:?}"));
         assert_eq!(d.severity, expected, "{ds:?}");
     }

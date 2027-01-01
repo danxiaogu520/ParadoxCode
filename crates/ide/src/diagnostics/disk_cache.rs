@@ -2,7 +2,7 @@
 //! Keep the unfiltered results for one document revision and texture generation.
 //! A single memo avoids evicting other document queries during large scans.
 
-use crate::Diagnostic;
+use super::{Finding, Reason};
 use engine::{AnalysisSnapshot, CacheDomain, SourceFileId};
 use rustc_hash::FxHashMap;
 use std::mem::size_of_val;
@@ -18,7 +18,7 @@ pub(super) struct DiskDiagnostics(RwLock<Results>);
 struct Results {
     generation: u64,
     payload_bytes: usize,
-    files: FxHashMap<SourceFileId, Arc<[Diagnostic]>>,
+    files: FxHashMap<SourceFileId, Arc<[Finding]>>,
 }
 
 impl DiskDiagnostics {
@@ -41,7 +41,7 @@ impl DiskDiagnostics {
         cache.get(revision, KEY).unwrap_or(results)
     }
 
-    pub(super) fn get(&self, generation: u64, file: SourceFileId) -> Option<Arc<[Diagnostic]>> {
+    pub(super) fn get(&self, generation: u64, file: SourceFileId) -> Option<Arc<[Finding]>> {
         let results = self.0.read().expect("disk diagnostics lock");
         if results.generation != generation {
             return None;
@@ -49,7 +49,7 @@ impl DiskDiagnostics {
         results.files.get(&file).cloned()
     }
 
-    pub(super) fn remember(&self, generation: u64, file: SourceFileId, values: &[Diagnostic]) {
+    pub(super) fn remember(&self, generation: u64, file: SourceFileId, values: &[Finding]) {
         if size_of_val(values) > MAX_PAYLOAD_BYTES {
             return;
         }
@@ -77,15 +77,23 @@ impl DiskDiagnostics {
 
 // Account for the cloned slice and nested buffers. The separate file limit
 // bounds map and Arc overhead even for workspaces with only clean files.
-fn payload_bytes(values: &[Diagnostic]) -> usize {
+fn payload_bytes(values: &[Finding]) -> usize {
     let mut bytes = size_of_val(values);
     for diagnostic in values {
-        bytes += diagnostic.message.len() + diagnostic.expected.as_ref().map_or(0, String::len);
+        bytes += diagnostic.message.payload_bytes()
+            + diagnostic
+                .expected
+                .as_ref()
+                .map_or(0, Reason::payload_bytes);
         bytes += size_of_val(diagnostic.notes.as_slice())
             + size_of_val(diagnostic.fixes.as_slice())
             + size_of_val(diagnostic.tags.as_slice())
             + size_of_val(diagnostic.related.as_slice());
-        bytes += diagnostic.notes.iter().map(String::len).sum::<usize>();
+        bytes += diagnostic
+            .notes
+            .iter()
+            .map(Reason::payload_bytes)
+            .sum::<usize>();
         if let Some(origin) = &diagnostic.provenance {
             bytes += [
                 &origin.rule_id,
@@ -99,10 +107,17 @@ fn payload_bytes(values: &[Diagnostic]) -> usize {
             .sum::<usize>();
         }
         for fix in &diagnostic.fixes {
-            bytes += fix.title.len() + fix.new_text.len();
+            bytes += fix.title.payload_bytes() + fix.new_text.len();
+            if let crate::FixApplicability::RequiresInput(crate::FixInput::Localisation {
+                key,
+                language,
+            }) = &fix.applicability
+            {
+                bytes += key.len() + language.len();
+            }
         }
         for related in &diagnostic.related {
-            bytes += related.message.len()
+            bytes += related.message.payload_bytes()
                 + related
                     .location
                     .document
@@ -129,13 +144,15 @@ mod tests {
         let cache = DiskDiagnostics::default();
         let first = SourceFileId::new(1);
         let second = SourceFileId::new(2);
-        let mut diagnostic = Diagnostic::new(
+        let mut diagnostic = Finding::new(
             DiagnosticCode::UnknownKey,
             Severity::Warning,
             TextRange::new(0, 1).unwrap(),
-            "unknown".to_owned(),
+            Reason::Encoding,
         );
-        diagnostic.notes.push("x".repeat(MAX_PAYLOAD_BYTES / 2));
+        diagnostic.notes.push(Reason::Earlier {
+            name: "x".repeat(MAX_PAYLOAD_BYTES / 2),
+        });
         let values = [diagnostic];
         cache.remember(1, first, &values);
         cache.remember(1, second, &values);

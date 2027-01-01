@@ -1,9 +1,8 @@
 //! Check constant predicates and control-flow branches.
 
 use super::{
-    ConstraintEvidence, Facts, IssueKind, conditional, constant_control_value, display_ranges,
-    logic_value, matcher_label, query_selector_explanation, scalar_outcome_with_context,
-    schema_has_sibling_query,
+    ConstraintEvidence, Explanation, Facts, IssueKind, conditional, constant_control_value,
+    display_ranges, logic_value, scalar_outcome_with_context, schema_has_sibling_query,
 };
 use rules::ir::{Matcher, RulesIr, Shape, SymbolFacts};
 use rules::query::{QueryContext, QueryState};
@@ -68,31 +67,11 @@ pub fn control_lints<E>(
     source: Option<&crate::template_text::RenderedTemplate>,
     checkpoint: &mut dyn FnMut() -> Result<(), E>,
 ) -> Result<Vec<ConstraintEvidence>, E> {
-    control_lints_localized(
-        text::UiLanguage::English,
-        ir,
-        hir,
-        facts,
-        source,
-        checkpoint,
-    )
-}
-
-/// Check the same constraints with explanations in the requested language.
-pub fn control_lints_localized<E>(
-    lang: text::UiLanguage,
-    ir: &RulesIr,
-    hir: &crate::HirFile,
-    facts: &dyn SymbolFacts,
-    source: Option<&crate::template_text::RenderedTemplate>,
-    checkpoint: &mut dyn FnMut() -> Result<(), E>,
-) -> Result<Vec<ConstraintEvidence>, E> {
     let display = display_ranges(ir, hir);
-    check_controls(lang, ir, hir, facts, source, &display, checkpoint)
+    check_controls(ir, hir, facts, source, &display, checkpoint)
 }
 
 pub(super) fn check_controls<E>(
-    lang: text::UiLanguage,
     ir: &RulesIr,
     hir: &crate::HirFile,
     facts: &dyn SymbolFacts,
@@ -123,7 +102,7 @@ pub(super) fn check_controls<E>(
             continue;
         };
         if matches!(ir.matcher(field.key), Matcher::Link)
-            && let Some(issue) = conditional::check(lang, ir, hir, position, source)
+            && let Some(issue) = conditional::check(ir, hir, position, source)
         {
             diagnostics.push(issue);
         }
@@ -140,6 +119,9 @@ pub(super) fn check_controls<E>(
             ControlKind::Logic => {
                 // Distinguish empty, single-condition and multi-condition logic.
                 let count = direct_children().take(2).count();
+                if count < 2 && super::has_unkeyed_input(hir, property) {
+                    continue;
+                }
                 let op = control.op.map(|op| ir.strings().resolve(op));
                 let is_not = op.is_some_and(|op| op.eq_ignore_ascii_case("not"));
                 if count == 0 || (is_not && count > 1) {
@@ -148,10 +130,14 @@ pub(super) fn check_controls<E>(
                         IssueKind::LogicalContainer.severity(),
                         property.key_range,
                         if count == 0 {
-                            let value = logic_value(op.unwrap_or("and"), std::iter::empty()).unwrap_or(true);
-                            text::localized!(lang, "empty `{}` container is always {value}", "空的 `{}` 容器始终为 {value}", property.key)
+                            let value = logic_value(op.unwrap_or("and"), std::iter::empty())
+                                .unwrap_or(true);
+                            Explanation::EmptyLogic {
+                                key: property.key.to_string(),
+                                value,
+                            }
                         } else {
-                            lang.pick("`NOT` with multiple conditions is true only when none of them hold (an AND of NOTs).", "`NOT` 包含多个条件时，只有所有条件均不成立才为真。").into()
+                            Explanation::MultiNot
                         },
                     ));
                 }
@@ -160,8 +146,12 @@ pub(super) fn check_controls<E>(
                         op.eq_ignore_ascii_case("or") || op.eq_ignore_ascii_case("and")
                     })
                 {
-                    diagnostics.push(ConstraintEvidence::new(IssueKind::LogicalContainer, IssueKind::LogicalContainer.severity(), property.key_range,
-                        text::localized!(lang, "`{}` with a single condition is equivalent to the condition itself; the wrapper can be removed", "`{}` 仅含一个条件，与该条件本身等价，可以移除外层代码块", property.key)));
+                    diagnostics.push(ConstraintEvidence::new(
+                        IssueKind::LogicalContainer,
+                        IssueKind::LogicalContainer.severity(),
+                        property.key_range,
+                        Explanation::SingleLogic(property.key.to_string()),
+                    ));
                 }
                 if count > 0
                     && let Some(value) = constant_control_value(ir, hir, property)
@@ -170,12 +160,7 @@ pub(super) fn check_controls<E>(
                         IssueKind::ConstantCondition,
                         IssueKind::ConstantCondition.severity(),
                         property.range,
-                        text::localized!(
-                            lang,
-                            "this logic container is always {}",
-                            "此逻辑容器始终为 {}",
-                            if value { "true" } else { "false" }
-                        ),
+                        Explanation::Constant(value),
                     ));
                 }
             }
@@ -188,29 +173,34 @@ pub(super) fn check_controls<E>(
                     if let Some(guard) = guard
                         && let Some(value) = constant_control_value(ir, hir, guard)
                     {
-                        diagnostics.push(ConstraintEvidence::new(IssueKind::ConstantCondition, IssueKind::ConstantCondition.severity(), property.key_range,
-                            if value { text::localized!(lang, "`{guard_name}` of this `{}` is always true; the branch wrapper is redundant", "此 `{}` 的 `{guard_name}` 恒为真，可以移除外层分支", property.key) }
-                            else { text::localized!(lang, "`{guard_name}` of this `{}` is always false; the branch can never run", "此 `{}` 的 `{guard_name}` 恒为假，分支永远不会执行", property.key) }));
+                        diagnostics.push(ConstraintEvidence::new(
+                            IssueKind::ConstantCondition,
+                            IssueKind::ConstantCondition.severity(),
+                            property.key_range,
+                            Explanation::ConstantGuard {
+                                key: property.key.to_string(),
+                                guard: guard_name.to_owned(),
+                                value,
+                            },
+                        ));
                     }
                     if guard.is_none() {
                         diagnostics.push(ConstraintEvidence::new(
                             IssueKind::MissingLimit,
                             IssueKind::MissingLimit.severity(),
                             property.key_range,
-                            text::localized!(lang, "`{}` without `{guard_name}` executes its body unconditionally; the condition belongs in a `{guard_name}` block", "缺少 `{guard_name}` 时，`{}` 会无条件执行。请将条件放入 `{guard_name}` 块", property.key),
+                            Explanation::MissingGuard {
+                                key: property.key.to_string(),
+                                guard: guard_name.to_owned(),
+                            },
                         ));
                     }
-                    if empty {
+                    if empty && !super::has_unkeyed_input(hir, property) {
                         diagnostics.push(ConstraintEvidence::new(
                             IssueKind::EmptyBlock,
                             IssueKind::EmptyBlock.severity(),
                             property.key_range,
-                            text::localized!(
-                                lang,
-                                "`{}` block has an empty body",
-                                "`{}` 块的内容为空",
-                                property.key
-                            ),
+                            Explanation::EmptyBlock(property.key.to_string()),
                         ));
                     }
                 }
@@ -256,7 +246,7 @@ pub(super) fn check_controls<E>(
                             IssueKind::OrphanElse,
                             IssueKind::OrphanElse.severity(),
                             property.key_range,
-                            text::localized!(lang, "orphan `{}`: it must directly follow an `if`/`else_if` block or be nested inside one", "孤立的 `{}` 必须紧跟 `if` 或 `else_if` 块，或嵌套在其中", property.key),
+                            Explanation::Orphan(property.key.to_string()),
                         ));
                     }
                 }
@@ -301,7 +291,7 @@ pub(super) fn check_controls<E>(
                             IssueKind::Value,
                             rules::source::Severity::Warning,
                             early.key_range,
-                            text::localized!(lang, "place `{on_key}` before the first switch case so its key can be read", "请将 `{on_key}` 放在第一个 switch 分支前，以便游戏读取其键"),
+                            Explanation::SelectorOrder(on_key.to_owned()),
                         ));
                         continue;
                     }
@@ -333,7 +323,7 @@ pub(super) fn check_controls<E>(
                                     IssueKind::ConstantCondition,
                                     IssueKind::ConstantCondition.severity(),
                                     child.key_range,
-                                    text::localized!(lang, "duplicate `{}` branch is unreachable because the switch runs only the first match", "switch 仅执行第一个匹配项，因此重复的 `{}` 分支永远不会执行", child.key),
+                                    Explanation::DuplicateBranch(child.key.to_string()),
                                 ));
                             }
                         }
@@ -385,7 +375,10 @@ pub(super) fn check_controls<E>(
                             context
                                 .source_range(ir.strings().resolve(on))
                                 .unwrap_or(property.key_range),
-                            query_selector_explanation(lang, ir, on, resolution.state),
+                            Explanation::Selector {
+                                selector: on,
+                                state: resolution.state,
+                            },
                         ));
                         continue;
                     }
@@ -415,29 +408,24 @@ pub(super) fn check_controls<E>(
                             IssueKind::Value,
                             IssueKind::Value.severity(),
                             child.key_range,
-                            text::localized!(
-                                lang,
-                                "expected {} for `{}` branch",
-                                "`{1}` 分支需要 {0}",
-                                matchers
-                                    .iter()
-                                    .map(|matcher| matcher_label(lang, ir, *matcher))
-                                    .collect::<Vec<_>>()
-                                    .join(lang.pick(" or ", " 或 ")),
-                                selector
-                            ),
+                            Explanation::Branch {
+                                key: selector.to_string(),
+                                matchers: matchers.to_vec(),
+                            },
                         ));
                     }
                 }
             }
             ControlKind::Guard | ControlKind::DisplayOnly
-                if property.scalar.is_none() && direct_children().next().is_none() =>
+                if property.scalar.is_none()
+                    && direct_children().next().is_none()
+                    && !super::has_unkeyed_input(hir, property) =>
             {
                 diagnostics.push(ConstraintEvidence::new(
                     IssueKind::EmptyBlock,
                     IssueKind::EmptyBlock.severity(),
                     property.range,
-                    text::localized!(lang, "{} has an empty body", "{} 的内容为空", property.key),
+                    Explanation::EmptyBody(property.key.to_string()),
                 ));
             }
             _ => {}

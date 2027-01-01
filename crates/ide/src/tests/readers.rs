@@ -90,7 +90,7 @@ fn template_presence_and_first_argument_are_independent_of_scalar_repeat() {
     assert_eq!(readings, ["22.5", "23.5", "24.5"], "{ds:?}");
     assert_eq!(
         ds.iter()
-            .filter(|d| d.code == DiagnosticCode::Cardinality
+            .filter(|d| d.code == DiagnosticCode::DuplicateArgument
                 && d.message.contains("provided more than once"))
             .count(),
         2,
@@ -191,7 +191,7 @@ fn name_roles_are_shared_by_shorthand_keys_and_values_but_exclude_scopes() {
     assert!(
         diagnostics(&snap, &id)
             .iter()
-            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("at most 2"))
+            .any(|d| d.code == DiagnosticCode::DuplicateField && d.message.contains("at most 2"))
     );
 }
 
@@ -270,12 +270,12 @@ fn iterator_fallback_depends_on_the_entry_and_respects_raw_forms() {
     let id = open(&mut host, "common/scripted_effects/modes.txt", text);
     let ds = diagnostics(&host.snapshot(), &id);
     assert!(
-        ds.iter().any(|d| d.code == DiagnosticCode::InvalidValue
+        ds.iter().any(|d| d.code == DiagnosticCode::InvalidEnum
             && d.range.start() == text.find("invalid").unwrap() as u32),
         "{ds:?}"
     );
     assert!(
-        ds.iter().any(|d| d.code == DiagnosticCode::Cardinality),
+        ds.iter().any(|d| d.code == DiagnosticCode::DuplicateField),
         "{ds:?}"
     );
     // Several EU4 effects share a shape but have different executors.
@@ -377,7 +377,7 @@ fn form_diagnostics_explain_the_selected_input_without_weakening_constraints() {
     let ds = diagnostics(&host.snapshot(), &id);
     let forms = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("forms"))
+        .filter(|d| d.code == DiagnosticCode::InvalidCombination && d.message.contains("forms"))
         .collect::<Vec<_>>();
     assert_eq!(forms.len(), 2, "{ds:?}");
     for fragment in ["operand for `a` is variable `b`", "one object"] {

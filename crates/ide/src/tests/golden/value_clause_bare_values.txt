@@ -3,6 +3,6 @@
 //   terrain = { color = { 1 2 300 } }
 //   
 diagnostics:
-- code=InvalidValue severity=Warning certainty=certain range=26..29
+- code=value.out-of-range severity=Warning certainty=certain range=26..29
   message: value `300` is out of range
   expected: a whole number between 0 and 255

@@ -63,8 +63,8 @@ fn rapid_changes_debounce_and_publish_only_the_latest_diagnostics() {
     let input = frames([
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":"file:///tmp","name":"test"}],"capabilities":{}}}),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
-        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"eu4","version":1,"text":"scope = nowhere\n"}}}),
-        json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"scope = country\n"}]}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"eu4","version":1,"text":"country_event = { id = live.1 hidden = yes trigger = { always = maybe } }\n"}}}),
+        json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"country_event = { id = live.1 hidden = yes trigger = { always = yes } }\n"}]}}),
         json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}),
         json!({"jsonrpc":"2.0","method":"exit"}),
     ]);
@@ -86,14 +86,17 @@ fn rapid_changes_debounce_and_publish_only_the_latest_diagnostics() {
     assert!(
         published[0]["params"]["diagnostics"]
             .as_array()
-            .is_some_and(|items| items.iter().all(|item| item["code"] != "InvalidValue"))
+            .is_some_and(|items| items.is_empty())
     );
     let snapshot = server.snapshot();
     let document = snapshot
         .document(&DocumentId::new(uri))
         .expect("latest overlay");
     assert_eq!(document.version(), Some(2));
-    assert_eq!(document.text(), "scope = country\n");
+    assert_eq!(
+        document.text(),
+        "country_event = { id = live.1 hidden = yes trigger = { always = yes } }\n"
+    );
     assert!(document.parsed().is_some());
     assert!(document.hir().is_some());
 }
@@ -110,12 +113,12 @@ fn initialization_can_filter_selected_diagnostic_codes() {
             "params":{
                 "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                 "capabilities":{},
-                "initializationOptions":{"ignoredErrorCodes":["InvalidValue"]}
+                "initializationOptions":{"diagnosticRules":{"value.invalid-boolean":"off"}}
             }
         }),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
-            "textDocument":{"uri":uri,"languageId":"eu4","version":1,"text":"scope = nowhere\n"}
+            "textDocument":{"uri":uri,"languageId":"eu4","version":1,"text":"country_event = { id = live.1 hidden = yes trigger = { always = maybe } }\n"}
         }}),
         json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}),
         json!({"jsonrpc":"2.0","method":"exit"}),
@@ -135,7 +138,7 @@ fn initialization_can_filter_selected_diagnostic_codes() {
     assert!(
         published["params"]["diagnostics"]
             .as_array()
-            .is_some_and(|items| items.iter().all(|item| item["code"] != "InvalidValue")),
+            .is_some_and(|items| items.is_empty()),
         "ignored diagnostic code was published: {}",
         published["params"]["diagnostics"]
     );
@@ -143,7 +146,7 @@ fn initialization_can_filter_selected_diagnostic_codes() {
 }
 
 #[test]
-fn inline_cwtools_ignore_filters_selected_diagnostic_codes() {
+fn inline_pdc_ignore_filters_selected_diagnostic_codes() {
     let (root, root_uri) = temp_workspace_dir();
     let uri = format!("{root_uri}/events/inline-filtered.txt");
     let input = frames([
@@ -158,7 +161,7 @@ fn inline_cwtools_ignore_filters_selected_diagnostic_codes() {
         }),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{
-            "textDocument":{"uri":uri,"languageId":"eu4","version":1,"text":"scope = nowhere # cwtools-ignore InvalidValue\n"}
+            "textDocument":{"uri":uri,"languageId":"eu4","version":1,"text":"country_event = { id = live.1 hidden = yes trigger = { always = maybe } } # pdc-ignore value.invalid-boolean\n"}
         }}),
         json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}),
         json!({"jsonrpc":"2.0","method":"exit"}),
@@ -178,7 +181,7 @@ fn inline_cwtools_ignore_filters_selected_diagnostic_codes() {
     assert!(
         published["params"]["diagnostics"]
             .as_array()
-            .is_some_and(|items| items.iter().all(|item| item["code"] != "InvalidValue")),
+            .is_some_and(|items| items.is_empty()),
         "inline ignored diagnostic code was published: {}",
         published["params"]["diagnostics"]
     );

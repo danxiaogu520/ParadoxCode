@@ -22,7 +22,7 @@ fn possible_vassal_compares_a_literal_tag_without_resolving_a_scope() {
     let ds = diagnostics(&snap, &id);
     let invalid = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| d.code == DiagnosticCode::UnresolvedReference)
         .map(|d| &text[d.range.start() as usize..d.range.end() as usize])
         .collect::<Vec<_>>();
     assert_eq!(invalid, ["ROOT", "THIS"], "{ds:?}");
@@ -80,9 +80,15 @@ fn native_trigger_blocks_use_named_arguments_and_iterators_push_their_targets() 
         has_hostile_troops = yes",
         "change_consort_adm = 1.5 random_in_region = { add_base_tax = 1 }",
     );
-    assert!(count(&ds, DiagnosticCode::Cardinality) >= 1, "{ds:?}");
-    assert!(count(&ds, DiagnosticCode::InvalidValue) >= 3, "{ds:?}");
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 3, "{ds:?}");
+    assert!(
+        count(&ds, DiagnosticCode::MissingRequiredField) >= 1,
+        "{ds:?}"
+    );
+    assert_eq!(count(&ds, DiagnosticCode::InvalidShape), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidBoolean), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidNumber), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::OutOfRange), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 3, "{ds:?}");
 }
 
 #[test]
@@ -155,7 +161,7 @@ fn development_actions_start_with_the_developed_province_in_each_register() {
         let ds = check("common/on_actions/test.txt", &script);
         let wrong: Vec<_> = ds
             .iter()
-            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .filter(|d| d.code == DiagnosticCode::InvalidContext)
             .map(|d| d.range.start() as usize)
             .collect();
         let expected: Vec<_> = script
@@ -175,7 +181,7 @@ fn filtered_target_overwrite_warns_only_on_an_incompatible_fallback_path() {
     let read = "event_target:choice = { add_base_tax = 1 }";
     let text = format!("{save} {filter} {read}");
     let ds = event("country", "", &text);
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 0, "{ds:?}");
     let conditional = ds
         .iter()
         .find(|d| d.code == DiagnosticCode::ConditionalScope)
@@ -238,7 +244,7 @@ fn filtered_target_warning_in_a_template_stays_at_the_executed_call() {
     let file = open(&mut host, "events/filtered.txt", text);
     let ds = diagnostics(&host.snapshot(), &file);
     assert_eq!(count(&ds, DiagnosticCode::ConditionalScope), 1, "{ds:?}");
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 0, "{ds:?}");
     let d = ds
         .iter()
         .find(|d| d.code == DiagnosticCode::ConditionalScope)
@@ -287,7 +293,7 @@ fn guarded_targets_follow_the_matching_invocation_only() {
     let errors = |host: &engine::AnalysisHost| {
         diagnostics(&host.snapshot(), &id)
             .into_iter()
-            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .filter(|d| d.code == DiagnosticCode::InvalidContext)
             .map(|d| (d.range.start() as usize, d.message))
             .collect::<Vec<_>>()
     };
@@ -349,7 +355,7 @@ fn positive_target_test_refines_a_local_branch_without_assuming_existence() {
         );
         let ds = event("country", "", &script);
         assert_eq!(
-            count(&ds, DiagnosticCode::WrongScope),
+            count(&ds, DiagnosticCode::InvalidContext),
             n,
             "{script}: {ds:?}"
         );
@@ -363,7 +369,7 @@ fn positive_target_test_refines_a_local_branch_without_assuming_existence() {
          if = {{ {absent} event_target:x = {{ add_base_tax = 1 }} }}"
         ),
     );
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 0, "{ds:?}");
 }
 
 #[test]
@@ -377,10 +383,9 @@ fn scope_block_keys_use_the_native_single_link_dispatch() {
          event_target:saved = { add_prestige = 1 }",
     );
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::UnknownKey | DiagnosticCode::WrongScope | DiagnosticCode::InvalidValue
-        )),
+        !ds.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_scope_error()),
         "{ds:?}"
     );
     for key in [
@@ -402,8 +407,8 @@ fn scope_block_keys_use_the_native_single_link_dispatch() {
 #[test]
 fn scope_and_tag_union_reports_only_the_scope_problem_for_unavailable_registers() {
     let ds = event("province", "owned_by = PREV_PREV_PREV", "");
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 1, "{ds:?}");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidOperand), 1, "{ds:?}");
+    assert!(!ds.iter().any(|d| d.code.is_value_issue()), "{ds:?}");
 }
 
 #[test]
@@ -418,7 +423,7 @@ fn scope_only_operands_do_not_invent_a_tag_or_id_reader() {
     ",
     );
     assert_eq!(
-        count(&ds, DiagnosticCode::InvalidValue) + count(&ds, DiagnosticCode::WrongScope),
+        count(&ds, DiagnosticCode::InvalidValue) + count(&ds, DiagnosticCode::InvalidContext),
         4,
         "{ds:?}"
     );
@@ -492,13 +497,10 @@ fn conditional_reforms_share_registered_attributes_and_check_their_own_allow_sco
     let snap = host.snapshot();
     let ds = diagnostics(&snap, &id);
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::InvalidValue
-                | DiagnosticCode::WrongScope
-                | DiagnosticCode::Cardinality
-                | DiagnosticCode::UnknownKey
-        )),
+        !ds.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_field_count_issue()
+            || d.code.is_scope_error()),
         "{ds:?}"
     );
     for attr in ["attr_one", "attr_two"] {
@@ -527,14 +529,14 @@ fn conditional_reforms_share_registered_attributes_and_check_their_own_allow_sco
     host.apply_document_changes(&id, 2, &[engine::TextChange::full(invalid)])
         .unwrap();
     let ds = diagnostics(&host.snapshot(), &id);
-    let locations = |code| {
+    let locations = |domain: &str| {
         ds.iter()
-            .filter(|d| d.code == code)
+            .filter(|d| d.code.matches(domain))
             .map(|d| &invalid[d.range.start() as usize..d.range.end() as usize])
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        locations(DiagnosticCode::InvalidValue),
+        locations("value.*"),
         [
             "maybe",
             "legacy_marker",
@@ -547,7 +549,7 @@ fn conditional_reforms_share_registered_attributes_and_check_their_own_allow_sco
         "{ds:?}"
     );
     assert_eq!(
-        locations(DiagnosticCode::WrongScope),
+        locations("scope.invalid-context"),
         ["prestige", "development"],
         "{ds:?}"
     );
@@ -566,10 +568,10 @@ fn export_sources_take_single_scope_links_or_literal_decimals() {
         export_to_variable = { which = five value = ADM with = CAPITAL }
     ",
     );
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 2, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidOperand), 2, "{ds:?}");
     let warnings: Vec<_> = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| d.code == DiagnosticCode::ReaderWarning)
         .collect();
     assert_eq!(warnings.len(), 1, "{ds:?}");
     assert!(warnings[0].message.contains("loses precision"));
@@ -593,8 +595,9 @@ fn registered_modifier_queries_select_a_set_and_preserve_key_spelling() {
         export_to_variable = { which = score value = modifier:land_forcelimit }
     ",
     );
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 1, "{ds:?}");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 3, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 2, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidEnum), 1, "{ds:?}");
 }
 
 #[test]
@@ -608,14 +611,14 @@ fn regiment_requests_compare_category_names_in_country_scope() {
         "\"\"",
     ] {
         let ds = event("country", &format!("needs_regiment_type = {key}"), "");
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{key}: {ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidEnum), 0, "{key}: {ds:?}");
     }
     for key in ["Cossacks", "infantry", "cossack"] {
         let ds = event("country", &format!("needs_regiment_type = {key}"), "");
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{key}: {ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidEnum), 1, "{key}: {ds:?}");
     }
     let ds = event("province", "needs_regiment_type = cossacks", "");
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 1, "{ds:?}");
 }
 
 #[test]
@@ -634,13 +637,10 @@ fn trade_node_trigger_blocks_use_the_location_and_keep_the_parent_scope() {
     ] {
         let ds = event(outer, trigger, effect);
         assert!(
-            ds.iter().all(|d| !matches!(
-                d.code,
-                DiagnosticCode::InvalidValue
-                    | DiagnosticCode::WrongScope
-                    | DiagnosticCode::UnknownKey
-                    | DiagnosticCode::Cardinality
-            )),
+            ds.iter().all(|d| !(d.code.is_unknown_name()
+                || d.code.is_field_count_issue()
+                || d.code.is_scope_error()
+                || d.code == DiagnosticCode::InvalidShape)),
             "{outer} {ds:?}"
         );
     }
@@ -659,13 +659,17 @@ fn trade_node_trigger_blocks_use_the_location_and_keep_the_parent_scope() {
         ),
     ] {
         let ds = event(outer, trigger, effect);
-        assert_eq!(count(&ds, DiagnosticCode::WrongScope), n, "{outer} {ds:?}");
+        assert_eq!(
+            count(&ds, DiagnosticCode::InvalidContext),
+            n,
+            "{outer} {ds:?}"
+        );
     }
     for (outer, key) in [("province", "trade_node"), ("country", "home_trade_node")] {
         for value in ["ROOT", "123", "named_node"] {
             let ds = event(outer, &format!("{key} = {value}"), "");
             assert_eq!(
-                count(&ds, DiagnosticCode::InvalidValue),
+                count(&ds, DiagnosticCode::InvalidShape),
                 1,
                 "{key} {value} {ds:?}"
             );
@@ -688,7 +692,7 @@ fn policy_node_accepts_member_ids_but_id_one_uses_the_scope_reader() {
         .unwrap();
     let snap = host.snapshot();
     let ds = diagnostics(&snap, &id);
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::ReaderWarning), 1, "{ds:?}");
     assert!(
         ds.iter().any(|d| d.message.contains("literal IDs below 2")),
         "{ds:?}"
@@ -784,11 +788,11 @@ fn scripted_attribute_checks_keep_their_severity_inside_a_parameterized_scope() 
         .unwrap();
     let snap = host.snapshot();
     let ds = diagnostics(&snap, &triggers);
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 0, "{ds:?}");
     let ds = diagnostics(&snap, &event);
     let values = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| d.code == DiagnosticCode::UnresolvedReference)
         .collect::<Vec<_>>();
     assert_eq!(values.len(), 1, "{ds:?}");
     assert_eq!(values[0].severity, crate::Severity::Warning, "{ds:?}");
@@ -811,7 +815,7 @@ fn scripted_attribute_checks_keep_their_severity_inside_a_parameterized_scope() 
     );
     assert_eq!(result.len(), 1, "{result:?}");
     let ds = diagnostics(&snap, &event);
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 0, "{ds:?}");
 
     // A strict field under the same link must still fail at the call.
     let tags = DocumentId::new("file:///tmp/common/country_tags/dynamic_scope.txt");
@@ -830,7 +834,7 @@ fn scripted_attribute_checks_keep_their_severity_inside_a_parameterized_scope() 
     let ds = diagnostics(&snap, &event);
     let errors = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| d.code == DiagnosticCode::UnresolvedReference)
         .collect::<Vec<_>>();
     assert_eq!(errors.len(), 1, "{ds:?}");
     assert_eq!(errors[0].severity, crate::Severity::Error);

@@ -6,13 +6,15 @@
 //   honest = { add_prestige = 1 }
 //   
 diagnostics:
-- code=DynamicDefinitionCycle severity=Information certainty=unresolved range=0..4
+- code=template.recursive-call severity=Information certainty=unresolved range=0..4
   message: Template `ping` analysis repeats a binding/scope state with no arguments; expansion remains unknown
-- code=AnalysisIncomplete severity=Information certainty=certain range=9..13
+- code=analysis.incomplete severity=Information certainty=unresolved range=9..13
   message: Template analysis retained an unresolved recursive state
-- code=DynamicDefinitionCycle severity=Information certainty=unresolved range=22..26
+  related: definition of `pong` @ file:///tmp/common/scripted_effects/00_cycles.txt:22..26
+- code=template.recursive-call severity=Information certainty=unresolved range=22..26
   message: Template `pong` analysis repeats a binding/scope state with no arguments; expansion remains unknown
-- code=AnalysisIncomplete severity=Information certainty=certain range=31..35
+- code=analysis.incomplete severity=Information certainty=unresolved range=31..35
   message: Template analysis retained an unresolved recursive state
-- code=DynamicDefinitionCycle severity=Information certainty=unresolved range=44..53
+  related: definition of `ping` @ file:///tmp/common/scripted_effects/00_cycles.txt:0..4
+- code=template.recursive-call severity=Information certainty=unresolved range=44..53
   message: Template `loop_self` analysis repeats a binding/scope state with no arguments; expansion remains unknown

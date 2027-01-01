@@ -7,7 +7,7 @@ fn quoted_script_diagnostics_reuse_semantic_validation_with_exact_ranges() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     let invalid = diagnostics
         .iter()
-        .find(|item| item.code == DiagnosticCode::InvalidValue && item.message.contains("foo"))
+        .find(|item| item.code == DiagnosticCode::InvalidBoolean && item.message.contains("foo"))
         .expect("quoted child value diagnostic");
     assert_eq!(
         invalid.range.start(),
@@ -30,7 +30,7 @@ fn quoted_script_diagnostics_map_nested_escapes_and_recovered_syntax() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     assert!(
         diagnostics.iter().any(|item| {
-            item.code == DiagnosticCode::InvalidValue
+            item.code == DiagnosticCode::InvalidBoolean
                 && item.range.start()
                     == u32::try_from(text.find("maybe").expect("maybe")).expect("offset")
         }),
@@ -38,7 +38,7 @@ fn quoted_script_diagnostics_map_nested_escapes_and_recovered_syntax() {
     );
     assert!(
         diagnostics.iter().any(|item| {
-            item.code == DiagnosticCode::Syntax
+            item.code == DiagnosticCode::UnclosedBlock
                 && item.range.start()
                     >= u32::try_from(text.find("broken").expect("broken")).expect("offset")
         }),
@@ -150,7 +150,7 @@ fn quoted_payload_scope_authority_at_render_site() {
         diagnostics
             .iter()
             .any(|diagnostic| diagnostic.message.contains("add_prestige")
-                && diagnostic.code == DiagnosticCode::WrongScope),
+                && diagnostic.code == DiagnosticCode::InvalidContext),
         "country effect in a province render site must be scope-flagged: {diagnostics:?}"
     );
     assert!(
@@ -233,8 +233,7 @@ fn dynamic_definitions_preserve_literal_quoted_script_through_nested_calls() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     assert!(
         diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != DiagnosticCode::InvalidValue
-                || !diagnostic.message.contains("is not valid here")
+            !diagnostic.code.is_value_issue() || !diagnostic.message.contains("is not valid here")
         }),
         "nested quoted Script must be reparsed: {diagnostics:?}"
     );
@@ -271,7 +270,7 @@ fn first_party_mission_trigger_and_effect_reject_quoted_script_forms() {
     assert!(
         !diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::UnknownKey
+            .any(|diagnostic| diagnostic.code.is_unknown_name()
                 && ["definitely_unknown_trigger", "definitely_unknown_effect"]
                     .iter()
                     .any(|key| diagnostic.range.start() == text.find(key).unwrap() as u32)),
@@ -280,7 +279,7 @@ fn first_party_mission_trigger_and_effect_reject_quoted_script_forms() {
     assert_eq!(
         diagnostics
             .iter()
-            .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue
+            .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidShape
                 && diagnostic.message.contains("block"))
             .count(),
         2,
@@ -378,11 +377,10 @@ fn severity_review_quoted_names_and_non_instance_scalars_are_not_localisation() 
         let results = diagnostics(&host.snapshot(), &id);
         assert!(
             results.iter().all(|diagnostic| {
-                !matches!(
-                    diagnostic.code,
-                    DiagnosticCode::InvalidValue | DiagnosticCode::UnknownLocalisationKey
-                ) || (!diagnostic.message.contains(forbidden)
-                    && !diagnostic.message.contains("`Charles`"))
+                !(diagnostic.code.is_value_issue()
+                    || diagnostic.code == DiagnosticCode::UnknownLocalisationKey)
+                    || (!diagnostic.message.contains(forbidden)
+                        && !diagnostic.message.contains("`Charles`"))
             }),
             "{path} retained literal-text false positives: {results:?}"
         );
@@ -491,7 +489,7 @@ fn quoted_payload_under_rendered_key_validates_at_its_real_site() {
     assert!(
         !diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::UnknownKey
+            .any(|diagnostic| diagnostic.code.is_unknown_name()
                 && (diagnostic.message.contains("NOT")
                     || diagnostic.message.contains("monthly_mil"))),
         "trigger payload under a rendered key must not hit the effect-context floor: {diagnostics:?}"

@@ -503,7 +503,7 @@ fn twin_documents_over_one_path_publish_without_shadow_diagnostics() {
                     .is_some_and(|items| {
                         items
                             .iter()
-                            .all(|item| item["code"] != "AmbiguousDefinition")
+                            .all(|item| item["code"] != "definition.ambiguous")
                     })
             }),
             "twin documents must not self-shadow: {published:?}"

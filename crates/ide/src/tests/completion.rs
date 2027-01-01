@@ -134,7 +134,7 @@ fn incomplete_input_has_syntax_diagnostics_and_completion() {
     assert!(
         diagnostics(&snapshot, &id)
             .iter()
-            .any(|item| item.code == DiagnosticCode::Syntax)
+            .any(|item| item.code == DiagnosticCode::UnclosedBlock)
     );
     let result = complete(
         &snapshot,
@@ -192,14 +192,12 @@ fn completion_traversal_uses_hir_to_disambiguate_nested_rule_contexts() {
     );
     let results = diagnostics(&snapshot, &id);
     assert!(
-        results
-            .iter()
-            .all(|item| item.code != DiagnosticCode::UnknownKey),
+        results.iter().all(|item| !item.code.is_unknown_name()),
         "structural modifier fields and nested trigger keys must both be recognized: {results:?}"
     );
     assert!(
         results.iter().any(|item| {
-            item.code == DiagnosticCode::InvalidValue && item.message.contains("always")
+            item.code == DiagnosticCode::InvalidBoolean && item.message.contains("always")
         }),
         "the nested trigger context must validate `always`: {results:?}"
     );

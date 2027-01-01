@@ -71,7 +71,11 @@ impl Session<'_> {
             let diagnostics = published["diagnostics"]
                 .as_array()
                 .ok_or("invalid diagnostic publication")?;
-            if path == TERRAIN_PATH && !diagnostics.iter().any(|d| d["code"] == "InvalidValue") {
+            if path == TERRAIN_PATH
+                && !diagnostics
+                    .iter()
+                    .any(|d| d["code"] == "value.invalid-enum")
+            {
                 return Err("terrain open did not diagnose the invalid enum".into());
             }
             record(
@@ -104,7 +108,7 @@ impl Session<'_> {
             let list = published["diagnostics"]
                 .as_array()
                 .ok_or("missing diagnostics")?;
-            if list.iter().any(|d| d["code"] == "InvalidValue") != has_error {
+            if list.iter().any(|d| d["code"] == "value.invalid-enum") != has_error {
                 return Err(format!("{mode} edit published stale diagnostics"));
             }
             record(
@@ -282,7 +286,7 @@ impl Session<'_> {
         let start = Instant::now();
         self.client.notify(
             "workspace/didChangeConfiguration",
-            json!({"settings":{"ignoredErrorCodes":["InvalidValue"]}}),
+            json!({"settings":{"diagnosticRules":{"value.invalid-enum":"off"}}}),
         )?;
         self.client.wait_notification_since(
             "textDocument/publishDiagnostics",
@@ -293,7 +297,7 @@ impl Session<'_> {
                     && p["version"] == 3
                     && p["diagnostics"]
                         .as_array()
-                        .is_some_and(|ds| ds.iter().all(|d| d["code"] != "InvalidValue"))
+                        .is_some_and(|ds| ds.iter().all(|d| d["code"] != "value.invalid-enum"))
             },
         )?;
         record(

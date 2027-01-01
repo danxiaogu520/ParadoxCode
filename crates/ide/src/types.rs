@@ -94,224 +94,7 @@ pub(crate) fn uncancelled<T>(result: Result<T, Cancelled>) -> T {
     }
 }
 
-/// Stable categories emitted by semantic analysis.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum DiagnosticCode {
-    /// Syntax diagnostics from a format-specific parser.
-    Syntax,
-    /// A bounded semantic query did not finish; this is not a source syntax error.
-    AnalysisIncomplete,
-    /// A property key is not accepted by the current semantic context.
-    UnknownKey,
-    /// A localisation key reference has no definition in the workspace or
-    /// vanilla index.
-    UnknownLocalisationKey,
-    /// Multiple definitions share a name in one layer. The symbol type
-    /// determines whether the first or last definition takes effect.
-    AmbiguousDefinition,
-    /// A scalar or block does not satisfy the selected semantic matcher,
-    /// including unrecognised target and scope-name values.
-    InvalidValue,
-    /// A texture-path value does not resolve to any mod, game, or DLC pack
-    /// texture file after extension fallback.
-    UnknownTexturePath,
-    /// A semantic rule cardinality constraint was violated.
-    Cardinality,
-    /// A key or value is known to the semantic rule set but is used from the
-    /// wrong game scope, including a dynamic definition called outside its
-    /// inferred entry contract.
-    WrongScope,
-    /// A filtered write may leave the fallback target in an incompatible scope.
-    ConditionalScope,
-    /// Recursive dynamic-definition expansion reached a definition already on the active stack.
-    DynamicDefinitionCycle,
-    /// A mission-tree dependency is illegal: missing target, a cycle, or a
-    /// required mission whose `[slot, position]` cannot precede its dependent.
-    InvalidDependency,
-    /// A boolean logic container (AND/OR/NOT) has a degenerate or misleading shape.
-    LogicalContainer,
-    /// A condition evaluates to a statically known truth value.
-    ConstantCondition,
-    /// An effect-side `if`/`else_if` block lacks the `limit` that carries its condition.
-    MissingLimit,
-    /// A conditional block has an empty body.
-    EmptyBlock,
-    /// An `else`/`else_if` block has no preceding `if`/`else_if` sibling.
-    OrphanElse,
-    /// A dynamic definition's inferred entry-scope contract is empty, so no scope
-    /// can run its body correctly.
-    EmptyScopeContract,
-    /// An effect applies a typed definition whose scope-attributed attributes
-    /// cannot act in the effect's scope.
-    ModifierScopeMismatch,
-    /// An eager reference can become invalid while its database is still loading.
-    LoadTimeReference,
-    /// A localisation file on the game read path (a `replace/` release tree)
-    /// contains readable CJK text instead of EU4dll escape triples; the game
-    /// will render mojibake.
-    LocalisationNotTranscoded,
-    /// A file mixes readable CJK with escape triples (or carries stray escape
-    /// markers); both transcoder directions are refused and the file needs a
-    /// manual fix.
-    LocalisationMixedEncoding,
-    /// A save was refused because the editor buffer already contains escape
-    /// sequences (pasting transcoded text into a readable view would encode
-    /// twice). Published by the extension's save gate, not the server.
-    LocalisationEscapeRefused,
-    /// Historical script conversion warning, retained for settings compatibility.
-    LocalisationUnencodableCodePoint,
-    /// The script contains text whose encoding ParadoxCode cannot handle.
-    UnsupportedScriptEncoding,
-    /// Historical hint for a valid, older script escape-set variant.
-    ScriptLegacyEscapeVariant,
-    /// Broken brackets or empty links in an inline localisation expression.
-    MalformedLocalisationExpression,
-    /// No visible scripted text or built-in command matches the terminal name.
-    UnknownLocalisationCommand,
-    /// A known command follows a scope with an incompatible known result.
-    LocalisationScopeMismatch,
-}
-
-impl DiagnosticCode {
-    /// Every diagnostic category emitted by the analysis layer, in stable wire order.
-    pub const ALL: &'static [Self] = &[
-        Self::Syntax,
-        Self::AnalysisIncomplete,
-        Self::UnknownKey,
-        Self::UnknownLocalisationKey,
-        Self::AmbiguousDefinition,
-        Self::InvalidValue,
-        Self::UnknownTexturePath,
-        Self::Cardinality,
-        Self::WrongScope,
-        Self::ConditionalScope,
-        Self::DynamicDefinitionCycle,
-        Self::InvalidDependency,
-        Self::LogicalContainer,
-        Self::ConstantCondition,
-        Self::MissingLimit,
-        Self::EmptyBlock,
-        Self::OrphanElse,
-        Self::EmptyScopeContract,
-        Self::ModifierScopeMismatch,
-        Self::LoadTimeReference,
-        Self::LocalisationNotTranscoded,
-        Self::LocalisationMixedEncoding,
-        Self::LocalisationEscapeRefused,
-        Self::LocalisationUnencodableCodePoint,
-        Self::UnsupportedScriptEncoding,
-        Self::ScriptLegacyEscapeVariant,
-        Self::MalformedLocalisationExpression,
-        Self::UnknownLocalisationCommand,
-        Self::LocalisationScopeMismatch,
-    ];
-
-    /// Parses a wire-facing diagnostic category.
-    #[must_use]
-    pub fn parse_name(value: &str) -> Option<Self> {
-        // Keep existing ignore lists and severity overrides working.
-        if value.eq_ignore_ascii_case("LocalisationBrokenEscapeSequence") {
-            return Some(Self::UnsupportedScriptEncoding);
-        }
-        Self::ALL
-            .iter()
-            .copied()
-            .find(|code| code.as_str().eq_ignore_ascii_case(value))
-    }
-
-    /// Returns the stable wire-facing code.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Syntax => "SyntaxError",
-            Self::AnalysisIncomplete => "AnalysisIncomplete",
-            Self::UnknownKey => "UnknownKey",
-            Self::UnknownLocalisationKey => "UnknownLocalisationKey",
-            Self::AmbiguousDefinition => "AmbiguousDefinition",
-            Self::InvalidValue => "InvalidValue",
-            Self::UnknownTexturePath => "UnknownTexturePath",
-            Self::Cardinality => "Cardinality",
-            Self::WrongScope => "WrongScope",
-            Self::ConditionalScope => "ConditionalScope",
-            Self::DynamicDefinitionCycle => "DynamicDefinitionCycle",
-            Self::InvalidDependency => "InvalidDependency",
-            Self::LogicalContainer => "LogicalContainer",
-            Self::ConstantCondition => "ConstantCondition",
-            Self::MissingLimit => "MissingLimit",
-            Self::EmptyBlock => "EmptyBlock",
-            Self::OrphanElse => "OrphanElse",
-            Self::EmptyScopeContract => "EmptyScopeContract",
-            Self::ModifierScopeMismatch => "ModifierScopeMismatch",
-            Self::LoadTimeReference => "LoadTimeReference",
-            Self::LocalisationNotTranscoded => "LocalisationNotTranscoded",
-            Self::LocalisationMixedEncoding => "LocalisationMixedEncoding",
-            Self::LocalisationEscapeRefused => "LocalisationEscapeRefused",
-            Self::LocalisationUnencodableCodePoint => "LocalisationUnencodableCodePoint",
-            Self::UnsupportedScriptEncoding => "UnsupportedScriptEncoding",
-            Self::ScriptLegacyEscapeVariant => "ScriptLegacyEscapeVariant",
-            Self::MalformedLocalisationExpression => "MalformedLocalisationExpression",
-            Self::UnknownLocalisationCommand => "UnknownLocalisationCommand",
-            Self::LocalisationScopeMismatch => "LocalisationScopeMismatch",
-        }
-    }
-
-    /// Returns the default severity for this category.
-    #[must_use]
-    pub const fn severity(self) -> Severity {
-        match self {
-            Self::AnalysisIncomplete | Self::ConditionalScope => Severity::Information,
-            // An unknown key is silently ignored by the game, so the authored line is
-            // ineffective code; it is an error once the surrounding context is known.
-            Self::UnknownKey => Severity::Error,
-            // The game renders a missing localisation key as its raw spelling, so a
-            // missing key is a data-quality warning rather than a script error.
-            Self::UnknownLocalisationKey | Self::MalformedLocalisationExpression
-            | Self::UnknownLocalisationCommand | Self::LocalisationScopeMismatch => Severity::Warning,
-            // The game resolves same-name definitions deterministically by load
-            // priority, so a shadowing definition is a warning at the definition.
-            Self::AmbiguousDefinition | Self::LoadTimeReference => Severity::Warning,
-            // Structural lints describe valid-but-misleading script shapes; the game
-            // still loads them, so they stay below error severity except for control
-            // flow that cannot match any branch chain.
-            Self::LogicalContainer
-            | Self::ConstantCondition
-            | Self::MissingLimit
-            | Self::EmptyBlock => Severity::Warning,
-            Self::Syntax
-            | Self::InvalidValue
-            // A sprite whose texture cannot be resolved renders as nothing, so
-            // the dangling reference is an error at the reference site.
-            | Self::UnknownTexturePath
-            | Self::Cardinality
-            | Self::WrongScope
-            // An illegal mission dependency never loads the way the author intends.
-            | Self::InvalidDependency
-            // An empty contract means the definition is unusable in every
-            // scope; rejecting it at the definition follows the same Rust
-            // principle as rejecting a recursive expansion.
-            | Self::EmptyScopeContract
-            | Self::OrphanElse => Severity::Error,
-            // The game still loads cross-class modifier applications, so the
-            // scope class of the applied attributes is recorded as information
-            // rather than rejected.
-            Self::ModifierScopeMismatch | Self::DynamicDefinitionCycle => Severity::Information,
-            // The game renders the readable text as mojibake, but the master
-            // tree convention keeps readable sources on purpose; only files on
-            // the release path are flagged, and the file still loads.
-            Self::LocalisationNotTranscoded => Severity::Warning,
-            // A half-transcoded file produces broken text no matter which
-            // direction the tooling picks, so it must block.
-            Self::LocalisationMixedEncoding => Severity::Error,
-            // The save gate refusal is enforced client-side; the severity here
-            // is the registry default for filtering/override purposes.
-            Self::LocalisationEscapeRefused => Severity::Error,
-            // Keep the old conversion codes valid in diagnostic overrides.
-            Self::LocalisationUnencodableCodePoint => Severity::Warning,
-            Self::UnsupportedScriptEncoding => Severity::Warning,
-            Self::ScriptLegacyEscapeVariant => Severity::Hint,
-        }
-    }
-}
+pub use crate::diagnostics::code::DiagnosticCode;
 
 /// Severity used by editor-neutral diagnostics.
 ///
@@ -415,44 +198,83 @@ pub struct DiagnosticProvenance {
     pub source_pointer: Option<String>,
 }
 
-/// A safe, editor-neutral source edit suggested by a diagnostic.
+/// Information that only the author can provide. No edit is applied until
+/// the client has the answer and can check the source document version.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FixInput {
+    /// Condition inside a new limit block.
+    Condition,
+    /// Text and destination in the author's localisation files.
+    Localisation { key: String, language: String },
+}
+
+/// Whether a proposed edit can be applied without user input or review.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FixApplicability {
+    Safe,
+    RequiresReview,
+    RequiresInput(FixInput),
+}
+
+impl FixApplicability {
+    #[must_use]
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Safe => "safe",
+            Self::RequiresReview => "requiresReview",
+            Self::RequiresInput(_) => "requiresInput",
+        }
+    }
+}
+
+/// An editor-neutral source edit suggested by a diagnostic.
 ///
 /// The analysis layer owns the semantic decision and only returns a bounded, explicit
 /// replacement. Protocol adapters convert the UTF-8 range to the editor's native position
 /// representation and never infer edits from the diagnostic message.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct QuickFix {
+pub struct QuickFix<T = String> {
     /// Short action title shown by the editor.
-    pub title: String,
+    pub title: T,
     /// Source range to replace.
     pub range: TextRange,
-    /// Replacement text, already escaped for the source language.
+    /// Replacement text, already escaped for the source language. For input
+    /// actions this is a template, empty for a separate localisation file.
     pub new_text: String,
     /// Whether this is the single confident resolution, mapped to the
     /// protocol's preferred-action flag.
     pub preferred: bool,
+    /// A preferred suggestion can still require human review.
+    pub applicability: FixApplicability,
 }
 
-impl QuickFix {
+impl<T> QuickFix<T> {
     /// Creates a replacement edit.
     #[must_use]
-    pub fn replace(title: String, range: TextRange, new_text: String) -> Self {
+    pub fn replace(title: T, range: TextRange, new_text: String) -> Self {
         Self {
             title,
             range,
             new_text,
             preferred: false,
+            applicability: FixApplicability::RequiresReview,
         }
     }
 
     /// Creates a replacement edit that is the confident resolution of its
     /// diagnostic, such as a did-you-mean spelling correction.
     #[must_use]
-    pub fn suggestion(title: String, range: TextRange, new_text: String) -> Self {
+    pub fn suggestion(title: T, range: TextRange, new_text: String) -> Self {
         Self {
             preferred: true,
             ..Self::replace(title, range, new_text)
         }
+    }
+
+    #[must_use]
+    pub fn with_applicability(mut self, applicability: FixApplicability) -> Self {
+        self.applicability = applicability;
+        self
     }
 }
 
@@ -494,61 +316,58 @@ impl DiagnosticProvenance {
 
 /// An editor-neutral diagnostic.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Diagnostic {
+pub struct Diagnostic<T = String> {
     /// Stable category.
     pub code: DiagnosticCode,
     /// Domain severity. Protocol adapters convert this to their wire representation.
     pub severity: Severity,
     /// Source range.
     pub range: TextRange,
-    /// Human-readable message.
-    pub message: String,
+    /// Structured reason during analysis, localized text after rendering.
+    pub message: T,
     /// Confidence in the conclusion, independent of severity.
     pub certainty: DiagnosticCertainty,
     /// Secondary explanation lines; protocol adapters append these to the
     /// message as additional lines.
-    pub notes: Vec<String>,
+    pub notes: Vec<T>,
     /// The constraint the source violated, phrased for users and shared with
     /// hover labels (for example "a country scope").
-    pub expected: Option<String>,
+    pub expected: Option<T>,
     /// Locations that give the finding context, such as the earlier
     /// definition a later one shadows.
-    pub related: Vec<RelatedLocation>,
+    pub related: Vec<RelatedLocation<T>>,
     /// Editor rendering hints (redundant or deprecated source).
     pub tags: Vec<DiagnosticTag>,
     /// Optional internal rule/source provenance for explainability.
     pub provenance: Option<DiagnosticProvenance>,
-    /// Safe source edits that directly address this diagnostic.
-    pub fixes: Vec<QuickFix>,
+    /// Proposed source edits that directly address this diagnostic.
+    pub fixes: Vec<QuickFix<T>>,
 }
 
 /// One contextual location attached to a diagnostic.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RelatedLocation {
+pub struct RelatedLocation<T = String> {
     /// Where the related symbol or token lives.
     pub location: Location,
     /// Why the location matters, such as "earlier definition".
-    pub message: String,
+    pub message: T,
 }
 
-impl Diagnostic {
+impl<T> Diagnostic<T> {
     /// Creates a diagnostic with the certainty appropriate to its category.
     #[must_use]
-    pub fn new(
-        code: DiagnosticCode,
-        severity: Severity,
-        range: TextRange,
-        message: String,
-    ) -> Self {
+    pub fn new(code: DiagnosticCode, severity: Severity, range: TextRange, message: T) -> Self {
         Self {
             code,
             severity,
             range,
             message,
-            certainty: if code == DiagnosticCode::ConditionalScope {
-                DiagnosticCertainty::Contextual
-            } else {
-                DiagnosticCertainty::Certain
+            certainty: match code {
+                DiagnosticCode::ConditionalScope => DiagnosticCertainty::Contextual,
+                DiagnosticCode::AnalysisIncomplete | DiagnosticCode::DynamicDefinitionCycle => {
+                    DiagnosticCertainty::Unresolved
+                }
+                _ => DiagnosticCertainty::Certain,
             },
             notes: Vec::new(),
             expected: None,
@@ -568,21 +387,21 @@ impl Diagnostic {
 
     /// Appends one secondary explanation line.
     #[must_use]
-    pub fn with_note(mut self, note: String) -> Self {
+    pub fn with_note(mut self, note: T) -> Self {
         self.notes.push(note);
         self
     }
 
     /// States the constraint the source violated.
     #[must_use]
-    pub fn with_expected(mut self, expected: String) -> Self {
+    pub fn with_expected(mut self, expected: T) -> Self {
         self.expected = Some(expected);
         self
     }
 
     /// Attaches one contextual location.
     #[must_use]
-    pub fn with_related(mut self, related: RelatedLocation) -> Self {
+    pub fn with_related(mut self, related: RelatedLocation<T>) -> Self {
         self.related.push(related);
         self
     }
@@ -601,9 +420,9 @@ impl Diagnostic {
         self
     }
 
-    /// Attaches one safe source edit to this diagnostic.
+    /// Attaches one source edit to this diagnostic.
     #[must_use]
-    pub fn with_fix(mut self, fix: QuickFix) -> Self {
+    pub fn with_fix(mut self, fix: QuickFix<T>) -> Self {
         self.fixes.push(fix);
         self
     }

@@ -16,7 +16,7 @@ fn eu4_scope_links_switch_effect_context_and_scope() {
     assert!(
         diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::InvalidNumber)
     );
 }
 
@@ -37,9 +37,8 @@ fn unknown_tooltip_and_named_event_target_scopes_stay_conservative() {
     let results = diagnostics(&host.snapshot(), &id);
     assert!(
         results.iter().all(|item| {
-            item.code != DiagnosticCode::WrongScope
-                && !(item.code == DiagnosticCode::InvalidValue
-                    && item.message.contains("set_capital"))
+            !item.code.is_scope_error()
+                && !(item.code.is_value_issue() && item.message.contains("set_capital"))
         }),
         "runtime/tooltip scopes must not be disproved statically: {results:?}"
     );
@@ -113,9 +112,9 @@ fn game_age_abilities_defined_in_the_current_file_validate_their_effects() {
 
     let diagnostics = diagnostics(&host.snapshot(), &id);
     assert!(
-        diagnostics.iter().all(|item| {
-            item.code != DiagnosticCode::UnknownKey || !item.message.contains("`MISSING`")
-        }),
+        diagnostics
+            .iter()
+            .all(|item| { !item.code.is_unknown_name() || !item.message.contains("`MISSING`") }),
         "an ability declared below `abilities` is a workspace definition: {diagnostics:?}"
     );
     let missing_symbols = diagnostics.iter().filter(|item| {
@@ -163,9 +162,9 @@ fn game_age_ability_in_an_initially_empty_index_is_a_definition() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     let missing_loc_start = source.find("missing_loc").expect("missing localisation") as u32;
     assert!(
-        diagnostics.iter().all(|item| {
-            item.code != DiagnosticCode::UnknownKey || !item.message.contains("`MISSING`")
-        }),
+        diagnostics
+            .iter()
+            .all(|item| { !item.code.is_unknown_name() || !item.message.contains("`MISSING`") }),
         "the current file must contribute its game-age ability definition: {diagnostics:?}"
     );
     assert!(
@@ -195,13 +194,9 @@ fn eu4_common_links_allow_owner_to_push_province_scope_to_country() {
     assert!(
         results
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::InvalidNumber)
     );
-    assert!(
-        !results
-            .iter()
-            .any(|item| item.code == DiagnosticCode::UnknownKey)
-    );
+    assert!(!results.iter().any(|item| item.code.is_unknown_name()));
 }
 
 #[test]
@@ -245,7 +240,7 @@ fn dynamic_scope_mismatch_surfaces_at_the_call_site() {
     let call_site = results
         .iter()
         .filter(|diagnostic| {
-            diagnostic.code == DiagnosticCode::WrongScope
+            diagnostic.code == DiagnosticCode::InvalidContext
                 && diagnostic.message.contains("requires entry scope")
         })
         .collect::<Vec<_>>();
@@ -262,10 +257,10 @@ fn dynamic_scope_mismatch_surfaces_at_the_call_site() {
         "dynamic definition `country_wrapper` requires entry scope country but is called in `province` scope"
     );
     assert!(
-        results
-            .iter()
-            .all(|diagnostic| !(diagnostic.code == DiagnosticCode::WrongScope
-                && diagnostic.message.contains("add_prestige"))),
+        results.iter().all(
+            |diagnostic| !(diagnostic.code == DiagnosticCode::InvalidContext
+                && diagnostic.message.contains("add_prestige"))
+        ),
         "the expansion walk no longer reports scope findings: {results:?}"
     );
     fs::remove_dir_all(root).expect("cleanup");

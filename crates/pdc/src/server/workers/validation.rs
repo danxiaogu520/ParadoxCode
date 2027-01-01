@@ -40,8 +40,7 @@ enum Outcome {
 
 struct Validation<'a> {
     snapshot: &'a AnalysisSnapshot,
-    ignored: &'a HashSet<String>,
-    overrides: &'a BTreeMap<String, Option<Severity>>,
+    rules: &'a BTreeMap<String, Option<Severity>>,
     context: u64,
     filters: u64,
     related_context: OnceLock<u64>,
@@ -111,13 +110,7 @@ impl Validation<'_> {
             let diagnostics =
                 diagnostics_with_cancellation(self.snapshot, document.id(), &self.cancellation)
                     .map_err(|_| WorkspaceError::Cancelled)?;
-            let filtered = filter_diagnostics_with_ignored_and_overrides(
-                diagnostics,
-                document.line_index(),
-                document.text(),
-                self.ignored,
-                self.overrides,
-            );
+            let filtered = filter_diagnostics(diagnostics, self.rules);
             return Ok(Outcome::Overlay(DiagnosticCounts::from_diagnostics(
                 &filtered,
             )));
@@ -131,16 +124,7 @@ impl Validation<'_> {
             source_file_diagnostics_with_cancellation(self.snapshot, file, &self.cancellation)
                 .map_err(|_| WorkspaceError::Cancelled)?;
         let line_index = (!diagnostics.is_empty()).then(|| LineIndex::new(state.source()));
-        let filtered = match &line_index {
-            Some(lines) => filter_diagnostics_with_ignored_and_overrides(
-                diagnostics,
-                lines,
-                state.source(),
-                self.ignored,
-                self.overrides,
-            ),
-            None => Vec::new(),
-        };
+        let filtered = filter_diagnostics(diagnostics, self.rules);
         let counts = DiagnosticCounts::from_diagnostics(&filtered);
         let related_context = (publish && filtered.iter().any(|item| !item.related.is_empty()))
             .then(|| self.related_context());
@@ -151,6 +135,7 @@ impl Validation<'_> {
                     Some(self.snapshot),
                     &lines,
                     state.source(),
+                    self.rules,
                 ),
                 None => Vec::new(),
             };
@@ -185,23 +170,12 @@ fn content_fingerprint(source: &str) -> u64 {
 }
 
 /// Fingerprint of the diagnostics filters applied to every publication, so a
-/// settings change (ignored codes, severity overrides) invalidates the cache
+/// settings change invalidates the cache
 /// even though content and context are unchanged.
-fn diagnostics_filters_fingerprint(
-    ignored_diagnostic_codes: &HashSet<String>,
-    diagnostic_severity_overrides: &BTreeMap<String, Option<Severity>>,
-) -> u64 {
+fn diagnostics_filters_fingerprint(diagnostic_rules: &BTreeMap<String, Option<Severity>>) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let mut codes = ignored_diagnostic_codes.iter().collect::<Vec<_>>();
-    codes.sort();
-    for code in codes {
-        code.hash(&mut hasher);
-    }
-    for (code, severity) in diagnostic_severity_overrides {
-        code.hash(&mut hasher);
-        format!("{severity:?}").hash(&mut hasher);
-    }
+    diagnostic_rules.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -212,8 +186,7 @@ fn diagnostics_filters_fingerprint(
 pub(super) fn workspace_validation_result(
     host: &AnalysisHost,
     scan_cancellation: &WorkspaceScanToken,
-    ignored_diagnostic_codes: &HashSet<String>,
-    diagnostic_severity_overrides: &BTreeMap<String, Option<Severity>>,
+    diagnostic_rules: &BTreeMap<String, Option<Severity>>,
     publish_diagnostics: bool,
     diagnostics_cache: &WorkspaceDiagnosticsCache,
 ) -> Result<WorkspaceValidationResult, WorkspaceError> {
@@ -289,13 +262,9 @@ pub(super) fn workspace_validation_result(
 
     let pass = Validation {
         snapshot: &snapshot,
-        ignored: ignored_diagnostic_codes,
-        overrides: diagnostic_severity_overrides,
+        rules: diagnostic_rules,
         context: engine::workspace_context_fingerprint(&snapshot),
-        filters: diagnostics_filters_fingerprint(
-            ignored_diagnostic_codes,
-            diagnostic_severity_overrides,
-        ),
+        filters: diagnostics_filters_fingerprint(diagnostic_rules),
         related_context: OnceLock::new(),
         cache: diagnostics_cache,
         cancellation: CancellationToken::new(),
@@ -410,7 +379,6 @@ fn cached_related_locations_follow_newlines_at_the_same_byte_offset() {
         let result = workspace_validation_result(
             &host,
             &WorkspaceScanToken::new(),
-            &HashSet::new(),
             &BTreeMap::new(),
             true,
             &cache,
@@ -425,7 +393,7 @@ fn cached_related_locations_follow_newlines_at_the_same_byte_offset() {
         let items: Vec<Value> = serde_json::from_str(payload.get()).unwrap();
         let duplicate = items
             .iter()
-            .find(|item| item["code"] == "AmbiguousDefinition")
+            .find(|item| item["code"] == "definition.ambiguous")
             .unwrap();
         assert_eq!(
             duplicate["relatedInformation"][0]["location"]["range"]["start"]["line"],

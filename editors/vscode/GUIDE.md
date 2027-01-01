@@ -48,10 +48,33 @@ in new workspaces and reuses its list until you refresh it or restart the server
 ## Diagnostics and language features
 
 The [diagnostic guide](../../crates/ide/DIAGNOSTICS.md) explains stable codes and remedies.
-`paradoxcode.diagnosticIgnoreCodes` hides selected codes in the Problems view.
-For example, `["EmptyBlock"]` hides empty-block notices in this editor.
-Diagnostic ignore codes and severity overrides are extension settings; unknown codes are rejected.
-The workspace-wide diagnostics setting controls publication for closed files, while validation
+Use `paradoxcode.diagnostics.rules` to set a code or category to `error`, `warning`,
+`info`, `hint` or `off`. A specific code overrides its category. Changes apply to
+the current server session, including quick fixes and workspace diagnostics.
+
+```json
+{
+  "paradoxcode.diagnostics.rules": {
+    "flow.empty-block": "off",
+    "scope.*": "warning",
+    "scope.invalid-operand": "error"
+  }
+}
+```
+
+For an exception in a shared script, use `# pdc-ignore-next-line reference.unresolved`
+above the offending line. A trailing `# pdc-ignore localisation.missing-key` covers just
+that line. See [comment directives](../../crates/ide/DIAGNOSTICS.md#suppressing-a-known-exception)
+for regions and how to keep an explanation.
+
+Select **Quick Fix** on a problem to review a suggestion. Adding a translation
+opens an editable localisation buffer. Check the language and save it when ready.
+**ParadoxCode: Fix All Safe Problems in Current File** applies only independent
+edits that need no author decision. You can also request `source.fixAll.paradoxcode`
+from VS Code's source actions.
+
+`paradoxcode.diagnosticIgnoreFiles` hides matching files in the Problems view.
+Workspace-wide diagnostics controls publication for closed files. Validation
 commands can still compute a complete workspace summary.
 
 ### Rule documentation

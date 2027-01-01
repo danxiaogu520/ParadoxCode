@@ -39,7 +39,7 @@ fn crown_land_scripts_share_the_acting_country_as_root() {
     let ds = diagnostics(&snapshot, &interaction);
     let wrong = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| d.code == DiagnosticCode::InvalidContext)
         .map(|d| d.range.start())
         .collect::<Vec<_>>();
     let expected = source
@@ -83,9 +83,9 @@ fn same_file_templates_use_the_first_body_and_retain_exact_names() {
     assert_eq!(duplicate.related[0].location.range.start(), 0);
     let ds = diagnostics(&snapshot, &file);
     let expected = [
-        ("0.0001", DiagnosticCode::InvalidValue, Severity::Warning),
-        ("OTHER", DiagnosticCode::UnknownKey, Severity::Error),
-        ("2.5", DiagnosticCode::InvalidValue, Severity::Error),
+        ("0.0001", DiagnosticCode::ReaderWarning, Severity::Warning),
+        ("OTHER", DiagnosticCode::UnknownArgument, Severity::Error),
+        ("2.5", DiagnosticCode::InvalidArgument, Severity::Error),
         ("AWARD", DiagnosticCode::UnknownKey, Severity::Error),
     ];
     assert_eq!(ds.len(), expected.len(), "{ds:?}");
@@ -230,7 +230,7 @@ fn duplicate_trigger_checks_the_winning_signature_through_a_relay() {
     let file = open(&mut host, "events/condition.txt", call);
     let ds = diagnostics(&host.snapshot(), &file);
     assert_eq!(ds.len(), 1, "{ds:?}");
-    assert_eq!(ds[0].code, DiagnosticCode::InvalidValue);
+    assert_eq!(ds[0].code, DiagnosticCode::InvalidArgument);
     assert_eq!(
         ds[0].range.start(),
         call.find("invalid_bool").unwrap() as u32
@@ -273,27 +273,27 @@ fn nested_names_are_validated_before_the_selected_body_is_read() {
     let expected = [
         (
             "B",
-            DiagnosticCode::UnknownKey,
+            DiagnosticCode::UnknownArgument,
             "unexpected parameter `N` of scripted `reward_B`",
         ),
         (
             "empty",
-            DiagnosticCode::UnknownKey,
+            DiagnosticCode::UnknownArgument,
             "unexpected parameter `N` of scripted `reward_empty`",
         ),
         (
             "typo",
-            DiagnosticCode::UnknownKey,
+            DiagnosticCode::UnknownArgument,
             "unexpected parameter `typo` of scripted `reward_A`",
         ),
         (
             "dropped",
-            DiagnosticCode::Cardinality,
+            DiagnosticCode::MissingArgument,
             "calls `reward_B` without required parameter(s) `B`",
         ),
         (
             "n",
-            DiagnosticCode::UnknownKey,
+            DiagnosticCode::UnknownArgument,
             "unexpected parameter `n` of scripted `reward_A`",
         ),
     ];
@@ -333,13 +333,13 @@ fn display_only_effects_compile_named_calls_but_do_not_check_execution_scope() {
     let file = open(&mut host, "events/display.txt", call);
     let ds = diagnostics(&host.snapshot(), &file);
     assert_eq!(ds.len(), 2, "{ds:?}");
-    assert_eq!(ds[0].code, DiagnosticCode::Cardinality);
+    assert_eq!(ds[0].code, DiagnosticCode::MissingArgument);
     assert!(
         ds[0]
             .message
             .contains("`action_with_ports` without required parameter(s) `AMOUNT`")
     );
-    assert_eq!(ds[1].code, DiagnosticCode::UnknownKey);
+    assert_eq!(ds[1].code, DiagnosticCode::UnknownArgument);
     assert!(
         ds[1]
             .message
@@ -380,18 +380,18 @@ fn direct_preview_checks_arguments_but_only_hidden_effect_executes() {
     let ds = diagnostics(&host.snapshot(), &file);
     let scopes = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| d.code == DiagnosticCode::InvalidOperand)
         .map(|d| d.range.start() as usize)
         .collect::<Vec<_>>();
     assert_eq!(scopes, [call.rfind("pc_capital").unwrap()], "{ds:?}");
     assert_eq!(ds.len(), 3, "{ds:?}");
     assert!(
         ds.iter()
-            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("pc_amount")),
+            .any(|d| d.code == DiagnosticCode::MissingArgument && d.message.contains("pc_amount")),
         "{ds:?}"
     );
     assert!(
-        ds.iter().any(|d| d.code == DiagnosticCode::InvalidValue
+        ds.iter().any(|d| d.code == DiagnosticCode::InvalidArgument
             && d.range.start() as usize == call.find("banana").unwrap()),
         "{ds:?}"
     );
@@ -420,9 +420,9 @@ fn spliced_argument_maps_use_their_final_names_and_payload_spans() {
     let file = open(&mut host, "events/maps.txt", call);
     let ds = diagnostics(&host.snapshot(), &file);
     let expected = [
-        ("wrong_name", DiagnosticCode::UnknownKey),
-        ("abc", DiagnosticCode::InvalidValue),
-        ("award", DiagnosticCode::Cardinality),
+        ("wrong_name", DiagnosticCode::UnknownArgument),
+        ("abc", DiagnosticCode::InvalidNumber),
+        ("award", DiagnosticCode::MissingArgument),
     ];
     assert_eq!(ds.len(), expected.len(), "{ds:?}");
     for (d, (value, code)) in ds.iter().zip(expected) {
@@ -501,8 +501,12 @@ fn repeated_template_blocks_preserve_distinct_bindings_and_the_tail() {
     let snapshot = host.snapshot();
     let ds = diagnostics(&snapshot, &file);
     assert_eq!(ds.len(), 3, "{ds:?}");
-    for (d, value) in ds.iter().zip(["2.5", "19", "wrong"]) {
-        assert_eq!(d.code, DiagnosticCode::InvalidValue, "{d:?}");
+    for (d, (value, code)) in ds.iter().zip([
+        ("2.5", DiagnosticCode::InvalidArgument),
+        ("19", DiagnosticCode::ReaderWarning),
+        ("wrong", DiagnosticCode::InvalidNumber),
+    ]) {
+        assert_eq!(d.code, code, "{d:?}");
         assert_eq!(
             &call[d.range.start() as usize..d.range.end() as usize],
             value

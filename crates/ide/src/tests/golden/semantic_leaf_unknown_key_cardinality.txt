@@ -3,10 +3,13 @@
 //   trigger = { foo = maybe unknown = yes foo = no }
 //   
 diagnostics:
-- code=Cardinality severity=Error certainty=certain range=12..15
+- code=schema.duplicate-field severity=Error certainty=certain range=12..15
   message: `foo` may occur at most 1 time
-- code=InvalidValue severity=Error certainty=certain range=18..23
+  related: `foo` also occurs here @ file:///tmp/events/test.txt:38..41
+- code=value.invalid-boolean severity=Error certainty=certain range=18..23
   message: invalid value `maybe` for `foo`
   expected: yes or no
-- code=UnknownKey severity=Error certainty=certain range=24..31
+  fix (requiresReview): Replace with `yes` [18..23] -> "yes"
+  fix (requiresReview): Replace with `no` [18..23] -> "no"
+- code=schema.unknown-field severity=Error certainty=certain range=24..31
   message: unknown key `unknown`

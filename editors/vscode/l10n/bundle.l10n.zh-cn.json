@@ -321,5 +321,10 @@
   "U+{0} at byte {1} cannot be encoded for EU4.": "字节 {1} 处的字符 U+{0} 无法转换为 EU4 编码。",
   "Finish editing the decoded view before converting the original buffer.": "请先处理解码视图中尚未保存的修改，再转换原始缓冲区。",
   "The document or encoding mode changed during conversion. Retry the command.": "转码期间文档或编码模式已更改，请重新执行命令。",
-  "Use UTF-8 or UTF-8 with BOM for this localisation buffer.": "请为此本地化缓冲区选择 UTF-8 或带 BOM 的 UTF-8 编码。"
+  "Use UTF-8 or UTF-8 with BOM for this localisation buffer.": "请为此本地化缓冲区选择 UTF-8 或带 BOM 的 UTF-8 编码。",
+  "Condition for the limit block": "填写 limit 块的条件",
+  "New file: {0}": "新建文件 {0}",
+  "Choose a localisation file for {0}": "为 {0} 选择本地化文件",
+  "Translation for {0}": "填写 {0} 的译文",
+  "Check the language header and existing key before adding {0}.": "请检查本地化文件的语言标头和已有键，再添加 {0}。"
 }

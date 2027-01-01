@@ -30,6 +30,7 @@ import { setServerClient } from './server/client';
 import { SearchPanel } from './search';
 import { activateScriptEncodingWarning } from './encoding';
 import { registerModdingGuide } from './guide';
+import { promptDiagnosticFix } from './diagnostics';
 import { localisationColours } from './localisation/colours';
 import { parsePreviewTarget } from './preview/event';
 import { FOLLOWUP_COMPLETION_TRIGGER_COMMAND } from './completion';
@@ -373,12 +374,8 @@ function createClient({ command, source }: ServerResolution): LanguageClient {
             { pattern: '**/interface/state_view/*.txt' },
             { pattern: '**/localisation/**/*' },
         ],
-        // Deliberately no `synchronize.configurationSection`: its auto-push wraps the
-        // settings in a `paradoxcode` namespace the server's flat-key configuration
-        // handler never reads, so the push never applied anything. Every setting the
-        // server consumes lives in SERVER_SETTING_KEYS, whose save path restarts the
-        // server with fresh initializationOptions; the push only raced that restart
-        // and surfaced as a spurious didChangeConfiguration send failure.
+        // Only diagnostic rules use a live, flat-key notification. A namespaced
+        // synchronize.configurationSection would not match the server settings.
         initializationOptions: readInitializationOptions(),
         // The client writes server stderr and its own diagnostics into the main
         // channel so users have exactly one basic-output channel to watch.
@@ -851,6 +848,11 @@ export function activate(context: vscode.ExtensionContext): void {
         ),
         vscode.commands.registerCommand('paradoxcode.reloadServer', restart),
         vscode.commands.registerCommand('paradoxcode.updateIndexCaches', () => updateIndexCaches(restart)),
+        vscode.commands.registerCommand('paradoxcode.promptDiagnosticFix', promptDiagnosticFix),
+        vscode.commands.registerCommand('paradoxcode.fixAllSafeProblems', () =>
+            vscode.commands.executeCommand('editor.action.codeAction', {
+                kind: 'source.fixAll.paradoxcode', apply: 'ifSingle',
+            })),
         vscode.commands.registerCommand('paradoxcode.exportDiagnostics', () => exportDiagnostics()),
         vscode.commands.registerCommand('paradoxcode.formatWorkspace', () => formatWorkspace()),
         vscode.commands.registerCommand('paradoxcode.refreshLoadedFiles', () => loadedFilesProvider.refresh()),
@@ -868,7 +870,14 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.workspace.onDidChangeConfiguration((event) => {
             if (SERVER_SETTING_KEYS.some((key) => event.affectsConfiguration(`paradoxcode.${key}`))) {
                 restart();
-            } else if (event.affectsConfiguration('paradoxcode.debug')) {
+                return;
+            }
+            if (event.affectsConfiguration('paradoxcode.diagnostics.rules') && client) {
+                const diagnosticRules = vscode.workspace.getConfiguration('paradoxcode').get('diagnostics.rules', {});
+                void client.sendNotification('workspace/didChangeConfiguration', { settings: { diagnosticRules } })
+                    .catch(error => log.appendLine(`Failed to update diagnostic rules: ${error}`));
+            }
+            if (event.affectsConfiguration('paradoxcode.debug')) {
                 // Debug mode and its file mirror are applied live; restarting
                 // the server would destroy the repro state being observed.
                 applyDebugConfiguration();

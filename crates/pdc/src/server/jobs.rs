@@ -40,10 +40,8 @@ pub(crate) struct PreparedInitialize {
     pub(crate) background_reindex_interval_minutes: u64,
     /// User-idle window required before a quiet workspace re-scan.
     pub(crate) background_reindex_idle_seconds: u64,
-    /// Canonical diagnostic categories omitted from LSP output.
-    pub(crate) ignored_diagnostic_codes: Vec<String>,
     /// Per-category severity remapping applied before publication and workspace aggregation.
-    pub(crate) diagnostic_severity_overrides: BTreeMap<String, Option<Severity>>,
+    pub(crate) diagnostic_rules: BTreeMap<String, Option<Severity>>,
     /// Include globs deciding transparent-localisation script eligibility.
     pub(crate) transparent_script_globs: GlobIncludePatterns,
     /// Whether automatic and explicit workspace refreshes publish diagnostics for closed Current

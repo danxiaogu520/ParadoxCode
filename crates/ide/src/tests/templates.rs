@@ -76,7 +76,7 @@ fn interactive_scope_queries_do_not_walk_unrelated_definitions() {
         .expect("one call's scope query completes without traversing 500 unrelated bodies");
     assert!(
         findings.iter().any(|finding| {
-            finding.code == DiagnosticCode::WrongScope
+            finding.code == DiagnosticCode::InvalidContext
                 && finding.message.contains("focused_country")
         }),
         "{findings:?}"
@@ -125,10 +125,11 @@ fn template_rows_derive_contract_signature_and_value_constraints() {
         assert!(!sites[0].accepts(&snapshot, parameter, invalid));
         assert!(!sites[0].accepts(&snapshot, parameter, "nope"));
     }
-    assert!(ir_findings(&snapshot).iter().all(|item| !matches!(
-        item.code,
-        DiagnosticCode::UnknownKey | DiagnosticCode::WrongScope
-    )));
+    assert!(
+        ir_findings(&snapshot)
+            .iter()
+            .all(|item| !(item.code.is_unknown_name() || item.code.is_scope_error()))
+    );
 }
 
 #[test]
@@ -147,7 +148,7 @@ fn template_rows_locate_push_container_scope_contradictions() {
     assert!(
         findings
             .iter()
-            .any(|item| item.code == DiagnosticCode::WrongScope
+            .any(|item| item.code == DiagnosticCode::InvalidContext
                 && item.message.contains("add_prestige")
                 && item.message.contains("province")
                 && item.expected.as_deref() == Some("`country`")),
@@ -173,7 +174,7 @@ fn template_rows_descend_opaque_entries_into_scope_switches() {
     assert!(
         findings
             .iter()
-            .any(|item| item.code == DiagnosticCode::WrongScope
+            .any(|item| item.code == DiagnosticCode::InvalidContext
                 && item.message.contains("add_prestige")
                 && item.message.contains("province")),
         "{findings:?}"
@@ -220,7 +221,7 @@ fn template_rows_locate_nested_call_contract_mismatches() {
     assert!(
         findings
             .iter()
-            .any(|item| item.code == DiagnosticCode::WrongScope
+            .any(|item| item.code == DiagnosticCode::InvalidContext
                 && item.message.contains("province_helper")
                 && item.message.contains("country")),
         "{findings:?}"

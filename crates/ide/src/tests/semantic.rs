@@ -88,9 +88,11 @@ fn cached_disk_queries_refresh_symbol_facts_after_an_overlay_changes() {
         item.code == DiagnosticCode::UnknownKey && item.message.contains("`old_effect`")
     }));
     host.close_document(&owner).unwrap();
-    assert!(!diagnostics(&host.snapshot(), &caller).iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`old_effect`")
-    }));
+    assert!(
+        !diagnostics(&host.snapshot(), &caller)
+            .iter()
+            .any(|item| { item.code.is_unknown_name() && item.message.contains("`old_effect`") })
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -111,7 +113,7 @@ fn identity_only_host_does_not_guess_eu4_semantics_from_game_id() {
     assert!(
         diagnostics(&snapshot, &id)
             .iter()
-            .all(|item| item.code != DiagnosticCode::InvalidValue)
+            .all(|item| !item.code.is_value_issue())
     );
 }
 
@@ -119,11 +121,7 @@ fn identity_only_host_does_not_guess_eu4_semantics_from_game_id() {
 fn logical_scope_wrappers_keep_the_trigger_context() {
     let (host, id) = semantic_snapshot("trigger = { OR = { foo = yes } NOT = { foo = no } }\n");
     let results = diagnostics(&host.snapshot(), &id);
-    assert!(
-        !results
-            .iter()
-            .any(|item| item.code == DiagnosticCode::UnknownKey)
-    );
+    assert!(!results.iter().any(|item| item.code.is_unknown_name()));
 }
 
 #[test]
@@ -175,10 +173,12 @@ fn eu4_scripted_effect_params_are_owner_qualified() {
             .collect::<Vec<_>>(),
         ["amount", "optional"]
     );
-    assert!(diagnostics(&snapshot, &id).iter().all(|item| !matches!(
-        item.code,
-        DiagnosticCode::InvalidValue | DiagnosticCode::UnknownKey
-    )));
+    assert!(
+        diagnostics(&snapshot, &id)
+            .iter()
+            .all(|item| !(item.code.is_value_issue()
+                || item.code == DiagnosticCode::UnknownArgument))
+    );
     let completion_position =
         u32::try_from(invocation.find("apply = { ").expect("invocation") + "apply = { ".len() - 1)
             .expect("position");
@@ -214,7 +214,7 @@ fn eu4_scripted_effect_params_are_owner_qualified() {
     )
     .expect("open wrong invocation");
     assert!(diagnostics(&host.snapshot(), &wrong_id).iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`other`")
+        item.code == DiagnosticCode::UnknownArgument && item.message.contains("`other`")
     }));
 
     let overlay_id = DocumentId::new("file:///tmp/common/scripted_effects/00_test.txt");
@@ -235,10 +235,10 @@ fn eu4_scripted_effect_params_are_owner_qualified() {
     .expect("open overlay invocation");
     let overlay_results = diagnostics(&host.snapshot(), &overlay_call);
     assert!(!overlay_results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`overlay_only`")
+        item.code == DiagnosticCode::UnknownArgument && item.message.contains("`overlay_only`")
     }));
     assert!(overlay_results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`amount`")
+        item.code == DiagnosticCode::UnknownArgument && item.message.contains("`amount`")
     }));
     fs::remove_dir_all(root).expect("cleanup");
 }
@@ -293,11 +293,10 @@ fn duplicate_scripted_effects_check_the_first_visible_signature() {
     );
     let results = diagnostics(&snapshot, &id);
     assert!(results.iter().any(|item| {
-        item.code == DiagnosticCode::UnknownKey && item.message.contains("`foreign_parameter`")
+        item.code == DiagnosticCode::UnknownArgument && item.message.contains("`foreign_parameter`")
     }));
     assert!(!results.iter().any(|item| {
-        item.code == DiagnosticCode::Cardinality
-            && item.message.contains("missing required parameter")
+        item.code.is_field_count_issue() && item.message.contains("missing required parameter")
     }));
 
     let completion_position = u32::try_from(
@@ -433,7 +432,7 @@ fn membership_caches_do_not_leak_across_hosts_with_equal_revisions() {
     assert!(
         diagnostics_a
             .iter()
-            .all(|diagnostic| diagnostic.code != DiagnosticCode::UnknownKey),
+            .all(|diagnostic| !diagnostic.code.is_unknown_name()),
         "host_a baseline must be clean: {diagnostics_a:?}"
     );
 

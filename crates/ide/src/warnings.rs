@@ -1,9 +1,10 @@
 //! Diagnostics which depend on when an object becomes visible to the file reader.
 
+use crate::diagnostics::{Finding, Reason};
 use crate::ir::semantic::WorkspaceFacts;
 use crate::resolution::{DirectResolutionContext, Resolution, twin_suppressed_overlays};
 use crate::support::{diagnostic_input_for_source_file, input_for_document, overlay_file_ids};
-use crate::types::{CancellationToken, Cancelled, Diagnostic, DiagnosticCode, Severity};
+use crate::types::{CancellationToken, Cancelled, DiagnosticCode};
 use engine::{AnalysisSnapshot, DocumentSource};
 use hir::{HirFile, HirProperty};
 use rules::ir::{FileRule, LoadWarning, Matcher, RefTarget, RulesIr};
@@ -18,22 +19,19 @@ pub(crate) fn check(
     path: &LogicalPath,
     hir: &HirFile,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     let ir = snapshot.ir();
     let facts = WorkspaceFacts { snapshot };
     let resolution = std::cell::LazyCell::new(|| DirectResolutionContext::new(snapshot));
     let mut result = Vec::new();
     for warning in &file_rule.load_warnings {
         let warn = |range| {
-            Diagnostic::new(
+            Finding::at(
                 DiagnosticCode::LoadTimeReference,
-                Severity::Warning,
                 range,
-                game::rule_documentation(
-                    snapshot.ui_language(),
-                    ir.strings().resolve(warning.message),
-                )
-                .to_owned(),
+                Reason::Rule {
+                    id: warning.message,
+                },
             )
         };
         if warning.condition == LoadCondition::MergedList {

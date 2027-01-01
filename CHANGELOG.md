@@ -14,6 +14,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   use Simplified Chinese. Other locales use English. In Chinese, rule search
   accepts both Chinese descriptions and the original English wording.
 
+- Scripted arguments can link to the forwarding calls and definition that
+  explain a problem. The editor offers individual corrections and a command
+  to apply safe edits across the current file.
+
+### Changed
+
+- **Breaking**. Diagnostics now use dotted ids. Replace `diagnosticIgnoreCodes`
+  and `diagnostics.severityOverrides` with `paradoxcode.diagnostics.rules` in VS Code.
+  Other LSP clients use `diagnosticRules`. Replace old suppression comments with
+  [the new directives](crates/ide/DIAGNOSTICS.md#suppressing-a-known-exception).
+- The analyzer groups repeated reports for a missing guard and skips scope
+  errors that depend on an invalid surrounding scope. Independent value
+  problems remain visible.
+
 ## [0.9.0] - 2026-12-30
 
 ### Changed

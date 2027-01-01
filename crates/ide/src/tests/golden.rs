@@ -75,8 +75,9 @@ fn render(name: &str, text: &str, items: &[Diagnostic]) -> String {
         }
         for fix in &diagnostic.fixes {
             out.push_str(&format!(
-                "  fix{}: {} [{}..{}] -> {}\n",
+                "  fix{} ({}): {} [{}..{}] -> {}\n",
                 if fix.preferred { "*" } else { "" },
+                fix.applicability.as_str(),
                 fix.title,
                 fix.range.start(),
                 fix.range.end(),
