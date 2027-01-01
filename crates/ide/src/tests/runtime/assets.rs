@@ -76,7 +76,11 @@ fn gui_distinguishes_prototypes_and_window_children() {
     "#,
     );
     assert_eq!(count(&ds, DiagnosticCode::UnknownKey), 1, "{ds:#?}");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 3, "{ds:#?}");
+    assert_eq!(
+        count(&ds, DiagnosticCode::InvalidNumber) + count(&ds, DiagnosticCode::InvalidBoolean),
+        3,
+        "{ds:#?}"
+    );
 }
 
 #[test]
@@ -155,10 +159,9 @@ fn effect_readers_distinguish_tags_scope_registers_and_province_owners() {
     ",
     );
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::WrongScope | DiagnosticCode::InvalidValue | DiagnosticCode::UnknownKey
-        )),
+        !ds.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_scope_error()),
         "{ds:?}"
     );
 
@@ -175,7 +178,7 @@ fn effect_readers_distinguish_tags_scope_registers_and_province_owners() {
     ",
     );
     assert_eq!(
-        count(&ds, DiagnosticCode::WrongScope) + count(&ds, DiagnosticCode::InvalidValue),
+        count(&ds, DiagnosticCode::InvalidContext) + count(&ds, DiagnosticCode::InvalidOperand),
         6,
         "{ds:?}"
     );
@@ -246,12 +249,9 @@ fn asset_readers_resolve_nested_entities_and_sound_definitions_by_domain() {
     for id in [&sound, &gfx] {
         let ds = diagnostics(&snap, id);
         assert!(
-            ds.iter().all(|d| !matches!(
-                d.code,
-                DiagnosticCode::UnknownKey
-                    | DiagnosticCode::InvalidValue
-                    | DiagnosticCode::Cardinality
-            )),
+            ds.iter().all(|d| !(d.code.is_unknown_name()
+                || d.code.is_field_count_issue()
+                || d.code == DiagnosticCode::InvalidBoolean)),
             "{ds:?}"
         );
     }
@@ -264,22 +264,25 @@ fn asset_readers_resolve_nested_entities_and_sound_definitions_by_domain() {
         assert_eq!(locations.len(), 1, "{key} {locations:?}");
         assert_eq!(locations[0].document.as_ref(), Some(target));
     }
-    for (path, script) in [
+    for (path, script, code) in [
         (
             "music/sub/audio.asset",
             "sound = { name = test always_load = 3 }",
+            DiagnosticCode::InvalidBoolean,
         ),
         (
             "sound/sub/effect.asset",
             "soundeffect = { name = test max_audible_behaviour = wrong }",
+            DiagnosticCode::InvalidEnum,
         ),
         (
             "gfx/entities/extra.asset",
             "entity = { name = test state = { event = { time = nope } } }",
+            DiagnosticCode::InvalidNumber,
         ),
     ] {
         let ds = check(path, script);
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{path} {ds:?}");
+        assert_eq!(count(&ds, code), 1, "{path} {ds:?}");
     }
     for (path, script) in [
         ("gfx/extra.asset", "sound = { name = test }"),

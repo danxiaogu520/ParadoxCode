@@ -8,7 +8,6 @@ fn context(host: &engine::AnalysisHost) -> SnapshotRequestContext {
         host.snapshot(),
         CancellationToken::new(),
         Default::default(),
-        Arc::new(HashSet::new()),
         Arc::new(BTreeMap::new()),
         Arc::new(GlobIncludePatterns::default()),
         Arc::new(SemanticTokensCache::default()),
@@ -204,7 +203,7 @@ fn typed_diagnostic_pages_keep_suppression_ranges_and_truncation() {
     let body = (0..1008)
         .map(|n| {
             let comment = if n == 0 {
-                " # CwTools-Ignore invalidvalue"
+                " # pdc-ignore value.invalid-boolean"
             } else {
                 ""
             };
@@ -223,7 +222,10 @@ fn typed_diagnostic_pages_keep_suppression_ranges_and_truncation() {
     let mut query = context(&host);
     // Keep the missing event fields out of the cap so we can check that
     // inline suppression happens before the remaining values are truncated.
-    query.ignored_diagnostic_codes = Arc::new(HashSet::from(["Cardinality".to_owned()]));
+    query.diagnostic_rules = Arc::new(BTreeMap::from([(
+        "schema.invalid-combination".to_owned(),
+        None,
+    )]));
     for (method, params, pointer) in [
         (
             "pdc/workspaceDiagnostics",
@@ -246,9 +248,9 @@ fn typed_diagnostic_pages_keep_suppression_ranges_and_truncation() {
         );
         let diagnostics = result.pointer(pointer).unwrap().as_array().unwrap();
         assert_eq!(diagnostics.len(), crate::MAX_PUBLISHED_DIAGNOSTICS);
-        assert_eq!(diagnostics[0]["code"], "InvalidValue");
-        assert_eq!(diagnostics[0]["range"]["start"]["line"], 2);
-        assert_eq!(diagnostics.last().unwrap()["code"], "DiagnosticsTruncated");
+        assert_eq!(diagnostics[0]["code"], "value.invalid-boolean");
+        assert_eq!(diagnostics[0]["range"]["start"]["line"], 1);
+        assert_eq!(diagnostics.last().unwrap()["code"], "analysis.truncated");
         assert_eq!(
             diagnostics.last().unwrap()["range"],
             diagnostics[diagnostics.len() - 2]["range"]
@@ -361,11 +363,11 @@ fn rendered_workspace_diagnostics_follow_filters_textures_and_revisions() {
     let mut latest = context(&host);
     assert_eq!(original.snapshot.revision(), latest.snapshot.revision());
     let missing = read(&latest);
-    let code = "UnknownTexturePath";
+    let code = "asset.missing-file";
     assert!(missing.iter().any(|d| d["code"] == code), "{missing:?}");
     assert!(read(&original).is_empty());
     assert_eq!(read(&latest), missing);
-    latest.diagnostic_severity_overrides = Arc::new(BTreeMap::from([(
+    latest.diagnostic_rules = Arc::new(BTreeMap::from([(
         code.to_owned(),
         Some(ide::Severity::Hint),
     )]));
@@ -374,13 +376,13 @@ fn rendered_workspace_diagnostics_follow_filters_textures_and_revisions() {
             .iter()
             .any(|d| d["code"] == code && d["severity"] == 4)
     );
-    latest.ignored_diagnostic_codes = Arc::new(HashSet::from([code.to_owned()]));
+    latest.diagnostic_rules = Arc::new(BTreeMap::from([(code.to_owned(), None)]));
     assert!(read(&latest).is_empty());
     assert_eq!(read(&context(&host)), missing);
     std::fs::write(&sprite, "# no texture declarations").unwrap();
     host.refresh_source_roots().unwrap();
     assert!(read(&context(&host)).is_empty());
-    latest.ignored_diagnostic_codes = Arc::default();
+    latest.diagnostic_rules = Arc::default();
     assert!(read(&latest).iter().any(|d| d["code"] == code));
     std::fs::remove_dir_all(root).unwrap();
 }

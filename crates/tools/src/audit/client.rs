@@ -155,6 +155,21 @@ pub fn probes(
     }
     Ok(result)
 }
+
+// An unchanged result is deliberately not republished. An unknown script
+// field in a localisation file is ignored, so exercise its string reader.
+fn incremental_probe(path: &Path) -> &'static str {
+    if path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml"))
+    {
+        " pdc_sweep_probe:0 \"unterminated"
+    } else {
+        "demo_sweep_probe_unknown_key = yes"
+    }
+}
+
 fn query_samples(
     files: &[std::path::PathBuf],
     source: &Path,
@@ -208,7 +223,14 @@ fn query_samples(
         }
         let since = client.notifications.len();
         let start = Instant::now();
-        client.notify("textDocument/didChange",json!({"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":format!("{text}\ndemo_sweep_probe_unknown_key = yes")}]}))?;
+        let probe = incremental_probe(&path);
+        client.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri":uri,"version":2},
+                "contentChanges": [{"text":format!("{text}\n{probe}")}]
+            }),
+        )?;
         if client
             .wait_notification_since(
                 "textDocument/publishDiagnostics",
@@ -738,4 +760,23 @@ pub fn execute(mode: &str, arguments: &[String]) -> Result<String, String> {
         input["summary"]["total_diagnostics"],
         output.display()
     ))
+}
+
+#[test]
+fn localisation_probe_changes_the_string_diagnostics() {
+    for path in ["l_english.yml", "l_french.YML", "text.yaml"] {
+        let probe = incremental_probe(Path::new(path));
+        let text = format!("l_english:\n caption:0 \"OK\"\n{probe}");
+        let parsed = parser::parse(parser::FileFormat::Localisation, &text);
+        assert!(
+            parsed
+                .errors()
+                .iter()
+                .any(|error| error.kind == parser::SyntaxErrorKind::UnterminatedLocalisationString)
+        );
+    }
+    assert_eq!(
+        incremental_probe(Path::new("events/one.txt")),
+        "demo_sweep_probe_unknown_key = yes"
+    );
 }

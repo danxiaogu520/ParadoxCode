@@ -15,7 +15,7 @@
 //! Cross-tree `required_missions` are a legitimate EU4 1.35+ feature (branching
 //! missions) and are not diagnosed — but edges whose prerequisite is not on the
 //! row directly above or directly above in the same column are flagged as
-//! warnings (`illegal-edge-placement`): the game cannot render them cleanly.
+//! placement issues because the game cannot render them cleanly.
 
 use std::collections::HashSet;
 
@@ -24,19 +24,74 @@ use text::TextRange;
 use super::graph;
 use super::model::{MissionFile, MissionTree};
 
-/// Severity of a validation diagnostic.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Severity {
-    Error,
-    Warning,
+/// Untranslated operands for a mission graph violation.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Issue {
+    DuplicateTree(String),
+    DuplicateMission(String),
+    ZeroPosition(String),
+    Missing { mission: String, required: String },
+    Placement { mission: String, required: String },
+    Cycle(Vec<String>),
+}
+
+impl Issue {
+    #[must_use]
+    pub fn payload_bytes(&self) -> usize {
+        match self {
+            Self::DuplicateTree(s) | Self::DuplicateMission(s) | Self::ZeroPosition(s) => s.len(),
+            Self::Missing { mission, required } | Self::Placement { mission, required } => {
+                mission.len() + required.len()
+            }
+            Self::Cycle(names) => {
+                std::mem::size_of_val(names.as_slice())
+                    + names.iter().map(String::len).sum::<usize>()
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn render(&self, lang: text::UiLanguage) -> String {
+        match self {
+            Self::DuplicateTree(name) => text::localized!(
+                lang,
+                "duplicate mission tree `{name}`",
+                "任务树 `{name}` 重复"
+            ),
+            Self::DuplicateMission(name) => text::localized!(
+                lang,
+                "duplicate mission id `{name}`",
+                "任务 ID `{name}` 重复"
+            ),
+            Self::ZeroPosition(name) => text::localized!(
+                lang,
+                "mission `{name}` has position = 0; game columns start at 1",
+                "任务 `{name}` 的 position = 0，游戏列号从 1 开始"
+            ),
+            Self::Missing { mission, required } => text::localized!(
+                lang,
+                "mission `{mission}` requires unknown mission `{required}`",
+                "任务 `{mission}` 的前置任务 `{required}` 不存在"
+            ),
+            Self::Placement { mission, required } => text::localized!(
+                lang,
+                "mission `{mission}` requires `{required}`, but the prerequisite is not on the row directly above or directly above in the same column",
+                "任务 `{mission}` 的前置任务 `{required}` 必须位于上一行或同列上方"
+            ),
+            Self::Cycle(names) => text::localized!(
+                lang,
+                "mission dependency cycle: {}",
+                "任务存在循环依赖：{}",
+                names.join(" -> ")
+            ),
+        }
+    }
 }
 
 /// One structural problem found in a mission file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Diagnostic {
-    pub severity: Severity,
-    pub code: &'static str,
-    pub message: String,
+    pub issue: Issue,
     /// Byte range of the offending token in the source file.
     pub range: TextRange,
     /// Tree the problem belongs to.
@@ -73,14 +128,6 @@ pub fn validate_with_universe_ids(
     focus: &MissionFile,
     universe_ids: &HashSet<String>,
 ) -> Vec<Diagnostic> {
-    validate_localized(focus, universe_ids, text::UiLanguage::English)
-}
-
-pub(crate) fn validate_localized(
-    focus: &MissionFile,
-    universe_ids: &HashSet<String>,
-    lang: text::UiLanguage,
-) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     let ids = focus.mission_ids();
 
@@ -89,17 +136,7 @@ pub(crate) fn validate_localized(
     let mut seen_trees = HashSet::new();
     for tree in &focus.trees {
         if !seen_trees.insert(&tree.id) {
-            diagnostics.push(tree_scoped(
-                Severity::Warning,
-                "duplicate-tree-id",
-                tree,
-                text::localized!(
-                    lang,
-                    "duplicate mission tree `{}`",
-                    "任务树 `{}` 重复",
-                    tree.id
-                ),
-            ));
+            diagnostics.push(tree_scoped(tree, Issue::DuplicateTree(tree.id.clone())));
         }
     }
 
@@ -109,39 +146,23 @@ pub(crate) fn validate_localized(
         for mission in &tree.missions {
             if !seen.insert(&mission.id) {
                 diagnostics.push(mission_scoped(
-                    Severity::Warning,
-                    "duplicate-mission-id",
                     tree,
                     mission,
                     mission.id_range,
-                    text::localized!(
-                        lang,
-                        "duplicate mission id `{}`",
-                        "任务 ID `{}` 重复",
-                        mission.id
-                    ),
+                    Issue::DuplicateMission(mission.id.clone()),
                 ));
             }
             if mission.position == Some(0) {
                 diagnostics.push(mission_scoped(
-                    Severity::Warning,
-                    "zero-position",
                     tree,
                     mission,
                     mission.position_range.unwrap_or(mission.id_range),
-                    text::localized!(
-                        lang,
-                        "mission `{}` has position = 0; game columns start at 1",
-                        "任务 `{}` 的 position = 0，游戏列号从 1 开始",
-                        mission.id
-                    ),
+                    Issue::ZeroPosition(mission.id.clone()),
                 ));
             }
             for (index, required) in mission.required.iter().enumerate() {
                 if !ids.contains_key(required.as_str()) && !universe_ids.contains(required) {
                     diagnostics.push(mission_scoped(
-                        Severity::Error,
-                        "dangling-required",
                         tree,
                         mission,
                         mission
@@ -149,20 +170,17 @@ pub(crate) fn validate_localized(
                             .get(index)
                             .copied()
                             .unwrap_or(mission.id_range),
-                        text::localized!(
-                            lang,
-                            "mission `{}` requires unknown mission `{}`",
-                            "任务 `{}` 的前置任务 `{}` 不存在",
-                            mission.id,
-                            required
-                        ),
+                        Issue::Missing {
+                            mission: mission.id.clone(),
+                            required: required.clone(),
+                        },
                     ));
                 }
             }
         }
     }
 
-    find_cycles(lang, focus, &mut diagnostics);
+    find_cycles(focus, &mut diagnostics);
 
     // Spatial edge legality: a prerequisite must sit on the row directly above
     // its dependent or directly above it in the same column. Vanilla files use
@@ -172,8 +190,6 @@ pub(crate) fn validate_localized(
         let tree = &focus.trees[violation.tree];
         let mission = &tree.missions[violation.mission];
         diagnostics.push(mission_scoped(
-            Severity::Warning,
-            "illegal-edge-placement",
             tree,
             mission,
             mission
@@ -181,9 +197,10 @@ pub(crate) fn validate_localized(
                 .get(violation.required_index)
                 .copied()
                 .unwrap_or(mission.id_range),
-            text::localized!(lang, "mission `{}` requires `{}`, but the prerequisite is not on the row directly above or directly above in the same column", "任务 `{}` 的前置任务 `{}` 必须位于上一行或同列上方",
-                mission.id, violation.required
-            ),
+            Issue::Placement {
+                mission: mission.id.clone(),
+                required: violation.required.to_string(),
+            },
         ));
     }
 
@@ -191,7 +208,7 @@ pub(crate) fn validate_localized(
 }
 
 /// File-wide cycle detection over the full mission graph (cross-tree edges count).
-fn find_cycles(lang: text::UiLanguage, file: &MissionFile, diagnostics: &mut Vec<Diagnostic>) {
+fn find_cycles(file: &MissionFile, diagnostics: &mut Vec<Diagnostic>) {
     let nodes = file
         .trees
         .iter()
@@ -209,14 +226,7 @@ fn find_cycles(lang: text::UiLanguage, file: &MissionFile, diagnostics: &mut Vec
         let id = cycle[0];
         let (tree, mission) = mission_of[id];
         diagnostics.push(Diagnostic {
-            severity: Severity::Error,
-            code: "dependency-cycle",
-            message: text::localized!(
-                lang,
-                "mission dependency cycle: {}",
-                "任务存在循环依赖：{}",
-                cycle.join(" -> ")
-            ),
+            issue: Issue::Cycle(cycle.iter().map(|s| s.to_string()).collect()),
             range: mission.id_range,
             tree: tree.id.clone(),
             mission: Some(mission.id.clone()),
@@ -224,16 +234,9 @@ fn find_cycles(lang: text::UiLanguage, file: &MissionFile, diagnostics: &mut Vec
     }
 }
 
-fn tree_scoped(
-    severity: Severity,
-    code: &'static str,
-    tree: &MissionTree,
-    message: String,
-) -> Diagnostic {
+fn tree_scoped(tree: &MissionTree, issue: Issue) -> Diagnostic {
     Diagnostic {
-        severity,
-        code,
-        message,
+        issue,
         range: tree.id_range,
         tree: tree.id.clone(),
         mission: None,
@@ -241,17 +244,13 @@ fn tree_scoped(
 }
 
 fn mission_scoped(
-    severity: Severity,
-    code: &'static str,
     tree: &MissionTree,
     mission: &super::model::Mission,
     range: TextRange,
-    message: String,
+    issue: Issue,
 ) -> Diagnostic {
     Diagnostic {
-        severity,
-        code,
-        message,
+        issue,
         range,
         tree: tree.id.clone(),
         mission: Some(mission.id.clone()),

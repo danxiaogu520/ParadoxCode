@@ -81,23 +81,23 @@
 //   }
 //   
 diagnostics:
-- code=UnknownTexturePath severity=Error certainty=certain range=982..1009
+- code=asset.missing-file severity=Error certainty=certain range=982..1009
   message: texture file `gfx/interface/nowhere.dds` not found in any mod, game, or DLC pack root
-- code=InvalidValue severity=Error certainty=certain range=1023..1027
+- code=value.invalid-enum severity=Error certainty=certain range=1023..1027
   message: invalid value `NOPE` for `loadtype`
   expected: one of `FRONTEND`, `INGAME`
-- code=InvalidValue severity=Error certainty=certain range=1043..1044
+- code=value.out-of-range severity=Error certainty=certain range=1043..1044
   message: invalid value `0` for `noofframes`
   expected: a whole number of at least 1
-- code=UnknownKey severity=Error certainty=certain range=1047..1056
+- code=schema.unknown-field severity=Error certainty=certain range=1047..1056
   message: unknown key `bogus_key` in a `sprite` definition
-- code=Cardinality severity=Error certainty=certain range=1168..1178
+- code=schema.missing-required-field severity=Error certainty=certain range=1168..1178
   message: this block is missing required key `name`
-- code=UnknownTexturePath severity=Error certainty=certain range=1199..1226
+- code=asset.missing-file severity=Error certainty=certain range=1199..1226
   message: texture file `gfx/interface/missing.dds` not found in any mod, game, or DLC pack root
-- code=UnknownTexturePath severity=Error certainty=certain range=1402..1427
+- code=asset.missing-file severity=Error certainty=certain range=1402..1427
   message: texture file `gfx/interface/nope.mesh` not found in any mod, game, or DLC pack root
-- code=UnknownKey severity=Error certainty=certain range=1430..1439
+- code=schema.unknown-field severity=Error certainty=certain range=1430..1439
   message: unknown key `wrong_key` in an `object` definition
-- code=Cardinality severity=Error certainty=certain range=1595..1605
+- code=schema.missing-required-field severity=Error certainty=certain range=1595..1605
   message: this block is missing required key `name`

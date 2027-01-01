@@ -1,8 +1,14 @@
+pub(crate) mod code;
 mod disk_cache;
+mod finding;
+pub(crate) mod policy;
+mod render;
+mod repairs;
+pub(crate) mod suppression;
+pub(crate) use finding::{Finding, LuaIssue, Reason};
 mod localisation;
 
 use crate::lua::{self, Input as LuaInput};
-use crate::messages::did_you_mean;
 use crate::resolution::*;
 use crate::semantic::*;
 use crate::suggest::best_suggestion;
@@ -13,79 +19,9 @@ use crate::types::*;
 use engine::{AnalysisSnapshot, DocumentId, DocumentSource, SourceFileId};
 use hir::Scope;
 use parser::{FileFormat, SyntaxError};
+use render::render;
 use std::sync::Arc;
 use text::TextRange;
-
-/// Single finalization point for diagnostics emitted by syntax, semantic, and reference passes.
-///
-/// Keeping deduplication here prevents each producer from inventing slightly different identity
-/// rules. Until every producer exposes a structured subject (the exact symbol or key), the
-/// message remains part of identity so two independent symbol failures sharing a range survive.
-#[derive(Default)]
-struct DiagnosticCollector {
-    values: Vec<Diagnostic>,
-}
-
-impl DiagnosticCollector {
-    fn new(values: Vec<Diagnostic>) -> Self {
-        Self { values }
-    }
-
-    fn push(&mut self, diagnostic: Diagnostic) {
-        self.values.push(diagnostic);
-    }
-
-    fn finish(mut self) -> Vec<Diagnostic> {
-        self.values.sort_by_key(|diagnostic| {
-            (
-                diagnostic.range.start(),
-                diagnostic.range.end(),
-                diagnostic.code,
-                diagnostic.severity,
-            )
-        });
-        // Different instructions in an expanded body can project to the same
-        // token in A, B, A order. Preserve the first occurrence order of
-        // distinct messages (notably the declaration order of required keys).
-        for group in self
-            .values
-            .chunk_by_mut(|a, b| a.range == b.range && a.code == b.code)
-        {
-            if group.len() > 2 {
-                let mut first = rustc_hash::FxHashMap::default();
-                for (i, diagnostic) in group.iter().enumerate() {
-                    first.entry(diagnostic.message.clone()).or_insert(i);
-                }
-                group.sort_by_key(|d| first[&d.message]);
-            }
-        }
-        // Vec removes the first argument and retains the second.
-        self.values.dedup_by(|right, left| {
-            if left.code == right.code && left.range == right.range && left.message == right.message
-            {
-                for fix in right.fixes.drain(..) {
-                    if !left.fixes.contains(&fix) {
-                        left.fixes.push(fix);
-                    }
-                }
-                for related in right.related.drain(..) {
-                    if !left.related.contains(&related) {
-                        left.related.push(related);
-                    }
-                }
-                for note in right.notes.drain(..) {
-                    if !left.notes.contains(&note) {
-                        left.notes.push(note);
-                    }
-                }
-                true
-            } else {
-                false
-            }
-        });
-        self.values
-    }
-}
 
 fn file_analysis(
     snapshot: &AnalysisSnapshot,
@@ -203,7 +139,7 @@ pub fn source_file_diagnostics_with_cancellation(
     let cache = disk_cache::DiskDiagnostics::for_snapshot(snapshot);
     let generation = snapshot.texture_catalog_generation();
     if let Some(diagnostics) = cache.get(generation, file) {
-        let diagnostics = diagnostics.to_vec();
+        let diagnostics = render(snapshot, diagnostics.to_vec());
         cancellation.checkpoint()?;
         return Ok(diagnostics);
     }
@@ -212,14 +148,14 @@ pub fn source_file_diagnostics_with_cancellation(
     if snapshot.file_state(file).is_some() {
         cache.remember(generation, file, &diagnostics);
     }
-    Ok(diagnostics)
+    Ok(render(snapshot, diagnostics))
 }
 
 fn disk_diagnostics(
     snapshot: &AnalysisSnapshot,
     file: SourceFileId,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     // Inline text diagnostics need syntax plus the snapshot's command index, not a full HIR.
     if snapshot.source_files().get(&file).is_some_and(|source| {
         snapshot
@@ -233,11 +169,9 @@ fn disk_diagnostics(
         return localisation::diagnostics(snapshot, &input, cancellation);
     }
     let Some(input) = crate::support::diagnostic_input_for_source_file(snapshot, file) else {
-        return Ok(lua::analyze(snapshot, LuaInput::File(file), cancellation)?
-            .map(|analysis| analysis.diagnostics)
-            .unwrap_or_default());
+        return lua::file_findings(snapshot, file, cancellation);
     };
-    input_diagnostics(snapshot, &input, cancellation)
+    input_findings(snapshot, &input, cancellation)
 }
 
 /// Returns diagnostics for caller-supplied text classified by its logical path.
@@ -292,7 +226,10 @@ pub fn text_diagnostics_with_cancellation(
         }
         return Ok(result);
     }
-    input_diagnostics(snapshot, &input, cancellation)
+    Ok(render(
+        snapshot,
+        input_findings(snapshot, &input, cancellation)?,
+    ))
 }
 
 /// Returns diagnostics for one document, or an empty vector for unsupported/nonexistent files.
@@ -319,14 +256,17 @@ pub fn diagnostics_with_cancellation(
                 .unwrap_or_default(),
         );
     };
-    input_diagnostics(snapshot, &input, cancellation)
+    Ok(render(
+        snapshot,
+        input_findings(snapshot, &input, cancellation)?,
+    ))
 }
 
-fn input_diagnostics(
+fn input_findings(
     snapshot: &AnalysisSnapshot,
     input: &ParsedInput,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     if input.format == FileFormat::Localisation {
         return localisation::diagnostics(snapshot, input, cancellation);
     }
@@ -355,7 +295,12 @@ pub(crate) fn analyze_input_with_cancellation(
     } else {
         semantic_diagnostics(snapshot, input, &semantic, cancellation)?
     };
-    Ok(file_analysis(snapshot, input, semantic, diagnostics))
+    Ok(file_analysis(
+        snapshot,
+        input,
+        semantic,
+        render(snapshot, diagnostics),
+    ))
 }
 
 fn semantic_diagnostics(
@@ -363,100 +308,47 @@ fn semantic_diagnostics(
     input: &ParsedInput,
     semantic: &SemanticFile,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
-    let lang = snapshot.ui_language();
+) -> Result<Vec<Finding>, Cancelled> {
     cancellation.checkpoint()?;
     let resolution = DirectResolutionContext::new(snapshot);
-    let mut diagnostics = DiagnosticCollector::new(syntax_diagnostics(lang, input));
+    let mut diagnostics = syntax_diagnostics(input);
     let ir_schema_path = crate::ir::semantic::has_ir_schema(snapshot, input);
     {
-        diagnostics
-            .values
-            .extend(template_contracts::template_contract_diagnostics(
-                snapshot,
-                input,
-                cancellation,
-            )?);
-        diagnostics
-            .values
-            .extend(template_contracts::template_call_site_diagnostics(
-                snapshot,
-                input,
-                cancellation,
-            )?);
-        diagnostics
-            .values
-            .extend(template_recursion::template_recursion_diagnostics(
-                snapshot,
-                input,
-                cancellation,
-            )?);
-        diagnostics.values.extend(crate::ir::semantic::diagnostics(
+        diagnostics.extend(template_contracts::template_contract_diagnostics(
             snapshot,
             input,
             cancellation,
         )?);
-        diagnostics
-            .values
-            .extend(crate::ir::queries::modifier_scope_diagnostics(
-                snapshot,
-                input,
-                cancellation,
-            )?);
-        // Direct fields and projected template calls share the outer display
-        // boundary. Keep reader errors (including argument checks) intact.
-        let scope_issue = |d: &Diagnostic| {
-            matches!(
-                d.code,
-                DiagnosticCode::WrongScope | DiagnosticCode::ConditionalScope
-            )
-        };
-        if let Some(hir) = input.hir.as_deref()
-            && diagnostics.values.iter().any(scope_issue)
-        {
-            let display = hir::checking::display_ranges(snapshot.ir(), hir);
-            diagnostics.values.retain(|d| {
-                if !scope_issue(d) {
-                    return true;
-                }
-                if display.contains_descendant(d.range) {
-                    return false;
-                }
-                // A nested literal call lacks the outer path and can project
-                // advice onto an unrelated argument. Emit it once at use.
-                d.code != DiagnosticCode::ConditionalScope
-                    || (!hir::checking::inactive_branch(snapshot.ir(), hir, d.range)
-                        && !hir.dynamic_templates().iter().any(|t| {
-                            t.body_range.start() <= d.range.start()
-                                && d.range.end() <= t.body_range.end()
-                        }))
-            });
-        }
-    }
-    diagnostics
-        .values
-        .extend(crate::transcode::transcode_diagnostics(
-            lang,
+        diagnostics.extend(template_contracts::template_call_site_diagnostics(
+            snapshot,
             input,
             cancellation,
         )?);
-    let mission = crate::mission::mission_diagnostics(snapshot, input, cancellation)?;
-    if !mission.is_empty() {
-        // The mission validator explains a dangling prerequisite with full
-        // context ("mission A requires unknown mission B") and underlines the
-        // exact prerequisite token; drop the generic bare-value complaint
-        // covering the same token so users see one diagnostic per fault.
-        let dependency_ranges: std::collections::HashSet<TextRange> = mission
-            .iter()
-            .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidDependency)
-            .map(|diagnostic| diagnostic.range)
-            .collect();
-        diagnostics.values.retain(|diagnostic| {
-            !(diagnostic.code == DiagnosticCode::InvalidValue
-                && dependency_ranges.contains(&diagnostic.range))
-        });
-        diagnostics.values.extend(mission);
+        diagnostics.extend(template_recursion::template_recursion_diagnostics(
+            snapshot,
+            input,
+            cancellation,
+        )?);
+        diagnostics.extend(crate::ir::semantic::diagnostics(
+            snapshot,
+            input,
+            cancellation,
+        )?);
+        diagnostics.extend(crate::ir::queries::modifier_scope_diagnostics(
+            snapshot,
+            input,
+            cancellation,
+        )?);
     }
+    diagnostics.extend(crate::transcode::transcode_diagnostics(
+        input,
+        cancellation,
+    )?);
+    diagnostics.extend(crate::mission::mission_diagnostics(
+        snapshot,
+        input,
+        cancellation,
+    )?);
     let mut optional_localisation = std::collections::HashSet::new();
     let mut unbound = std::collections::HashSet::new();
     for reference in input.hir.iter().flat_map(|hir| hir.references()) {
@@ -475,8 +367,8 @@ fn semantic_diagnostics(
         }
     }
     // Build this set only for an unresolved reference on a schema path.
-    // Include newly emitted InvalidValue diagnostics in the same pass.
-    let mut explained_ranges = None;
+    // The HIR emits several candidate targets for some union readers.
+    let mut explained_references = None;
     for reference in &semantic.references {
         cancellation.checkpoint()?;
         if reference.name.contains('$') {
@@ -495,20 +387,13 @@ fn semantic_diagnostics(
         }
         // An effective definition can have an empty value or belong to another language.
         if is_localisation {
-            diagnostics.push(Diagnostic::new(
+            diagnostics.push(Finding::at(
                 DiagnosticCode::UnknownLocalisationKey,
-                DiagnosticCode::UnknownLocalisationKey.severity(),
                 reference.range,
-                text::localized!(
-                    lang,
-                    "unknown localisation key `{}`{}",
-                    "未知的本地化键 `{}`{}",
-                    reference.name,
-                    did_you_mean(
-                        lang,
-                        localisation_key_suggestion(snapshot, &reference.name).as_deref()
-                    )
-                ),
+                Reason::Localisation {
+                    name: reference.name.to_string(),
+                    suggestion: localisation_key_suggestion(snapshot, &reference.name),
+                },
             ));
             continue;
         }
@@ -546,45 +431,26 @@ fn semantic_diagnostics(
             continue;
         }
         if ir_schema_path {
-            let explained = explained_ranges.get_or_insert_with(|| {
-                diagnostics
-                    .values
-                    .iter()
-                    .filter(|d| {
-                        matches!(
-                            d.code,
-                            DiagnosticCode::InvalidValue
-                                | DiagnosticCode::WrongScope
-                                | DiagnosticCode::InvalidDependency
-                        )
-                    })
-                    .map(|d| d.range)
-                    .collect::<rustc_hash::FxHashSet<_>>()
-            });
-            if !explained.insert(reference.range) {
+            let explained = explained_references
+                .get_or_insert_with(|| policy::explained_references(&diagnostics));
+            if !explained.insert((reference.range, reference.name.to_string())) {
                 continue;
             }
         }
-        diagnostics.push(Diagnostic::new(
-            DiagnosticCode::InvalidValue,
-            DiagnosticCode::InvalidValue.severity(),
+        diagnostics.push(Finding::at(
+            DiagnosticCode::UnresolvedReference,
             reference.range,
-            text::localized!(
-                lang,
-                "unknown {} `{}`{}",
-                "未知的 {} `{}`{}",
-                reference.kind,
-                reference.name,
-                did_you_mean(
-                    lang,
-                    best_suggestion(
-                        &reference.name,
-                        effective_workspace_member_names(snapshot, &reference.kind)
-                            .iter()
-                            .map(String::as_str)
-                    )
+            Reason::Reference {
+                kind: reference.kind.to_string(),
+                name: reference.name.to_string(),
+                suggestion: best_suggestion(
+                    &reference.name,
+                    effective_workspace_member_names(snapshot, &reference.kind)
+                        .iter()
+                        .map(String::as_str),
                 )
-            ),
+                .map(str::to_owned),
+            },
         ));
     }
     // Keep only collisions for this file. Most names have no predecessors.
@@ -606,17 +472,15 @@ fn semantic_diagnostics(
                 .parse::<u32>()
                 .is_ok_and(|number| (1..=max).contains(&number))
         {
-            diagnostics.push(Diagnostic::new(
-                DiagnosticCode::InvalidValue,
+            diagnostics.push(Finding::new(
+                DiagnosticCode::OutOfRange,
                 Severity::Warning,
                 definition.selection_range,
-                text::localized!(
-                    lang,
-                    "plain {} ID `{}` is outside 1..={max}",
-                    "{} 的纯数字 ID `{}` 超出了 1..={max} 的范围",
-                    definition.kind,
-                    definition.name
-                ),
+                Reason::NumericId {
+                    kind: definition.kind.to_string(),
+                    name: definition.name.to_string(),
+                    max,
+                },
             ));
         }
         // Definitions attached to structural keys may repeat in every instance.
@@ -635,39 +499,27 @@ fn semantic_diagnostics(
             }
         };
         if let Some(location) = group.get(&definition.location) {
-            let diagnostic = Diagnostic::new(
+            let diagnostic = Finding::at(
                 DiagnosticCode::AmbiguousDefinition,
-                DiagnosticCode::AmbiguousDefinition.severity(),
                 definition.selection_range,
-                if first {
-                    text::localized!(
-                        lang,
-                        "duplicate {} ID `{}` is ignored because the first definition remains active",
-                        "重复的 {} ID `{}` 已被忽略，首次定义仍然生效",
-                        definition.kind,
-                        definition.name
-                    )
-                } else {
-                    text::localized!(
-                        lang,
-                        "definition `{}` shadows an earlier definition of the same name; the later definition takes effect",
-                        "`{}` 覆盖了先前的同名定义，后定义的内容生效",
-                        definition.name
-                    )
+                Reason::Conflict {
+                    kind: definition.kind.to_string(),
+                    name: definition.name.to_string(),
+                    first,
                 },
             );
             diagnostics.push(diagnostic.with_related(RelatedLocation {
                 location: location.clone(),
-                message: text::localized!(
-                    lang,
-                    "earlier definition of `{}`",
-                    "`{}` 的先前定义",
-                    definition.name
-                ),
+                message: Reason::Earlier {
+                    name: definition.name.to_string(),
+                },
             }));
         }
     }
-    let diagnostics = diagnostics.finish();
+    let mut diagnostics = policy::decide(snapshot.ir(), input.hir.as_deref(), diagnostics);
+    let ParsedContent::Text(parsed) = &input.parsed;
+    suppression::apply(parsed, &mut diagnostics, cancellation)?;
+    repairs::attach(snapshot, input, &mut diagnostics, cancellation)?;
     cancellation.checkpoint()?;
     Ok(diagnostics)
 }
@@ -739,21 +591,31 @@ fn localisation_key_suggestion(snapshot: &AnalysisSnapshot, name: &str) -> Optio
     suggestion
 }
 
-pub(crate) fn syntax_diagnostics(lang: text::UiLanguage, input: &ParsedInput) -> Vec<Diagnostic> {
-    match &input.parsed {
-        ParsedContent::Text(parsed) => parsed
-            .errors()
-            .iter()
-            .map(|error| diagnostic_from_syntax(lang, error))
-            .collect(),
-    }
+fn syntax_diagnostics(input: &ParsedInput) -> Vec<Finding> {
+    let ParsedContent::Text(parsed) = &input.parsed;
+    parsed.errors().iter().map(diagnostic_from_syntax).collect()
 }
 
-pub(crate) fn diagnostic_from_syntax(lang: text::UiLanguage, error: &SyntaxError) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::Syntax,
-        DiagnosticCode::Syntax.severity(),
+pub(crate) fn diagnostic_from_syntax(error: &SyntaxError) -> Finding {
+    let code = syntax_code(error.kind);
+    Finding::at(
+        code,
         error.range,
-        error.localized_message(lang),
+        Reason::Syntax {
+            error: error.clone(),
+        },
     )
+}
+
+pub(crate) fn syntax_code(kind: parser::SyntaxErrorKind) -> DiagnosticCode {
+    use parser::SyntaxErrorKind as Error;
+    match kind {
+        Error::UnexpectedToken => DiagnosticCode::UnexpectedToken,
+        Error::MissingValue => DiagnosticCode::MissingValue,
+        Error::UnterminatedString => DiagnosticCode::UnclosedString,
+        Error::UnterminatedBlock => DiagnosticCode::UnclosedBlock,
+        Error::UnterminatedParameterBlock => DiagnosticCode::UnclosedParameter,
+        Error::InvalidLocalisationEntry => DiagnosticCode::InvalidLocalisationEntry,
+        Error::UnterminatedLocalisationString => DiagnosticCode::UnclosedLocalisationString,
+    }
 }

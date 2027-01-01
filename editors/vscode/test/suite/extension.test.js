@@ -129,7 +129,6 @@ suite('ParadoxCode VS Code extension host', () => {
         assert.ok(available.includes(command), `missing command ${command}`);
       }
       const config = vscode.workspace.getConfiguration('paradoxcode');
-      assert.equal(typeof config.get('diagnosticIgnoreCodes'), 'object');
       assert.equal(typeof config.get('preview.zoomSensitivity'), 'number');
       assert.equal(config.get('workspaceWideDiagnostics'), false);
       assert.equal(config.get('backgroundReindexIntervalMinutes'), 0);
@@ -147,7 +146,7 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.equal(config.get('hover.texturePreview'), true);
       assert.equal(config.get('hover.missionCard'), true);
       assert.equal(config.get('hover.eventCard'), true);
-      assert.deepEqual(config.get('diagnostics.severityOverrides'), {});
+      assert.deepEqual(config.get('diagnostics.rules'), {});
       assert.deepEqual(config.get('localisation.preferredLanguages'), []);
       assert.equal(config.get('localisation.encodingMode'), 'automatic');
       assert.ok(available.includes('paradoxcode.localisation.openDecoded'));
@@ -474,7 +473,7 @@ suite('ParadoxCode VS Code extension host', () => {
     const editor = await vscode.window.showTextDocument(vscode.Uri.file(file));
     const doc = editor.document;
     const marker = () => vscode.languages.getDiagnostics(doc.uri).find(d =>
-      (d.code?.value ?? d.code) === 'UnsupportedScriptEncoding');
+      (d.code?.value ?? d.code) === 'encoding.unsupported-script');
     const deadline = Date.now() + 12_000;
     while (Date.now() < deadline && !marker()) await new Promise(resolve => setTimeout(resolve, 100));
     const diagnostic = marker();

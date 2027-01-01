@@ -339,7 +339,7 @@ fn analyse_body_with_argument_edit(
             schema,
             state,
             markers,
-            hir::template_instance::InstanceGoal::Validation(snapshot.ui_language()),
+            hir::template_instance::InstanceGoal::Validation,
             &mut || cancellation.checkpoint(),
         )?)
     };
@@ -472,7 +472,17 @@ pub(crate) fn argument_projection<'a>(
         .as_ref()
         .filter(|v| v.range == evidence.range)?;
     let fact = body.hir.field_fact_at(property.key_range)?;
-    let [id] = fact.fields.as_slice() else {
+    // Scope selection can resolve a declared overload. Match that exact
+    // field against the parameter consumer, including the rendered value.
+    let selected = match &evidence.explanation {
+        hir::checking::Explanation::Value { field, .. } => field.as_ref(),
+        _ => None,
+    };
+    let id = if let Some(id) = selected {
+        id
+    } else if let [id] = fact.fields.as_slice() {
+        id
+    } else {
         return None;
     };
     let field = ir.field(*id);
@@ -482,9 +492,10 @@ pub(crate) fn argument_projection<'a>(
     let reference = matches!(ir.matcher(matcher), Matcher::Ref(_));
     if field.at_suffix.is_some()
         || ir_semantic::has_field_query(ir, matcher)
-        || !ir
-            .lookup_exact(fact.schema, &property.key, rules::ir::Shape::Scalar)
-            .eq([*id])
+        || (selected.is_none()
+            && !ir
+                .lookup_exact(fact.schema, &property.key, rules::ir::Shape::Scalar)
+                .eq([*id]))
     {
         return None;
     }
@@ -678,6 +689,8 @@ fn map_sites(sites: Analysis<Vec<hir::template::ParameterSite>>) -> Analysis<Vec
         .value
         .into_iter()
         .map(|site| ParameterSite {
+            origin: site.origin,
+            via: site.via,
             scalar_field: site.scalar_field,
             domain: site.domain,
             severity: site.severity,

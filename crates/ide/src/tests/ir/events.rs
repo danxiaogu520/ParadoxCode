@@ -15,10 +15,9 @@ fn ir_runtime_advisor_ids_and_trade_node_province_values_are_typed() {
     );
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope
-        )),
+        !values
+            .iter()
+            .any(|d| d.code.is_value_issue() || d.code == DiagnosticCode::InvalidOperand),
         "{values:?}"
     );
     let id = open(
@@ -30,7 +29,10 @@ fn ir_runtime_advisor_ids_and_trade_node_province_values_are_typed() {
     assert_eq!(
         values
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| matches!(
+                d.code,
+                DiagnosticCode::InvalidValue | DiagnosticCode::OutOfRange
+            ))
             .count(),
         2,
         "{values:?}"
@@ -38,7 +40,7 @@ fn ir_runtime_advisor_ids_and_trade_node_province_values_are_typed() {
     assert!(
         values
             .iter()
-            .any(|d| d.code == DiagnosticCode::WrongScope && d.message.contains("ROOT")),
+            .any(|d| d.code == DiagnosticCode::InvalidOperand && d.message.contains("ROOT")),
         "{values:?}"
     );
 }
@@ -77,13 +79,10 @@ fn ir_trade_node_commands_accept_arbitrary_provinces_and_keep_country_errors() {
     let valid = open(&mut host, "events/province-node-commands.txt", &source);
     let items = diagnostics(&host.snapshot(), &valid);
     assert!(
-        items.iter().all(|d| !matches!(
-            d.code,
-            DiagnosticCode::WrongScope
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::InvalidValue
-                | DiagnosticCode::Cardinality
-        )),
+        items.iter().all(|d| !(d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_field_count_issue()
+            || d.code.is_scope_error())),
         "{items:#?}"
     );
 
@@ -107,7 +106,7 @@ fn ir_trade_node_commands_accept_arbitrary_provinces_and_keep_country_errors() {
         assert!(
             items
                 .iter()
-                .any(|d| d.code == DiagnosticCode::WrongScope && d.message.contains(key)),
+                .any(|d| d.code == DiagnosticCode::InvalidContext && d.message.contains(key)),
             "{key}: {items:#?}"
         );
     }
@@ -125,7 +124,7 @@ fn ir_repeated_government_custom_attributes_accumulate_and_values_stay_checked()
     assert_eq!(
         items
             .iter()
-            .filter(|d| d.code == DiagnosticCode::Cardinality
+            .filter(|d| d.code == DiagnosticCode::MissingRequiredField
                 && d.message.contains("custom_attributes"))
             .count(),
         0,
@@ -140,14 +139,13 @@ fn ir_repeated_government_custom_attributes_accumulate_and_values_stay_checked()
     assert!(
         items
             .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue && d.message.contains("wrong")),
+            .any(|d| d.code == DiagnosticCode::InvalidBoolean && d.message.contains("wrong")),
         "{items:#?}"
     );
     assert!(
         !items
             .iter()
-            .any(|d| d.code == DiagnosticCode::Cardinality
-                && d.message.contains("custom_attributes")),
+            .any(|d| d.code.is_field_count_issue() && d.message.contains("custom_attributes")),
         "{items:#?}"
     );
 }
@@ -162,10 +160,14 @@ fn ir_government_reforms_have_optional_properties_and_define_custom_attributes()
     );
     let items = diagnostics(&host.snapshot(), &declaration);
     assert!(
-        items.iter().all(|item| !matches!(
-            item.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-        )),
+        items.iter().all(|item| !(item.code.is_unknown_name()
+            || matches!(
+                item.code,
+                DiagnosticCode::InvalidCombination
+                    | DiagnosticCode::UnresolvedReference
+                    | DiagnosticCode::InvalidNumber
+                    | DiagnosticCode::InvalidBoolean
+            ))),
         "{items:#?}"
     );
     let usage = open(
@@ -177,7 +179,7 @@ fn ir_government_reforms_have_optional_properties_and_define_custom_attributes()
     assert!(
         items
             .iter()
-            .all(|item| item.code != DiagnosticCode::InvalidValue),
+            .all(|item| item.code != DiagnosticCode::UnresolvedReference),
         "{items:#?}"
     );
     let unknown = open(
@@ -188,7 +190,7 @@ fn ir_government_reforms_have_optional_properties_and_define_custom_attributes()
     assert!(
         diagnostics(&host.snapshot(), &unknown)
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue
+            .any(|item| item.code == DiagnosticCode::UnresolvedReference
                 && item.message.contains("phase5_undefined_attribute"))
     );
     let bad = open(
@@ -200,7 +202,10 @@ fn ir_government_reforms_have_optional_properties_and_define_custom_attributes()
     assert_eq!(
         items
             .iter()
-            .filter(|item| item.code == DiagnosticCode::InvalidValue)
+            .filter(|item| matches!(
+                item.code,
+                DiagnosticCode::InvalidNumber | DiagnosticCode::InvalidBoolean
+            ))
             .count(),
         2,
         "{items:#?}"
@@ -227,14 +232,17 @@ fn hidden_events_do_not_require_options_but_visible_events_do() {
             let id = open(&mut host, "events/hidden_probe.txt", &source);
             let results = diagnostics(&host.snapshot(), &id);
             assert!(
-                !results.iter().any(|d| d.code == DiagnosticCode::Cardinality
-                    && d.message.contains("at most")),
+                !results
+                    .iter()
+                    .any(|d| d.code == DiagnosticCode::InvalidCombination
+                        && d.message.contains("at most")),
                 "{source}: {results:?}"
             );
             assert_eq!(
                 results
                     .iter()
-                    .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("option")),
+                    .any(|d| d.code == DiagnosticCode::InvalidCombination
+                        && d.message.contains("option")),
                 required,
                 "{source}: {results:?}"
             );
@@ -250,7 +258,7 @@ fn hidden_events_do_not_require_options_but_visible_events_do() {
     assert!(
         results
             .iter()
-            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("id"))
+            .any(|d| d.code == DiagnosticCode::MissingRequiredField && d.message.contains("id"))
     );
     assert!(
         results

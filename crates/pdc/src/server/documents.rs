@@ -160,8 +160,7 @@ impl LspServer {
                     self.host.snapshot(),
                     CancellationToken::new(),
                     self.completion_preferences,
-                    Arc::clone(&self.ignored_diagnostic_codes),
-                    Arc::clone(&self.diagnostic_severity_overrides),
+                    Arc::clone(&self.diagnostic_rules),
                     Arc::clone(&self.transparent_script_globs),
                     Arc::clone(&self.semantic_tokens_cache),
                 )
@@ -230,10 +229,7 @@ impl LspServer {
         self.watcher_registration = prepared.watcher_registration;
         self.background_reindex_interval_minutes = prepared.background_reindex_interval_minutes;
         self.background_reindex_idle_seconds = prepared.background_reindex_idle_seconds;
-        self.ignored_diagnostic_codes =
-            Arc::new(prepared.ignored_diagnostic_codes.iter().cloned().collect());
-        self.diagnostic_severity_overrides =
-            Arc::new(prepared.diagnostic_severity_overrides.clone());
+        self.diagnostic_rules = Arc::new(prepared.diagnostic_rules.clone());
         self.workspace_wide_diagnostics = prepared.workspace_wide_diagnostics;
         self.last_activity = Instant::now();
         self.state = ServerState::Initialized;
@@ -362,10 +358,17 @@ impl LspServer {
             .or_else(|| settings.get("ignoreDirs"))
             .map(parse_ignore_patterns)
             .transpose()?;
-        let ignored_diagnostic_codes = settings
-            .get("ignoredErrorCodes")
-            .or_else(|| settings.get("ignoreDiagnosticCodes"))
-            .map(parse_ignored_diagnostic_codes)
+        let updated_rules = settings
+            .get("diagnosticRules")
+            .map(|rules| {
+                let values = serde_json::from_value(rules.clone()).map_err(|_| {
+                    RpcError::new(
+                        INVALID_PARAMS,
+                        "diagnosticRules must be an object of severity strings",
+                    )
+                })?;
+                crate::workspace::normalize_diagnostic_rules(values)
+            })
             .transpose()?;
         let workspace_wide_diagnostics = settings
             .get("workspaceWideDiagnostics")
@@ -387,8 +390,10 @@ impl LspServer {
             self.invalidate_all_semantic_tokens();
             self.request_full_disk_rescan();
         }
-        if let Some(codes) = ignored_diagnostic_codes {
-            self.ignored_diagnostic_codes = Arc::new(codes.into_iter().collect());
+        if let Some(rules) = updated_rules
+            && rules != *self.diagnostic_rules
+        {
+            self.diagnostic_rules = Arc::new(rules);
             let open = self
                 .host
                 .snapshot()
@@ -445,25 +450,4 @@ fn parse_ignore_patterns(value: &Value) -> Result<Vec<String>, RpcError> {
             })
         })
         .collect()
-}
-
-fn parse_ignored_diagnostic_codes(value: &Value) -> Result<Vec<String>, RpcError> {
-    let Some(values) = value.as_array() else {
-        return Err(RpcError::new(
-            INVALID_PARAMS,
-            "ignoredErrorCodes must be an array of strings",
-        ));
-    };
-    let values = values
-        .iter()
-        .map(|value| {
-            value.as_str().map(str::to_owned).ok_or_else(|| {
-                RpcError::new(
-                    INVALID_PARAMS,
-                    "ignoredErrorCodes must be an array of strings",
-                )
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    crate::workspace::normalize_ignored_diagnostic_codes(values)
 }

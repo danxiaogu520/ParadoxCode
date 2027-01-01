@@ -29,7 +29,7 @@ example_admin = {
 
 ### 四个小数默认值走整数读取器
 
-原版 `NCountry.PS_DEMAND_NON_WARGOAL_PEACE` 写 2.5，`NAI.FORT_CAPITAL_DESIRE` 写 0.5，`NReligion.RELIGIOUS_CONVERSION_AUTONOMY_WEIGHT` 和 `NReligion.RELIGIOUS_CONVERSION_DEVELOPMENT_WEIGHT` 都写 0.05。根据整数读取器的静态分析，向零截断后依次为 2、0、0、0，未经运行时读回。原版表和覆盖文件里这些小数都会收到 `InvalidValue` 提示。
+原版 `NCountry.PS_DEMAND_NON_WARGOAL_PEACE` 写 2.5，`NAI.FORT_CAPITAL_DESIRE` 写 0.5，`NReligion.RELIGIOUS_CONVERSION_AUTONOMY_WEIGHT` 和 `NReligion.RELIGIOUS_CONVERSION_DEVELOPMENT_WEIGHT` 都写 0.05。根据整数读取器的静态分析，向零截断后依次为 2、0、0、0，未经运行时读回。原版表和覆盖文件里这些小数都会收到 `value.reader-warning` 提示。
 
 ### `add_reform_center` 与贸易政策生成中心
 

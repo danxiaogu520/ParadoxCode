@@ -1,8 +1,7 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use super::{
-    LineIndex, completion_kind, diagnostic_values_for_text,
-    diagnostic_values_for_text_with_ignored, diagnostic_values_for_text_with_ignored_and_overrides,
+    LineIndex, completion_kind, diagnostic_values_for_text, diagnostic_values_for_text_with_rules,
     is_snapshot_request,
 };
 use engine::DocumentId;
@@ -191,7 +190,7 @@ the game clamps this to the nearest column"
 #[test]
 fn lsp_diagnostics_carry_tags_and_code_description() {
     let diagnostic = Diagnostic::new(
-        DiagnosticCode::Cardinality,
+        DiagnosticCode::MissingRequiredField,
         Severity::Warning,
         TextRange::new(0, 1).expect("range"),
         "over quota".to_owned(),
@@ -203,7 +202,7 @@ fn lsp_diagnostics_carry_tags_and_code_description() {
     assert_eq!(value["tags"], serde_json::json!([1]));
     assert_eq!(
         value["codeDescription"]["href"],
-        "https://github.com/danxiaogu520/ParadoxCode/blob/main/crates/ide/DIAGNOSTICS.md#cardinality"
+        "https://github.com/danxiaogu520/ParadoxCode/blob/main/crates/ide/DIAGNOSTICS.md#schemamissing-required-field"
     );
 
     // Untagged diagnostics omit the field entirely.
@@ -218,7 +217,7 @@ fn lsp_diagnostics_carry_tags_and_code_description() {
     assert!(value.get("tags").is_none());
     assert_eq!(
         value["codeDescription"]["href"],
-        "https://github.com/danxiaogu520/ParadoxCode/blob/main/crates/ide/DIAGNOSTICS.md#unknownkey"
+        "https://github.com/danxiaogu520/ParadoxCode/blob/main/crates/ide/DIAGNOSTICS.md#schemaunknown-field"
     );
 }
 
@@ -265,8 +264,8 @@ fn lsp_diagnostics_do_not_expose_internal_rule_provenance() {
 }
 
 #[test]
-fn ignored_diagnostic_codes_are_filtered_before_publication_limits() {
-    let ignored = HashSet::from(["UnknownKey".to_owned()]);
+fn disabled_rules_are_filtered_before_publication_limits() {
+    let ignored = BTreeMap::from([("schema.unknown-field".to_owned(), None)]);
     let diagnostics = vec![
         Diagnostic::new(
             DiagnosticCode::UnknownKey,
@@ -281,12 +280,17 @@ fn ignored_diagnostic_codes_are_filtered_before_publication_limits() {
             "visible".to_owned(),
         ),
     ];
-    let values =
-        diagnostic_values_for_text_with_ignored(diagnostics, &LineIndex::new("x"), "x", &ignored);
+    let values = diagnostic_values_for_text_with_rules(
+        diagnostics,
+        None,
+        &LineIndex::new("x"),
+        "x",
+        &ignored,
+    );
     assert_eq!(values.len(), 1);
     assert_eq!(
         values[0].code,
-        Some(NumberOrString::String("InvalidValue".to_owned()))
+        Some(NumberOrString::String("value.invalid".to_owned()))
     );
 }
 
@@ -294,7 +298,7 @@ fn ignored_diagnostic_codes_are_filtered_before_publication_limits() {
 fn severity_overrides_remap_and_suppress_before_lsp_conversion() {
     let diagnostics = vec![
         Diagnostic::new(
-            DiagnosticCode::WrongScope,
+            DiagnosticCode::InvalidContext,
             Severity::Error,
             TextRange::new(0, 1).expect("range"),
             "downgraded".to_owned(),
@@ -307,15 +311,14 @@ fn severity_overrides_remap_and_suppress_before_lsp_conversion() {
         ),
     ];
     let overrides = BTreeMap::from([
-        ("WrongScope".to_owned(), Some(Severity::Warning)),
-        ("UnknownKey".to_owned(), None),
+        ("scope.invalid-context".to_owned(), Some(Severity::Warning)),
+        ("schema.unknown-field".to_owned(), None),
     ]);
-    let values = diagnostic_values_for_text_with_ignored_and_overrides(
+    let values = diagnostic_values_for_text_with_rules(
         diagnostics,
         None,
         &LineIndex::new("xy"),
         "xy",
-        &HashSet::new(),
         &overrides,
     );
     assert_eq!(values.len(), 1);
@@ -325,69 +328,66 @@ fn severity_overrides_remap_and_suppress_before_lsp_conversion() {
     );
     assert_eq!(
         values[0].code,
-        Some(NumberOrString::String("WrongScope".to_owned()))
+        Some(NumberOrString::String("scope.invalid-context".to_owned()))
     );
 }
 
 #[test]
-fn inline_cwtools_ignore_covers_adjacent_lines_and_known_codes_only() {
-    let text = "scope = nowhere\n😀 # cwtools-ignore WrongScope UnknownKey # note\nother = value\n";
-    let directive =
-        u32::try_from(text.find("# cwtools-ignore").expect("directive")).expect("directive offset");
-    let below = u32::try_from(text.find("other").expect("below line")).expect("below offset");
-    let diagnostics = vec![
-        Diagnostic::new(
-            DiagnosticCode::WrongScope,
-            Severity::Error,
-            TextRange::new(0, 5).expect("range"),
-            "above".to_owned(),
-        ),
-        Diagnostic::new(
-            DiagnosticCode::WrongScope,
-            Severity::Error,
-            TextRange::new(directive, directive + 1).expect("range"),
-            "same".to_owned(),
-        ),
-        Diagnostic::new(
-            DiagnosticCode::UnknownKey,
-            Severity::Error,
-            TextRange::new(below, below + 5).expect("range"),
-            "below".to_owned(),
-        ),
-        Diagnostic::new(
-            DiagnosticCode::InvalidValue,
-            Severity::Error,
-            TextRange::new(below, below + 5).expect("range"),
-            "visible".to_owned(),
-        ),
-    ];
-    let values = diagnostic_values_for_text_with_ignored(
-        diagnostics,
-        &LineIndex::new(text),
-        text,
-        &HashSet::new(),
-    );
-    assert_eq!(values.len(), 1);
+fn exact_rules_beat_the_most_specific_domain_regardless_of_order() {
+    let rules = crate::workspace::normalize_diagnostic_rules(BTreeMap::from([
+        ("eu4.*".into(), "off".into()),
+        ("eu4.mission.*".into(), "info".into()),
+        ("eu4.mission.dependency-cycle".into(), "error".into()),
+    ]))
+    .unwrap();
+    assert_eq!(rules["eu4.mission.dependency-cycle"], Some(Severity::Error));
     assert_eq!(
-        values[0].code,
-        Some(NumberOrString::String("InvalidValue".to_owned()))
+        rules["eu4.mission.illegal-placement"],
+        Some(Severity::Information)
     );
+    for bad in ["WrongScope", "scope.invalid*", "scope.*.foo", "typo.*"] {
+        assert!(
+            crate::workspace::normalize_diagnostic_rules(BTreeMap::from([(
+                bad.into(),
+                "error".into()
+            )]))
+            .is_err()
+        );
+    }
 }
 
 #[test]
-fn inline_cwtools_ignore_does_not_match_partial_directive_words() {
-    let text = "scope = nowhere # cwtools-ignore-typo WrongScope\n";
-    let diagnostics = vec![Diagnostic::new(
-        DiagnosticCode::WrongScope,
+fn publication_cap_applies_the_marker_rule_without_sacrificing_a_hidden_slot() {
+    let cap = crate::MAX_PUBLISHED_DIAGNOSTICS;
+    let problem = Diagnostic::new(
+        DiagnosticCode::UnknownKey,
         Severity::Error,
-        TextRange::new(0, 5).expect("range"),
-        "visible".to_owned(),
-    )];
-    let values = diagnostic_values_for_text_with_ignored(
-        diagnostics,
-        &LineIndex::new(text),
-        text,
-        &HashSet::new(),
+        TextRange::empty(0),
+        "bad".to_owned(),
     );
-    assert_eq!(values.len(), 1);
+    let publish = |count, level| {
+        diagnostic_values_for_text_with_rules(
+            vec![problem.clone(); count],
+            None,
+            &LineIndex::new(""),
+            "",
+            &BTreeMap::from([("analysis.truncated".to_owned(), level)]),
+        )
+    };
+    let warnings = publish(cap + 1, Some(Severity::Warning));
+    assert_eq!(warnings.len(), cap);
+    let marker = warnings.last().unwrap();
+    assert_eq!(
+        marker.severity,
+        Some(lsp_types::DiagnosticSeverity::WARNING)
+    );
+    assert!(marker.message.starts_with("2 more"));
+    assert!(marker.code_description.is_some());
+    for values in [
+        publish(cap, Some(Severity::Warning)),
+        publish(cap + 1, None),
+    ] {
+        assert_eq!(values.len(), cap);
+        assert!(values.iter().all(|d| d.message == "bad"));
+    }
 }

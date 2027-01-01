@@ -510,15 +510,19 @@ fn selector_failures_are_reported_once_per_container() {
         let issues = checked
             .value
             .iter()
-            .filter(|issue| issue.explanation.contains(wording))
+            .filter(|issue| {
+                issue
+                    .explanation
+                    .render(text::UiLanguage::English, &ir)
+                    .contains(wording)
+            })
             .collect::<Vec<_>>();
         assert_eq!(issues.len(), 1, "{source}: {:?}", checked.value);
         assert!(
             !checked
                 .value
                 .iter()
-                .any(|issue| issue.explanation.contains("value `yes`")
-                    || issue.explanation.contains("value `no`")),
+                .any(|issue| matches!(&issue.explanation, crate::checking::Explanation::Value {value:Some(value),..} if value=="yes" || value=="no")),
             "{:?}",
             checked.value
         );
@@ -555,7 +559,10 @@ fn unrelated_sibling_queries_do_not_disable_legacy_switch_validation() {
         .unwrap();
         assert_eq!(issues.len(), 1, "{source}: {issues:?}");
         assert!(
-            issues[0].explanation.contains(wording),
+            issues[0]
+                .explanation
+                .render(text::UiLanguage::English, &ir)
+                .contains(wording),
             "{source}: {issues:?}"
         );
     }

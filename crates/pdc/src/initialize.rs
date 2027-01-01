@@ -342,7 +342,10 @@ pub(crate) fn prepare_initialize_candidate(
             hover_provider: Some(HoverProviderCapability::Simple(true)),
             definition_provider: Some(OneOf::Left(true)),
             references_provider: Some(OneOf::Left(true)),
-            code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+            code_action_provider: Some(CodeActionProviderCapability::Options(lsp_types::CodeActionOptions{
+                code_action_kinds:Some(vec![lsp_types::CodeActionKind::QUICKFIX, crate::requests::FIX_ALL]),
+                ..Default::default()
+            })),
             rename_provider: Some(OneOf::Right(RenameOptions {
                 prepare_provider: Some(true),
                 work_done_progress_options: WorkDoneProgressOptions::default(),
@@ -390,8 +393,7 @@ pub(crate) fn prepare_initialize_candidate(
         completion_preferences,
         background_reindex_interval_minutes: resolved.background_reindex_interval_minutes,
         background_reindex_idle_seconds: resolved.background_reindex_idle_seconds,
-        ignored_diagnostic_codes: resolved.ignored_diagnostic_codes,
-        diagnostic_severity_overrides: resolved.diagnostic_severity_overrides,
+        diagnostic_rules: resolved.diagnostic_rules,
         transparent_script_globs: resolved.transparent_script_globs,
         workspace_wide_diagnostics: resolved.workspace_wide_diagnostics,
     })

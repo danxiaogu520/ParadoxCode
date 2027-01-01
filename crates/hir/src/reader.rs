@@ -28,7 +28,7 @@ pub enum Operand<'a> {
 
 /// Scope consumption proven for an export. Unknown callbacks keep their
 /// arguments without asserting whether either one is used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Inputs {
     Constant,
     Unary,
@@ -37,7 +37,7 @@ pub enum Inputs {
 }
 
 /// Selection before the number of eligible candidates is known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Sample {
     All,
     Draw { count: u64, repeating: bool },
@@ -55,7 +55,7 @@ impl Sample {
 }
 
 /// Changes between the selected spelling and the stored base value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BaseAdjustment {
     /// The stored value was out of range when the block closed.
     Fallback(i32),

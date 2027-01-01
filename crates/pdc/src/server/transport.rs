@@ -647,11 +647,8 @@ impl LspServer {
                                         prepared.background_reindex_interval_minutes;
                                     self.background_reindex_idle_seconds =
                                         prepared.background_reindex_idle_seconds;
-                                    self.ignored_diagnostic_codes = Arc::new(
-                                        prepared.ignored_diagnostic_codes.iter().cloned().collect(),
-                                    );
-                                    self.diagnostic_severity_overrides =
-                                        Arc::new(prepared.diagnostic_severity_overrides.clone());
+                                    self.diagnostic_rules =
+                                        Arc::new(prepared.diagnostic_rules.clone());
                                     self.transparent_script_globs =
                                         Arc::new(prepared.transparent_script_globs.clone());
                                     self.workspace_wide_diagnostics =

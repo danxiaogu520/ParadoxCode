@@ -27,9 +27,9 @@ fn ir_template_long_chain_is_complete_in_diagnostics_completion_and_hover() {
         "{results:?}"
     );
     assert!(
-        results
-            .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue && d.message.contains("limit_chain0")),
+        results.iter().any(
+            |d| d.code == DiagnosticCode::InvalidArgument && d.message.contains("limit_chain0")
+        ),
         "a known rejection survives incomplete work: {results:?}"
     );
     let position = source.find("N = wrong").unwrap() as u32;
@@ -108,7 +108,7 @@ fn ir_template_splice_validates_the_whole_parent_container() {
     assert!(
         issues
             .iter()
-            .any(|issue| issue.code == DiagnosticCode::Cardinality
+            .any(|issue| issue.code == DiagnosticCode::DuplicateField
                 && issue.message.contains("Template `parent_container`")),
         "fixed and inserted limit count together: {issues:?}"
     );
@@ -246,10 +246,10 @@ fn ir_modifier_containers_inherit_fields_and_templates_with_value_checks() {
         let id = open(&mut host, path, source);
         let values = diagnostics(&host.snapshot(), &id);
         assert!(
-            values.iter().all(|item| !matches!(
-                item.code,
-                DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-            )),
+            values
+                .iter()
+                .all(|item| !(item.code.is_unknown_name()
+                    || item.code == DiagnosticCode::InvalidNumber)),
             "{path}: {values:#?}"
         );
         if let Some(position) = source.find("clergy_loyalty_modifier") {
@@ -271,7 +271,7 @@ fn ir_modifier_containers_inherit_fields_and_templates_with_value_checks() {
     assert!(
         values
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::InvalidNumber)
     );
     assert!(values.iter().any(|item| {
         item.code == DiagnosticCode::UnknownKey && item.message.contains("arbitrary_modifier")
@@ -314,8 +314,23 @@ fn ir_template_value_overloads_use_the_callers_current_scope() {
         let id = open(&mut host, &format!("events/{name}.txt"), &source);
         let items = diagnostics(&host.snapshot(), &id);
         assert_eq!(
-            items.iter().any(|d| d.code == DiagnosticCode::InvalidValue
-                && d.message.contains("parameter `target`")),
+            items
+                .iter()
+                .filter(|d| matches!(
+                    d.code,
+                    DiagnosticCode::InvalidArgument
+                        | DiagnosticCode::InvalidValue
+                        | DiagnosticCode::UnresolvedReference
+                ))
+                .count(),
+            usize::from(invalid),
+            "{name}: {items:?}"
+        );
+        assert_eq!(
+            items
+                .iter()
+                .any(|d| d.code == DiagnosticCode::InvalidArgument
+                    && d.message.contains("parameter `target`")),
             invalid,
             "{name}: {items:?}"
         );
@@ -391,9 +406,7 @@ fn ir_inherited_effect_schemas_keep_scope_and_template_patterns() {
     let snapshot = host.snapshot();
     let values = diagnostics(&snapshot, &id);
     assert!(
-        !values
-            .iter()
-            .any(|value| value.code == DiagnosticCode::UnknownKey),
+        !values.iter().any(|value| value.code.is_unknown_name()),
         "{values:?}"
     );
     let hir = snapshot.document(&id).unwrap().hir().unwrap();
@@ -440,7 +453,7 @@ fn template_scope_summary_retains_guards_and_actual_calls_activate_them() {
         assert_eq!(
             values
                 .iter()
-                .any(|item| item.code == DiagnosticCode::WrongScope),
+                .any(|item| item.code == DiagnosticCode::InvalidContext),
             invalid,
             "{name}: {values:?}"
         );
@@ -479,13 +492,10 @@ fn template_block_overloads_cannot_mix_children_or_leak_speculative_facts() {
     let id = open(&mut host, "events/template-overload.txt", valid);
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values.iter().any(|item| matches!(
-            item.code,
-            DiagnosticCode::InvalidValue
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::WrongScope
-                | DiagnosticCode::Cardinality
-        )),
+        !values.iter().any(|item| item.code.is_value_issue()
+            || item.code.is_unknown_name()
+            || item.code.is_scope_error()
+            || item.code == DiagnosticCode::InvalidCombination),
         "{values:?}"
     );
     let view = host.snapshot();
@@ -526,7 +536,7 @@ fn template_block_overloads_cannot_mix_children_or_leak_speculative_facts() {
     assert!(
         diagnostics(&snapshot, &id)
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue
+            .any(|item| item.code == DiagnosticCode::InvalidCombination
                 && item.message.contains("no rule overload"))
     );
     assert!(
@@ -560,7 +570,7 @@ fn template_items_validate_every_inserted_token_without_treating_the_list_as_one
         assert_eq!(
             values
                 .iter()
-                .any(|value| value.code == DiagnosticCode::InvalidValue),
+                .any(|value| value.code == DiagnosticCode::UnexpectedItem),
             invalid,
             "{name}: {values:?}"
         );
@@ -581,7 +591,7 @@ fn template_value_rejections_preserve_rule_warning_severity_and_the_actual_value
     let advisory = values
         .iter()
         .find(|item| {
-            item.code == DiagnosticCode::InvalidValue
+            item.code == DiagnosticCode::UnresolvedReference
                 && item.message.contains("has_government_attribute")
         })
         .expect("reference rejection witness");

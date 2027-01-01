@@ -36,7 +36,7 @@ fn thousandths_truncate_digits_and_keep_the_sign_only_for_nonzero_values() {
     ];
     assert_eq!(ds.len(), expected.len(), "{ds:?}");
     for (d, (token, message)) in ds.iter().zip(expected) {
-        assert_eq!(d.code, DiagnosticCode::InvalidValue);
+        assert_eq!(d.code, DiagnosticCode::ReaderWarning);
         assert_eq!(d.severity, Severity::Warning);
         assert_eq!(
             &script[d.range.start() as usize..d.range.end() as usize],
@@ -117,7 +117,7 @@ fn signed_storage_bounds_depend_on_the_reader_even_for_integer_inputs() {
     let rejected = ds
         .iter()
         .map(|d| {
-            assert_eq!(d.code, DiagnosticCode::InvalidValue);
+            assert_eq!(d.code, DiagnosticCode::OutOfRange);
             assert_eq!(d.severity, Severity::Error);
             &script[d.range.start() as usize..d.range.end() as usize]
         })

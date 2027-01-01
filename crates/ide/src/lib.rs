@@ -12,6 +12,7 @@ mod localisation;
 mod lua;
 mod messages;
 mod mission;
+pub use mission::mission_preview_diagnostics;
 mod name_search;
 mod navigation;
 #[path = "diagnostics/fixes.rs"]
@@ -64,7 +65,10 @@ pub use navigation::{
     visit_workspace_symbols, visit_workspace_symbols_by_kind, workspace_symbols,
     workspace_symbols_with_cancellation,
 };
-pub use quick_fix::{CodeFix, MAX_QUICK_FIXES, quick_fixes_with_cancellation};
+pub use quick_fix::{
+    CodeFix, MAX_QUICK_FIXES, quick_fixes_for_diagnostics, quick_fixes_with_cancellation,
+    safe_fixes,
+};
 pub use resolution::localisation_values_by_key;
 pub use semantic_tokens::{
     semantic_tokens, semantic_tokens_in_range_with_cancellation, semantic_tokens_with_cancellation,
@@ -79,9 +83,9 @@ pub use hir::analysis::Validation as TemplateValidation;
 pub use types::{
     AnalysisResult, CancellationToken, Cancelled, CompletionItem, CompletionKind, CompletionResult,
     Diagnostic, DiagnosticCertainty, DiagnosticCode, DiagnosticProvenance, DiagnosticTag,
-    FileAnalysis, Hover, Location, PrepareRenameResult, PreviewTarget, QuickFix, ReferenceInfo,
-    RelatedLocation, RenameError, RenameFailure, SemanticToken, SemanticTokenType, Severity,
-    Symbol, WorkspaceEditPlan, WorkspaceSymbol, WorkspaceTextEdit,
+    FileAnalysis, FixApplicability, FixInput, Hover, Location, PrepareRenameResult, PreviewTarget,
+    QuickFix, ReferenceInfo, RelatedLocation, RenameError, RenameFailure, SemanticToken,
+    SemanticTokenType, Severity, Symbol, WorkspaceEditPlan, WorkspaceSymbol, WorkspaceTextEdit,
 };
 
 // These crate-visible re-exports keep the existing in-crate test and helper paths stable while

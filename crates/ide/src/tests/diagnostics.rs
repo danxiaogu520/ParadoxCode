@@ -6,15 +6,18 @@ use crate::{
 use text::AbsPath;
 
 #[test]
-fn diagnostic_ids_are_pascal_case_and_metadata_is_structured() {
-    assert_eq!(DiagnosticCode::UnknownKey.as_str(), "UnknownKey");
+fn diagnostic_ids_are_namespaced_and_metadata_is_structured() {
+    assert_eq!(DiagnosticCode::UnknownKey.as_str(), "schema.unknown-field");
     assert_eq!(
         DiagnosticCode::UnknownLocalisationKey.as_str(),
-        "UnknownLocalisationKey"
+        "localisation.missing-key"
     );
-    assert_eq!(DiagnosticCode::WrongScope.as_str(), "WrongScope");
+    assert_eq!(
+        DiagnosticCode::InvalidContext.as_str(),
+        "scope.invalid-context"
+    );
     let diagnostic = Diagnostic::new(
-        DiagnosticCode::WrongScope,
+        DiagnosticCode::InvalidContext,
         Severity::Error,
         TextRange::new(2, 5).expect("range"),
         "target has the wrong scope".to_owned(),
@@ -178,9 +181,7 @@ fn uncovered_semantic_context_is_syntax_only() {
     .unwrap();
     let diagnostics = diagnostics(&host.snapshot(), &id);
     assert!(
-        diagnostics
-            .iter()
-            .all(|item| item.code != DiagnosticCode::UnknownKey),
+        diagnostics.iter().all(|item| !item.code.is_unknown_name()),
         "an uncovered semantic context must not fabricate unknown-key diagnostics"
     );
 }
@@ -191,7 +192,7 @@ fn semantic_matcher_enforces_min_cardinality() {
     assert!(
         diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|item| item.code == DiagnosticCode::Cardinality)
+            .any(|item| item.code == DiagnosticCode::MissingRequiredField)
     );
 }
 
@@ -301,7 +302,7 @@ fn closed_flag_kinds_require_a_reachable_write_or_engine_seed() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     let unknown = diagnostics
         .iter()
-        .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue)
+        .filter(|diagnostic| diagnostic.code == DiagnosticCode::UnresolvedReference)
         .collect::<Vec<_>>();
     assert!(
         unknown.len() == 1,
@@ -560,10 +561,10 @@ fn dlc_archive_sprites_resolve_event_pictures() {
         "a sprite defined only inside a DLC zip must resolve: {results:?}"
     );
     assert!(
-        results
-            .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue
-                && diagnostic.message.contains("GFX_really_missing")),
+        results.iter().any(
+            |diagnostic| diagnostic.code == DiagnosticCode::UnresolvedReference
+                && diagnostic.message.contains("GFX_really_missing")
+        ),
         "sprites absent from every tier are still reported: {results:?}"
     );
     std::fs::remove_dir_all(root).expect("cleanup");
@@ -590,7 +591,7 @@ fn type_per_file_rules_validate_the_document_root_once() {
     let results = diagnostics(&host.snapshot(), &id);
     assert!(
         results.iter().all(|item| {
-            item.code != DiagnosticCode::InvalidValue
+            !item.code.is_value_issue()
                 || !["`20`", "`50`", "`210`"]
                     .iter()
                     .any(|value| item.message.contains(value))
@@ -599,7 +600,7 @@ fn type_per_file_rules_validate_the_document_root_once() {
     );
     assert!(
         results.iter().all(|item| {
-            item.code != DiagnosticCode::InvalidValue
+            !item.code.is_value_issue()
                 || (!item.message.contains("graphical_culture")
                     && !item.message.contains("Blittersdorf")
                     && !item.message.contains("von Gelnhausen"))
@@ -608,7 +609,9 @@ fn type_per_file_rules_validate_the_document_root_once() {
     );
     let missing_color = results
         .iter()
-        .filter(|item| item.code == DiagnosticCode::Cardinality && item.message.contains("`color`"))
+        .filter(|item| {
+            item.code == DiagnosticCode::MissingRequiredField && item.message.contains("`color`")
+        })
         .count();
     assert_eq!(
         missing_color, 0,
@@ -617,7 +620,8 @@ fn type_per_file_rules_validate_the_document_root_once() {
     let missing_monarch_names = results
         .iter()
         .filter(|item| {
-            item.code == DiagnosticCode::Cardinality && item.message.contains("`monarch_names`")
+            item.code == DiagnosticCode::MissingRequiredField
+                && item.message.contains("`monarch_names`")
         })
         .count();
     assert_eq!(
@@ -894,7 +898,10 @@ fn luck_entries_validate_their_country_tag_keys() {
     );
 }
 
+mod actions;
 mod cache;
+mod directives;
+mod findings;
 
 mod values;
 

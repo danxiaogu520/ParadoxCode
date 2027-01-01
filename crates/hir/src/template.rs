@@ -52,10 +52,21 @@ pub enum Domain {
 }
 
 #[derive(Clone, Debug)]
+/// A named call on the active path to a parameter consumer.
+pub struct ForwardingSite {
+    /// Definition that contains this call.
+    pub origin: (String, String),
+    /// Original call key in that definition.
+    pub range: text::TextRange,
+}
+
+#[derive(Clone, Debug)]
 /// One source-ranged parameter usage with its invocation scope.
 pub struct ParameterSite {
     /// Template containing this usage; forwarded definitions can share offsets.
     pub origin: (String, String),
+    /// Forwarding calls from the innermost site back to the root.
+    pub via: Vec<ForwardingSite>,
     /// Scalar matcher, key or Template consumption.
     pub domain: Domain,
     /// The unique consuming scalar field, before its union matcher is flattened.
@@ -541,13 +552,14 @@ fn memo_key(state: &StateKey, parameter: &str, all_branches: bool, display: bool
 
 enum Task {
     Call {
+        via: Option<ForwardingSite>,
         kind: String,
         name: String,
         env: Arc<Environment>,
         active: Arc<BTreeSet<String>>,
         state: ScopeState,
     },
-    Exit(StateKey, usize, Option<String>),
+    Exit(StateKey, usize, Option<String>, Option<ForwardingSite>),
     Walk {
         schema: SchemaId,
         program: Arc<TemplateProgram>,

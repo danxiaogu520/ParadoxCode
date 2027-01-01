@@ -7,8 +7,8 @@ use super::{
 use crate::INVALID_PARAMS;
 use crate::protocol::{RpcError, cancelled_error, disk_file_uri, typed_params, typed_value};
 use engine::SourceRootKind;
-use game::mission::Severity;
 use game::mission::geometry::{self};
+use ide::Severity;
 use ide::localisation_values_by_key;
 use rules::ParserKind;
 use serde::Serialize;
@@ -191,10 +191,25 @@ impl SnapshotRequestContext {
                     ),
                 )
             })?;
-        let loaded = view.parse(&params.text);
+        let parsed = parser::parse(parser::FileFormat::Script, &params.text);
+        let loaded = view.extract(&parsed);
         let file = &loaded.file;
         let layout = geometry::layout_file(file);
-        let diagnostics = view.validate_localized(file, &HashSet::new(), lang);
+        let diagnostics = ide::mission_preview_diagnostics(
+            &self.snapshot,
+            view,
+            file,
+            &parsed,
+            &self.cancellation,
+        )
+        .map_err(cancelled_error)?
+        .into_iter()
+        .filter_map(|(code, d)| {
+            let severity =
+                crate::protocol::effective_severity(code, code.severity(), &self.diagnostic_rules)?;
+            Some((code, severity, d))
+        })
+        .collect::<Vec<_>>();
         let line_index = LineIndex::new(&params.text);
 
         // Resolve every mission title key in one workspace pass with the same
@@ -232,17 +247,18 @@ impl SnapshotRequestContext {
             .collect();
         let mut error_missions = HashSet::new();
         let mut warning_missions = HashSet::new();
-        for diagnostic in &diagnostics {
+        for (_, severity, diagnostic) in &diagnostics {
             let Some(mission) = diagnostic.mission.as_deref() else {
                 continue;
             };
-            match diagnostic.severity {
+            match severity {
                 Severity::Error => {
                     error_missions.insert(mission);
                 }
                 Severity::Warning => {
                     warning_missions.insert(mission);
                 }
+                Severity::Information | Severity::Hint => {}
             }
         }
 
@@ -366,11 +382,11 @@ impl SnapshotRequestContext {
 
         let diagnostics = diagnostics
             .iter()
-            .map(|d| {
+            .map(|(code, severity, d)| {
                 serde_json::json!({
-                    "severity": if d.severity == Severity::Error { 1 } else { 2 },
-                    "code": d.code,
-                    "message": d.message,
+                    "severity": severity.lsp_number(),
+                    "code": code.as_str(),
+                    "message": d.issue.render(lang),
                     "tree": d.tree,
                     "mission": d.mission,
                 })

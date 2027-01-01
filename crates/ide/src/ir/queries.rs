@@ -580,7 +580,7 @@ pub(crate) fn modifier_scope_diagnostics(
     snapshot: &AnalysisSnapshot,
     input: &crate::support::ParsedInput,
     cancellation: &crate::CancellationToken,
-) -> Result<Vec<crate::Diagnostic>, crate::Cancelled> {
+) -> Result<Vec<crate::diagnostics::Finding>, crate::Cancelled> {
     use hir::ScopeValue;
     use rules::ir::{FieldValue, Matcher, MatcherId, RefTarget, Shape, TypeId};
     fn targets(ir: &rules::ir::RulesIr, matcher: MatcherId, out: &mut Vec<TypeId>) {
@@ -733,8 +733,17 @@ pub(crate) fn modifier_scope_diagnostics(
                     }
                 }
                 for (class, keys) in incompatible {
-                    diagnostics.push(crate::Diagnostic::new(crate::DiagnosticCode::ModifierScopeMismatch, crate::Severity::Information, scalar.range,
-                        text::localized!(snapshot.ui_language(), "modifier `{}` applies {class}-class attributes ({}) in {application} scope", "修正 `{}` 在 {application} 作用域中使用了 {class} 类属性（{}）", scalar.value, keys.join(", "))));
+                    diagnostics.push(crate::diagnostics::Finding::new(
+                        crate::DiagnosticCode::ModifierScopeMismatch,
+                        crate::Severity::Information,
+                        scalar.range,
+                        crate::diagnostics::Reason::Modifier {
+                            name: scalar.value.to_string(),
+                            class,
+                            keys,
+                            application: application.to_string(),
+                        },
+                    ));
                 }
             }
         }

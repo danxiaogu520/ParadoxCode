@@ -1,15 +1,4 @@
-//! EU4 mission-tree structural validation merged into the diagnostic pipeline.
-//!
-//! The mission editor's checks (duplicate ids, dangling or cyclic
-//! `required_missions`, illegal prerequisite placement) used to reach users
-//! only through the mission-preview webview. This module runs the same
-//! validator for every analyzed `missions/` file and maps its findings onto
-//! the shared diagnostic codes:
-//!
-//! - `dangling-required`, `dependency-cycle`, `illegal-edge-placement` →
-//!   [`DiagnosticCode::InvalidDependency`];
-//! - `zero-position` → [`DiagnosticCode::InvalidValue`].
-//!
+//! Mission graph diagnostics.
 //! Duplicate id findings are left to the symbol layer: missions and mission
 //! trees are indexed definitions (`mission`, `mission_series` kinds), so the
 //! workspace-wide later-wins pass already warns at the shadower with full
@@ -22,6 +11,7 @@ use std::sync::Arc;
 use engine::{AnalysisSnapshot, CacheDomain};
 use text::LogicalPath;
 
+use crate::diagnostics::{Finding, Reason};
 use crate::support::ParsedInput;
 use crate::types::*;
 
@@ -31,7 +21,7 @@ pub(crate) fn mission_diagnostics(
     snapshot: &AnalysisSnapshot,
     input: &ParsedInput,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     cancellation.checkpoint()?;
     let Some(view) = game::mission::view(&input.profile) else {
         return Ok(Vec::new());
@@ -45,11 +35,12 @@ pub(crate) fn mission_diagnostics(
         return Ok(Vec::new());
     }
     let universe = mission_universe(snapshot, &view.spec.symbol_kind, cancellation)?;
-    let loaded = view.parse(&input.source);
+    let crate::support::ParsedContent::Text(parsed) = &input.parsed;
+    let loaded = view.extract(parsed);
     // Syntax errors in the file are owned by the main syntax pass; the
     // mission validator only contributes structural findings.
     Ok(view
-        .validate_localized(&loaded.file, &universe.ids, snapshot.ui_language())
+        .validate(&loaded.file, &universe.ids)
         .into_iter()
         .filter_map(mission_diagnostic)
         .collect())
@@ -61,29 +52,53 @@ pub(crate) fn is_mission_path(profile: &rules::GameProfile, path: Option<&Logica
         .is_some_and(|view| path.is_some_and(|path| view.matches(path.as_str())))
 }
 
-/// Translates one mission-validator finding into a pipeline diagnostic.
-///
-/// Returns `None` for findings the rest of the pipeline owns: duplicate ids
-/// (the symbol layer's later-wins pass) and any code this mapping has not
-/// caught up with — better silent than wrong.
-fn mission_diagnostic(finding: game::mission::Diagnostic) -> Option<Diagnostic> {
-    let (code, severity) = match finding.code {
-        "dangling-required" | "dependency-cycle" => {
-            (DiagnosticCode::InvalidDependency, Severity::Error)
-        }
-        // The game still loads and renders stacked or same-row prerequisite
-        // layouts, just not cleanly; an illegal edge is a layout warning.
-        "illegal-edge-placement" => (DiagnosticCode::InvalidDependency, Severity::Warning),
-        "zero-position" => (DiagnosticCode::InvalidValue, Severity::Warning),
-        // `duplicate-tree-id`/`duplicate-mission-id` are reported by the
-        // symbol layer at the shadower; unknown codes must not be guessed.
-        _ => return None,
-    };
-    Some(Diagnostic::new(
+fn mission_code(issue: &game::mission::Issue) -> DiagnosticCode {
+    use game::mission::Issue;
+    match issue {
+        Issue::Missing { .. } => DiagnosticCode::MissingPrerequisite,
+        Issue::Cycle(_) => DiagnosticCode::DependencyCycle,
+        Issue::Placement { .. } => DiagnosticCode::IllegalPlacement,
+        Issue::ZeroPosition(_) => DiagnosticCode::InvalidPosition,
+        Issue::DuplicateTree(_) | Issue::DuplicateMission(_) => DiagnosticCode::AmbiguousDefinition,
+    }
+}
+
+/// Projects graph markers for the mission editor with the same active
+/// definitions, source suppressions and ids as script diagnostics.
+pub fn mission_preview_diagnostics(
+    snapshot: &AnalysisSnapshot,
+    view: game::mission::MissionView<'_>,
+    file: &game::mission::MissionFile,
+    parsed: &parser::ParsedFile,
+    cancel: &CancellationToken,
+) -> Result<Vec<(DiagnosticCode, game::mission::Diagnostic)>, Cancelled> {
+    let universe = mission_universe(snapshot, &view.spec.symbol_kind, cancel)?;
+    let mut rows = view
+        .validate(file, &universe.ids)
+        .into_iter()
+        .map(|d| (mission_code(&d.issue), d))
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|(code, d)| (d.range.start(), d.range.end(), *code));
+    crate::diagnostics::suppression::filter(
+        parsed,
+        &mut rows,
+        |(code, d)| (*code, d.range),
+        cancel,
+    )?;
+    Ok(rows)
+}
+
+fn mission_diagnostic(finding: game::mission::Diagnostic) -> Option<Finding> {
+    let code = mission_code(&finding.issue);
+    if code == DiagnosticCode::AmbiguousDefinition {
+        return None;
+    }
+    Some(Finding::at(
         code,
-        severity,
         finding.range,
-        finding.message,
+        Reason::Mission {
+            issue: finding.issue,
+        },
     ))
 }
 
@@ -168,7 +183,7 @@ mod tests {
             assert_eq!(
                 findings
                     .iter()
-                    .filter(|finding| finding.message.contains("dependency cycle"))
+                    .filter(|finding| finding.code == DiagnosticCode::DependencyCycle)
                     .count(),
                 expected
             );

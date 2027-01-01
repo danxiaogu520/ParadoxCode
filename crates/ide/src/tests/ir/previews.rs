@@ -73,7 +73,10 @@ fn ir_gfx_chart_and_global_textcolor_wrappers_keep_structural_validation() {
     assert_eq!(
         values
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| matches!(
+                d.code,
+                DiagnosticCode::InvalidNumber | DiagnosticCode::OutOfRange
+            ))
             .count(),
         2,
         "{values:?}"

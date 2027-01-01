@@ -40,7 +40,7 @@ fn ir_list_references_exclude_nested_field_values() {
     let errors = diagnostics(&host.snapshot(), &invalid);
     assert!(
         errors.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue && diagnostic.message.contains("wrong")
+            diagnostic.code == DiagnosticCode::InvalidNumber && diagnostic.message.contains("wrong")
         }),
         "{errors:#?}"
     );
@@ -92,7 +92,7 @@ fn ir_resolved_overlapping_reference_branches_retain_navigation() {
     assert!(
         !diagnostics(&snapshot, &event)
             .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue)
+            .any(|d| d.code.is_value_issue())
     );
     let refs = snapshot
         .document(&event)
@@ -190,9 +190,7 @@ fn ir_structural_flags_do_not_filter_symbol_references_or_completion() {
     );
     let valid_items = diagnostics(&host.snapshot(), &valid);
     assert!(
-        !valid_items
-            .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue),
+        !valid_items.iter().any(|d| d.code.is_value_issue()),
         "{valid_items:#?}"
     );
     let religion = open(
@@ -202,9 +200,7 @@ fn ir_structural_flags_do_not_filter_symbol_references_or_completion() {
     );
     let religion_items = diagnostics(&host.snapshot(), &religion);
     assert!(
-        !religion_items
-            .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue),
+        !religion_items.iter().any(|d| d.code.is_value_issue()),
         "{religion_items:#?}"
     );
     let invalid = open(
@@ -214,9 +210,7 @@ fn ir_structural_flags_do_not_filter_symbol_references_or_completion() {
     );
     let invalid_items = diagnostics(&host.snapshot(), &invalid);
     assert!(
-        !invalid_items
-            .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue),
+        !invalid_items.iter().any(|d| d.code.is_value_issue()),
         "{invalid_items:#?}"
     );
     let source = "suggestions = { has_church_aspect = }";
@@ -262,7 +256,7 @@ fn ir_indexed_symbol_patterns_are_hidden_by_overlays_and_restored_on_close() {
     let invalid = |host: &AnalysisHost| {
         diagnostics(&host.snapshot(), &usage)
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::UnresolvedReference)
     };
     assert!(!invalid(&host)); // Populate the immutable index pattern cache.
     let declaration = DocumentId::new(format!("file://{}", path.display()));
@@ -313,13 +307,10 @@ fn ir_trade_node_entries_push_province_and_references_still_navigate() {
     let snapshot = host.snapshot();
     let items = diagnostics(&snapshot, &id);
     assert!(
-        items.iter().all(|d| !matches!(
-            d.code,
-            DiagnosticCode::WrongScope
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::InvalidValue
-                | DiagnosticCode::Cardinality
-        )),
+        items.iter().all(|d| !(d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_scope_error()
+            || d.code == DiagnosticCode::InvalidCombination)),
         "{items:#?}"
     );
     let hir = snapshot.document(&id).unwrap().hir().unwrap();
@@ -353,16 +344,15 @@ fn ir_trade_node_entries_push_province_and_references_still_navigate() {
     assert!(
         diagnostics(&snapshot, &node)
             .iter()
-            .all(|d| d.code != DiagnosticCode::InvalidValue)
+            .all(|d| !d.code.is_value_issue())
     );
 
     let source = "province_event = { id = phase5.node_values trigger = { trade_node = { same_trade_node_as = PREV } same_trade_node_as = ROOT } }";
     let id = open(&mut host, "events/node-province-values.txt", source);
     assert!(
-        diagnostics(&host.snapshot(), &id).iter().all(|d| !matches!(
-            d.code,
-            DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope
-        )),
+        diagnostics(&host.snapshot(), &id)
+            .iter()
+            .all(|d| !(d.code.is_value_issue() || d.code.is_scope_error())),
         "{:?}",
         diagnostics(&host.snapshot(), &id)
     );
@@ -446,7 +436,7 @@ fn ir_event_subtypes_restrict_on_action_references() {
     assert!(
         values
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue),
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::UnresolvedReference),
         "{values:#?}"
     );
 }
@@ -494,7 +484,7 @@ fn ir_nested_definitions_and_quoted_ranges_use_actual_source_shape() {
         assert!(
             values
                 .iter()
-                .any(|value| value.code == DiagnosticCode::InvalidValue
+                .any(|value| value.code == DiagnosticCode::InvalidShape
                     && value.message.contains(&format!("`{name}` expects a block"))),
             "{values:#?}"
         );
@@ -568,7 +558,7 @@ fn ir_country_tags_validate_against_definitions_and_runtime_seeds() {
     assert!(
         !diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|value| { value.code == DiagnosticCode::InvalidValue })
+            .any(|value| { value.code == DiagnosticCode::UnresolvedReference })
     );
     let id = open(
         &mut host,
@@ -578,7 +568,7 @@ fn ir_country_tags_validate_against_definitions_and_runtime_seeds() {
     assert!(
         diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|value| { value.code == DiagnosticCode::InvalidValue }),
+            .any(|value| { value.code == DiagnosticCode::UnresolvedReference }),
         "metadata keys must never become country tags"
     );
 }
@@ -628,7 +618,7 @@ fn ir_enum_literals_are_validated_without_workspace_reference_errors() {
         assert!(
             !diagnostics(&host.snapshot(), &id)
                 .iter()
-                .any(|value| { value.code == DiagnosticCode::InvalidValue }),
+                .any(|value| { value.code.is_value_issue() }),
             "{}: {:?}",
             path,
             diagnostics(&host.snapshot(), &id)
@@ -698,7 +688,7 @@ fn repeated_variable_names_restart_per_block_and_keep_excess_references() {
     assert!(
         diagnostics(&snapshot, &id)
             .iter()
-            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("at most 2"))
+            .any(|d| d.code == DiagnosticCode::DuplicateField && d.message.contains("at most 2"))
     );
 }
 
@@ -726,12 +716,11 @@ fn ir_block_forms_preserve_alternative_variable_operands() {
         );
         let values = diagnostics(&host.snapshot(), &id);
         assert!(
-            !values.iter().any(|diagnostic| matches!(
-                diagnostic.code,
-                DiagnosticCode::Cardinality
-                    | DiagnosticCode::UnknownKey
-                    | DiagnosticCode::InvalidValue
-            )),
+            !values
+                .iter()
+                .any(|diagnostic| diagnostic.code.is_value_issue()
+                    || diagnostic.code.is_unknown_name()
+                    || diagnostic.code == DiagnosticCode::InvalidCombination),
             "{name}: {values:#?}"
         );
     }
@@ -753,8 +742,10 @@ fn ir_block_forms_preserve_alternative_variable_operands() {
         assert!(
             diagnostics(&host.snapshot(), &id)
                 .iter()
-                .any(|diagnostic| diagnostic.code == DiagnosticCode::Cardinality
-                    && diagnostic.message.contains("forms")),
+                .any(
+                    |diagnostic| diagnostic.code == DiagnosticCode::InvalidCombination
+                        && diagnostic.message.contains("forms")
+                ),
             "invalid form accepted: {source}"
         );
     }

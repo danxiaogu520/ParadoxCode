@@ -3,17 +3,19 @@
 //   series = { mission_one = { potential = { always = yes } } }
 //   
 diagnostics:
-- code=Cardinality severity=Error certainty=certain range=0..6
+- code=schema.missing-required-field severity=Error certainty=certain range=0..6
   message: this block is missing required key `potential`
-- code=UnknownLocalisationKey severity=Warning certainty=certain range=11..22
-  message: unknown localisation key `mission_one_desc`
-- code=UnknownLocalisationKey severity=Warning certainty=certain range=11..22
-  message: unknown localisation key `mission_one_title`
-- code=Cardinality severity=Error certainty=certain range=11..22
+- code=schema.missing-required-field severity=Error certainty=certain range=11..22
   message: this block is missing required key `icon`
-- code=Cardinality severity=Error certainty=certain range=11..22
+- code=schema.missing-required-field severity=Error certainty=certain range=11..22
   message: this block is missing required key `trigger`
-- code=Cardinality severity=Error certainty=certain range=11..22
+- code=schema.missing-required-field severity=Error certainty=certain range=11..22
   message: this block is missing required key `effect`
-- code=UnknownKey severity=Error certainty=certain range=27..36
+- code=localisation.missing-key severity=Warning certainty=certain range=11..22
+  message: unknown localisation key `mission_one_desc`
+  fix (requiresInput): Add `mission_one_desc` to a localisation file… [11..22] -> ""
+- code=localisation.missing-key severity=Warning certainty=certain range=11..22
+  message: unknown localisation key `mission_one_title`
+  fix (requiresInput): Add `mission_one_title` to a localisation file… [11..22] -> ""
+- code=schema.unknown-field severity=Error certainty=certain range=27..36
   message: unknown key `potential` in a `mission` definition

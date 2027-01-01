@@ -478,7 +478,6 @@ fn explicit_cache_precedes_user_discovery_configuration() {
         background_reindex_interval_minutes: 0,
         background_reindex_idle_seconds: 15,
         scan_filters: engine::WorkspaceScanFilters::default(),
-        ignored_diagnostic_codes: Vec::new(),
         workspace_wide_diagnostics: true,
         ..ResolvedSourceRoots::default()
     };

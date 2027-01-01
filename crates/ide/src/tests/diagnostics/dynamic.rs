@@ -40,7 +40,7 @@ fn runtime_branch_dynamic_accepts_the_amount_only_legitimacy_call() {
 
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::Cardinality
+            diagnostic.code == DiagnosticCode::MissingArgument
                 && diagnostic.message.contains("add_legitimacy_or_mil_power")
                 && diagnostic.message.contains("republican_tradition")
         }),
@@ -130,7 +130,7 @@ fn dynamic_invocation_diagnostics_report_precise_messages() {
     // missing-parameter message, not the generic value mismatch.
     assert!(
         results.iter().any(|item| {
-            item.code == DiagnosticCode::Cardinality
+            item.code == DiagnosticCode::MissingArgument
                 && item.message.contains(
                     "missing required parameter(s): `AMT`; provide them in a parameter block",
                 )
@@ -140,7 +140,7 @@ fn dynamic_invocation_diagnostics_report_precise_messages() {
     assert!(
         results
             .iter()
-            .all(|item| !(item.code == DiagnosticCode::InvalidValue
+            .all(|item| !(item.code == DiagnosticCode::InvalidArgument
                 && item.message.contains("value of `stable` does not match"))),
         "the generic value mismatch must not duplicate the dynamic message: {results:?}"
     );
@@ -156,7 +156,7 @@ fn dynamic_invocation_diagnostics_report_precise_messages() {
     assert!(
         results
             .iter()
-            .all(|item| !(item.code == DiagnosticCode::InvalidValue
+            .all(|item| !(item.code == DiagnosticCode::InvalidArgument
                 && item.message.contains("value of `AMT` does not match"))),
         "argument shape mismatches belong to the dynamic layer only: {results:?}"
     );
@@ -164,7 +164,7 @@ fn dynamic_invocation_diagnostics_report_precise_messages() {
     // #5: unknown parameters name their owner and the known parameters.
     assert!(
         results.iter().any(|item| {
-            item.code == DiagnosticCode::UnknownKey
+            item.code == DiagnosticCode::UnknownArgument
                 && item
                     .message
                     .contains("unexpected parameter `BOGUS` of scripted `stable` (known: AMT)")
@@ -208,7 +208,7 @@ fn dynamic_invocation_diagnostics_report_precise_messages() {
         assert!(
             !results
                 .iter()
-                .any(|item| item.code == DiagnosticCode::Cardinality
+                .any(|item| item.code == DiagnosticCode::MissingArgument
                     && item
                         .message
                         .contains("missing required parameter(s): `action`")),
@@ -291,7 +291,7 @@ fn all_optional_dynamic_definition_accepts_scalar_invocation() {
     );
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::Cardinality
+            diagnostic.code == DiagnosticCode::MissingArgument
                 && diagnostic.message.contains("missing required parameter")
         }),
         "required parameters keep demanding a binding block: {results:?}"
@@ -343,7 +343,7 @@ fn dynamic_definitions_activate_conditionals_and_report_cycles() {
         u32::try_from(source.find("conditional = { ENABLED").expect("branch call")).expect("range");
     assert!(
         results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::Cardinality
+            diagnostic.code == DiagnosticCode::MissingArgument
                 && diagnostic.range.start() == branch_call_start
                 && diagnostic
                     .message
@@ -650,7 +650,7 @@ fn dynamic_call_sites_are_validated_against_entry_contracts() {
     let mismatches: Vec<&Diagnostic> = all
         .iter()
         .filter(|diagnostic| {
-            diagnostic.code == DiagnosticCode::WrongScope
+            diagnostic.code == DiagnosticCode::InvalidContext
                 && diagnostic.message.contains("requires entry scope")
         })
         .collect();
@@ -703,6 +703,18 @@ fn template_present_editing_hole_activates_guard_without_becoming_a_missing_key(
     )
     .unwrap();
     let values = diagnostics(&host.snapshot(), &id);
-    assert!(values.iter().any(|value|value.code==DiagnosticCode::Cardinality && value.message.contains("`Q`")),"{values:?}");
-    assert!(!values.iter().any(|value|value.code==DiagnosticCode::Cardinality && value.message.contains("`P`")),"{values:?}");
+    assert!(
+        values
+            .iter()
+            .any(|value| value.code == DiagnosticCode::MissingArgument
+                && value.message.contains("`Q`")),
+        "{values:?}"
+    );
+    assert!(
+        !values
+            .iter()
+            .any(|value| value.code == DiagnosticCode::MissingArgument
+                && value.message.contains("`P`")),
+        "{values:?}"
+    );
 }

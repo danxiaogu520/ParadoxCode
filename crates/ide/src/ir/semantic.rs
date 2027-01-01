@@ -5,6 +5,7 @@
 
 mod arguments;
 mod diagnostics;
+mod origins;
 mod values;
 
 use arguments::{TemplateArguments, template_argument_diagnostics};
@@ -15,8 +16,9 @@ pub(crate) use values::{
 };
 use values::{has_value_query, scope_expression_allowed};
 
+use crate::diagnostics::{Finding, Reason};
 use crate::support::ParsedInput;
-use crate::types::{CancellationToken, Cancelled, Diagnostic, DiagnosticCode, Severity};
+use crate::types::{CancellationToken, Cancelled, DiagnosticCode, Severity};
 use engine::AnalysisSnapshot;
 use hir::{HirFile, ScopeState, ScopeValue};
 use rules::ir::{FieldId, Matcher, MatcherId, RefTarget, RulesIr, SchemaId, Shape, SymbolFacts};
@@ -120,35 +122,7 @@ pub(crate) fn matcher_matches_with_context(
         != hir::analysis::Validation::Invalid
 }
 
-fn unknown_key_context(
-    lang: text::UiLanguage,
-    definitions: &EnclosingRanges<'_, hir::HirDefinition>,
-    context: Option<&str>,
-    property: &hir::HirProperty,
-) -> String {
-    if let Some(context) = context {
-        let article = indefinite_article(context);
-        return text::localized!(
-            lang,
-            " in {article} `{context}` block",
-            "（`{context}` 块中）"
-        );
-    }
-    definitions
-        .containing(property.range)
-        .min_by_key(|definition| definition.range.len())
-        .map_or(String::new(), |definition| {
-            let kind = &definition.kind;
-            let article = indefinite_article(kind);
-            text::localized!(
-                lang,
-                " in {article} `{kind}` definition",
-                "（`{kind}` 定义中）"
-            )
-        })
-}
-
-fn indefinite_article(name: &str) -> &'static str {
+pub(crate) fn indefinite_article(name: &str) -> &'static str {
     if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
         "an"
     } else {
@@ -162,7 +136,6 @@ fn indefinite_article(name: &str) -> &'static str {
 #[derive(Default)]
 struct TemplateAdvice<'a> {
     contexts: Option<Vec<(&'a str, SchemaId)>>,
-    messages: rustc_hash::FxHashMap<(&'a str, &'a str), String>,
 }
 
 impl<'a> TemplateAdvice<'a> {
@@ -171,7 +144,7 @@ impl<'a> TemplateAdvice<'a> {
         snapshot: &'a AnalysisSnapshot,
         current: &'a str,
         key: &str,
-    ) -> Option<String> {
+    ) -> Option<Reason> {
         let ir = snapshot.ir();
         let contexts = self.contexts.get_or_insert_with(|| {
             ir.types
@@ -185,16 +158,14 @@ impl<'a> TemplateAdvice<'a> {
         });
         for &(other, schema) in contexts.iter() {
             if other != current && ir.lookup_key(schema,key).any(|id| matches!(ir.matcher(ir.field(id).key), Matcher::Literal(name) if ir.strings().resolve(*name).eq_ignore_ascii_case(key))) {
-                let message = self.messages.entry((current, other))
-                    .or_insert_with(|| misplaced_template_hint(snapshot.ui_language(),ir, current, other, schema));
-                return Some(format!("`{key}` {message}"));
+                return Some(Reason::Misplaced{key:key.to_owned(),current:current.to_owned(),other:other.to_owned(),schema});
             }
         }
         None
     }
 }
 
-fn misplaced_template_hint(
+pub(crate) fn misplaced_template_hint(
     lang: text::UiLanguage,
     ir: &RulesIr,
     current: &str,
@@ -246,9 +217,13 @@ fn asset_category(ir: &RulesIr, matcher: MatcherId) -> Option<&str> {
     }
 }
 
-/// Diagnostic expectations preserve the public message contract. Hover can use
+/// Finding expectations preserve the public message contract. Hover can use
 /// the more compact matcher description without changing diagnostic identities.
-fn diagnostic_description(lang: text::UiLanguage, ir: &RulesIr, matcher: MatcherId) -> String {
+pub(crate) fn diagnostic_description(
+    lang: text::UiLanguage,
+    ir: &RulesIr,
+    matcher: MatcherId,
+) -> String {
     match ir.matcher(matcher) {
         Matcher::Ref(RefTarget::Type {
             type_id, subtype, ..
@@ -379,8 +354,8 @@ fn field_diagnostic(
     ir: &RulesIr,
     schema: SchemaId,
     field: FieldId,
-    mut diagnostic: Diagnostic,
-) -> Diagnostic {
+    mut diagnostic: Finding,
+) -> Finding {
     diagnostic.provenance = field_provenance(ir, schema, field);
     diagnostic
 }
@@ -411,7 +386,7 @@ fn severity(value: RuleSeverity) -> Severity {
     }
 }
 
-fn form_failure_message(
+pub(crate) fn form_failure_message(
     lang: text::UiLanguage,
     ir: &RulesIr,
     forms: &[rules::ir::BlockForm],
@@ -486,7 +461,7 @@ fn form_failure_message(
     )
 }
 
-fn matcher_key_name(lang: text::UiLanguage, ir: &RulesIr, matcher: MatcherId) -> String {
+pub(crate) fn matcher_key_name(lang: text::UiLanguage, ir: &RulesIr, matcher: MatcherId) -> String {
     match ir.matcher(matcher) {
         Matcher::Literal(value) => ir.strings().resolve(*value).to_owned(),
         _ => describe(lang, ir, matcher),
@@ -518,42 +493,66 @@ pub(crate) fn field_context(ir: &RulesIr, schema: SchemaId, field: FieldId) -> S
 }
 
 fn control_lints(
-    lang: text::UiLanguage,
     ir: &RulesIr,
     hir: &HirFile,
     facts: &impl SymbolFacts,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
-    hir::checking::control_lints_localized(lang, ir, hir, facts, None, &mut || {
-        cancellation.checkpoint()
-    })
-    .map(|evidence| {
-        evidence
-            .into_iter()
-            .map(diagnostic_from_constraint)
-            .collect()
-    })
-}
-
-fn diagnostic_from_constraint(evidence: hir::checking::ConstraintEvidence) -> Diagnostic {
-    let code = constraint_code(evidence.kind);
-    Diagnostic::new(
-        code,
-        severity(evidence.severity),
-        evidence.range,
-        evidence.explanation,
+) -> Result<Vec<Finding>, Cancelled> {
+    hir::checking::control_lints(ir, hir, facts, None, &mut || cancellation.checkpoint()).map(
+        |evidence| {
+            evidence
+                .into_iter()
+                .map(diagnostic_from_constraint)
+                .collect()
+        },
     )
 }
 
-fn constraint_code(kind: hir::checking::IssueKind) -> DiagnosticCode {
-    use hir::checking::IssueKind;
-    match kind {
-        IssueKind::Syntax => DiagnosticCode::Syntax,
+fn diagnostic_from_constraint(evidence: hir::checking::ConstraintEvidence) -> Finding {
+    let code = constraint_code(&evidence);
+    Finding::new(
+        code,
+        severity(evidence.severity),
+        evidence.range,
+        Reason::Constraint {
+            template: None,
+            explanation: evidence.explanation,
+        },
+    )
+}
+
+fn constraint_code(evidence: &hir::checking::ConstraintEvidence) -> DiagnosticCode {
+    use DiagnosticCode as C;
+    use hir::checking::{Explanation as E, IssueKind};
+    match &evidence.explanation {
+        E::Syntax(error) => return crate::diagnostics::syntax_code(error.kind),
+        E::Operator(_) => return C::InvalidOperator,
+        E::MissingOperator(_) => return C::MissingAssignment,
+        E::Operand { .. } => return C::InvalidOperand,
+        E::Count { count, max, .. } if max.is_some_and(|m| *count > m) => return C::DuplicateField,
+        E::InvalidForm | E::NoOverload => return C::InvalidCombination,
+        E::Selector { .. } | E::SelectorOrder(_) => return C::InvalidSelector,
+        E::UnknownParameter { .. } => return C::UnknownArgument,
+        E::MissingParameters { .. } => return C::MissingArgument,
+        E::Unkeyed(_) => return C::UnexpectedItem,
+        E::Shape(_) => return C::InvalidShape,
+        E::TokenLimit { .. } => return C::TokenLimit,
+        E::Suffix { .. }
+        | E::LiteralId(_)
+        | E::Octal { .. }
+        | E::DecimalPoint(_)
+        | E::Truncated { .. }
+        | E::Exponent { .. } => return C::ReaderWarning,
+        _ => {}
+    }
+    match evidence.kind {
+        IssueKind::Syntax => DiagnosticCode::UnexpectedToken,
         IssueKind::Key => DiagnosticCode::UnknownKey,
-        IssueKind::Value | IssueKind::Assignment => DiagnosticCode::InvalidValue,
-        IssueKind::Scope => DiagnosticCode::WrongScope,
+        IssueKind::Value => DiagnosticCode::InvalidValue,
+        IssueKind::Assignment => DiagnosticCode::MissingAssignment,
+        IssueKind::Scope => DiagnosticCode::InvalidContext,
         IssueKind::ConditionalScope => DiagnosticCode::ConditionalScope,
-        IssueKind::Cardinality => DiagnosticCode::Cardinality,
+        IssueKind::Cardinality => DiagnosticCode::MissingRequiredField,
         IssueKind::OrphanElse => DiagnosticCode::OrphanElse,
         IssueKind::LogicalContainer => DiagnosticCode::LogicalContainer,
         IssueKind::ConstantCondition => DiagnosticCode::ConstantCondition,

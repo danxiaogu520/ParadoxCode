@@ -10,7 +10,7 @@ fn default_map_is_reachable_and_numeric_fields_use_the_loader_types() {
         not_a_map_field = 1
     "#,
     );
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 2, "{ds:#?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidNumber), 2, "{ds:#?}");
     assert_eq!(count(&ds, DiagnosticCode::UnknownKey), 1, "{ds:#?}");
 }
 
@@ -50,7 +50,7 @@ fn only_removing_province_modifiers_falls_back_to_all_owned_provinces() {
         .unwrap();
     let ds = diagnostics(&host.snapshot(), &id);
     assert_eq!(ds.len(), 1, "{ds:?}");
-    assert_eq!(ds[0].code, DiagnosticCode::WrongScope);
+    assert_eq!(ds[0].code, DiagnosticCode::InvalidContext);
     assert_eq!(
         ds[0].range.start(),
         source.find("add_province_modifier").unwrap() as u32
@@ -61,10 +61,10 @@ fn only_removing_province_modifiers_falls_back_to_all_owned_provinces() {
 fn map_setup_uses_full_setting_names() {
     for key in ["normal", "historical", "random", "custom"] {
         let ds = event("country", &format!("map_setup = map_setup_{key}"), "");
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidEnum), 0, "{ds:?}");
     }
     let ds = event("country", "map_setup = normal", "");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidEnum), 1, "{ds:?}");
 }
 
 #[test]
@@ -73,10 +73,10 @@ fn investment_allow_checks_the_province_in_this_and_the_investor_in_root() {
         "common/tradecompany_investments/example.txt",
         "example = { allow = { is_city = yes ROOT = { is_at_war = yes is_city = yes } } }",
     );
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 1, "{ds:?}");
     assert!(
         ds.iter()
-            .any(|d| d.code == DiagnosticCode::WrongScope && d.message.contains("is_city")),
+            .any(|d| d.code == DiagnosticCode::InvalidContext && d.message.contains("is_city")),
         "{ds:?}"
     );
 }
@@ -156,8 +156,9 @@ fn duplicate_node_members_ignore_locations_and_routes_but_track_earlier_files() 
             .collect::<Vec<_>>();
         assert_eq!(hits, expected, "{ds:?}");
         assert!(
-            ds.iter()
-                .all(|d| d.code != DiagnosticCode::InvalidValue || !d.message.contains("0.8")),
+            ds.iter().all(
+                |d| d.code != DiagnosticCode::UnresolvedReference || !d.message.contains("0.8")
+            ),
             "{ds:?}"
         );
     };
@@ -184,9 +185,9 @@ fn saved_names_can_use_the_current_province() {
                     "hidden_effect = {{ set_saved_name = {{ key = my_name type = {kind} }} }}"
                 ),
             );
-            assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+            assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 0, "{ds:?}");
             assert_eq!(
-                count(&ds, DiagnosticCode::InvalidValue),
+                count(&ds, DiagnosticCode::InvalidEnum),
                 usize::from(kind == "unit"),
                 "{ds:?}"
             );

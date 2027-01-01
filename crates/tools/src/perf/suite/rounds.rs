@@ -103,7 +103,7 @@ fn trial(s: &mut Session<'_>, f: &Fixture, index: usize, group: &str) -> Result<
         && !result(&mut diagnostic)?
             .pointer("/0/diagnostics")
             .and_then(Value::as_array)
-            .is_some_and(|ds| ds.iter().any(|d| d["code"] == "InvalidValue"))
+            .is_some_and(|ds| ds.iter().any(|d| d["code"] == "value.invalid-enum"))
     {
         return Err("background diagnostics lost the fixture error".into());
     }

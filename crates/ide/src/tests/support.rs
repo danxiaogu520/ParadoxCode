@@ -11,6 +11,46 @@ pub(crate) use engine::{
 pub(crate) use rules::RuleSet;
 pub(crate) use text::TextRange;
 
+// A valid input must stay clean across the whole family of checks. Tests for
+// invalid inputs assert the specific public code instead.
+impl DiagnosticCode {
+    pub(crate) fn is_value_issue(self) -> bool {
+        self.matches("value.*")
+            || matches!(
+                self,
+                Self::InvalidSelector
+                    | Self::InvalidShape
+                    | Self::DeprecatedField
+                    | Self::UnknownTarget
+                    | Self::InvalidOperator
+                    | Self::MissingAssignment
+                    | Self::UnexpectedItem
+                    | Self::UnresolvedReference
+                    | Self::InvalidArgument
+                    | Self::InvalidPosition
+            )
+    }
+
+    pub(crate) fn is_field_count_issue(self) -> bool {
+        matches!(
+            self,
+            Self::MissingRequiredField
+                | Self::InvalidCombination
+                | Self::DuplicateField
+                | Self::MissingArgument
+                | Self::DuplicateArgument
+        )
+    }
+
+    pub(crate) fn is_unknown_name(self) -> bool {
+        matches!(self, Self::UnknownKey | Self::UnknownArgument)
+    }
+
+    pub(crate) fn is_scope_error(self) -> bool {
+        matches!(self, Self::InvalidContext | Self::InvalidOperand)
+    }
+}
+
 pub(crate) fn eu4_host(_catalog: RuleSet) -> AnalysisHost {
     let ir = game::eu4::first_party_ir().expect("embedded IR");
     AnalysisHost::with_ir(RuleSet::from_ir_catalog(&ir), ir.game.profile.clone(), ir)

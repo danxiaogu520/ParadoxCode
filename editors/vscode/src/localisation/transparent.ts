@@ -98,6 +98,13 @@ function diagnoseView(document: vscode.TextDocument, diagnostics: vscode.Diagnos
         }
     }
     const issues: vscode.Diagnostic[] = [];
+    // This decoded buffer also has client-only issues. There is just one
+    // category for them and an exact rule takes precedence over encoding.*.
+    const rules = vscode.workspace.getConfiguration('paradoxcode').get<Record<string, string>>('diagnostics.rules', {});
+    const levels: Record<string, vscode.DiagnosticSeverity> = {
+        error: vscode.DiagnosticSeverity.Error, warning: vscode.DiagnosticSeverity.Warning,
+        info: vscode.DiagnosticSeverity.Information, hint: vscode.DiagnosticSeverity.Hint,
+    };
     // Keep offsets only for sparse, well-formed buffers. Recompute positions
     // from the current document because even a same-length edit can add lines.
     let points: ViewPoint[] | undefined = [];
@@ -109,15 +116,18 @@ function diagnoseView(document: vscode.TextDocument, diagnostics: vscode.Diagnos
         if (points && points.length < 2048) points.push({ start, point });
         else points = undefined;
         const broken = point < 0x100;
+        const code = broken ? 'encoding.mixed' : 'encoding.unencodable';
+        const level = rules[code] ?? rules['encoding.*'];
+        if (level === 'off') continue;
         const range = new vscode.Range(document.positionAt(start), document.positionAt(start + (point > 0xffff ? 2 : 1)));
         const message = broken
             ? vscode.l10n.t('Damaged escape marker. Check the original bytes before replacing it.')
             : vscode.l10n.t('U+{0} cannot be encoded for EU4. Only existing occurrences can be preserved.',
                 point.toString(16).toUpperCase().padStart(4, '0'));
         const diagnostic = new vscode.Diagnostic(range, message,
-            broken ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
+            levels[level] ?? (broken ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning));
         diagnostic.source = 'paradoxcode';
-        diagnostic.code = broken ? 'LocalisationMixedEncoding' : 'LocalisationUnencodableCodePoint';
+        diagnostic.code = code;
         issues.push(diagnostic);
     }
     if (points) scans.set(document, { version: document.version, points });
@@ -829,6 +839,9 @@ export async function activateTransparentLocalisation(
         autoOpenDocument(vscode.window.activeTextEditor?.document);
     };
     disposables.push(vscode.workspace.onDidChangeConfiguration(change => {
+        if (change.affectsConfiguration('paradoxcode.diagnostics.rules')) {
+            for (const doc of vscode.workspace.textDocuments) diagnoseView(doc, diagnostics, scans);
+        }
         if (change.affectsConfiguration('paradoxcode.localisation.encodingMode')
             || change.affectsConfiguration('paradoxcode.localisation.transparentEncoding')) updateMode();
     }));

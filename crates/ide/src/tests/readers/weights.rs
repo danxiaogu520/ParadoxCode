@@ -67,7 +67,7 @@ fn repeated_event_flags_keep_bad_inputs_and_single_camera_targets_explain_overwr
     let ds = diagnostics(&host.snapshot(), &id);
     let targets = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::Cardinality)
+        .filter(|d| d.code == DiagnosticCode::DuplicateField)
         .collect::<Vec<_>>();
     assert_eq!(targets.len(), 2, "{ds:?}");
     for (diagnostic, selected) in targets.into_iter().zip(["FROM", "ROOT"]) {
@@ -81,9 +81,15 @@ fn repeated_event_flags_keep_bad_inputs_and_single_camera_targets_explain_overwr
     }
     let values = ds
         .iter()
-        .filter(|d| d.code != DiagnosticCode::Cardinality)
+        .filter(|d| d.code != DiagnosticCode::DuplicateField)
         .map(|d| {
-            assert_eq!(d.code, DiagnosticCode::InvalidValue, "{ds:?}");
+            assert!(
+                matches!(
+                    d.code,
+                    DiagnosticCode::InvalidBoolean | DiagnosticCode::ReaderWarning
+                ),
+                "{ds:?}"
+            );
             &source[d.range.start() as usize..d.range.end() as usize]
         })
         .collect::<Vec<_>>();
@@ -131,7 +137,7 @@ fn base_range_is_checked_after_the_last_conversion_in_the_block() {
         let ds = diagnostics(&snap, &id);
         let warnings = ds
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| d.code == DiagnosticCode::ReaderWarning)
             .map(|d| {
                 assert_eq!(d.severity, crate::Severity::Warning);
                 assert!(d.message.contains(result), "{ds:?}");
@@ -218,24 +224,27 @@ fn option_factor_is_independent_and_modifier_metadata_stays_local() {
     } }";
     let id = open(&mut host, "events/invalid-weights.txt", invalid);
     let ds = diagnostics(&host.snapshot(), &id);
-    let locations = |code| {
+    let locations = |codes: &[DiagnosticCode]| {
         ds.iter()
-            .filter(|d| d.code == code)
+            .filter(|d| codes.contains(&d.code))
             .map(|d| &invalid[d.range.start() as usize..d.range.end() as usize])
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        locations(DiagnosticCode::InvalidValue),
+        locations(&[
+            DiagnosticCode::InvalidNumber,
+            DiagnosticCode::InvalidBoolean
+        ]),
         ["bad", "3", "never"],
         "{ds:?}"
     );
     assert_eq!(
-        locations(DiagnosticCode::WrongScope),
+        locations(&[DiagnosticCode::InvalidContext]),
         ["prestige"],
         "{ds:?}"
     );
     assert_eq!(
-        locations(DiagnosticCode::UnknownKey),
+        locations(&[DiagnosticCode::UnknownKey]),
         ["force_potential"],
         "{ds:?}"
     );
@@ -282,7 +291,7 @@ fn independent_weights_share_two_inputs_but_check_the_base_at_each_close() {
     let ds = diagnostics(&snap, &id);
     let warnings = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| d.code == DiagnosticCode::ReaderWarning)
         .map(|d| {
             assert_eq!(d.severity, crate::Severity::Warning);
             assert!(!d.message.contains("multiply by"), "{d:?}");
@@ -342,13 +351,12 @@ fn institutions_start_at_zero_with_province_spread_and_country_ai_conditions() {
     }
     let ds = diagnostics(&snap, &id);
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::InvalidValue
-                | DiagnosticCode::WrongScope
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::Cardinality
-        )),
+        !ds.iter().any(|d| d.code.is_unknown_name()
+            || d.code.is_scope_error()
+            || matches!(
+                d.code,
+                DiagnosticCode::InvalidNumber | DiagnosticCode::InvalidCombination
+            )),
         "{ds:?}"
     );
     let changed = source
@@ -359,7 +367,7 @@ fn institutions_start_at_zero_with_province_spread_and_country_ai_conditions() {
     let ds = diagnostics(&host.snapshot(), &id);
     let invalid = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| d.code == DiagnosticCode::InvalidContext)
         .map(|d| &changed[d.range.start() as usize..d.range.end() as usize])
         .collect::<Vec<_>>();
     assert_eq!(invalid, ["prestige", "development"], "{ds:?}");
@@ -369,7 +377,7 @@ fn institutions_start_at_zero_with_province_spread_and_country_ai_conditions() {
     let ds = diagnostics(&host.snapshot(), &id);
     let bad = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| d.code == DiagnosticCode::InvalidNumber)
         .map(|d| &script[d.range.start() as usize..d.range.end() as usize])
         .collect::<Vec<_>>();
     assert_eq!(bad, ["0.01"], "{ds:?}");
@@ -424,13 +432,10 @@ fn content_weights_share_the_reader_and_keep_the_calling_scope() {
         );
         let ds = diagnostics(&snapshot, &id);
         assert!(
-            !ds.iter().any(|d| matches!(
-                d.code,
-                DiagnosticCode::UnknownKey
-                    | DiagnosticCode::WrongScope
-                    | DiagnosticCode::Cardinality
-            ) || d.code == DiagnosticCode::InvalidValue
-                && !d.message.contains("sample_icon")),
+            !ds.iter().any(|d| d.code.is_unknown_name()
+                || d.code.is_field_count_issue()
+                || d.code.is_scope_error()
+                || d.code.matches("value.*") && !d.message.contains("sample_icon")),
             "{path}: {ds:?}"
         );
     }
@@ -441,7 +446,10 @@ fn content_weights_share_the_reader_and_keep_the_calling_scope() {
     let ds = diagnostics(&host.snapshot(), &id);
     assert_eq!(
         ds.iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| matches!(
+                d.code,
+                DiagnosticCode::InvalidBoolean | DiagnosticCode::ReaderWarning
+            ))
             .count(),
         2,
         "{ds:?}"
@@ -452,7 +460,7 @@ fn content_weights_share_the_reader_and_keep_the_calling_scope() {
         "{ds:?}"
     );
     assert!(
-        ds.iter().any(|d| d.code == DiagnosticCode::WrongScope),
+        ds.iter().any(|d| d.code == DiagnosticCode::InvalidContext),
         "{ds:?}"
     );
 }
@@ -489,13 +497,10 @@ fn great_project_tiers_share_duration_and_cost_readers_with_the_builder_in_from(
     let snap = host.snapshot();
     let ds = diagnostics(&snap, &id);
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::WrongScope
-                | DiagnosticCode::InvalidValue
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::Cardinality
-        )),
+        !ds.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_field_count_issue()
+            || d.code.is_scope_error()),
         "{ds:?}"
     );
     for (key, expected, count) in [
@@ -518,19 +523,23 @@ fn great_project_tiers_share_duration_and_cost_readers_with_the_builder_in_from(
     host.apply_document_changes(&id, 2, &[engine::TextChange::full(invalid.clone())])
         .unwrap();
     let ds = diagnostics(&host.snapshot(), &id);
-    let ranges = |code| {
+    let ranges = |codes: &[DiagnosticCode]| {
         ds.iter()
-            .filter(|d| d.code == code)
+            .filter(|d| codes.contains(&d.code))
             .map(|d| &invalid[d.range.start() as usize..d.range.end() as usize])
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        ranges(DiagnosticCode::InvalidValue),
+        ranges(&[
+            DiagnosticCode::InvalidDate,
+            DiagnosticCode::OutOfRange,
+            DiagnosticCode::ReaderWarning
+        ]),
         ["unknown", "4", "125.5555"],
         "{ds:?}"
     );
     assert_eq!(
-        ranges(DiagnosticCode::WrongScope),
+        ranges(&[DiagnosticCode::InvalidContext]),
         ["development"],
         "{ds:?}"
     );
@@ -622,8 +631,8 @@ fn shared_weights_resolve_at_each_entry_point_and_keep_the_caller_scope() {
         let ds = diagnostics(&snap, &id);
         // These fragments omit the sprite derived from the enclosing definition.
         assert!(
-            !ds.iter().any(|d| d.code == DiagnosticCode::UnknownKey
-                || (d.code == DiagnosticCode::InvalidValue && d.range.start() != 0)),
+            !ds.iter().any(|d| d.code.is_unknown_name()
+                || (d.code == DiagnosticCode::UnresolvedReference && d.range.start() != 0)),
             "{directory}: {ds:?}"
         );
     }
@@ -636,7 +645,7 @@ fn shared_weights_resolve_at_each_entry_point_and_keep_the_caller_scope() {
     let ds = diagnostics(&host.snapshot(), &id);
     let invalid = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| d.code == DiagnosticCode::InvalidContext)
         .map(|d| &text[d.range.start() as usize..d.range.end() as usize])
         .collect::<Vec<_>>();
     assert_eq!(invalid, ["prestige", "development"], "{ds:?}");
@@ -689,10 +698,8 @@ fn independent_factor_is_preserved_in_each_content_directory() {
         );
         let ds = diagnostics(&snap, &id);
         assert!(
-            !ds.iter().any(|d| matches!(
-                d.code,
-                DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-            )),
+            !ds.iter()
+                .any(|d| d.code.is_value_issue() || d.code.is_unknown_name()),
             "{directory}: {ds:?}"
         );
     }
@@ -714,15 +721,14 @@ fn idea_group_purchase_conditions_do_not_define_an_idea() {
     let ds = diagnostics(&snap, &id);
     let wrong = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| d.code == DiagnosticCode::InvalidContext)
         .map(|d| &source[d.range.start() as usize..d.range.end() as usize])
         .collect::<Vec<_>>();
     assert_eq!(wrong, ["development"], "{ds:?}");
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-        )),
+        !ds.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_field_count_issue()),
         "{ds:?}"
     );
     let ideas = crate::semantic::effective_workspace_member_names(&snap, "idea");
@@ -781,13 +787,10 @@ fn papal_actions_share_costs_conditions_and_weights_with_custom_keys() {
     let snap = host.snapshot();
     let ds = diagnostics(&snap, &id);
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::Cardinality
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::WrongScope
-                | DiagnosticCode::InvalidValue
-        )),
+        !ds.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_field_count_issue()
+            || d.code.is_scope_error()),
         "{ds:?}"
     );
     assert_eq!(
@@ -839,9 +842,9 @@ fn conversion_weights_keep_factor_separate_and_check_each_scalar() {
         .filter(|d| {
             matches!(
                 d.code,
-                DiagnosticCode::InvalidValue
+                DiagnosticCode::ReaderWarning
                     | DiagnosticCode::UnknownKey
-                    | DiagnosticCode::WrongScope
+                    | DiagnosticCode::InvalidContext
             )
         })
         .collect::<Vec<_>>();

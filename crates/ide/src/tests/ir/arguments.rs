@@ -129,10 +129,13 @@ fn ir_scripted_helper_calls_and_scalar_bindings_navigate_to_actual_definitions()
         1,
         "{references:?}"
     );
-    assert!(diagnostics(&snapshot, &id).iter().all(|d| !matches!(
-        d.code,
-        DiagnosticCode::InvalidValue | DiagnosticCode::UnknownKey | DiagnosticCode::WrongScope
-    )));
+    assert!(
+        diagnostics(&snapshot, &id)
+            .iter()
+            .all(|d| !(d.code.is_value_issue()
+                || d.code.is_unknown_name()
+                || d.code.is_scope_error()))
+    );
 }
 
 #[test]
@@ -175,7 +178,7 @@ fn ir_template_quoted_payload_reports_parser_errors_at_argument() {
         let values = diagnostics(&host.snapshot(), &id);
         let actual = values
             .iter()
-            .filter(|diagnostic| diagnostic.code == DiagnosticCode::Syntax)
+            .filter(|diagnostic| diagnostic.code.matches("syntax.*"))
             .map(|diagnostic| diagnostic.range)
             .collect::<Vec<_>>();
         assert_eq!(
@@ -201,7 +204,7 @@ fn ir_parameterised_symbol_patterns_follow_overlay_edits_and_closes() {
     let invalid = |host: &AnalysisHost| {
         diagnostics(&host.snapshot(), &usage)
             .into_iter()
-            .filter(|item| item.code == DiagnosticCode::InvalidValue)
+            .filter(|item| item.code == DiagnosticCode::UnresolvedReference)
             .collect::<Vec<_>>()
     };
     assert!(invalid(&host).is_empty());
@@ -251,7 +254,7 @@ fn ir_template_missing_substitutions_validate_the_remaining_text() {
     let missing = items
         .iter()
         .filter(|item| {
-            item.code == DiagnosticCode::Cardinality && item.message.contains("optional")
+            item.code == DiagnosticCode::InvalidCombination && item.message.contains("optional")
         })
         .collect::<Vec<_>>();
     assert!(missing.is_empty(), "{items:#?}");
@@ -308,7 +311,13 @@ fn ir_template_arguments_follow_definition_value_constraints() {
     let id = open(&mut host, "events/typed-call.txt", source);
     let start = source.find("bad").unwrap() as u32;
     let values = diagnostics(&host.snapshot(), &id);
-    assert!(values.iter().any(|value| value.code == DiagnosticCode::InvalidValue && value.range.start() == start), "{values:#?}");
+    assert!(
+        values
+            .iter()
+            .any(|value| value.code == DiagnosticCode::InvalidArgument
+                && value.range.start() == start),
+        "{values:#?}"
+    );
 }
 
 #[test]
@@ -365,9 +374,9 @@ fn ambiguous_callee_binding_maps_are_not_validated_as_statements() {
     );
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values.iter().any(
-            |value| value.code == DiagnosticCode::UnknownKey && value.message.contains("VALUE")
-        ),
+        !values
+            .iter()
+            .any(|value| value.code.is_unknown_name() && value.message.contains("VALUE")),
         "{values:?}"
     );
     assert!(

@@ -9,11 +9,12 @@ use engine::AnalysisSnapshot;
 use engine::DocumentSource;
 use hir::ScopeValue;
 
+use crate::diagnostics::{Finding, Reason};
 use crate::semantic::dynamic_definition_type;
 #[cfg(test)]
 use crate::semantic::probe_query_cache;
 use crate::support::ParsedInput;
-use crate::types::{CancellationToken, Cancelled, Diagnostic, DiagnosticCode, uncancelled};
+use crate::types::{CancellationToken, Cancelled, DiagnosticCode, uncancelled};
 
 /// Cache key for the workspace-wide contract report inside the query cache.
 #[cfg(test)]
@@ -69,8 +70,7 @@ pub(crate) fn template_contract_diagnostics(
     snapshot: &AnalysisSnapshot,
     input: &ParsedInput,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
-    let lang = snapshot.ui_language();
+) -> Result<Vec<Finding>, Cancelled> {
     cancellation.checkpoint()?;
     if input.format != parser::FileFormat::Script {
         return Ok(Vec::new());
@@ -96,27 +96,13 @@ pub(crate) fn template_contract_diagnostics(
         {
             continue;
         }
-        let reason = if entry.scopes.root_conflict {
-            lang.pick(
-                "no combination of entry scope and ROOT satisfies every statement in its body",
-                "没有能满足全部语句的入口作用域和 ROOT 组合",
-            )
-        } else {
-            lang.pick(
-                "no scope satisfies every statement in its body",
-                "没有能满足全部语句的作用域",
-            )
-        };
-        diagnostics.push(Diagnostic::new(
+        diagnostics.push(Finding::at(
             DiagnosticCode::EmptyScopeContract,
-            DiagnosticCode::EmptyScopeContract.severity(),
             definition.selection_range,
-            text::localized!(
-                lang,
-                "dynamic definition `{}` has an empty inferred entry scope: {reason}",
-                "动态定义 `{}` 的推断入口作用域为空，{reason}",
-                definition.name
-            ),
+            Reason::EmptyContract {
+                name: definition.name.to_string(),
+                root_conflict: entry.scopes.root_conflict,
+            },
         ));
     }
     Ok(diagnostics)
@@ -135,8 +121,7 @@ pub(crate) fn template_call_site_diagnostics(
     snapshot: &AnalysisSnapshot,
     input: &ParsedInput,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
-    let lang = snapshot.ui_language();
+) -> Result<Vec<Finding>, Cancelled> {
     cancellation.checkpoint()?;
     if input.format != parser::FileFormat::Script {
         return Ok(Vec::new());
@@ -201,13 +186,11 @@ pub(crate) fn template_call_site_diagnostics(
             continue;
         }
         if !scoped.coverage.is_complete() {
-            diagnostics.push(Diagnostic::new(
+            diagnostics.push(Finding::new(
                 DiagnosticCode::AnalysisIncomplete,
                 crate::Severity::Information,
                 property.key_range,
-                scoped
-                    .coverage
-                    .localized_limit_description(snapshot.ui_language()),
+                Reason::limits(&scoped.coverage),
             ));
         }
         let mut expected = Vec::new();
@@ -228,26 +211,13 @@ pub(crate) fn template_call_site_diagnostics(
                 expected.push(scope.to_owned());
             }
         }
-        let message = if expected.is_empty() {
-            text::localized!(
-                lang,
-                "dynamic definition `{}` has no valid entry scope for these parameter bindings",
-                "在这些参数绑定下，动态定义 `{}` 没有有效的入口作用域",
-                property.key
-            )
-        } else {
-            text::localized!(
-                lang,
-                "dynamic definition `{}` requires entry scope {} but is called in `{}` scope",
-                "动态定义 `{}` 需要入口作用域 {}，当前调用作用域为 `{}`",
-                property.key,
-                expected.join(", "),
-                ambient
-            )
+        let message = Reason::Contract {
+            name: property.key.to_string(),
+            expected,
+            ambient: ambient.to_string(),
         };
-        diagnostics.push(Diagnostic::new(
-            DiagnosticCode::WrongScope,
-            DiagnosticCode::WrongScope.severity(),
+        diagnostics.push(Finding::at(
+            DiagnosticCode::InvalidContext,
             property.key_range,
             message,
         ));

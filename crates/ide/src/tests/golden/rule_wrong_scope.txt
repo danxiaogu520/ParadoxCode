@@ -3,10 +3,13 @@
 //   province_event = { id = rws.1 title = rws.1.t option = { name = a add_prestige = 1 } }
 //   
 diagnostics:
-- code=UnknownLocalisationKey severity=Warning certainty=certain range=38..45
+- code=localisation.missing-key severity=Warning certainty=certain range=38..45
   message: unknown localisation key `rws.1.t`
-- code=UnknownLocalisationKey severity=Warning certainty=certain range=64..65
+  fix (requiresInput): Add `rws.1.t` to a localisation file… [38..45] -> ""
+- code=localisation.missing-key severity=Warning certainty=certain range=64..65
   message: unknown localisation key `a`
-- code=WrongScope severity=Error certainty=certain range=66..78
+  fix (requiresInput): Add `a` to a localisation file… [64..65] -> ""
+- code=scope.invalid-context severity=Error certainty=certain range=66..78
   message: `add_prestige` is not available in scope `province`
   expected: `country`
+  related: `province_event` introduces this scope @ file:///tmp/events/golden_rws.txt:0..14

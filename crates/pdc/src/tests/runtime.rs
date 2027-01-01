@@ -35,13 +35,13 @@ fn production_factory_and_requests_use_ir() {
     assert!(
         diagnostics
             .iter()
-            .any(|value| value["code"] == "InvalidValue"),
+            .any(|value| value["code"] == "value.invalid-boolean"),
         "{diagnostics:?}"
     );
     assert!(
         diagnostics
             .iter()
-            .any(|value| value["code"] == "UnknownKey"),
+            .any(|value| value["code"] == "schema.unknown-field"),
         "{diagnostics:?}"
     );
     let entries = responses.iter().find(|value| value["id"] == 3).unwrap()["result"]["rules"]

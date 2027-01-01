@@ -80,12 +80,12 @@ fn unknown_key_and_unknown_scope_are_independent_diagnostics() {
     assert!(
         diagnostics
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::UnknownTarget)
     );
     assert_eq!(
         diagnostics
             .iter()
-            .filter(|item| item.code == DiagnosticCode::InvalidValue)
+            .filter(|item| item.code == DiagnosticCode::UnknownTarget)
             .count(),
         1
     );
@@ -130,8 +130,7 @@ fn dynamic_rule_dispatch_accepts_known_keys_and_scope_registers() {
     let results = diagnostics(&host.snapshot(), &id);
     assert!(
         !results.iter().any(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
-                && diagnostic.message.contains("does not name a known")
+            diagnostic.code.is_value_issue() && diagnostic.message.contains("does not name a known")
         }),
         "{results:?}"
     );
@@ -183,7 +182,7 @@ fn runtime_event_targets_and_exiled_characters_remain_valid() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     assert!(
         diagnostics.iter().all(|diagnostic| {
-            diagnostic.code != DiagnosticCode::InvalidValue
+            !diagnostic.code.is_value_issue()
                 || (!diagnostic.message.contains("has_saved_event_target")
                     && !diagnostic.message.contains("set_ruler")
                     && !diagnostic.message.contains("set_heir"))

@@ -121,20 +121,6 @@ Dependency mods in order of increasing priority. Each entry accepts `{ id, path,
 }
 ```
 
-### `paradoxcode.diagnosticIgnoreCodes`
-
-Diagnostic codes to hide in the VS Code Problems view.
-
-```json
-{
-  "default": [],
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
-}
-```
-
 ### `paradoxcode.diagnosticIgnoreFiles`
 
 Workspace-relative diagnostic file globs to hide, for example **/README.txt.
@@ -160,9 +146,9 @@ Write diagnostic filtering counts to the ParadoxCode output channel.
 }
 ```
 
-### `paradoxcode.diagnostics.severityOverrides`
+### `paradoxcode.diagnostics.rules`
 
-Map diagnostic codes to effective severities. Use off to suppress a code.
+Set an exact diagnostic code or a category such as `scope.*` or `eu4.mission.*` to `error`, `warning`, `info`, `hint` or `off`. The most specific match wins.
 
 ```json
 {
@@ -574,6 +560,7 @@ Publish diagnostics for closed files in the project during workspace validation 
 | `paradoxcode.openDependencySettings` | Open ParadoxCode Dependency Settings |
 | `paradoxcode.updateIndexCaches` | Update Index Caches |
 | `paradoxcode.reloadServer` | Reload ParadoxCode Language Server |
+| `paradoxcode.fixAllSafeProblems` | Fix All Safe Problems in Current File |
 | `paradoxcode.exportDiagnostics` | Export Workspace Diagnostics |
 | `paradoxcode.formatWorkspace` | Format Workspace Scripts |
 | `paradoxcode.openModdingGuide` | Search the EU4 Modding Guide (Chinese) |

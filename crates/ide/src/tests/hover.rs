@@ -486,7 +486,12 @@ fn legacy_government_rules_distinguish_reform_flags_from_legacy_names() {
         let results = diagnostics(&snapshot, id);
         let invalid_values: Vec<_> = results
             .iter()
-            .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue)
+            .filter(|diagnostic| {
+                matches!(
+                    diagnostic.code,
+                    DiagnosticCode::InvalidBoolean | DiagnosticCode::UnresolvedReference
+                )
+            })
             .collect();
         if source.contains("missing_reform") {
             assert_eq!(invalid_values.len(), 2, "{results:?}");

@@ -14,9 +14,7 @@ export const SERVER_SETTING_KEYS = [
     'backgroundReindexIdleSeconds',
     'ignoreFilePatterns',
     'ignoreDirectories',
-    'diagnosticIgnoreCodes',
     'vanilla.mode',
-    'diagnostics.severityOverrides',
     'localisation.preferredLanguages',
     'completion.sourceLayers',
     'performance.profile',
@@ -45,13 +43,6 @@ export function readInitializationOptions(): Record<string, unknown> {
             options[key] = value;
         }
     }
-    const ignoredCodes = config.get<unknown>('diagnosticIgnoreCodes');
-    if (
-        Array.isArray(ignoredCodes)
-        && (ignoredCodes.length > 0 || isConfigurationExplicitlySet(config, 'diagnosticIgnoreCodes'))
-    ) {
-        options.ignoredErrorCodes = ignoredCodes;
-    }
     // Forwarded unconditionally: the setting's declared default (false) must reach the
     // server even when the user never touched it, otherwise the server-side default
     // (workspace-wide diagnostics on) would silently win.
@@ -62,7 +53,7 @@ export function readInitializationOptions(): Record<string, unknown> {
         ['ignoreFilePatterns', 'ignoreFilePatterns'],
         ['ignoreDirectories', 'ignoreDirectories'],
         ['vanilla.mode', 'vanillaMode'],
-        ['diagnostics.severityOverrides', 'diagnosticSeverityOverrides'],
+        ['diagnostics.rules', 'diagnosticRules'],
         ['localisation.preferredLanguages', 'preferredLocalisationLanguages'],
         ['completion.sourceLayers', 'completionSourceLayers'],
         ['performance.profile', 'performanceProfile'],

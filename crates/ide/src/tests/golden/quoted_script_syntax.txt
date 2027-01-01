@@ -6,9 +6,13 @@
 //   " } }
 //   
 diagnostics:
-- code=InvalidValue severity=Error certainty=certain range=41..46
+- code=value.invalid-boolean severity=Error certainty=certain range=41..46
   message: Template `embedded`: value `maybe` of `foo` does not satisfy its rule
-- code=UnknownKey severity=Error certainty=certain range=48..54
+  expected: yes or no
+  related: expanded from `embedded` here @ file:///tmp/template-definitions.txt:29..35
+- code=schema.unknown-field severity=Error certainty=certain range=48..54
   message: Template `embedded`: unknown key `broken`
-- code=SyntaxError severity=Error certainty=certain range=57..59
+  related: expanded from `embedded` here @ file:///tmp/template-definitions.txt:29..35
+- code=syntax.unclosed-block severity=Error certainty=certain range=57..59
   message: script block is missing `}`
+  related: definition of `embedded` @ file:///tmp/template-definitions.txt:16..24

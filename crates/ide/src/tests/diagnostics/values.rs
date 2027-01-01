@@ -28,7 +28,7 @@ fn invalid_enum_value_carries_one_unique_did_you_mean_fix() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     let invalid = diagnostics
         .iter()
-        .find(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue)
+        .find(|diagnostic| diagnostic.code == DiagnosticCode::InvalidEnum)
         .expect("invalid enum value diagnostic");
     assert_eq!(invalid.fixes.len(), 1);
     let fix = &invalid.fixes[0];
@@ -67,7 +67,7 @@ fn ambiguous_enum_suggestions_do_not_produce_a_fix() {
     let diagnostics = diagnostics(&host.snapshot(), &id);
     let invalid = diagnostics
         .iter()
-        .find(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue)
+        .find(|diagnostic| diagnostic.code == DiagnosticCode::InvalidEnum)
         .expect("invalid enum value diagnostic");
     assert!(
         invalid.fixes.is_empty(),
@@ -92,12 +92,12 @@ fn semantic_value_clause_validates_bare_values_and_cardinality() {
     assert!(
         diagnostics
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::OutOfRange)
     );
     assert!(
         diagnostics
             .iter()
-            .any(|item| item.code == DiagnosticCode::Cardinality)
+            .any(|item| item.code == DiagnosticCode::DuplicateField)
     );
 }
 
@@ -120,7 +120,7 @@ fn embedded_runtime_rules_drive_runtime_value_diagnostics() {
     assert!(
         diagnostics
             .iter()
-            .any(|item| item.code == DiagnosticCode::InvalidValue)
+            .any(|item| item.code == DiagnosticCode::InvalidBoolean)
     );
     assert!(
         diagnostics
@@ -213,7 +213,7 @@ fn severity_review_fallback_unknown_keys_and_unknown_bare_values_are_errors() {
     let bare = bare_diagnostics
         .iter()
         .find(|diagnostic| {
-            diagnostic.code == DiagnosticCode::InvalidValue
+            diagnostic.code == DiagnosticCode::InvalidNumber
                 && diagnostic.message.contains("not_a_color_component")
         })
         .unwrap_or_else(|| panic!("unknown bare value must be reported: {bare_diagnostics:?}"));
@@ -250,7 +250,7 @@ fn export_to_variable_accepts_numeric_and_boolean_trigger_value_references() {
     assert!(
         !diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue),
+            .any(|diagnostic| diagnostic.code.is_value_issue()),
         "trigger_value references to numeric triggers must validate: {diagnostics:?}"
     );
 }
@@ -318,7 +318,7 @@ fn effect_context_export_to_variable_accepts_numeric_trigger_value_references() 
     assert!(
         !diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue),
+            .any(|diagnostic| diagnostic.code.is_value_issue()),
         "effect-context export_to_variable must accept numeric trigger_value references: {diagnostics:?}"
     );
 }
@@ -343,7 +343,7 @@ fn export_to_variable_accepts_wiki_bare_export_values() {
     assert!(
         !diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::InvalidValue),
+            .any(|diagnostic| diagnostic.code.is_value_issue()),
         "bare wiki export spellings must validate cleanly: {diagnostics:?}"
     );
     let (host, id) = first_party_trigger_snapshot(
@@ -434,6 +434,6 @@ fn sibling_variable_arithmetic_effects_parse_value_as_a_number_even_for_known_na
     assert!(
         diagnostics
             .iter()
-            .all(|d| d.code == DiagnosticCode::InvalidValue)
+            .all(|d| d.code == DiagnosticCode::InvalidNumber)
     );
 }

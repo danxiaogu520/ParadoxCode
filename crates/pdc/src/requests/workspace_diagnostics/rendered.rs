@@ -5,7 +5,7 @@
 use super::{CacheDomain, RpcError, SnapshotRequestContext, SourceFileId, cancelled_error};
 use ide::source_file_diagnostics_with_cancellation;
 use serde_json::value::{RawValue, to_raw_value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock, RwLock};
 
 // Large event scripts expand substantially into syntax trees, HIR and fixes.
@@ -18,8 +18,7 @@ pub(super) struct RenderedDiagnostics(RwLock<Entries>);
 
 struct Entries {
     generation: u64,
-    ignored: Arc<HashSet<String>>,
-    overrides: Arc<BTreeMap<String, Option<ide::Severity>>>,
+    rules: Arc<BTreeMap<String, Option<ide::Severity>>>,
     bytes: usize,
     files: HashMap<SourceFileId, Arc<RawValue>>,
 }
@@ -28,8 +27,7 @@ impl Entries {
     fn new(query: &SnapshotRequestContext) -> Self {
         Self {
             generation: query.snapshot.texture_catalog_generation(),
-            ignored: Arc::clone(&query.ignored_diagnostic_codes),
-            overrides: Arc::clone(&query.diagnostic_severity_overrides),
+            rules: Arc::clone(&query.diagnostic_rules),
             bytes: 0,
             files: HashMap::new(),
         }
@@ -37,8 +35,7 @@ impl Entries {
 
     fn matches(&self, query: &SnapshotRequestContext) -> bool {
         self.generation == query.snapshot.texture_catalog_generation()
-            && self.ignored == query.ignored_diagnostic_codes
-            && self.overrides == query.diagnostic_severity_overrides
+            && self.rules == query.diagnostic_rules
     }
 
     fn remember(&mut self, file: SourceFileId, payload: &Arc<RawValue>) {
@@ -148,8 +145,7 @@ impl RenderedDiagnostics {
 fn payload_limits_count_each_file_once() {
     let mut entries = Entries {
         generation: 0,
-        ignored: Arc::default(),
-        overrides: Arc::default(),
+        rules: Arc::default(),
         bytes: 0,
         files: HashMap::new(),
     };

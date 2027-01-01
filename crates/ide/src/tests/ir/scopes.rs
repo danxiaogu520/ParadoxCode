@@ -45,10 +45,11 @@ fn ir_known_scope_overloads_keep_register_and_target_value_alternatives() {
     let source = "country_event = { id = phase5.religion immediate = { save_event_target_as = phase5_religion_origin every_owned_province = { change_religion = ROOT change_religion = event_target:phase5_religion_origin } } }";
     let id = open(&mut host, "events/scoped-religion-values.txt", source);
     let snapshot = host.snapshot();
-    assert!(diagnostics(&snapshot, &id).iter().all(|d| !matches!(
-        d.code,
-        DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope
-    )));
+    assert!(
+        diagnostics(&snapshot, &id)
+            .iter()
+            .all(|d| !(d.code.is_value_issue() || d.code.is_scope_error()))
+    );
     assert!(
         snapshot
             .document(&id)
@@ -82,13 +83,10 @@ fn ir_trade_node_iterator_and_exported_identity_values_follow_confirmed_rules() 
     );
     let items = diagnostics(&host.snapshot(), &valid);
     assert!(
-        !items.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::UnknownKey
-                | DiagnosticCode::InvalidValue
-                | DiagnosticCode::WrongScope
-                | DiagnosticCode::Cardinality
-        )),
+        !items.iter().any(|d| d.code.is_value_issue()
+            || d.code.is_unknown_name()
+            || d.code.is_scope_error()
+            || d.code == DiagnosticCode::InvalidCombination),
         "{items:?}"
     );
     let invalid = open(
@@ -103,8 +101,10 @@ fn ir_trade_node_iterator_and_exported_identity_values_follow_confirmed_rules() 
         "{items:?}"
     );
     assert!(
-        items.iter().any(|d| d.code == DiagnosticCode::WrongScope
-            && d.message.contains("every_trade_node_member_country")),
+        items
+            .iter()
+            .any(|d| d.code == DiagnosticCode::InvalidContext
+                && d.message.contains("every_trade_node_member_country")),
         "{items:?}"
     );
 }
@@ -194,7 +194,7 @@ fn ir_scalar_fallbacks_and_unknown_scope_overloads_do_not_create_unresolved_refe
     assert!(
         !diagnostics(&snapshot, &id)
             .iter()
-            .any(|d| d.code == DiagnosticCode::InvalidValue)
+            .any(|d| d.code.is_value_issue())
     );
     let hir = snapshot.document(&id).unwrap().hir().unwrap();
     assert!(!hir.references().iter().any(|r| r.name == "von Habsburg"));
@@ -211,10 +211,7 @@ fn ir_scalar_fallbacks_and_unknown_scope_overloads_do_not_create_unresolved_refe
     );
     let snapshot = host.snapshot();
     let items = diagnostics(&snapshot, &id);
-    assert!(
-        !items.iter().any(|d| d.code == DiagnosticCode::InvalidValue),
-        "{items:?}"
-    );
+    assert!(!items.iter().any(|d| d.code.is_value_issue()), "{items:?}");
     let hir = snapshot.document(&id).unwrap().hir().unwrap();
     for (name, kind) in [("phase5_religion", "religion"), ("40", "province_id")] {
         let refs = hir
@@ -256,10 +253,9 @@ fn ir_overloaded_core_checks_keep_unknown_target_scope_alternatives() {
     );
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::WrongScope | DiagnosticCode::InvalidValue
-        )),
+        !values
+            .iter()
+            .any(|d| d.code.is_value_issue() || d.code == DiagnosticCode::InvalidOperand),
         "{values:#?}"
     );
     let invalid = open(
@@ -270,7 +266,7 @@ fn ir_overloaded_core_checks_keep_unknown_target_scope_alternatives() {
     assert_eq!(
         diagnostics(&host.snapshot(), &invalid)
             .iter()
-            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .filter(|d| d.code == DiagnosticCode::InvalidOperand)
             .count(),
         2
     );
@@ -284,7 +280,7 @@ fn ir_scope_values_enforce_link_origins() {
     let items = diagnostics(&host.snapshot(), &id);
     let invalid = items
         .iter()
-        .filter(|item| item.code == DiagnosticCode::WrongScope)
+        .filter(|item| item.code == DiagnosticCode::InvalidOperand)
         .map(|item| &source[item.range.start() as usize..item.range.end() as usize])
         .collect::<Vec<_>>();
     // The scalar reader accepts CAPITAL. The capital_scope block link is not an operand.
@@ -294,9 +290,7 @@ fn ir_scope_values_enforce_link_origins() {
         "{items:#?}"
     );
     assert!(
-        items
-            .iter()
-            .all(|item| item.code != DiagnosticCode::InvalidValue),
+        items.iter().all(|item| !item.code.is_value_issue()),
         "{items:#?}"
     );
 }
@@ -308,10 +302,9 @@ fn ir_iterators_and_weighted_branches_do_not_inherit_wrapper_requirements() {
     let id = open(&mut host, "events/wrappers.txt", source);
     let items = diagnostics(&host.snapshot(), &id);
     assert!(
-        items.iter().all(|item| !matches!(
-            item.code,
-            DiagnosticCode::Cardinality | DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-        )),
+        items.iter().all(|item| !(item.code.is_value_issue()
+            || item.code.is_unknown_name()
+            || item.code.is_field_count_issue())),
         "{items:#?}"
     );
     assert!(
@@ -326,11 +319,20 @@ fn ir_iterators_and_weighted_branches_do_not_inherit_wrapper_requirements() {
         "country_event = { id = phase5.bad trigger = { calc_true_if = { all_country = { always = yes } } } immediate = { random_list = { 10 = { modifier = { factor = wrong } add_prestige = wrong } } } }",
     );
     let items = diagnostics(&host.snapshot(), &bad);
-    assert!(items.iter().any(|item| item.code == DiagnosticCode::Cardinality && item.message.contains("amount")), "the actual outer requirement remains: {items:#?}");
+    assert!(
+        items
+            .iter()
+            .any(|item| item.code == DiagnosticCode::MissingRequiredField
+                && item.message.contains("amount")),
+        "the actual outer requirement remains: {items:#?}"
+    );
     assert_eq!(
         items
             .iter()
-            .filter(|item| item.code == DiagnosticCode::InvalidValue)
+            .filter(|item| matches!(
+                item.code,
+                DiagnosticCode::InvalidValue | DiagnosticCode::InvalidNumber
+            ))
             .count(),
         2,
         "{items:#?}"
@@ -404,9 +406,7 @@ fn ir_iterators_preserve_their_trigger_and_effect_vocabularies() {
         "{items:#?}"
     );
     assert!(
-        items
-            .iter()
-            .all(|item| item.code != DiagnosticCode::WrongScope),
+        items.iter().all(|item| !item.code.is_scope_error()),
         "{items:#?}"
     );
     for (prefix, allowed, forbidden) in [
@@ -472,7 +472,7 @@ fn ir_register_blocks_enter_the_selected_register_scope() {
     assert!(
         diagnostics(&snapshot, &id)
             .iter()
-            .all(|item| item.code != DiagnosticCode::WrongScope),
+            .all(|item| !item.code.is_scope_error()),
         "{:?}",
         diagnostics(&snapshot, &id)
     );
@@ -680,9 +680,7 @@ fn ir_inherited_scope_switch_does_not_require_the_outer_branch_guard() {
     );
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values
-            .iter()
-            .any(|value| value.code == DiagnosticCode::Cardinality),
+        !values.iter().any(|value| value.code.is_field_count_issue()),
         "{values:?}"
     );
 }
@@ -696,7 +694,7 @@ fn ir_repeatable_event_and_effect_entries_remain_available_with_scope_filtered_k
     assert!(
         !diagnostics(&snapshot, &id)
             .iter()
-            .any(|value| value.code == DiagnosticCode::Cardinality)
+            .any(|value| value.code.is_field_count_issue())
     );
     let items = complete(&snapshot, &id, source.find("  }").unwrap() as u32 + 1).items;
     assert!(items.iter().any(|item| item.label == "add_prestige"));
@@ -769,8 +767,10 @@ fn ir_cached_cardinality_groups_apply_bounds_to_the_current_scope() {
         let core = values
             .iter()
             .filter(|diagnostic| {
-                diagnostic.code == DiagnosticCode::Cardinality
-                    && diagnostic.message.contains("`add_core`")
+                matches!(
+                    diagnostic.code,
+                    DiagnosticCode::DuplicateField | DiagnosticCode::MissingRequiredField
+                ) && diagnostic.message.contains("`add_core`")
             })
             .collect::<Vec<_>>();
         if let Some(expected) = expected {
@@ -789,10 +789,10 @@ fn ir_scope_values_use_the_enclosing_register_state() {
     let id = open(&mut host, "events/scope-value.txt", source);
     let values = diagnostics(&host.snapshot(), &id);
     assert!(
-        !values.iter().any(|diagnostic| matches!(
-            diagnostic.code,
-            DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope
-        )),
+        !values
+            .iter()
+            .any(|diagnostic| diagnostic.code.is_value_issue()
+                || diagnostic.code == DiagnosticCode::InvalidOperand),
         "{values:#?}"
     );
     let source = "country_event = { id = phase4.2 immediate = { add_core = THIS } }";
@@ -800,8 +800,10 @@ fn ir_scope_values_use_the_enclosing_register_state() {
     assert!(
         diagnostics(&host.snapshot(), &id)
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::WrongScope
-                && diagnostic.range.start() == source.find("THIS").unwrap() as u32)
+            .any(
+                |diagnostic| diagnostic.code == DiagnosticCode::InvalidOperand
+                    && diagnostic.range.start() == source.find("THIS").unwrap() as u32
+            )
     );
 }
 
@@ -830,7 +832,9 @@ fn export_target_aliases_share_one_total_in_each_physical_block() {
         assert_eq!(
             issues
                 .iter()
-                .filter(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("forms"))
+                .filter(
+                    |d| d.code == DiagnosticCode::InvalidCombination && d.message.contains("forms")
+                )
                 .count(),
             usize::from(!valid),
             "{args}: {issues:#?}"
@@ -860,15 +864,15 @@ fn ir_block_forms_pair_iterator_options() {
             assert_eq!(
                 issues
                     .iter()
-                    .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("forms")),
+                    .any(|d| d.code == DiagnosticCode::InvalidCombination
+                        && d.message.contains("forms")),
                 invalid,
                 "{name} {args}: {issues:#?}"
             );
             assert!(
-                !issues.iter().any(|d| matches!(
-                    d.code,
-                    DiagnosticCode::UnknownKey | DiagnosticCode::InvalidValue
-                )),
+                !issues
+                    .iter()
+                    .any(|d| d.code.is_value_issue() || d.code.is_unknown_name()),
                 "{name} {args}: {issues:#?}"
             );
         }
@@ -883,13 +887,12 @@ fn complete_block_selects_one_consistent_overload_scope_and_symbol_namespace() {
     let snapshot = host.snapshot();
     let input = snapshot.document(&id).unwrap().hir().unwrap();
     assert!(
-        !diagnostics(&snapshot, &id).iter().any(|item| matches!(
-            item.code,
-            DiagnosticCode::InvalidValue
-                | DiagnosticCode::UnknownKey
-                | DiagnosticCode::WrongScope
-                | DiagnosticCode::Cardinality
-        )),
+        !diagnostics(&snapshot, &id)
+            .iter()
+            .any(|item| item.code.is_value_issue()
+                || item.code.is_unknown_name()
+                || item.code.is_field_count_issue()
+                || item.code.is_scope_error()),
         "{:?}",
         diagnostics(&snapshot, &id)
     );
@@ -943,8 +946,7 @@ fn unknown_script_prefix_does_not_prove_a_suffix_scope_or_value_error() {
     assert!(
         !values
             .iter()
-            .any(|value| value.code == DiagnosticCode::WrongScope
-                && value.message.contains("fragile")),
+            .any(|value| value.code.is_scope_error() && value.message.contains("fragile")),
         "{values:?}"
     );
     assert!(

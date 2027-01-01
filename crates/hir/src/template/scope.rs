@@ -222,7 +222,7 @@ pub fn check_scope<E>(
             schema,
             state,
             &[],
-            InstanceGoal::Validation(text::UiLanguage::English),
+            InstanceGoal::Validation,
             &mut || checkpoint(),
         )?;
         result.coverage.merge(&instance.coverage);

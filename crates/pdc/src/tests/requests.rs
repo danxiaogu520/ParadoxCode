@@ -38,11 +38,11 @@ fn text_diagnostics_analyzes_caller_supplied_files_without_opening_overlays() {
     let files = response["result"].as_array().expect("file results");
     assert_eq!(files.len(), 2);
     assert_eq!(files[0]["path"], "events/invalid.txt");
-    assert!(
-        files[0]["diagnostics"]
-            .as_array()
-            .is_some_and(|items| items.iter().any(|item| item["code"] == "InvalidValue"))
-    );
+    assert!(files[0]["diagnostics"].as_array().is_some_and(|items| {
+        items
+            .iter()
+            .any(|item| item["code"] == "value.invalid-boolean")
+    }));
     assert_eq!(files[1]["path"], "events/valid.txt");
     assert!(files[1]["diagnostics"].is_array());
     fs::remove_dir_all(root).expect("cleanup");
@@ -215,7 +215,7 @@ fn localisation_transport_scopes_edits_and_diagnostics_use_utf16() {
                 && r["params"]["diagnostics"].as_array().is_some_and(|items| {
                     items
                         .iter()
-                        .any(|d| d["code"] == "UnknownLocalisationCommand" && d["range"] == range)
+                        .any(|d| d["code"] == "localisation.unknown-command" && d["range"] == range)
                 }))
     );
     fs::remove_dir_all(root).unwrap();
@@ -256,7 +256,9 @@ fn workspace_diagnostics_batches_indexed_disk_files_without_opening_overlays() {
     assert!(
         first["result"]["items"][0]["diagnostics"]
             .as_array()
-            .is_some_and(|items| items.iter().any(|item| item["code"] == "InvalidValue"))
+            .is_some_and(|items| items
+                .iter()
+                .any(|item| item["code"] == "value.invalid-boolean"))
     );
     let second = responses
         .iter()
@@ -468,13 +470,21 @@ fn memory_transport_delegates_phase5_requests_to_analysis() {
                 && value["params"]["uri"].as_str() == Some(uri.as_str())
                 && value["params"]["diagnostics"]
                     .as_array()
-                    .is_some_and(|items| items.iter().any(|item| item["code"] == "InvalidValue"))
+                    .is_some_and(|items| {
+                        items
+                            .iter()
+                            .any(|item| item["code"] == "value.invalid-number")
+                    })
         })
         .expect("diagnostic notification");
     assert!(
         diagnostics["params"]["diagnostics"]
             .as_array()
-            .is_some_and(|items| { items.iter().any(|item| item["code"] == "InvalidValue") })
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item["code"] == "value.invalid-number")
+            })
     );
 
     let _: CompletionResponse = typed_result(&responses, 2);
@@ -533,11 +543,12 @@ fn code_actions_expose_rule_backed_enum_suggestions() {
     let (root, root_uri) = temp_workspace_dir();
     let uri = format!("{root_uri}/map/terrain.txt");
     let text = "categories = { demo = { type = foresst } }\n";
+    let cursor = text.find("foresst").unwrap();
     let input = frames([
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{}}}),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
         json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":uri.clone(),"languageId":"eu4","version":1,"text":text}}}),
-        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":uri.clone()},"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":uri.clone()},"range":{"start":{"line":0,"character":cursor},"end":{"line":0,"character":cursor+7}},"context":{"diagnostics":[],"only":["quickfix"]}}}),
         json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}),
         json!({"jsonrpc":"2.0","method":"exit"}),
     ]);
@@ -552,8 +563,8 @@ fn code_actions_expose_rule_backed_enum_suggestions() {
         .find(|value| value["id"] == 1)
         .expect("initialize response");
     assert_eq!(
-        initialize["result"]["capabilities"]["codeActionProvider"],
-        json!(true)
+        initialize["result"]["capabilities"]["codeActionProvider"]["codeActionKinds"],
+        json!(["quickfix", "source.fixAll.paradoxcode"])
     );
 
     let actions: CodeActionResponse = typed_result(&responses, 2);
@@ -715,6 +726,7 @@ fn initialize_reports_stages_via_log_message_and_work_done_progress() {
 
 mod search;
 
+mod diagnostics;
 mod editing;
 
 mod previews;

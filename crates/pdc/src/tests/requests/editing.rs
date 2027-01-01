@@ -354,7 +354,7 @@ fn lua_define_diagnostics_are_available_on_disk_and_in_memory_without_formatting
     let result = |id: u64| &responses.iter().find(|r| r["id"] == id).unwrap()["result"];
     assert_eq!(result(2)["total"], 1, "{responses:?}");
     let disk = &result(2)["items"][0]["diagnostics"];
-    assert_eq!(disk[0]["code"], "InvalidValue", "{responses:?}");
+    assert_eq!(disk[0]["code"], "value.invalid-number", "{responses:?}");
     assert_eq!(disk, &result(3)[0]["diagnostics"]);
     assert_eq!(result(4), &json!([]));
     fs::remove_dir_all(root).expect("cleanup");

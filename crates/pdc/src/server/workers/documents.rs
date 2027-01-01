@@ -255,17 +255,17 @@ impl LspServer {
             let snapshot = self.host.snapshot();
             let sender = event_sender.clone();
             let cancellation = CancellationToken::new();
-            let mut ignored_diagnostic_codes = Arc::clone(&self.ignored_diagnostic_codes);
+            let mut diagnostic_rules = Arc::clone(&self.diagnostic_rules);
             // The initial scan and cache commits requeue open overlays. Avoid flashing a
             // missing-command warning for every yet-to-be-indexed defined_text.
             if indexing {
-                Arc::make_mut(&mut ignored_diagnostic_codes).insert(
+                Arc::make_mut(&mut diagnostic_rules).insert(
                     ide::DiagnosticCode::UnknownLocalisationCommand
                         .as_str()
                         .to_owned(),
+                    None,
                 );
             }
-            let diagnostic_severity_overrides = Arc::clone(&self.diagnostic_severity_overrides);
             in_flight.insert(
                 id.clone(),
                 InFlightDiagnostics {
@@ -278,12 +278,11 @@ impl LspServer {
                     None
                 } else {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        diagnostic_values_with_ignored_and_overrides(
+                        diagnostic_values_with_rules(
                             &snapshot,
                             &id,
                             &cancellation,
-                            &ignored_diagnostic_codes,
-                            &diagnostic_severity_overrides,
+                            &diagnostic_rules,
                         )
                     }))
                     .ok()

@@ -1,5 +1,6 @@
 //! Literal-only queries for rules using the Lua table parser. The rule's enum
 //! spellings preserve Lua's case sensitivity even though script enums are folded.
+use crate::diagnostics::{Finding, LuaIssue, Reason};
 use crate::hover::{HoverModel, code_span};
 use crate::support::{contains, logical_path, starts_with_ignore_ascii_case};
 use crate::types::*;
@@ -50,19 +51,10 @@ pub(crate) fn analyze(
     let Some(schema) = schema(ir, &path) else {
         return Ok(None);
     };
-    let catalog = Catalog::new(ir, schema);
-    let mut diagnostics = Vec::new();
-    parser::lua::visit_assignments(source, |keys, value, range| {
-        cancel.checkpoint()?;
-        if let Some(d) = catalog.check(snapshot.ui_language(), keys, value, range)
-            && diagnostics.last().is_none_or(|previous: &Diagnostic| {
-                previous.range != d.range || previous.code != d.code
-            })
-        {
-            diagnostics.push(d);
-        }
-        Ok::<_, Cancelled>(())
-    })?;
+    let diagnostics = check(ir, schema, source, cancel)?
+        .into_iter()
+        .map(|f| f.render(ir, snapshot.ui_language()))
+        .collect();
     Ok(Some(FileAnalysis {
         coverage: Default::default(),
         revision: snapshot.revision(),
@@ -74,6 +66,39 @@ pub(crate) fn analyze(
         symbols: Vec::new(),
         references: Vec::new(),
     }))
+}
+
+pub(crate) fn file_findings(
+    snapshot: &AnalysisSnapshot,
+    id: SourceFileId,
+    cancel: &CancellationToken,
+) -> Result<Vec<Finding>, Cancelled> {
+    let (Some(file), Some(state)) = (snapshot.source_files().get(&id), snapshot.file_state(id))
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(schema) = schema(snapshot.ir(), &file.logical_path) else {
+        return Ok(Vec::new());
+    };
+    check(snapshot.ir(), schema, state.source(), cancel)
+}
+
+fn check(
+    ir: &RulesIr,
+    schema: SchemaId,
+    source: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<Finding>, Cancelled> {
+    let catalog = Catalog::new(ir, schema);
+    let mut findings = Vec::new();
+    parser::lua::visit_assignments(source, |keys, value, range| {
+        cancel.checkpoint()?;
+        if let Some(finding) = catalog.check(keys, value, range) {
+            findings.push(finding);
+        }
+        Ok::<_, Cancelled>(())
+    })?;
+    Ok(crate::diagnostics::policy::decide(ir, None, findings))
 }
 
 fn schema(ir: &RulesIr, path: &LogicalPath) -> Option<SchemaId> {
@@ -285,13 +310,7 @@ impl<'a> Catalog<'a> {
         result
     }
 
-    fn check(
-        &self,
-        lang: text::UiLanguage,
-        keys: &[Key<'_>],
-        value: Value<'_>,
-        range: TextRange,
-    ) -> Option<Diagnostic> {
+    fn check(&self, keys: &[Key<'_>], value: Value<'_>, range: TextRange) -> Option<Finding> {
         let first = keys.first()?;
         if !self
             .roots
@@ -313,7 +332,7 @@ impl<'a> Catalog<'a> {
                         &path,
                         range,
                         Severity::Error,
-                        lang.pick("expected a Lua table", "应为 Lua 表"),
+                        LuaIssue::ExpectedTable,
                     ));
                 }
                 continue;
@@ -328,14 +347,14 @@ impl<'a> Catalog<'a> {
                         &path,
                         key.range,
                         Severity::Error,
-                        lang.pick("this value is not a table", "的值不是表"),
+                        LuaIssue::NotTable,
                     ));
                 }
                 let FieldValue::Scalar(id) = field.value else {
                     return None;
                 };
                 let (severity, reason) =
-                    check_value(lang, self.ir.matcher(id), field.decimal_places, value)?;
+                    check_value(self.ir.matcher(id), field.decimal_places, value)?;
                 return Some(invalid(&path, range, severity, reason));
             }
             // An open catalog only describes known paths. Its sources may have
@@ -350,43 +369,45 @@ impl<'a> Catalog<'a> {
                 .iter()
                 .chain(self.fields.keys())
                 .find(|k| k.eq_ignore_ascii_case(&path));
-            let suffix = expected.map_or_else(String::new, |k| {
-                text::localized!(
-                    lang,
-                    ". Lua names are case-sensitive. Use `{k}`",
-                    "。Lua 名称区分大小写，请使用 `{k}`"
-                )
-            });
-            return Some(Diagnostic::new(
+            return Some(Finding::new(
                 DiagnosticCode::UnknownKey,
                 Severity::Warning,
                 key.range,
-                text::localized!(
-                    lang,
-                    "The game does not read the Lua key `{path}`{suffix}",
-                    "游戏不会读取 Lua 键 `{path}`{suffix}"
-                ),
+                Reason::LuaKey {
+                    path,
+                    spelling: expected.map(|key| key.to_string()),
+                },
             ));
         }
         None
     }
 }
 
-fn invalid(path: &str, range: TextRange, severity: Severity, reason: &str) -> Diagnostic {
-    Diagnostic::new(
-        DiagnosticCode::InvalidValue,
+fn invalid(path: &str, range: TextRange, severity: Severity, issue: LuaIssue) -> Finding {
+    let code = match issue {
+        LuaIssue::ExpectedTable | LuaIssue::NotTable => DiagnosticCode::InvalidShape,
+        LuaIssue::IntegerRange | LuaIssue::NumberRange => DiagnosticCode::OutOfRange,
+        LuaIssue::Fraction | LuaIssue::Rounding => DiagnosticCode::ReaderWarning,
+        LuaIssue::Number => DiagnosticCode::InvalidNumber,
+        LuaIssue::Date => DiagnosticCode::InvalidDate,
+        LuaIssue::String => DiagnosticCode::InvalidValue,
+    };
+    Finding::new(
+        code,
         severity,
         range,
-        format!("`{path}` {reason}"),
+        Reason::LuaValue {
+            path: path.to_owned(),
+            issue,
+        },
     )
 }
 
 fn check_value(
-    lang: text::UiLanguage,
     matcher: &Matcher,
     places: Option<u8>,
     value: Value<'_>,
-) -> Option<(Severity, &'static str)> {
+) -> Option<(Severity, LuaIssue)> {
     if value == Value::Unknown {
         return None;
     }
@@ -396,47 +417,28 @@ fn check_value(
                 || min.is_some_and(|m| n.trunc() < m as f64)
                 || max.is_some_and(|m| n.trunc() > m as f64)
             {
-                lang.pick("exceeds the integer range", "超出整数范围")
+                LuaIssue::IntegerRange
             } else if n.fract() != 0.0 {
-                return Some((
-                    Severity::Warning,
-                    lang.pick(
-                        "loses its fractional part when read as an integer",
-                        "按整数读取时会丢失小数部分",
-                    ),
-                ));
+                return Some((Severity::Warning, LuaIssue::Fraction));
             } else {
                 return None;
             }
         }
         (Matcher::Float { min, max, .. }, Value::Number(n)) => {
             if !(n as f32).is_finite() || min.is_some_and(|m| n < m) || max.is_some_and(|m| n > m) {
-                lang.pick("exceeds the numeric range", "超出数值范围")
+                LuaIssue::NumberRange
             } else {
                 let scaled = n * 10f64.powi(i32::from(places?));
                 if (scaled - scaled.round()).abs() > f64::EPSILON * scaled.abs().max(1.) * 2. {
-                    return Some((
-                        Severity::Warning,
-                        lang.pick(
-                            "is rounded to the reader's fixed-point precision",
-                            "会按游戏读取定点数的精度舍入",
-                        ),
-                    ));
+                    return Some((Severity::Warning, LuaIssue::Rounding));
                 }
                 return None;
             }
         }
-        (Matcher::Int { .. } | Matcher::Float { .. }, _) => {
-            lang.pick("requires a Lua number", "需要 Lua 数值")
-        }
-        (Matcher::Date, Value::String(Some(s))) if !date(s) => lang.pick(
-            "requires a date string such as 1444.11.11",
-            "需要日期字符串，例如 1444.11.11",
-        ),
+        (Matcher::Int { .. } | Matcher::Float { .. }, _) => LuaIssue::Number,
+        (Matcher::Date, Value::String(Some(s))) if !date(s) => LuaIssue::Date,
         (Matcher::Date | Matcher::Scalar, Value::String(_)) => return None,
-        (Matcher::Date | Matcher::Scalar, _) => {
-            lang.pick("requires a Lua string", "需要 Lua 字符串")
-        }
+        (Matcher::Date | Matcher::Scalar, _) => LuaIssue::String,
         _ => return None,
     };
     Some((Severity::Error, reason))

@@ -672,6 +672,12 @@
         "category": "ParadoxCode"
       },
       {
+        "command": "paradoxcode.fixAllSafeProblems",
+        "title": "%commands.fixAllSafeProblems.title%",
+        "category": "ParadoxCode",
+        "enablement": "editorLangId == eu4 || editorLangId == localisation"
+      },
+      {
         "command": "paradoxcode.exportDiagnostics",
         "title": "%commands.exportDiagnostics.title%",
         "category": "ParadoxCode"
@@ -938,14 +944,6 @@
           "default": [],
           "markdownDescription": "%configuration.ignoreDirectories.description%"
         },
-        "paradoxcode.diagnosticIgnoreCodes": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "markdownDescription": "%configuration.diagnosticIgnoreCodes.description%"
-        },
         "paradoxcode.diagnosticIgnoreFiles": {
           "type": "array",
           "items": {
@@ -999,7 +997,7 @@
           "default": "auto",
           "markdownDescription": "%configuration.vanilla.mode.description%"
         },
-        "paradoxcode.diagnostics.severityOverrides": {
+        "paradoxcode.diagnostics.rules": {
           "type": "object",
           "default": {},
           "additionalProperties": {
@@ -1012,7 +1010,7 @@
               "off"
             ]
           },
-          "markdownDescription": "%configuration.diagnostics.severityOverrides.description%"
+          "markdownDescription": "%configuration.diagnostics.rules.description%"
         },
         "paradoxcode.localisation.gameColours": {
           "type": "string",

@@ -8,7 +8,7 @@ pub(crate) const MAX_TEMPLATE_PARSE_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_TEMPLATE_PARSE_TOTAL_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_TEMPLATE_PARSE_NODES: usize = 50_000;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum TemplateParseLimit {
     Depth,
     CarrierBytes,

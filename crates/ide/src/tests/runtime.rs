@@ -88,20 +88,24 @@ fn guards_check_the_object_the_engine_actually_reads() {
         ),
     ] {
         let ds = event(valid, triggers, effects);
-        assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 0, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidBoolean), 0, "{ds:?}");
         let ds = event(invalid, triggers, effects);
-        assert_eq!(count(&ds, DiagnosticCode::WrongScope), expected, "{ds:?}");
+        assert_eq!(
+            count(&ds, DiagnosticCode::InvalidContext),
+            expected,
+            "{ds:?}"
+        );
     }
     let ds = event("province", "has_unembraced_institution = feudalism", "");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidBoolean), 1, "{ds:?}");
     for op in ["any_local_enemy", "all_local_enemy"] {
         let ds = event(
             "province",
             &format!("{op} = {{ prestige = 1 development = 1 PREV = {{ development = 1 }} }}"),
             "",
         );
-        assert_eq!(count(&ds, DiagnosticCode::WrongScope), 2, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 2, "{ds:?}");
     }
 }
 
@@ -113,8 +117,8 @@ fn imperial_influence_changes_global_authority_in_whole_points() {
             "",
             "add_imperial_influence = -1 add_imperial_influence = 0.5",
         );
-        assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 0, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::InvalidNumber), 1, "{ds:?}");
     }
 }
 
@@ -179,10 +183,9 @@ fn trigger_operands_resolve_owners_and_capitals_only_where_supported() {
         "",
     );
     assert!(
-        !ds.iter().any(|d| matches!(
-            d.code,
-            DiagnosticCode::WrongScope | DiagnosticCode::InvalidValue | DiagnosticCode::UnknownKey
-        )),
+        !ds.iter().any(|d| d.code.is_unknown_name()
+            || d.code.is_scope_error()
+            || d.code == DiagnosticCode::UnresolvedReference),
         "{ds:?}"
     );
 
@@ -193,7 +196,8 @@ fn trigger_operands_resolve_owners_and_capitals_only_where_supported() {
           owner = { tag = overlord }",
         "set_country_flag = test_flag country_event = { id = 735 }",
     );
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 8, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 3, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidOperand), 5, "{ds:?}");
 }
 
 const CALLBACKS: &str = "common/on_actions/runtime.txt";
@@ -219,10 +223,9 @@ fn nested_object_readers_recognize_fields_and_validate_their_values() {
          "bonus = { immortal = bad reduced_native_attacks = 4 }"),
     ] {
         let ds = check(path, source);
-        assert!(!ds.iter().any(|d| matches!(d.code,
-            DiagnosticCode::UnknownKey | DiagnosticCode::WrongScope | DiagnosticCode::InvalidValue)), "{path} {ds:?}");
+        assert!(!ds.iter().any(|d| d.code.is_unknown_name() || d.code.is_scope_error() || matches!(d.code, DiagnosticCode::InvalidNumber | DiagnosticCode::InvalidBoolean | DiagnosticCode::InvalidEnum)), "{path} {ds:?}");
         let ds = check(path, bad);
-        assert!(ds.iter().any(|d| matches!(d.code, DiagnosticCode::InvalidValue | DiagnosticCode::WrongScope)), "{path} {ds:?}");
+        assert!(ds.iter().any(|d| matches!(d.code, DiagnosticCode::InvalidNumber | DiagnosticCode::InvalidBoolean | DiagnosticCode::InvalidEnum | DiagnosticCode::InvalidContext)), "{path} {ds:?}");
     }
 }
 
@@ -272,7 +275,11 @@ fn fixed_point_thresholds_preserve_fractions_but_whole_point_readers_do_not() {
         ),
     ] {
         let ds = event(scope, trigger, effect);
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), expected, "{ds:?}");
+        assert_eq!(
+            ds.iter().filter(|d| d.code.matches("value.*")).count(),
+            expected,
+            "{ds:?}"
+        );
     }
 }
 
@@ -302,8 +309,8 @@ fn variable_arithmetic_accepts_the_native_operands_and_rejects_mixed_sources() {
          set_variable = { which = dst value = src } \
          divide_variable = { which = dst which = src value = 1 }",
     );
-    assert_eq!(count(&ds, DiagnosticCode::Cardinality), 7, "{ds:?}");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidCombination), 7, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidNumber), 1, "{ds:?}");
     assert_eq!(count(&ds, DiagnosticCode::UnknownKey), 1, "{ds:?}");
 }
 
@@ -370,7 +377,8 @@ fn variables_report_precision_loss_and_signed_thousandth_overflow() {
          change_variable = { which = v value = -0.1234 } \
          set_variable = { v = 1e3 } set_variable = { v = 0.123000 }",
     );
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 4, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::ReaderWarning), 3, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::OutOfRange), 1, "{ds:?}");
     assert_eq!(
         ds.iter()
             .filter(|d| d.message.contains("fractional digits"))
@@ -398,7 +406,7 @@ fn scholar_invitation_tests_have_a_country_sender() {
     );
     let wrong = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::WrongScope)
+        .filter(|d| d.code == DiagnosticCode::InvalidContext)
         .collect::<Vec<_>>();
     assert_eq!(wrong.len(), 3, "{ds:?}");
     assert!(
@@ -450,7 +458,7 @@ fn custom_buttons_share_their_guarded_entry_with_effects() {
         );
         let ds = check("common/custom_gui/test.txt", &script);
         assert_eq!(
-            count(&ds, DiagnosticCode::WrongScope),
+            count(&ds, DiagnosticCode::InvalidContext),
             wrong,
             "{script}: {ds:?}"
         );
@@ -486,7 +494,7 @@ fn explicit_dispatch_passes_the_sender_root_through_wrappers_and_overlay_edits()
     let wrong = |host: &engine::AnalysisHost| {
         diagnostics(&host.snapshot(), &target)
             .iter()
-            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .filter(|d| d.code == DiagnosticCode::InvalidContext)
             .map(|d| &script[d.range.start() as usize..d.range.end() as usize])
             .collect::<Vec<_>>()
     };
@@ -542,7 +550,7 @@ fn implicit_or_mismatched_dispatches_leave_from_open() {
             country_event = {{ id = 2 hidden = yes {entry} immediate = {{ FROM = {{ add_base_tax = 1 }} }} }}");
         let ds = check("events/send.txt", &script);
         assert_eq!(
-            count(&ds, DiagnosticCode::WrongScope),
+            count(&ds, DiagnosticCode::InvalidContext),
             expected,
             "{script}: {ds:?}"
         );
@@ -645,7 +653,7 @@ fn a_mercenary_company_carries_a_unit_but_a_plain_country_does_not() {
     let ds = diagnostics(&host.snapshot(), &id);
     assert_eq!(ds.len(), 2, "{ds:?}");
     assert!(
-        ds.iter().all(|d| d.code == DiagnosticCode::WrongScope
+        ds.iter().all(|d| d.code == DiagnosticCode::InvalidContext
             && d.range.start() >= source.rfind("if =").unwrap() as u32),
         "{ds:?}"
     );
@@ -676,7 +684,12 @@ fn exile_records_share_names_but_consume_separate_roles() {
     let ds = diagnostics(&snap, &id);
     let invalid = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| {
+            matches!(
+                d.code,
+                DiagnosticCode::UnresolvedReference | DiagnosticCode::ReaderWarning
+            )
+        })
         .map(|d| &source[d.range.start() as usize..d.range.end() as usize])
         .collect::<Vec<_>>();
     assert_eq!(
@@ -717,7 +730,7 @@ fn government_attribute_references_see_all_repeated_reform_blocks() {
         .unwrap();
     let snap = host.snapshot();
     let ds = diagnostics(&snap, &id);
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 1, "{ds:?}");
     for name in ["sample_first", "sample_second"] {
         let result = definition(&snap, &id, script.find(name).unwrap() as u32);
         assert!(
@@ -792,7 +805,9 @@ fn ordinary_conversion_centres_need_the_owner_for_owns() {
         target_province_weights = { factor = 1 modifier = { factor = 2 \
         FROM = { owns = PREV owner = { owns = 118 } } } } }";
     let ds = check("common/religious_conversions/example.txt", src);
-    let mut errors = ds.iter().filter(|d| d.code == DiagnosticCode::WrongScope);
+    let mut errors = ds
+        .iter()
+        .filter(|d| d.code == DiagnosticCode::InvalidContext);
     assert_eq!(
         errors.next().unwrap().range.start() as usize,
         src.find("owns").unwrap(),
@@ -812,7 +827,11 @@ fn government_power_and_interaction_costs_accept_thousandths() {
             "common/government_mechanics/test.txt",
             &src.replace("4.125", value),
         );
-        assert_eq!(count(&ds, DiagnosticCode::InvalidValue), expected, "{ds:?}");
+        assert_eq!(
+            count(&ds, DiagnosticCode::ReaderWarning),
+            expected,
+            "{ds:?}"
+        );
         assert_eq!(count(&ds, DiagnosticCode::UnknownKey), 0, "{ds:?}");
     }
 }
@@ -875,7 +894,7 @@ fn trigger_branches_without_a_limit_warn_once_instead_of_requiring_it() {
         "if = { limit = { prestige = 5 } prestige = 10 } else_if = { prestige = 1 }",
     ] {
         let ds = event("country", trigger, "");
-        assert_eq!(count(&ds, DiagnosticCode::Cardinality), 0, "{ds:?}");
+        assert_eq!(count(&ds, DiagnosticCode::DuplicateField), 0, "{ds:?}");
         assert_eq!(count(&ds, DiagnosticCode::MissingLimit), 1, "{ds:?}");
     }
     let ds = event(
@@ -883,7 +902,7 @@ fn trigger_branches_without_a_limit_warn_once_instead_of_requiring_it() {
         "if = { limit = { prestige = 1 } limit = { prestige = 2 } prestige = 3 }",
         "",
     );
-    assert_eq!(count(&ds, DiagnosticCode::Cardinality), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::DuplicateField), 1, "{ds:?}");
 }
 
 #[test]
@@ -895,9 +914,9 @@ fn forwarded_empty_always_is_false_but_other_booleans_remain_strict() {
     let id = DocumentId::new("file:///tmp/events/pick.txt");
     host.open_document(id.clone(), 1, "country_event = { id = 735 hidden = yes is_triggered_only = yes immediate = { pick = { 1 = yes } } }".into(), None).unwrap();
     let ds = diagnostics(&host.snapshot(), &id);
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidBoolean), 0, "{ds:?}");
     let ds = event("country", r#"always = typo is_subject = """#, "");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 2, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidBoolean), 2, "{ds:?}");
 }
 
 #[test]
@@ -906,11 +925,11 @@ fn customizable_text_accumulates_triggers_but_has_one_key() {
         "customizable_localization/test.txt",
         "defined_text = { name = test text = { localisation_key = first localisation_key = second trigger = { prestige = 1 } trigger = { stability = 1 } } }",
     );
-    assert_eq!(count(&ds, DiagnosticCode::Cardinality), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::DuplicateField), 1, "{ds:?}");
     assert!(
-        ds.iter().any(
-            |d| d.code == DiagnosticCode::Cardinality && d.message.contains("localisation_key")
-        ),
+        ds.iter()
+            .any(|d| d.code == DiagnosticCode::DuplicateField
+                && d.message.contains("localisation_key")),
         "{ds:?}"
     );
 }

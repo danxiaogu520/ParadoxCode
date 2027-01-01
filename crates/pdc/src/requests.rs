@@ -1,3 +1,5 @@
+mod actions;
+pub(crate) use actions::{FIX_ALL, input_data};
 mod completion;
 mod conversion;
 mod hover;
@@ -24,12 +26,11 @@ use game::mission::geometry::ArrowGlyph;
 use ide::{
     CancellationToken, Cancelled, LocalisationKeyMatch, definition_with_cancellation,
     document_symbols_with_cancellation, localisation_values_by_key,
-    prepare_rename_with_cancellation, quick_fixes_with_cancellation, references_with_cancellation,
-    rename_with_cancellation, symbol_references_with_cancellation,
-    text_diagnostics_with_cancellation, visit_workspace_symbols,
+    prepare_rename_with_cancellation, references_with_cancellation, rename_with_cancellation,
+    symbol_references_with_cancellation, text_diagnostics_with_cancellation,
+    visit_workspace_symbols,
 };
 use lsp_types::{
-    CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, CodeActionResponse,
     DocumentFormattingParams, DocumentSymbol as LspDocumentSymbol, DocumentSymbolParams,
     Documentation, MarkupContent, MarkupKind, PrepareRenameResponse, ReferenceParams, RenameParams,
     SymbolInformation, TextDocumentPositionParams, TextEdit, Uri, WorkspaceEdit,
@@ -40,13 +41,11 @@ use serde_json::{Value, json};
 use text::{LineIndex, LogicalPath, Position, TextRange};
 
 use crate::protocol::{
-    LocationRenderer, RpcError, cancelled_error,
-    diagnostic_values_for_text_with_ignored_and_overrides, disk_file_uri, location_range_to_lsp,
-    range_to_lsp, range_to_lsp_for_location, rename_failure, symbol_kind, typed_params,
-    typed_value,
+    LocationRenderer, RpcError, cancelled_error, diagnostic_values_for_text_with_rules,
+    disk_file_uri, location_range_to_lsp, range_to_lsp, range_to_lsp_for_location, rename_failure,
+    symbol_kind, typed_params, typed_value,
 };
 use crate::server::SemanticTokensCache;
-use crate::text::lsp_range_to_text_range;
 use crate::uri::FileUri;
 use crate::{INVALID_PARAMS, MAX_WORKSPACE_SYMBOL_RESULTS, METHOD_NOT_FOUND};
 
@@ -299,10 +298,8 @@ pub(crate) struct SnapshotRequestContext {
     snapshot: AnalysisSnapshot,
     cancellation: CancellationToken,
     completion_preferences: CompletionPreferences,
-    /// Diagnostic categories hidden by workspace configuration.
-    ignored_diagnostic_codes: Arc<HashSet<String>>,
     /// Per-category severity remapping applied before diagnostic publication.
-    diagnostic_severity_overrides: Arc<BTreeMap<String, Option<ide::Severity>>>,
+    diagnostic_rules: Arc<BTreeMap<String, Option<ide::Severity>>>,
     /// Include globs deciding transparent-localisation script eligibility.
     transparent_script_globs: Arc<GlobIncludePatterns>,
     /// Shared bounded cache for semantic-token full/delta responses.
@@ -314,8 +311,7 @@ impl SnapshotRequestContext {
         snapshot: AnalysisSnapshot,
         cancellation: CancellationToken,
         completion_preferences: CompletionPreferences,
-        ignored_diagnostic_codes: Arc<HashSet<String>>,
-        diagnostic_severity_overrides: Arc<BTreeMap<String, Option<ide::Severity>>>,
+        diagnostic_rules: Arc<BTreeMap<String, Option<ide::Severity>>>,
         transparent_script_globs: Arc<GlobIncludePatterns>,
         semantic_tokens_cache: Arc<SemanticTokensCache>,
     ) -> Self {
@@ -323,8 +319,7 @@ impl SnapshotRequestContext {
             snapshot,
             cancellation,
             completion_preferences,
-            ignored_diagnostic_codes,
-            diagnostic_severity_overrides,
+            diagnostic_rules,
             transparent_script_globs,
             semantic_tokens_cache,
         }
@@ -448,13 +443,12 @@ impl SnapshotRequestContext {
         if diagnostics.is_empty() {
             return Vec::new();
         }
-        diagnostic_values_for_text_with_ignored_and_overrides(
+        diagnostic_values_for_text_with_rules(
             diagnostics,
             Some(&self.snapshot),
             &LineIndex::new(text),
             text,
-            &self.ignored_diagnostic_codes,
-            &self.diagnostic_severity_overrides,
+            &self.diagnostic_rules,
         )
     }
 
@@ -661,67 +655,6 @@ impl SnapshotRequestContext {
         Ok(WorkspaceEdit::new(changes))
     }
 
-    fn code_action(&self, params: Option<&Value>) -> Result<CodeActionResponse, RpcError> {
-        let params = typed_params::<CodeActionParams>(params, "code action")?;
-        if !code_action_kind_requested(params.context.only.as_deref(), &CodeActionKind::QUICKFIX) {
-            self.ensure_active()?;
-            return Ok(Vec::new());
-        }
-        let id = DocumentId::new(params.text_document.uri.as_str());
-        let document = self.snapshot.document(&id).ok_or_else(|| {
-            RpcError::new(
-                INVALID_PARAMS,
-                self.snapshot
-                    .ui_language()
-                    .pick("document is not open", "文档尚未打开"),
-            )
-        })?;
-        let range = lsp_range_to_text_range(&params.range, document.line_index(), document.text())?;
-        let fixes =
-            quick_fixes_with_cancellation(&self.snapshot, &id, Some(range), &self.cancellation)
-                .map_err(cancelled_error)?;
-        let filter = crate::protocol::DiagnosticFilter::new(
-            document.line_index(),
-            document.text(),
-            &self.ignored_diagnostic_codes,
-            &self.diagnostic_severity_overrides,
-        );
-        let actions = fixes
-            .into_iter()
-            .map(|code_fix| {
-                let fix = code_fix.fix;
-                let edit = WorkspaceEdit::new(HashMap::from([(
-                    params.text_document.uri.clone(),
-                    vec![TextEdit {
-                        range: range_to_lsp(document.line_index(), document.text(), fix.range),
-                        new_text: fix.new_text,
-                    }],
-                )]));
-                // Editors group an action with its diagnostic (lightbulb on the
-                // squiggle) when the wire form is attached; the paired
-                // diagnostic goes through the same conversion as publication.
-                let associated = filter.apply(code_fix.diagnostic).map(|diagnostic| {
-                    crate::protocol::filtered_diagnostic_values(
-                        vec![diagnostic],
-                        Some(&self.snapshot),
-                        document.line_index(),
-                        document.text(),
-                    )
-                });
-                CodeActionOrCommand::CodeAction(CodeAction {
-                    title: fix.title,
-                    kind: Some(CodeActionKind::QUICKFIX),
-                    edit: Some(edit),
-                    diagnostics: associated,
-                    is_preferred: fix.preferred.then_some(true),
-                    ..CodeAction::default()
-                })
-            })
-            .collect::<CodeActionResponse>();
-        self.ensure_active()?;
-        Ok(actions)
-    }
-
     #[expect(deprecated)] // LSP response types retain this optional field for wire-shape completeness.
     fn document_symbols(&self, params: Option<&Value>) -> Result<Vec<LspDocumentSymbol>, RpcError> {
         let params = typed_params::<DocumentSymbolParams>(params, "document symbols")?;
@@ -871,23 +804,6 @@ pub(crate) fn bounded_results<T>(mut values: Vec<T>, maximum: usize) -> (Vec<T>,
     let incomplete = values.len() > maximum;
     values.truncate(maximum);
     (values, incomplete)
-}
-
-fn code_action_kind_requested(only: Option<&[CodeActionKind]>, candidate: &CodeActionKind) -> bool {
-    only.is_none_or(|kinds| {
-        kinds.iter().any(|requested| {
-            let requested = requested.as_str();
-            let candidate = candidate.as_str();
-            requested.is_empty()
-                || requested == candidate
-                || requested
-                    .strip_prefix(candidate)
-                    .is_some_and(|suffix| suffix.starts_with('.'))
-                || candidate
-                    .strip_prefix(requested)
-                    .is_some_and(|suffix| suffix.starts_with('.'))
-        })
-    })
 }
 
 #[cfg(test)]

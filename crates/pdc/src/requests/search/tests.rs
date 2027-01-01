@@ -8,7 +8,6 @@ fn context(host: &engine::AnalysisHost) -> SnapshotRequestContext {
         host.snapshot(),
         CancellationToken::new(),
         Default::default(),
-        Arc::new(HashSet::new()),
         Arc::new(BTreeMap::new()),
         Arc::new(GlobIncludePatterns::default()),
         Arc::new(SemanticTokensCache::default()),

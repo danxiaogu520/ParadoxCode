@@ -1,15 +1,15 @@
 //! Report unsupported script encoding without inferring the state of the file on disk.
 
+use crate::diagnostics::{Finding, Reason};
 use crate::support::ParsedInput;
-use crate::types::{CancellationToken, Cancelled, Diagnostic, DiagnosticCode, Severity};
+use crate::types::{CancellationToken, Cancelled, DiagnosticCode};
 use parser::FileFormat;
 use text::TextRange;
 
 pub(crate) fn transcode_diagnostics(
-    lang: text::UiLanguage,
     input: &ParsedInput,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     cancellation.checkpoint()?;
     if input.format != FileFormat::Script {
         return Ok(Vec::new());
@@ -24,14 +24,9 @@ pub(crate) fn transcode_diagnostics(
     else {
         return Ok(Vec::new());
     };
-    Ok(vec![Diagnostic::new(
+    Ok(vec![Finding::at(
         DiagnosticCode::UnsupportedScriptEncoding,
-        Severity::Warning,
         range,
-        lang.pick(
-            "ParadoxCode does not support this encoding.",
-            "ParadoxCode 不支持此编码。",
-        )
-        .to_owned(),
+        Reason::Encoding,
     )])
 }

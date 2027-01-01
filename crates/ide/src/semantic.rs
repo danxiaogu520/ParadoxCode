@@ -85,6 +85,7 @@ pub(crate) fn owns_template_diagnostic(
 #[derive(Clone, Debug)]
 pub(crate) struct ResolvedDynamicDefinition {
     pub(crate) summary: DynamicDefinitionSummary,
+    pub(crate) location: crate::Location,
 }
 
 pub(crate) fn resolve_dynamic_definition(
@@ -126,9 +127,10 @@ fn resolve_dynamic_definition_uncached(
     let ty = ir.type_info(type_id);
     if ty.resolution == rules::ir::TypeResolution::First {
         let facts = crate::ir::queries::SnapshotSymbolFacts { snapshot };
-        let owner = facts.first_definition(type_id, owner_name)?.location;
-        let summary = if let Some(document) = owner.document {
-            let hir = snapshot.document(&document)?.hir()?;
+        let winner = facts.first_definition(type_id, owner_name)?;
+        let mut owner = winner.location;
+        let summary = if let Some(document) = &owner.document {
+            let hir = snapshot.document(document)?.hir()?;
             dynamic_summary_in_hir(hir, owner_kind, owner_name, owner.range)
         } else {
             snapshot
@@ -140,26 +142,39 @@ fn resolve_dynamic_definition_uncached(
                 })?
                 .clone()
         };
-        return Some(ResolvedDynamicDefinition { summary });
+        owner.range = winner.selection_range;
+        return Some(ResolvedDynamicDefinition {
+            summary,
+            location: owner,
+        });
     }
     let mut candidates = snapshot
         .documents()
         .values()
         .filter(|doc| doc.source() == DocumentSource::Overlay)
-        .filter_map(|doc| doc.hir())
-        .flat_map(|hir| {
+        .filter_map(|doc| doc.hir().map(|hir| (doc, hir)))
+        .flat_map(|(doc, hir)| {
             hir.definitions_named_ignore_ascii_case(owner_name)
-                .map(move |definition| (hir, definition))
+                .map(move |definition| (doc, hir, definition))
         })
-        .filter(|(_, definition)| {
+        .filter(|(_, _, definition)| {
             definition.kind.eq_ignore_ascii_case(owner_kind)
                 && ty.same_name(&definition.name, owner_name)
         });
-    if let Some((hir, definition)) = candidates.next() {
+    if let Some((doc, hir, definition)) = candidates.next() {
         if candidates.next().is_some() {
             return None;
         }
         return Some(ResolvedDynamicDefinition {
+            location: crate::Location {
+                document: Some(doc.id().clone()),
+                file: doc.path().and_then(|p| snapshot.source_file_id_for_path(p)),
+                path: doc
+                    .path()
+                    .and_then(|p| logical_path(snapshot, p))
+                    .or_else(|| snapshot.rules().logical_path_for_uri(doc.id().as_str())),
+                range: definition.selection_range,
+            },
             summary: dynamic_summary_in_hir(
                 hir,
                 &definition.kind,
@@ -184,7 +199,15 @@ fn resolve_dynamic_definition_uncached(
         .index()
         .active_dynamic_definition(owner_kind, owner_name)
         .cloned()?;
-    Some(ResolvedDynamicDefinition { summary })
+    Some(ResolvedDynamicDefinition {
+        summary,
+        location: crate::Location {
+            document: None,
+            file: Some(definition.file_id),
+            path: Some(source_file.logical_path.clone()),
+            range: definition.selection_range,
+        },
+    })
 }
 
 fn dynamic_summary_in_hir(

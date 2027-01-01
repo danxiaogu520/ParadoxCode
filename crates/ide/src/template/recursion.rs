@@ -1,8 +1,9 @@
 //! Definition-side projection of shared Template traversal coverage.
 //! A repeated binding/scope state is unfinished analysis, not a game-runtime assertion.
+use crate::diagnostics::{Finding, Reason};
 use crate::semantic::dynamic_definition_type;
 use crate::support::ParsedInput;
-use crate::{CancellationToken, Cancelled, Diagnostic, DiagnosticCertainty, DiagnosticCode};
+use crate::{CancellationToken, Cancelled, DiagnosticCertainty, DiagnosticCode};
 use engine::AnalysisSnapshot;
 use hir::analysis::AnalysisLimit;
 use std::{collections::BTreeMap, sync::Arc};
@@ -11,7 +12,7 @@ pub(crate) fn template_recursion_diagnostics(
     snapshot: &AnalysisSnapshot,
     input: &ParsedInput,
     cancellation: &CancellationToken,
-) -> Result<Vec<Diagnostic>, Cancelled> {
+) -> Result<Vec<Finding>, Cancelled> {
     let Some(hir) = input.hir.as_deref() else {
         return Ok(Vec::new());
     };
@@ -28,16 +29,17 @@ pub(crate) fn template_recursion_diagnostics(
         .iter()
         .filter(|definition| dynamic_definition_type(snapshot, &definition.kind))
     {
-        if let Some(message) =
-            cycle_message(snapshot, &definition.kind, &definition.name, cancellation)?
+        if has_cycle(snapshot, &definition.kind, &definition.name, cancellation)?
             && crate::semantic::owns_template_diagnostic(snapshot, input, definition)
         {
             diagnostics.push(
-                Diagnostic::new(
+                Finding::new(
                     DiagnosticCode::DynamicDefinitionCycle,
                     crate::Severity::Information,
                     definition.selection_range,
-                    message,
+                    Reason::Recursion {
+                        name: definition.name.to_string(),
+                    },
                 )
                 .with_certainty(DiagnosticCertainty::Unresolved),
             );
@@ -46,23 +48,23 @@ pub(crate) fn template_recursion_diagnostics(
     Ok(diagnostics)
 }
 
-fn cycle_message(
+fn has_cycle(
     snapshot: &AnalysisSnapshot,
     kind: &str,
     name: &str,
     cancellation: &CancellationToken,
-) -> Result<Option<String>, Cancelled> {
+) -> Result<bool, Cancelled> {
     cancellation.checkpoint()?;
     let key = format!(
         "template:recursion-coverage:{}:{}",
         kind.to_ascii_lowercase(),
         name
     );
-    if let Some(message) = snapshot
+    if let Some(cyclic) = snapshot
         .query_cache()
-        .get::<Option<String>>(snapshot.revision(), &key)
+        .get::<bool>(snapshot.revision(), &key)
     {
-        return Ok((*message).clone());
+        return Ok(*cyclic);
     }
     let analysed = crate::ir::template::missing_parameters(
         snapshot,
@@ -72,13 +74,15 @@ fn cycle_message(
         hir::ScopeState::initial(hir::ScopeValue::Unknown),
         cancellation,
     )?;
-    let message = analysed.coverage.limits.contains(&AnalysisLimit::RecursiveState).then(||
-        text::localized!(snapshot.ui_language(), "Template `{name}` analysis repeats a binding/scope state with no arguments; expansion remains unknown", "分析模板 `{name}` 时再次遇到相同的无参数绑定和作用域，无法确定展开结果"));
+    let cyclic = analysed
+        .coverage
+        .limits
+        .contains(&AnalysisLimit::RecursiveState);
     snapshot.query_cache().insert(
         snapshot.revision(),
         engine::CacheDomain::Documents,
         key,
-        Arc::new(message.clone()),
+        Arc::new(cyclic),
     );
-    Ok(message)
+    Ok(cyclic)
 }

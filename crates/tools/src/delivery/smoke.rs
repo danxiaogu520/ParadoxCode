@@ -164,8 +164,8 @@ pub(super) fn run(root: &Path, args: &Args) -> Result<String, String> {
         .as_array()
         .ok_or("missing candidate diagnostics")?;
     require(
-        values.iter().any(|d| d["code"] == "InvalidValue")
-            && values.iter().any(|d| d["code"] == "UnknownKey"),
+        values.iter().any(|d| d["code"] == "value.invalid-boolean")
+            && values.iter().any(|d| d["code"] == "schema.unknown-field"),
         "candidate did not validate owned input",
     )?;
     request(&mut input, 4, "shutdown", Some(serde_json::json!({})))?;

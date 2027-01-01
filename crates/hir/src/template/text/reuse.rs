@@ -171,7 +171,7 @@ fn oversized_dynamic_blocks_keep_the_prefix_diagnostic_and_frontier() {
         ir.schema_by_name("body").unwrap(),
         crate::ScopeState::initial(crate::ScopeValue::Unknown),
         &[],
-        crate::template_instance::InstanceGoal::Validation(text::UiLanguage::English),
+        crate::template_instance::InstanceGoal::Validation,
         &mut || Ok(()),
     )
     .unwrap();
@@ -182,7 +182,7 @@ fn oversized_dynamic_blocks_keep_the_prefix_diagnostic_and_frontier() {
         instance
             .evidence
             .iter()
-            .any(|e| e.explanation.contains("absent")),
+            .any(|e| matches!(&e.explanation,crate::checking::Explanation::Value {value:Some(value),..} if value=="absent")),
         "{:?}",
         instance.evidence
     );

@@ -178,11 +178,7 @@ pub(super) fn inline_hover(
                         language: &language,
                         receiver,
                     }
-                    .advice(
-                        snapshot.ui_language(),
-                        name,
-                        slot.fragment.closed && name.len() <= 128,
-                    );
+                    .advice(name, slot.fragment.closed && name.len() <= 128);
                     if let Some(target) = advice.replacement {
                         model.push_section(text::localized!(
                             lang,
@@ -191,8 +187,12 @@ pub(super) fn inline_hover(
                             code_span(target)
                         ));
                     }
-                    if let Some(reason) = advice.reason {
-                        model.push_section(reason.into_owned());
+                    if let Some(reason) = crate::localisation::content::advice_reason(
+                        lang,
+                        advice.translated,
+                        advice.case_choices.as_deref(),
+                    ) {
+                        model.push_section(reason);
                     }
                 } else {
                     return Ok(None);

@@ -3,7 +3,7 @@
 //   trigger = { unknown_key = yes scope = nowhere }
 //   
 diagnostics:
-- code=UnknownKey severity=Error certainty=certain range=12..23
+- code=schema.unknown-field severity=Error certainty=certain range=12..23
   message: unknown key `unknown_key`
-- code=UnknownKey severity=Error certainty=certain range=30..35
+- code=schema.unknown-field severity=Error certainty=certain range=30..35
   message: unknown key `scope`

@@ -42,8 +42,12 @@ fn callbacks_use_current_scope_for_effects_and_event_lists_and_keep_root_and_fro
     host.open_document(id.clone(), 1, invalid.to_owned(), None)
         .unwrap();
     let ds = diagnostics(&host.snapshot(), &id);
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 6, "{ds:?}");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 2, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 6, "{ds:?}");
+    assert_eq!(
+        count(&ds, DiagnosticCode::UnresolvedReference) + count(&ds, DiagnosticCode::InvalidValue),
+        2,
+        "{ds:?}"
+    );
 }
 
 #[test]
@@ -84,7 +88,7 @@ fn numeric_event_identity_applies_to_registration_references_and_rename() {
     let ds = diagnostics(&snap, &id);
     let invalid: Vec<_> = ds
         .iter()
-        .filter(|d| d.code == DiagnosticCode::InvalidValue)
+        .filter(|d| d.code == DiagnosticCode::OutOfRange)
         .map(|d| &text[d.range.start() as usize..d.range.end() as usize])
         .collect();
     assert_eq!(invalid, ["100000", "0"], "{ds:?}");
@@ -129,7 +133,7 @@ fn event_registration_survives_duplicate_ids_and_conflicting_subtypes() {
         duplicates[1].related[0].location.range.start() as usize,
         text.find("057").unwrap()
     );
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 1, "{ds:?}");
     let call = text.rfind("57").unwrap() as u32;
     assert_eq!(
         definition(&snap, &id, call)[0].range.start() as usize,
@@ -166,7 +170,7 @@ fn event_references_keep_one_explanation_per_missing_value() {
     let ds = diagnostics(&host.snapshot(), &id);
     for (code, prefix) in [
         (DiagnosticCode::UnknownLocalisationKey, "title."),
-        (DiagnosticCode::InvalidValue, "missing."),
+        (DiagnosticCode::UnresolvedReference, "missing."),
     ] {
         let values = ds
             .iter()
@@ -286,7 +290,7 @@ fn on_action_registers_keep_the_initial_scope_separate_from_the_sender() {
     script.push_str("on_yearly_pulse = { FROM = { add_base_tax = 1 add_prestige = 1 } }");
     let ds = check("common/on_actions/registers.txt", &script);
     assert!(
-        ds.iter().all(|d| d.code == DiagnosticCode::WrongScope),
+        ds.iter().all(|d| d.code == DiagnosticCode::InvalidContext),
         "{ds:?}"
     );
     let actual: Vec<_> = ds.iter().map(|d| d.range.start() as usize).collect();
@@ -339,7 +343,7 @@ fn event_target_option_requires_a_positive_guard_and_consistent_prelude() {
         );
         let ds = check("events/test.txt", &script);
         assert_eq!(
-            count(&ds, DiagnosticCode::WrongScope),
+            count(&ds, DiagnosticCode::InvalidContext),
             wrong,
             "{script}: {ds:?}"
         );
@@ -394,7 +398,7 @@ fn event_target_dispatch_is_specific_and_tracks_sender_edits() {
         let ds = diagnostics(&host.snapshot(), &receiver);
         let wrong = ds
             .iter()
-            .filter(|d| d.code == DiagnosticCode::WrongScope)
+            .filter(|d| d.code == DiagnosticCode::InvalidContext)
             .map(|d| &event[d.range.start() as usize..d.range.end() as usize])
             .collect::<Vec<_>>();
         assert_eq!(wrong, expected, "{i}, {before}: {ds:?}");
@@ -406,13 +410,13 @@ fn event_target_links_inherit_a_straight_line_save_only() {
     let effect =
         "save_event_target_as = peer add_prestige = 1 event_target:peer = { add_base_tax = 1 }";
     let ds = event("country", "", effect);
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 1, "{ds:?}");
     let ds = event(
         "province",
         "",
         "save_event_target_as = peer event_target:peer = { add_base_tax = 1 }",
     );
-    assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::InvalidContext), 0, "{ds:?}");
     for before in [
         "save_event_target_as = someone_else",
         "save_global_event_target_as = peer",
@@ -425,7 +429,11 @@ fn event_target_links_inherit_a_straight_line_save_only() {
             "",
             &format!("{before} event_target:peer = {{ add_base_tax = 1 }}"),
         );
-        assert_eq!(count(&ds, DiagnosticCode::WrongScope), 0, "{before} {ds:?}");
+        assert_eq!(
+            count(&ds, DiagnosticCode::InvalidContext),
+            0,
+            "{before} {ds:?}"
+        );
     }
 }
 
@@ -445,11 +453,11 @@ fn standalone_text_resolves_its_own_first_event_without_leaking_to_the_workspace
     let ds = query("country_event = { id = 00457 } province_event = { id = 457 }");
     assert_eq!(count(&ds, DiagnosticCode::AmbiguousDefinition), 1, "{ds:?}");
     let ds = query("country_event = { id = 4 immediate = { country_event = { id = 457 } } }");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 1, "{ds:?}");
     let ds = query(
         "country_event = { id = 4 immediate = { country_event = { id = 457 } } } country_event = { id = 00457 }",
     );
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 0, "{ds:?}");
     assert!(snap.documents().is_empty());
 }
 
@@ -496,7 +504,7 @@ fn event_subtypes_follow_the_active_disk_or_overlay_definition() {
         let errors = diagnostics(snap, &caller);
         let wrong = errors
             .iter()
-            .filter(|d| d.code == DiagnosticCode::InvalidValue)
+            .filter(|d| d.code == DiagnosticCode::UnresolvedReference)
             .map(|d| &source[d.range.start() as usize..d.range.end() as usize])
             .collect::<Vec<_>>();
         let expected = (parity..48)
@@ -577,7 +585,7 @@ fn duplicate_event_and_replace_localisation_follow_the_visible_directory_listing
     let snap = host.snapshot();
     let ds = diagnostics(&snap, &id);
     assert_eq!(count(&ds, DiagnosticCode::AmbiguousDefinition), 1, "{ds:?}");
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 1, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 1, "{ds:?}");
     let pos = source.rfind("demo").unwrap() as u32;
     assert_eq!(
         definition(&snap, &id, pos)[0]
@@ -610,7 +618,7 @@ fn duplicate_event_and_replace_localisation_follow_the_visible_directory_listing
     .unwrap();
     let changed = host.snapshot();
     let ds = diagnostics(&changed, &id);
-    assert_eq!(count(&ds, DiagnosticCode::InvalidValue), 0, "{ds:?}");
+    assert_eq!(count(&ds, DiagnosticCode::UnresolvedReference), 0, "{ds:?}");
     assert_eq!(
         definition(&changed, &id, pos)[0].document.as_ref(),
         Some(&high)
@@ -632,7 +640,7 @@ fn personality_chance_accumulates_but_event_goto_is_single() {
     );
     assert!(
         ds.iter()
-            .any(|d| d.code == DiagnosticCode::Cardinality && d.message.contains("goto")),
+            .any(|d| d.code == DiagnosticCode::DuplicateField && d.message.contains("goto")),
         "{ds:?}"
     );
 }
@@ -651,8 +659,9 @@ fn event_file_nation_condition_can_be_set_again_between_events() {
     "#,
     );
     assert!(
-        !ds.iter().any(|d| d.code == DiagnosticCode::Cardinality
-            || d.message.contains("normal_or_historical_nations")),
+        !ds.iter()
+            .any(|d| d.code.is_field_count_issue()
+                || d.message.contains("normal_or_historical_nations")),
         "{ds:?}"
     );
 }
