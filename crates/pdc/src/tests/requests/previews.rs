@@ -3,21 +3,47 @@ use super::*;
 #[test]
 fn mission_preview_returns_renderer_ready_tree_data() {
     let (root, root_uri) = temp_workspace_dir();
-    let input = frames([
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{},"initializationOptions":{"preferredLocalisationLanguages":["french"]}}}),
-        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
-        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":format!("{root_uri}/localisation/titles_l_english.yml"),"languageId":"Localisation","version":1,"text":"l_english:\n a1_title:0 \"Alpha One\"\n a2_title:0 \"Alpha Two\"\n"}}}),
-        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":format!("{root_uri}/localisation/titles.yml"),"languageId":"Localisation","version":1,"text":"l_french:\n a1_title:0 \"Titre un\"\n a2_title:0 \"Titre deux\"\nl_english:\n a2_title:0 \"Another English title\"\n"}}}),
-        json!({"jsonrpc":"2.0","id":2,"method":"pdc/missionPreview","params":{"path":"missions/test.txt","uri":format!("{root_uri}/missions/test.txt"),"version":7,"text":"main_tree = {\n\tslot = 1\n\ta1 = { position = 1 icon = mission_alpha }\n\ta2 = { position = 2 required_missions = { a1 } }\n}\n\nbranch_tree = {\n\tslot = 2\n\tb1 = { position = 1 required_missions = { external_id } }\n}\n"}}),
-        json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}),
-        json!({"jsonrpc":"2.0","method":"exit"}),
+    let output = SharedOutput::new();
+    let reloaded = output.clone();
+    let after_reload: ReadAction = Some(Box::new(move || {
+        reloaded.wait_for(|message| message["id"] == 101)
+    }));
+    let input = ScriptedReader::new([
+        (
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{},"initializationOptions":{"localisationLanguage":"english"}}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":format!("{root_uri}/localisation/titles_l_english.yml"),"languageId":"Localisation","version":1,"text":"l_english:\n a1_title:0 \"Alpha One\"\n a2_title:0 \"Alpha Two\"\n"}}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":format!("{root_uri}/localisation/titles.yml"),"languageId":"Localisation","version":1,"text":"l_french:\n a1_title:0 \"Titre un\"\n a2_title:0 \"Titre deux\"\nl_english:\n a2_title:0 \"Another English title\"\n"}}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":101,"method":"workspace/executeCommand","params":{"command":"pdc/reloadLocalisation","arguments":["French"]}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":2,"method":"pdc/missionPreview","params":{"path":"missions/test.txt","uri":format!("{root_uri}/missions/test.txt"),"version":7,"text":"main_tree = {\n\tslot = 1\n\ta1 = { position = 1 icon = mission_alpha }\n\ta2 = { position = 2 required_missions = { a1 } }\n}\n\nbranch_tree = {\n\tslot = 2\n\tb1 = { position = 1 required_missions = { external_id } }\n}\n"}}),
+            after_reload,
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}),
+            None,
+        ),
+        (json!({"jsonrpc":"2.0","method":"exit"}), None),
     ]);
-    let mut output = Vec::new();
     let mut server = eu4_server(InitializeOptions).expect("embedded rules");
     server
-        .run_transport(Cursor::new(input), &mut output)
+        .run_transport(input, output.clone())
         .expect("transport");
-    let responses = decode_frames(&output);
+    let responses = decode_frames(&output.bytes());
     let response = responses
         .iter()
         .find(|value| value["id"] == 2)

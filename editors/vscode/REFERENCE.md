@@ -6,32 +6,6 @@
 
 ## Settings
 
-### `paradoxcode.backgroundReindexIdleSeconds`
-
-Minimum editor-idle time before a quiet workspace re-scan can begin.
-
-```json
-{
-  "default": 15,
-  "maximum": 86400,
-  "minimum": 0,
-  "type": "number"
-}
-```
-
-### `paradoxcode.backgroundReindexIntervalMinutes`
-
-Quiet full workspace re-scan interval in minutes. Zero disables automatic re-scans.
-
-```json
-{
-  "default": 0,
-  "maximum": 10080,
-  "minimum": 0,
-  "type": "number"
-}
-```
-
 ### `paradoxcode.completion.iconPreview`
 
 Append the decoded sprite image to completion documentation when a suggestion's label names a sprite (mission `icon`, event `picture`, `.gfx` references). Sprites are resolved from the workspace mod first, then the located game installation.
@@ -66,62 +40,7 @@ Source layers allowed to contribute completion members. Resolution priority rema
 }
 ```
 
-### `paradoxcode.debug.enable`
-
-Debug mode: routes the server's INFO trail to the ParadoxCode Debug output and records every LSP message plus internal scheduling decisions there. Applies live without restarting the server.
-
-```json
-{
-  "default": false,
-  "type": "boolean"
-}
-```
-
-### `paradoxcode.debug.logFile`
-
-Mirror the debug output to this file while debug mode is on. Relative paths resolve against the first workspace folder. The file is append-only and grows without rotation; disable debug mode after reproducing.
-
-```json
-{
-  "default": "",
-  "type": "string"
-}
-```
-
-### `paradoxcode.dependencies`
-
-Dependency mods in order of increasing priority. Each entry accepts `{ id, path, index?, descriptor? }`. Set `index` to a persistent .pdcindex file and refresh it with **ParadoxCode: Update Index Caches**. Omit `index` for live scanning. Use `descriptor` to select an external .mod file.
-
-```json
-{
-  "default": [],
-  "items": {
-    "properties": {
-      "descriptor": {
-        "markdownDescription": "Optional launcher .mod file for directory replacements. Relative paths start at the workspace root. Defaults to descriptor.mod inside the mod.",
-        "type": "string"
-      },
-      "id": {
-        "type": "string"
-      },
-      "index": {
-        "type": "string"
-      },
-      "path": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "id",
-      "path"
-    ],
-    "type": "object"
-  },
-  "type": "array"
-}
-```
-
-### `paradoxcode.diagnosticIgnoreFiles`
+### `paradoxcode.diagnostics.excludeFiles`
 
 Workspace-relative diagnostic file globs to hide, for example **/README.txt.
 
@@ -132,17 +51,6 @@ Workspace-relative diagnostic file globs to hide, for example **/README.txt.
     "type": "string"
   },
   "type": "array"
-}
-```
-
-### `paradoxcode.diagnosticLogging`
-
-Write diagnostic filtering counts to the ParadoxCode output channel.
-
-```json
-{
-  "default": false,
-  "type": "boolean"
 }
 ```
 
@@ -167,7 +75,23 @@ Set an exact diagnostic code or a category such as `scope.*` or `eu4.mission.*` 
 }
 ```
 
-### `paradoxcode.gameDirectory`
+### `paradoxcode.diagnostics.scope`
+
+Publish diagnostics for open files, the entire project, or neither. Explicit workspace validation remains available.
+
+```json
+{
+  "default": "openFiles",
+  "enum": [
+    "off",
+    "openFiles",
+    "workspace"
+  ],
+  "type": "string"
+}
+```
+
+### `paradoxcode.game.directory`
 
 EU4 installation root containing eu4.exe. Used for mission textures and as the explicit Vanilla source during guided setup.
 
@@ -175,6 +99,17 @@ EU4 installation root containing eu4.exe. Used for mission textures and as the e
 {
   "default": "",
   "type": "string"
+}
+```
+
+### `paradoxcode.hover.enabled`
+
+Show ParadoxCode hovers.
+
+```json
+{
+  "default": true,
+  "type": "boolean"
 }
 ```
 
@@ -211,31 +146,63 @@ Append a decoded texture image to sprite hovers (`icon = …`, event `picture`, 
 }
 ```
 
-### `paradoxcode.ignoreDirectories`
+### `paradoxcode.indexing.maxWorkers`
 
-Glob patterns for directories excluded from workspace discovery.
+Maximum parsing workers. Zero uses the indexing profile.
 
 ```json
 {
-  "default": [],
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
+  "default": 0,
+  "maximum": 32,
+  "minimum": 0,
+  "type": "integer"
 }
 ```
 
-### `paradoxcode.ignoreFilePatterns`
+### `paradoxcode.indexing.profile`
 
-Glob patterns for files excluded from workspace discovery.
+Bounded workspace scanning profile controlling parser concurrency.
 
 ```json
 {
-  "default": [],
-  "items": {
-    "type": "string"
-  },
-  "type": "array"
+  "default": "balanced",
+  "enum": [
+    "balanced",
+    "conservative",
+    "fast"
+  ],
+  "enumDescriptions": [
+    "Use the default bounded concurrency for ordinary workspaces.",
+    "Use fewer workers to reduce CPU and memory pressure.",
+    "Use the maximum bounded worker count for faster scans."
+  ],
+  "type": "string"
+}
+```
+
+### `paradoxcode.indexing.reindexIdleSeconds`
+
+Minimum editor-idle time before a quiet workspace re-scan can begin.
+
+```json
+{
+  "default": 15,
+  "maximum": 86400,
+  "minimum": 0,
+  "type": "integer"
+}
+```
+
+### `paradoxcode.indexing.reindexIntervalMinutes`
+
+Quiet full workspace re-scan interval in minutes. Zero disables automatic re-scans.
+
+```json
+{
+  "default": 0,
+  "maximum": 10080,
+  "minimum": 0,
+  "type": "integer"
 }
 ```
 
@@ -275,39 +242,21 @@ Colour text between § codes in localisation values. `adaptive` adjusts the EU4 
 }
 ```
 
-### `paradoxcode.localisation.preferredLanguages`
+### `paradoxcode.localisation.language`
 
-Localisation language preference. The first entry is the target language: hover previews, mission titles, and localisation search show only its texts, and the Vanilla cache retains only it (english by default). English remains the navigation fallback; later entries are ignored.
-
-```json
-{
-  "default": [],
-  "items": {
-    "pattern": "^[A-Za-z0-9_]+$",
-    "type": "string"
-  },
-  "type": "array"
-}
-```
-
-### `paradoxcode.localisation.transparentEncoding`
-
-Legacy automatic encoding preference.
+Game text language for previews, search and hovers. English remains the navigation fallback.
 
 ```json
 {
-  "default": false,
-  "markdownDeprecationMessage": "Use paradoxcode.localisation.encodingMode.",
-  "tags": [
-    "experimental"
-  ],
-  "type": "boolean"
+  "default": "english",
+  "pattern": "^[a-zA-Z0-9_]+$",
+  "type": "string"
 }
 ```
 
-### `paradoxcode.modDescriptor`
+### `paradoxcode.logging.file`
 
-Optional launcher .mod file for directory replacements. Relative paths start at the workspace root. Defaults to descriptor.mod inside the mod.
+Mirror debug or trace logs to this file. Relative paths start at the first workspace folder. Logs are appended without rotation.
 
 ```json
 {
@@ -316,33 +265,20 @@ Optional launcher .mod file for directory replacements. Relative paths start at 
 }
 ```
 
-### `paradoxcode.modDirectory`
+### `paradoxcode.logging.level`
 
-Directory of the project. Defaults to the workspace root.
-
-```json
-{
-  "default": "",
-  "type": "string"
-}
-```
-
-### `paradoxcode.performance.profile`
-
-Bounded workspace scanning profile controlling parser concurrency.
+Debug includes diagnostic counts. Trace also records LSP messages, which can contain file contents.
 
 ```json
 {
-  "default": "balanced",
+  "default": "info",
   "enum": [
-    "balanced",
-    "conservative",
-    "fast"
-  ],
-  "enumDescriptions": [
-    "Use the default bounded concurrency for ordinary workspaces.",
-    "Use fewer workers to reduce CPU and memory pressure.",
-    "Use the maximum bounded worker count for faster scans."
+    "off",
+    "error",
+    "warn",
+    "info",
+    "debug",
+    "trace"
   ],
   "type": "string"
 }
@@ -384,6 +320,19 @@ Prefer EU4 bitmap fonts for mission titles and event text. Missing glyphs fall b
 {
   "default": false,
   "type": "boolean"
+}
+```
+
+### `paradoxcode.preview.refreshDelayMs`
+
+Wait this many milliseconds after a change before refreshing previews.
+
+```json
+{
+  "default": 300,
+  "maximum": 10000,
+  "minimum": 0,
+  "type": "integer"
 }
 ```
 
@@ -454,6 +403,18 @@ Wheel zoom multiplier for mission tree and GUI previews.
 }
 ```
 
+### `paradoxcode.server.installDirectory`
+
+Advanced: directory for checksum-verified pdc downloads. Empty uses VS Code global storage.
+
+```json
+{
+  "default": "",
+  "scope": "machine",
+  "type": "string"
+}
+```
+
 ### `paradoxcode.server.installPolicy`
 
 Controls whether the matching pdc release may be downloaded when no server is found.
@@ -468,28 +429,27 @@ Controls whether the matching pdc release may be downloaded when no server is fo
   ],
   "enumDescriptions": [
     "Download and checksum-verify the matching server automatically.",
-    "Ask before downloading; offer install, binary selection, or output actions.",
-    "Never download automatically; use serverPath, the bundled server, the cache, or PATH."
+    "Offer to install the matching release, select a binary or open workspace status.",
+    "Skip automatic downloads and install prompts. Use server.path, the bundled server, the verified cache or PATH."
   ],
   "type": "string"
 }
 ```
 
-### `paradoxcode.serverInstallDirectory`
+### `paradoxcode.server.path`
 
-Advanced: directory for checksum-verified pdc downloads. Empty uses VS Code global storage.
+Path to the pdc server binary. When empty, ParadoxCode checks the bundled server, download cache, then PATH.
 
 ```json
 {
   "default": "",
-  "scope": "machine",
   "type": "string"
 }
 ```
 
-### `paradoxcode.serverPath`
+### `paradoxcode.vanilla.indexPath`
 
-Path to the pdc server binary. When empty, ParadoxCode checks the bundled server, download cache, then PATH.
+Path to a persistent Vanilla index cache (.pdcindex). Loaded without a full rescan; refresh it with the **ParadoxCode: Refresh Indexes** command.
 
 ```json
 {
@@ -519,9 +479,70 @@ Controls how Vanilla symbols are sourced for this workspace.
 }
 ```
 
-### `paradoxcode.vanillaIndexCache`
+### `paradoxcode.workspace.dependencies`
 
-Path to a persistent Vanilla index cache (.pdcindex). Loaded without a full rescan; refresh it with the **ParadoxCode: Update Index Caches** command.
+Dependency mods in order of increasing priority. Each entry accepts `{ id, path, index?, descriptor? }`. Set `index` to a persistent .pdcindex file and refresh it with **ParadoxCode: Refresh Indexes**. Omit `index` for live scanning. Use `descriptor` to select an external .mod file.
+
+```json
+{
+  "default": [],
+  "items": {
+    "properties": {
+      "descriptor": {
+        "markdownDescription": "Optional launcher .mod file for directory replacements. Relative paths start at the workspace root. Defaults to descriptor.mod inside the mod.",
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "index": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "path"
+    ],
+    "type": "object"
+  },
+  "type": "array"
+}
+```
+
+### `paradoxcode.workspace.excludeDirectories`
+
+Glob patterns for directories excluded from workspace discovery.
+
+```json
+{
+  "default": [],
+  "items": {
+    "type": "string"
+  },
+  "type": "array"
+}
+```
+
+### `paradoxcode.workspace.excludeFiles`
+
+Glob patterns for files excluded from workspace discovery.
+
+```json
+{
+  "default": [],
+  "items": {
+    "type": "string"
+  },
+  "type": "array"
+}
+```
+
+### `paradoxcode.workspace.modDescriptor`
+
+Optional launcher .mod file for directory replacements. Relative paths start at the workspace root. Defaults to descriptor.mod inside the mod.
 
 ```json
 {
@@ -530,14 +551,14 @@ Path to a persistent Vanilla index cache (.pdcindex). Loaded without a full resc
 }
 ```
 
-### `paradoxcode.workspaceWideDiagnostics`
+### `paradoxcode.workspace.modDirectory`
 
-Publish diagnostics for closed files in the project during workspace validation and refreshes. Disabled by default; files opened in the editor are always validated.
+Directory of the project. Defaults to the workspace root.
 
 ```json
 {
-  "default": false,
-  "type": "boolean"
+  "default": "",
+  "type": "string"
 }
 ```
 
@@ -545,33 +566,33 @@ Publish diagnostics for closed files in the project during workspace validation 
 
 | Command | Title |
 | --- | --- |
-| `paradoxcode.showPreview` | Open Preview to the Side |
-| `paradoxcode.showGuiPreview` | Open GUI Preview |
-| `paradoxcode.showEventPreview` | Open Event Preview |
-| `paradoxcode.refreshPreview` | Refresh Preview |
-| `paradoxcode.showMissionPreview` | Open Mission Tree Preview to the Side |
-| `paradoxcode.refreshMissionPreview` | Refresh Mission Tree Preview |
-| `paradoxcode.openMissionIconPicker` | Open Mission Icon Picker |
-| `paradoxcode.installServer` | Install or Update the ParadoxCode Server |
-| `paradoxcode.selectServer` | Select ParadoxCode Server Binary |
-| `paradoxcode.selectGameDirectory` | Choose EU4 Installation / Vanilla Data |
-| `paradoxcode.addDependency` | Add ParadoxCode Dependency |
-| `paradoxcode.removeDependency` | Remove ParadoxCode Dependency |
-| `paradoxcode.openDependencySettings` | Open ParadoxCode Dependency Settings |
-| `paradoxcode.updateIndexCaches` | Update Index Caches |
-| `paradoxcode.reloadServer` | Reload ParadoxCode Language Server |
-| `paradoxcode.fixAllSafeProblems` | Fix All Safe Problems in Current File |
-| `paradoxcode.exportDiagnostics` | Export Workspace Diagnostics |
-| `paradoxcode.formatWorkspace` | Format Workspace Scripts |
-| `paradoxcode.openModdingGuide` | Search the EU4 Modding Guide (Chinese) |
-| `paradoxcode.openOutput` | Open ParadoxCode Output |
-| `paradoxcode.toggleDebug` | Toggle Debug Mode |
-| `paradoxcode.openDebugOutput` | Open ParadoxCode Debug Output |
-| `paradoxcode.refreshLoadedFiles` | Refresh Loaded Files |
-| `paradoxcode.localisation.openDecoded` | Open in Decoded Chinese View |
-| `paradoxcode.localisation.revealOriginal` | Open the Raw Transcoded File |
-| `paradoxcode.localisation.peekOriginal` | Peek at the Raw Transcoded Form |
-| `paradoxcode.localisation.endPeek` | Back to the Decoded View |
-| `paradoxcode.localisation.encodeFile` | Encode YML Buffer for EU4dll |
-| `paradoxcode.localisation.decodeFile` | Decode YML Buffer to Readable Text |
-| `paradoxcode.openSearch` | Search |
+| `paradoxcode.preview.open` | Open Preview to the Side |
+| `paradoxcode.preview.refresh` | Refresh Preview |
+| `paradoxcode.preview.pickMissionIcon` | Choose Mission Icon |
+| `paradoxcode.workspace.search` | Search |
+| `paradoxcode.workspace.manageDependencies` | Manage Dependencies |
+| `paradoxcode.workspace.format` | Format Workspace Scripts |
+| `paradoxcode.workspace.showStatus` | Show Workspace Status |
+| `paradoxcode.game.selectDirectory` | Choose EU4 Installation |
+| `paradoxcode.indexing.refresh` | Refresh Indexes |
+| `paradoxcode.indexing.rebuild` | Rebuild Indexes |
+| `paradoxcode.diagnostics.fixAll` | Fix All Safe Problems in Current File |
+| `paradoxcode.diagnostics.export` | Export Workspace Diagnostics |
+| `paradoxcode.diagnostics.validateWorkspace` | Validate Workspace |
+| `paradoxcode.guide.search` | Search the EU4 Modding Guide (Chinese) |
+| `paradoxcode.localisation.openDecoded` | Open Decoded View |
+| `paradoxcode.localisation.openOriginal` | Open Original File |
+| `paradoxcode.localisation.toggleOriginal` | Toggle Original Encoding View |
+| `paradoxcode.localisation.encode` | Encode for EU4dll |
+| `paradoxcode.localisation.decode` | Decode to Readable Text |
+| `paradoxcode.localisation.selectLanguage` | Select Localisation Language |
+| `paradoxcode.server.install` | Install or Update Language Server |
+| `paradoxcode.server.select` | Select Language Server |
+| `paradoxcode.server.restart` | Restart Language Server |
+| `paradoxcode.logging.open` | Show Logs |
+| `paradoxcode.logging.setLevel` | Set Log Level |
+| `paradoxcode.configuration.open` | Open Settings |
+| `paradoxcode.configuration.inspect` | Inspect Effective Settings |
+| `paradoxcode.workspace.refreshLoadedFiles` | Refresh Resource Tree |
+| `paradoxcode.workspace.filterFiles` | Filter Loaded Files |
+| `paradoxcode.workspace.inspectFile` | Inspect File Layers and Compare |

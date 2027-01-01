@@ -99,7 +99,7 @@ impl Fixture {
                 &format!("country_event = {{ id = dependency.{i} }}\n"),
             )?;
         }
-        let mut options = json!({"modDirectory":workspace,"vanillaMode":"disabled","workspaceWideDiagnostics":false,
+        let mut options = json!({"modDirectory":workspace,"vanillaMode":"disabled","diagnosticsScope":"openFiles",
             "dependencies":[{"id":"perf-dependency","path":dependency,"index":dependency_index}]});
         let vanilla_digest = if let Some(cache) = cache {
             let copy = temp.path().join("vanilla.pdcindex");

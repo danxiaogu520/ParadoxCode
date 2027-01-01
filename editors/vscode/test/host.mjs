@@ -18,7 +18,11 @@ const hostState = mkdtempSync(join(tmpdir(), 'paradoxcode-host-state-'));
 if (process.env.PDC_COMPLETION_SERVER) {
   mkdirSync(join(workspaceRoot, '.vscode'));
   writeFileSync(join(workspaceRoot, '.vscode', 'settings.json'), JSON.stringify({
+    // Seed pre-transition keys. The host must migrate these before resolving the server.
     'paradoxcode.serverPath': process.env.PDC_COMPLETION_SERVER,
+    'paradoxcode.backgroundReindexIdleSeconds': 15,
+    'paradoxcode.workspaceWideDiagnostics': true,
+    'paradoxcode.diagnostics.scope': 'openFiles',
     'paradoxcode.vanilla.mode': 'disabled',
   }));
 }

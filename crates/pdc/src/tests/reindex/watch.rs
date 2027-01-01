@@ -49,7 +49,7 @@ fn watched_refresh_republishes_closed_file_diagnostics() {
                 "params":{
                     "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                     "capabilities":{},
-                    "initializationOptions":{"workspaceWideDiagnostics":true}
+                    "initializationOptions":{"diagnosticsScope":"workspace"}
                 }
             }),
             None,
@@ -84,7 +84,13 @@ fn watched_refresh_republishes_closed_file_diagnostics() {
                 && value["params"]["uri"] == source_uri
         })
         .collect::<Vec<_>>();
-    assert!(publications.len() >= 2, "initial and watched publications");
+    assert_eq!(publications.len(), 2, "initial and watched publications");
+    assert!(
+        !server
+            .workspace_published_diagnostics
+            .contains_key(&source_uri),
+        "a cleared watch result would be cleared again on the next full pass"
+    );
     assert!(
         publications
             .last()
@@ -107,6 +113,74 @@ fn watched_refresh_republishes_closed_file_diagnostics() {
         "an incremental batch cleared an untouched file: {untouched_publications:?}"
     );
     fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn changing_diagnostic_exclusions_only_clears_and_restores_affected_files() {
+    let (root, root_uri) = temp_workspace_dir();
+    fs::create_dir_all(root.join("events")).unwrap();
+    let write_issue = |name| {
+        let path = root.join("events").join(name);
+        fs::write(&path, "scope = nowhere\n").unwrap();
+        canonical_uri(&path)
+    };
+    let affected = write_issue("hidden.txt");
+    let untouched = write_issue("visible.txt");
+    let output = SharedOutput::new();
+    let after_publication = |empty: bool| -> ReadAction {
+        let output = output.clone();
+        let uri = affected.clone();
+        Some(Box::new(move || {
+            output.wait_for(|message| {
+                message["method"] == "textDocument/publishDiagnostics"
+                    && message["params"]["uri"] == uri
+                    && message["params"]["diagnostics"]
+                        .as_array()
+                        .is_some_and(|d| d.is_empty() == empty)
+            })
+        }))
+    };
+    let change = |exclude: &[&str]| {
+        json!({
+            "jsonrpc":"2.0","method":"workspace/didChangeConfiguration",
+            "params":{"settings":{"diagnosticExcludeFiles":exclude}}
+        })
+    };
+    let input = ScriptedReader::new([
+        (
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "workspaceFolders":[{"uri":root_uri,"name":"test"}],
+                "capabilities":{},"initializationOptions":{"diagnosticsScope":"workspace"}
+            }}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            None,
+        ),
+        (change(&["events/hidden.txt"]), after_publication(false)),
+        (change(&[]), after_publication(true)),
+        (
+            json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}),
+            None,
+        ),
+        (json!({"jsonrpc":"2.0","method":"exit"}), None),
+    ]);
+    let mut server = eu4_server(InitializeOptions).unwrap();
+    server.run_transport(input, output.clone()).unwrap();
+    let frames = decode_frames(&output.bytes());
+    let published = |uri: &str| {
+        frames
+            .iter()
+            .filter(|m| {
+                m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri
+            })
+            .map(|m| !m["params"]["diagnostics"].as_array().unwrap().is_empty())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(published(&affected), [true, false, true]);
+    assert_eq!(published(&untouched), [true]);
+    fs::remove_dir_all(root).unwrap();
 }
 
 /// Regression test for a Linux CI flake in the same family as the ready-pass
@@ -132,7 +206,10 @@ fn deferred_exit_waits_for_the_ready_pass_queued_behind_a_disk_change() {
     let events = root.join("events");
     fs::create_dir_all(&events).expect("events directory");
     let source = events.join("deferred-exit-refresh.txt");
-    fs::write(&source, "scope = nowhere\n").expect("invalid source");
+    fs::write(&source, "# clean\n").expect("initial clean source");
+    let untouched = events.join("ready-pass-only.txt");
+    fs::write(&untouched, "scope = nowhere\n").expect("invalid source");
+    let untouched_uri = canonical_uri(&untouched);
     let changed_source = source.clone();
     let source_uri = canonical_uri(&source);
     let output = SharedOutput::new();
@@ -147,7 +224,7 @@ fn deferred_exit_waits_for_the_ready_pass_queued_behind_a_disk_change() {
                 "params":{
                     "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                     "capabilities":{"window":{"workDoneProgress":true}},
-                    "initializationOptions":{"workspaceWideDiagnostics":true}
+                    "initializationOptions":{"diagnosticsScope":"workspace"}
                 }
             }),
             None,
@@ -163,7 +240,7 @@ fn deferred_exit_waits_for_the_ready_pass_queued_behind_a_disk_change() {
                 "params":{"changes":[{"uri":source_uri,"type":2}]}
             }),
             Some(Box::new(move || {
-                fs::write(changed_source, "").expect("write fixed source");
+                fs::write(changed_source, "scope = nowhere\n").expect("write invalid source");
             }) as Box<dyn FnOnce() + Send>),
         ),
         (
@@ -197,29 +274,24 @@ fn deferred_exit_waits_for_the_ready_pass_queued_behind_a_disk_change() {
         shutdown_at < scan_end_at,
         "the scan gate must keep the initial scan in flight until `shutdown` is answered"
     );
-    let publications = responses
-        .iter()
-        .filter(|value| {
-            value["method"] == "textDocument/publishDiagnostics"
-                && value["params"]["uri"] == source_uri
-        })
-        .collect::<Vec<_>>();
-    // The disk rewrite lands while the gated scan is still in flight, so the
-    // watched-file batch and the queued ready pass both validate the same
-    // final (fixed) source. Identical payloads are now suppressed on publish,
-    // so a second frame is no longer guaranteed; what must hold is that at
-    // least one publication happened before `exit` and that it reflects the
-    // rewritten source.
-    assert!(
-        !publications.is_empty(),
-        "the watched-file republication or the queued ready pass was skipped before `exit` ran"
-    );
-    assert!(
-        publications
-            .last()
-            .is_some_and(|value| value["params"]["diagnostics"] == json!([])),
-        "the final publication must reflect the rewritten fixed source: {publications:?}"
-    );
+    // The watched batch only covers the rewritten source. The other file
+    // proves that the queued full pass also ran before exit. An unchanged
+    // diagnostic must appear only once across both passes.
+    for uri in [source_uri, untouched_uri] {
+        let publications = responses
+            .iter()
+            .filter(|value| {
+                value["method"] == "textDocument/publishDiagnostics"
+                    && value["params"]["uri"] == uri
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(publications.len(), 1, "expected one publication for {uri}");
+        assert!(
+            publications[0]["params"]["diagnostics"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        );
+    }
     fs::remove_dir_all(root).expect("cleanup");
 }
 
@@ -303,4 +375,64 @@ fn watched_file_bulk_burst_falls_back_to_a_full_rescan() {
     assert_eq!(symbols.len(), 1);
     assert_eq!(symbols[0].name, "burst-unreported");
     fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn published_workspace_follows_watched_additions_after_ready() {
+    let (root, root_uri) = temp_workspace_dir();
+    fs::create_dir_all(root.join("events")).unwrap();
+    let file = root.join("events/added.txt");
+    let uri = file_uri_string(&file);
+    let output = SharedOutput::new();
+    let wait = |method: &'static str| {
+        let output = output.clone();
+        move || {
+            let start = std::time::Instant::now();
+            while !output.frames().iter().any(|item| item["method"] == method) {
+                assert!(
+                    start.elapsed().as_secs() < 30,
+                    "timeout waiting for {method}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    };
+    let ready = wait("pdc/ready");
+    let changed = wait("pdc/workspaceChanged");
+    let input = ScriptedReader::new([
+        (
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{},
+            "initializationOptions":{"vanillaMode":"disabled"}}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+            None,
+        ),
+        (
+            json!({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles",
+            "params":{"changes":[{"uri":uri,"type":1}]}}),
+            Some(Box::new(move || {
+                ready();
+                fs::write(file, "country_event = { id = added.1 }\n").unwrap();
+            }) as Box<dyn FnOnce() + Send>),
+        ),
+        (
+            json!({"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}),
+            Some(Box::new(changed)),
+        ),
+        (json!({"jsonrpc":"2.0","method":"exit"}), None),
+    ]);
+    let mut server = eu4_server(InitializeOptions).unwrap();
+    server.run_transport(input, &mut output.clone()).unwrap();
+    let frames = output.frames();
+    let params =
+        |method: &str| &frames.iter().find(|item| item["method"] == method).unwrap()["params"];
+    assert_eq!(params("pdc/ready")["sourceFiles"], 0);
+    assert_eq!(params("pdc/ready")["skippedEntries"], 0);
+    assert_eq!(params("pdc/workspaceChanged")["sourceFiles"], 1);
+    assert_eq!(params("pdc/workspaceChanged")["projectScanned"], true);
+    assert_eq!(params("pdc/workspaceChanged")["roots"][0]["source"], "live");
+    fs::remove_dir_all(root).unwrap();
 }

@@ -23,12 +23,13 @@ use crate::initialize::AutoVanillaConfiguration;
 use crate::protocol::RpcError;
 use crate::server::IndexSetupCancellation;
 use crate::uri::FileUri;
-use crate::workspace::ResolvedSourceRoots;
+use crate::workspace::{ResolvedSourceRoots, VanillaMode};
 use crate::{
     INTERNAL_ERROR, JSON_RPC_VERSION, WATCHED_FILES_REGISTRATION_ID, WATCHED_FILES_REQUEST_ID,
 };
 
 pub(crate) struct IndexCacheLoadRequest<'a> {
+    pub(crate) read_only: bool,
     pub(crate) lang: text::UiLanguage,
     pub(crate) path: &'a Path,
     pub(crate) rules: RuleSet,
@@ -66,6 +67,7 @@ pub(crate) fn run_index_cache_load_with_options(
     discovery_options: &DiscoveryOptions,
 ) -> Result<(IndexCache, String), String> {
     let IndexCacheLoadRequest {
+        read_only,
         lang,
         path,
         rules,
@@ -106,6 +108,9 @@ pub(crate) fn run_index_cache_load_with_options(
                 path.display()
             ));
         }
+        let selected = auto_vanilla
+            .filter(|_| !read_only)
+            .and_then(|config| config.source_override.as_deref());
         let loaded = match IndexCache::load_cancellable_for_install_with_progress(
             path,
             &cancellation.workspace,
@@ -114,6 +119,7 @@ pub(crate) fn run_index_cache_load_with_options(
             preferred_localisation_languages,
         ) {
             Ok(loaded) => loaded,
+            Err(error) if read_only => return Err(format!("{}: {error}", path.display())),
             Err(error) => {
                 if let Some(log) = log {
                     log(&format!(
@@ -123,19 +129,21 @@ pub(crate) fn run_index_cache_load_with_options(
                 }
                 // Read only stable source metadata from an older release, never its shards.
                 // Keep the previous file until a complete rebuild can replace it atomically.
-                if let Ok(recorded) = IndexCache::recorded_source_root(path)
-                    && recorded.kind == SourceRootKind::Vanilla
-                {
+                if let Ok(recorded) = IndexCache::recorded_source_root(path) {
+                    if recorded.kind != SourceRootKind::Vanilla {
+                        return Err(wrong_cache_kind(lang, path));
+                    }
+                    let source = selected.unwrap_or(&recorded.path);
                     if let Some(log) = log {
                         log(&format!(
-                            "Vanilla cache regeneration: rebuilding {} for LSP version {} from recorded source {}",
+                            "Vanilla cache regeneration: rebuilding {} for LSP version {} from source {}",
                             path.display(),
                             engine::LSP_VERSION,
-                            recorded.path.display()
+                            source.display()
                         ));
                     }
                     let rebuilt = build_cache_from_source(
-                        &recorded.path,
+                        source,
                         path,
                         &context,
                         lang.pick("Vanilla cache regeneration", "重新生成原版缓存"),
@@ -172,6 +180,30 @@ pub(crate) fn run_index_cache_load_with_options(
                 ));
             }
         };
+        if loaded.source_root().kind != SourceRootKind::Vanilla {
+            return Err(wrong_cache_kind(lang, path));
+        }
+        if let Some(source) = selected
+            && loaded.source_root().path.as_path() != source
+        {
+            drop(loaded);
+            let rebuilt = build_cache_from_source(
+                source,
+                path,
+                &context,
+                lang.pick("Vanilla cache rebuild", "重建原版缓存"),
+            )?;
+            return Ok((
+                rebuilt,
+                text::localized!(
+                    lang,
+                    "Vanilla cache {} was rebuilt for the selected game directory {}",
+                    "已按所选游戏目录 {1} 重建原版缓存 {0}",
+                    path.display(),
+                    source.display()
+                ),
+            ));
+        }
         if let Some(log) = log {
             log(&format!(
                 "Vanilla cache decode: {:.1} ms ({} file(s), {} position(s) loaded)",
@@ -205,6 +237,15 @@ pub(crate) fn run_index_cache_load_with_options(
     result
 }
 
+fn wrong_cache_kind(lang: text::UiLanguage, path: &Path) -> String {
+    text::localized!(
+        lang,
+        "{} is not a Vanilla index",
+        "{} 不是原版索引",
+        path.display()
+    )
+}
+
 /// Rebuilds an explicit cache path when the cache file itself cannot be loaded.
 ///
 /// Returns `Ok(None)` when automatic discovery is unavailable or declines to
@@ -230,15 +271,17 @@ fn rebuild_unavailable_cache(
     if let Some(log) = context.log {
         log("Vanilla cache rebuild phase: resolving a usable game installation");
     }
-    let configured_source = UserConfiguration::load(&auto_vanilla.user_paths.config_file)
-        .ok()
-        .and_then(|configuration| {
-            configuration
-                .games
-                .get(auto_vanilla.descriptor.game_id)
-                .and_then(|game| game.vanilla_source.clone())
-        })
-        .filter(|source| source.is_dir());
+    let configured_source = auto_vanilla.source_override.clone().or_else(|| {
+        UserConfiguration::load(&auto_vanilla.user_paths.config_file)
+            .ok()
+            .and_then(|configuration| {
+                configuration
+                    .games
+                    .get(auto_vanilla.descriptor.game_id)
+                    .and_then(|game| game.vanilla_source.clone())
+            })
+            .filter(|source| source.is_dir())
+    });
     let source = match configured_source {
         Some(source) => source,
         None => {
@@ -284,33 +327,39 @@ fn rebuild_unavailable_cache(
             source.display()
         ));
     }
-    // The old file is known to be unusable (missing, corrupt, or from an older
-    // schema); remove it so the rebuild can write a fresh cache in its place.
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return Err(text::localized!(
-                lang,
-                "Vanilla cache rebuild could not replace {}: {error}",
-                "重建原版缓存时无法替换 {}：{error}",
-                path.display()
-            ));
-        }
-    }
-    if let Some(log) = context.log {
-        log(&format!(
-            "Vanilla cache rebuild phase: indexing source {} and replacing {}",
-            source.display(),
+    // A broken index cannot be updated by SQLite in place. Stage a complete
+    // replacement next to it, keeping the original on failure or cancellation.
+    if path.exists()
+        && !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdcindex"))
+    {
+        return Err(text::localized!(
+            lang,
+            "Refusing to replace an unrecognized file at {}. Choose a .pdcindex path.",
+            "无法确认 {} 是索引文件，已保留原文件。请指定 .pdcindex 路径。",
             path.display()
         ));
     }
+    let parent = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let pending = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| format!("{}: {e}", parent.display()))?
+        .into_temp_path();
     let cache = build_cache_from_source(
         &source,
-        path,
+        &pending,
         context,
         lang.pick("Vanilla cache rebuild", "重建原版缓存"),
     )?;
+    context
+        .cancellation
+        .workspace
+        .checkpoint()
+        .map_err(|e| e.to_string())?;
+    pending
+        .persist(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     // A rebuild of the user-level cache records the resolved source so the recovery
     // path never needs to search twice; explicit caller-owned paths stay untouched.
     if path
@@ -341,6 +390,23 @@ fn rebuild_unavailable_cache(
     Ok(Some(cache))
 }
 
+fn validate_selected_installation(
+    source: &Path,
+    descriptor: &game::GameInstallDescriptor,
+    lang: text::UiLanguage,
+) -> Result<(), String> {
+    if !validate_installation_for_source(source, descriptor) {
+        return Err(text::localized!(
+            lang,
+            "the selected {} directory is not a valid installation: {}",
+            "选择的 {} 目录不是有效的安装目录：{}",
+            descriptor.display_name,
+            source.display()
+        ));
+    }
+    Ok(())
+}
+
 fn build_cache_from_source(
     source: &Path,
     path: &Path,
@@ -348,6 +414,11 @@ fn build_cache_from_source(
     activity: &str,
 ) -> Result<IndexCache, String> {
     let lang = context.lang;
+    if let Some(config) = context.auto_vanilla
+        && config.source_override.is_some()
+    {
+        validate_selected_installation(source, &config.descriptor, lang)?;
+    }
     let mut host = cache_build_host(
         context.rules,
         Arc::clone(&context.ir),
@@ -555,15 +626,25 @@ pub(crate) fn apply_user_vanilla_configuration(
             return None;
         }
     };
-    let Some(game) = configuration.games.get(active_game_id) else {
+    let game = configuration.games.get(active_game_id);
+    if resolved.vanilla_mode == VanillaMode::CacheOnly {
+        resolved.index_cache = game.and_then(|game| game.vanilla_cache.clone());
+        return None;
+    }
+    let Some(game) = game else {
         return Some(auto_vanilla.clone());
     };
+    if let Some(source) = &auto_vanilla.source_override
+        && game.vanilla_source.as_deref() != Some(source.as_path())
+    {
+        return Some(auto_vanilla.clone());
+    }
     if let Some(cache) = game.vanilla_cache.as_ref() {
         resolved.index_cache = Some(cache.clone());
         return None;
     }
     if game.auto_discovery_attempted && auto_vanilla.source_override.is_none() {
-        warnings.push(text::localized!(lang, "Automatic {} discovery was already attempted without a usable cache; set the game directory in your editor settings (VS Code: `paradoxcode.gameDirectory`) and reload", "已尝试自动查找 {}，但没有可用缓存。请在编辑器设置中指定游戏目录（VS Code 中为 `paradoxcode.gameDirectory`），然后重新加载",
+        warnings.push(text::localized!(lang, "Automatic {} discovery was already attempted without a usable cache; set the game directory in your editor settings (VS Code: `paradoxcode.game.directory`) and reload", "已尝试自动查找 {}，但没有可用缓存。请在编辑器设置中指定游戏目录（VS Code 中为 `paradoxcode.game.directory`），然后重新加载",
             auto_vanilla.descriptor.display_name
         ));
         None
@@ -650,15 +731,7 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                     source.display()
                 ));
             }
-            if !validate_installation_for_source(source, &descriptor) {
-                return Err(text::localized!(
-                    lang,
-                    "the selected {} directory is not a valid installation: {}",
-                    "选择的 {} 目录不是有效的安装目录：{}",
-                    descriptor.display_name,
-                    source.display()
-                ));
-            }
+            validate_selected_installation(source, &descriptor, lang)?;
             DiscoveredInstallation {
                 path: source.clone(),
                 source: CandidateSource::Explicit,
@@ -702,8 +775,8 @@ pub(crate) fn run_auto_vanilla_setup_with_options_and_limits(
                     )?;
                     return Err(text::localized!(
                         lang,
-                        "{} (game `{}`) was not found in known installation locations; point the game directory setting at your installation (VS Code: `paradoxcode.gameDirectory`) and reload",
-                        "在已知安装位置中找不到 {}（游戏 `{}`）。请指定游戏安装目录（VS Code 中为 `paradoxcode.gameDirectory`），然后重新加载",
+                        "{} (game `{}`) was not found in known installation locations; point the game directory setting at your installation (VS Code: `paradoxcode.game.directory`) and reload",
+                        "在已知安装位置中找不到 {}（游戏 `{}`）。请指定游戏安装目录（VS Code 中为 `paradoxcode.game.directory`），然后重新加载",
                         descriptor.display_name,
                         descriptor.game_id
                     ));

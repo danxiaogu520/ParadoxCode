@@ -32,7 +32,7 @@ fn session(locale: Option<&str>) -> (Value, Value) {
     let start = line.split_once("GetNmae").unwrap().0.encode_utf16().count();
     let range = json!({"start":{"line":1,"character":start},"end":{"line":1,"character":start+7}});
     let mut init = json!({"workspaceFolders":[{"uri":root_uri,"name":"test"}],"capabilities":{"window":{"workDoneProgress":true}},
-        "initializationOptions":{"preferredLocalisationLanguages":["french"]}});
+        "initializationOptions":{"localisationLanguage":"french"}});
     if let Some(tag) = locale {
         init["locale"] = json!(tag);
     }

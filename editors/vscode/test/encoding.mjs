@@ -89,8 +89,8 @@ const unsupported = {
 test('no TXT conversion commands, context menus or file system activation', () => {
     const ui = JSON.stringify([manifest.contributes.commands, manifest.contributes.menus, manifest.activationEvents]);
     assert.doesNotMatch(ui, /encodeSelection|decodeSelection|paradoxcode\.script\.|pdctxt/);
-    assert.match(ui, /paradoxcode\.localisation\.encodeFile/);
-    assert.match(ui, /paradoxcode\.localisation\.decodeFile/);
+    assert.match(ui, /paradoxcode\.localisation\.encode/);
+    assert.match(ui, /paradoxcode\.localisation\.decode/);
 });
 
 test('warn once and never open a dialog on dismissal, even if a second signal arrives', async () => {

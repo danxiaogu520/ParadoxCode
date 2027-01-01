@@ -318,6 +318,127 @@ fn workspace_files_exposes_active_source_roots_without_contents() {
 }
 
 #[test]
+fn workspace_inventory_pages_directories_and_explains_overrides() {
+    let (temp, _) = temp_workspace_dir();
+    let project = temp.join("project");
+    let dep = temp.join("dep");
+    for path in [&project, &dep] {
+        fs::create_dir_all(path.join("events")).unwrap();
+        fs::write(
+            path.join("events/a.txt"),
+            "country_event = { id = sample.1 }",
+        )
+        .unwrap();
+    }
+    fs::write(
+        project.join("events/b.txt"),
+        "country_event = { id = sample.2 } # damaged \u{7f}",
+    )
+    .unwrap();
+    fs::write(project.join("descriptor.mod"), "replace_path = \"events\"").unwrap();
+    fs::create_dir_all(project.join("events/skip")).unwrap();
+    fs::write(project.join("events/ignored.txt"), "ignored = yes").unwrap();
+    fs::write(project.join("events/skip/x.txt"), "ignored = yes").unwrap();
+    let root_uri = file_uri_string(&project);
+    let project_id = u32::MAX;
+    let files = |id: i32, params: Value| json!({"jsonrpc":"2.0","id":id,"method":"pdc/workspaceFiles","params":params});
+    let input = frames([
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "workspaceFolders":[{"uri":root_uri,"name":"project"}],"capabilities":{},
+            "initializationOptions":{"dependencies":[{"id":"base","path":dep}],"vanillaMode":"disabled",
+                "ignoreFilePatterns":["events/ignored.txt"],"ignoreDirectories":["events/skip"]}}}),
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        files(2, json!({"view":"roots"})),
+        files(3, json!({"view":"directory","rootId":project_id})),
+        files(
+            4,
+            json!({"view":"directory","rootId":project_id,"path":"events","limit":1}),
+        ),
+        files(5, json!({"view":"layers","path":"events/a.txt"})),
+        files(
+            6,
+            json!({"view":"directory","rootId":project_id,"path":"events","offset":1,"revision":0}),
+        ),
+        files(
+            7,
+            json!({"view":"directory","rootId":project_id,"path":"events","filter":"overridden"}),
+        ),
+        files(
+            8,
+            json!({"view":"directory","rootId":project_id,"path":"events","query":"B.TXT"}),
+        ),
+        files(
+            9,
+            json!({"view":"directory","rootId":project_id,"path":"../outside"}),
+        ),
+        files(
+            10,
+            json!({"view":"directory","rootId":project_id,"limit":501}),
+        ),
+        files(11, json!({"view":"layers","path":"events/ignored.txt"})),
+        files(12, json!({"view":"layers","path":"events/skip/x.txt"})),
+        files(14, json!({"view":"layers","path":"events/b.txt"})),
+        json!({"jsonrpc":"2.0","id":15,"method":"pdc/workspaceSummary"}),
+        json!({"jsonrpc":"2.0","id":13,"method":"shutdown","params":{}}),
+        json!({"jsonrpc":"2.0","method":"exit"}),
+    ]);
+    let mut output = Vec::new();
+    let mut server = eu4_server(InitializeOptions).unwrap();
+    server
+        .run_transport(Cursor::new(input), &mut output)
+        .unwrap();
+    let frames = decode_frames(&output);
+    assert!(
+        !frames
+            .iter()
+            .any(|frame| frame["method"] == "window/showMessage" && frame["params"]["type"] == 2),
+        "disabled Vanilla is an intentional selection"
+    );
+    let response = |id| frames.iter().find(|r| r["id"] == id).unwrap();
+    let roots = response(2)["result"]["roots"].as_array().unwrap();
+    assert!(
+        roots
+            .iter()
+            .any(|r| r["name"] == "base" && r["source"] == "live")
+    );
+    assert!(roots.iter().any(|r| r["replacePaths"] == json!(["events"])));
+    assert_eq!(
+        response(3)["result"]["directories"][0],
+        json!({"path":"events","count":2})
+    );
+    assert_eq!(response(4)["result"]["nextOffset"], 1);
+    assert_eq!(
+        response(4)["result"]["files"][0]["logicalPath"],
+        "events/a.txt"
+    );
+    let chain = &response(5)["result"]["files"];
+    assert_eq!(chain[0]["active"], true);
+    assert_eq!(chain[1]["active"], false);
+    assert_eq!(chain[1]["maskedBy"]["path"], "events");
+    assert_eq!(response(6)["error"]["code"], -32801);
+    assert_eq!(response(7)["result"]["total"], 0);
+    assert_eq!(
+        response(8)["result"]["files"][0]["logicalPath"],
+        "events/b.txt"
+    );
+    for id in [9, 10] {
+        assert_eq!(response(id)["error"]["code"], INVALID_PARAMS);
+    }
+    assert_eq!(response(14)["result"]["total"], 1);
+    assert_eq!(response(14)["result"]["rejected"], json!([]));
+    let scan = &response(15)["result"]["scan"];
+    assert_eq!(scan["details"][0]["reason"], "EncodingRecovered");
+    assert_eq!(scan["skippedEntries"], 0);
+    assert_eq!(response(5)["result"]["excludedBy"], Value::Null);
+    assert_eq!(response(11)["result"]["excludedBy"], "file");
+    assert_eq!(response(12)["result"]["excludedBy"], "directory");
+    for id in [11, 12] {
+        assert_eq!(response(id)["result"]["total"], 0);
+    }
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
 fn noncanonical_document_uri_preserves_rule_path_context() {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

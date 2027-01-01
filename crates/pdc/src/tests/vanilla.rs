@@ -26,7 +26,7 @@ fn background_reindex_options_are_bounded_and_default_to_opt_in() {
         Some(json!({
             "backgroundReindexIntervalMinutes": 2,
             "backgroundReindexIdleSeconds": 30,
-            "workspaceWideDiagnostics": true
+            "diagnosticsScope":"workspace"
         })),
         &engine::WorkspaceScanToken::new(),
     )
@@ -39,7 +39,7 @@ fn background_reindex_options_are_bounded_and_default_to_opt_in() {
         Some(&root),
         Some(json!({
             "vanillaMode": "cacheOnly",
-            "preferredLocalisationLanguages": ["French", "english", "french"],
+            "localisationLanguage": "French",
             "completionSourceLayers": ["project", "dependencies"],
             "performanceProfile": "conservative",
             "diagnosticRules": {
@@ -56,7 +56,7 @@ fn background_reindex_options_are_bounded_and_default_to_opt_in() {
     );
     assert_eq!(
         advanced.preferred_localisation_languages,
-        ["french".to_owned(), "english".to_owned()]
+        ["french".to_owned()]
     );
     assert_eq!(
         advanced.completion_source_layers,
@@ -113,6 +113,27 @@ fn background_reindex_options_are_bounded_and_default_to_opt_in() {
     .expect_err("an unbounded interval must be rejected");
     assert!(invalid.message.contains("backgroundReindexIntervalMinutes"));
     fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn initialization_rejects_retired_settings_and_aliases() {
+    for options in [
+        json!({"workspaceWideDiagnostics":true}),
+        json!({"preferredLocalisationLanguages":["french"]}),
+        json!({"ignoreDirs":["vendor"]}),
+        json!({"ignoreFiles":["*.tmp"]}),
+        json!({"completionSourceLayers":["dependency"]}),
+        json!({"vanillaMode":"cache-only"}),
+        json!({"vanillaMode":"off"}),
+    ] {
+        let error = resolve_source_roots(
+            None,
+            Some(options.clone()),
+            &engine::WorkspaceScanToken::new(),
+        )
+        .expect_err("migration belongs in the extension");
+        assert_eq!(error.code, INVALID_PARAMS, "{options}");
+    }
 }
 
 #[test]

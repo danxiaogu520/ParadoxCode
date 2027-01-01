@@ -61,6 +61,18 @@ impl AnalysisHost {
         cancellation: &WorkspaceScanToken,
         progress: Option<&(dyn Fn(usize, usize) + Sync)>,
     ) -> Result<WorkspaceScanReport, WorkspaceError> {
+        self.refresh_selected_roots(limits, cancellation, progress, &[])
+    }
+
+    /// Force fresh parsing for the selected live layers. Other live sources retain
+    /// their normal fingerprint reuse, and installed caches stay mounted.
+    pub fn refresh_selected_roots(
+        &mut self,
+        limits: WorkspaceScanLimits,
+        cancellation: &WorkspaceScanToken,
+        progress: Option<&(dyn Fn(usize, usize) + Sync)>,
+        rebuild: &[vfs::SourceRootKind],
+    ) -> Result<WorkspaceScanReport, WorkspaceError> {
         cancellation.checkpoint()?;
         let mut files: BTreeMap<SourceFileId, SourceFile> = BTreeMap::new();
         let mut file_states: BTreeMap<SourceFileId, Arc<FileState>> = BTreeMap::new();
@@ -146,14 +158,29 @@ impl AnalysisHost {
                 });
             }
         }
+        let mut retained;
+        let previous_states = if rebuild.is_empty() {
+            self.file_states.as_ref()
+        } else {
+            retained = self.file_states.as_ref().clone();
+            retained.retain(|id, _| {
+                self.source_files.get(id).is_some_and(|file| {
+                    !self
+                        .roots
+                        .iter()
+                        .any(|root| root.id == file.root_id && rebuild.contains(&root.kind))
+                })
+            });
+            &retained
+        };
         let source_context = SourceLoadContext {
             limits,
             previous_files: self.source_files.as_ref(),
-            previous_states: self.file_states.as_ref(),
+            previous_states,
             rules: self.rules.as_ref(),
             profile: self.profile.as_ref(),
             ir: Some(self.ir.as_ref()),
-            parse_cache: self.parse_cache.as_ref(),
+            parse_cache: self.parse_cache.as_ref().filter(|_| rebuild.is_empty()),
             cancellation,
             progress,
         };
@@ -164,8 +191,9 @@ impl AnalysisHost {
             self.read_directory_overrides(&self.roots, &self.cached_replacements)
                 .same_directories(self.index.directory_overrides())
         };
-        let confirm: Option<&dyn Fn() -> bool> =
-            (self.resolved_scan_revision == Some(self.revision)).then_some(&same_layers);
+        let confirm: Option<&dyn Fn() -> bool> = (rebuild.is_empty()
+            && self.resolved_scan_revision == Some(self.revision))
+        .then_some(&same_layers);
         let unchanged = load_source_files_if_changed(
             source_jobs,
             &mut files,

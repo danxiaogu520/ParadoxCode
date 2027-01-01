@@ -146,6 +146,9 @@ fn execute_reindex_workspace_refreshes_sources_and_reports_capability() {
         initialize["result"]["capabilities"]["executeCommandProvider"]["commands"],
         json!([
             "pdc/reindexWorkspace",
+            "pdc/rebuildIndexes",
+            "pdc/reloadLocalisation",
+            "pdc/validateWorkspace",
             "validateWorkspace",
             "pdc/formatWorkspace"
         ])
@@ -183,7 +186,7 @@ fn validate_workspace_returns_a_bounded_diagnostic_summary() {
             "params":{
                 "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                 "capabilities":{},
-                "initializationOptions":{"workspaceWideDiagnostics":true}
+                "initializationOptions":{"diagnosticsScope":"workspace"}
             }
         }),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
@@ -264,7 +267,7 @@ fn check_validation_reuse(publish: bool) {
                 "params":{
                     "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                     "capabilities":{},
-                    "initializationOptions":{"workspaceWideDiagnostics":publish}
+                    "initializationOptions":{"diagnosticsScope":if publish {"workspace"} else {"openFiles"}}
                 }
             }),
             None,
@@ -429,7 +432,7 @@ fn workspace_wide_diagnostics_can_be_disabled_without_changing_validation() {
             "params":{
                 "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                 "capabilities":{},
-                "initializationOptions":{"workspaceWideDiagnostics":false}
+                "initializationOptions":{"diagnosticsScope":"openFiles"}
             }
         }),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
@@ -481,7 +484,7 @@ fn enabling_workspace_diagnostics_populates_a_count_only_cache_entry() {
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
                 "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                 "capabilities":{},
-                "initializationOptions":{"workspaceWideDiagnostics":false}
+                "initializationOptions":{"diagnosticsScope":"openFiles"}
             }}),
             None,
         ),
@@ -496,7 +499,7 @@ fn enabling_workspace_diagnostics_populates_a_count_only_cache_entry() {
         ),
         (
             json!({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration",
-                "params":{"settings":{"workspaceWideDiagnostics":true}}}),
+                "params":{"settings":{"diagnosticsScope":"workspace"}}}),
             after_validation,
         ),
         (
@@ -549,7 +552,7 @@ fn initial_ready_pass_publishes_closed_project_diagnostics() {
             "params":{
                 "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                 "capabilities":{},
-                "initializationOptions":{"workspaceWideDiagnostics":true}
+                "initializationOptions":{"diagnosticsScope":"workspace"}
             }
         }),
         json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
@@ -606,7 +609,7 @@ fn ready_pass_publishes_when_scan_completes_after_shutdown() {
                 "params":{
                     "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                     "capabilities":{},
-                    "initializationOptions":{"workspaceWideDiagnostics":true}
+                    "initializationOptions":{"diagnosticsScope":"workspace"}
                 }
             }),
             None,
@@ -697,7 +700,7 @@ fn scan_reschedule_during_shutdown_still_exits_cleanly() {
                 "params":{
                     "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                     "capabilities":{"window":{"workDoneProgress":true}},
-                    "initializationOptions":{"workspaceWideDiagnostics":true}
+                    "initializationOptions":{"diagnosticsScope":"workspace"}
                 }
             }),
             None,
@@ -777,7 +780,7 @@ fn exhausted_initial_scan_retries_still_reach_ready() {
                 "params":{
                     "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                     "capabilities":{},
-                    "initializationOptions":{"workspaceWideDiagnostics":true}
+                    "initializationOptions":{"diagnosticsScope":"workspace"}
                 }
             }),
             None,
@@ -854,7 +857,7 @@ fn identical_overlay_revalidation_is_not_republished_after_scan_commit() {
                 "params":{
                     "workspaceFolders":[{"uri":root_uri,"name":"test"}],
                     "capabilities":{"window":{"workDoneProgress":true}},
-                    "initializationOptions":{"workspaceWideDiagnostics":true}
+                    "initializationOptions":{"diagnosticsScope":"workspace"}
                 }
             }),
             None,
@@ -988,3 +991,56 @@ fn initialize_ignore_filters_are_applied_before_workspace_scan() {
 }
 
 mod watch;
+
+#[test]
+fn live_settings_are_atomic_and_manual_validation_respects_exclusions() {
+    let (root, uri) = temp_workspace_dir();
+    fs::create_dir_all(root.join("events")).unwrap();
+    for file in ["included", "hidden"] {
+        fs::write(root.join(format!("events/{file}.txt")), "scope = nowhere\n").unwrap();
+    }
+    let input = frames([
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "workspaceFolders":[{"uri":uri,"name":"test"}],"capabilities":{},
+            "initializationOptions":{"diagnosticsScope":"off","maxWorkers":3,
+                "localisationLanguage":"French","performanceProfile":"conservative"}}}),
+        json!({"jsonrpc":"2.0","method":"initialized","params":{}}),
+        json!({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{
+            "diagnosticsScope":"openFiles","diagnosticExcludeFiles":["events/hidden.txt"],
+            "maxWorkers":0,"completionSourceLayers":["project"],"backgroundReindexIdleSeconds":5}}}),
+        json!({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":{
+            "maxWorkers":33,"diagnosticExcludeFiles":[],"backgroundReindexIdleSeconds":60}}}),
+        json!({"jsonrpc":"2.0","id":2,"method":"workspace/executeCommand",
+            "params":{"command":"pdc/validateWorkspace","arguments":["publish"]}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"workspace/executeCommand",
+            "params":{"command":"pdc/rebuildIndexes","arguments":["project"]}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"shutdown","params":{}}),
+        json!({"jsonrpc":"2.0","method":"exit"}),
+    ]);
+    let mut server = eu4_server(InitializeOptions).unwrap();
+    let mut output = Vec::new();
+    server
+        .run_transport(Cursor::new(input), &mut output)
+        .unwrap();
+    let responses = decode_frames(&output);
+    let answer = |id| responses.iter().find(|v| v["id"] == id).unwrap();
+    assert_eq!(answer(2)["result"]["validatedFiles"], 1, "{responses:?}");
+    assert_eq!(answer(3)["result"]["sourceFiles"], 2);
+    assert!(responses.iter().any(|value| {
+        value["method"] == "textDocument/publishDiagnostics"
+            && value["params"]["uri"]
+                .as_str()
+                .is_some_and(|uri| uri.ends_with("included.txt"))
+    }));
+    assert!(!server.workspace_wide_diagnostics);
+    assert_eq!(server.background_reindex_idle_seconds, 5);
+    let snapshot = server.snapshot();
+    assert_eq!(snapshot.scan_limits().max_workers, 2);
+    assert_eq!(snapshot.localisation_preview_language(), "french");
+    assert_eq!(
+        snapshot.completion_source_layers(),
+        &[engine::SourceRootKind::Project]
+    );
+    assert!(snapshot.excludes_diagnostics("events/hidden.txt"));
+    fs::remove_dir_all(root).unwrap();
+}

@@ -19,12 +19,11 @@ pub(crate) const DEFAULT_BACKGROUND_REINDEX_INTERVAL_MINUTES: u64 = 0;
 pub(crate) const DEFAULT_BACKGROUND_REINDEX_IDLE_SECONDS: u64 = 15;
 /// Whole-workspace validation costs thousands of CPU-seconds on large mods and starves
 /// interactive diagnostics while it churns, so it stays opt-in (matching the published VS Code
-/// default). Clients that want the full problems panel set `workspaceWideDiagnostics: true`.
+/// default). Clients that want the full problems panel set `diagnosticsScope: "workspace"`.
 pub(crate) const DEFAULT_WORKSPACE_WIDE_DIAGNOSTICS: bool = false;
 const MAX_BACKGROUND_REINDEX_INTERVAL_MINUTES: u64 = 7 * 24 * 60;
 const MAX_BACKGROUND_REINDEX_IDLE_SECONDS: u64 = 24 * 60 * 60;
 const MAX_DIAGNOSTIC_RULES: usize = 256;
-const MAX_PREFERRED_LOCALISATION_LANGUAGES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum VanillaMode {
@@ -56,25 +55,30 @@ struct WorkspaceInitializationOptions {
     dependencies: Option<Vec<DependencyConfiguration>>,
     vanilla_index_cache: Option<PathBuf>,
     game_directory: Option<PathBuf>,
+    #[serde(flatten)]
+    live: LiveSettings,
+    localisation_language: Option<String>,
+    /// Vanilla symbol source policy. Defaults to automatic discovery/build.
+    vanilla_mode: Option<String>,
+    /// Workspace-relative script globs for clients using the conversion requests.
+    /// The protocol default is `**/*.txt`. VS Code sends an empty list to opt out.
+    transparent_script_globs: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, Eq, PartialEq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct LiveSettings {
+    diagnostics_scope: Option<DiagnosticsScope>,
+    diagnostic_exclude_files: Option<Vec<String>>,
+    max_workers: Option<usize>,
     /// Optional quiet workspace re-scan cadence. Zero disables it.
     background_reindex_interval_minutes: Option<u64>,
     /// Minimum editor-idle window before a quiet re-scan is allowed to start.
     background_reindex_idle_seconds: Option<u64>,
     /// Optional glob patterns for files excluded before workspace discovery.
-    #[serde(alias = "ignoreFiles")]
     ignore_file_patterns: Option<Vec<String>>,
     /// Optional glob patterns for directories pruned before workspace discovery.
-    #[serde(alias = "ignoreDirs")]
     ignore_directories: Option<Vec<String>>,
-    /// Whether workspace scans publish diagnostics for closed Project files.
-    workspace_wide_diagnostics: Option<bool>,
-    /// Vanilla symbol source policy. Defaults to automatic discovery/build.
-    vanilla_mode: Option<String>,
-    /// Preferred localisation language order used by hover and mission titles.
-    preferred_localisation_languages: Option<Vec<String>>,
-    /// Workspace-relative script globs for clients using the conversion requests.
-    /// The protocol default is `**/*.txt`. VS Code sends an empty list to opt out.
-    transparent_script_globs: Option<Vec<String>>,
     /// Source-root layers eligible to contribute completion members.
     completion_source_layers: Option<Vec<String>>,
     /// Coarse bounded parsing-concurrency profile.
@@ -98,6 +102,9 @@ struct DependencyConfiguration {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct ResolvedSourceRoots {
+    pub(crate) live: LiveSettings,
+    pub(crate) diagnostic_exclusions: WorkspaceScanFilters,
+    pub(crate) diagnostics_off: bool,
     pub(crate) workspace_root: Option<AbsPath>,
     pub(crate) roots: Vec<SourceRoot>,
     pub(crate) descriptors: BTreeMap<AbsPath, AbsPath>,
@@ -134,6 +141,115 @@ pub(crate) struct ResolvedSourceRoots {
     pub(crate) diagnostic_rules: BTreeMap<String, Option<Severity>>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum DiagnosticsScope {
+    Off,
+    OpenFiles,
+    Workspace,
+}
+
+pub(crate) struct EffectiveSettings {
+    pub(crate) background_reindex_interval_minutes: u64,
+    pub(crate) background_reindex_idle_seconds: u64,
+    pub(crate) scan_filters: WorkspaceScanFilters,
+    pub(crate) diagnostic_exclusions: WorkspaceScanFilters,
+    pub(crate) diagnostics_off: bool,
+    pub(crate) workspace_wide_diagnostics: bool,
+    pub(crate) completion_source_layers: Vec<SourceRootKind>,
+    pub(crate) performance_profile: PerformanceProfile,
+    pub(crate) scan_limits: WorkspaceScanLimits,
+    pub(crate) diagnostic_rules: BTreeMap<String, Option<Severity>>,
+}
+
+impl LiveSettings {
+    // Merge into a candidate first so a bad glob or rule cannot partially apply a patch.
+    pub(crate) fn patched(&self, patch: &serde_json::Map<String, Value>) -> Result<Self, RpcError> {
+        let mut value = serde_json::to_value(self).expect("settings are JSON data");
+        value
+            .as_object_mut()
+            .expect("settings object")
+            .extend(patch.clone());
+        serde_json::from_value(value).map_err(|e| RpcError::new(INVALID_PARAMS, e.to_string()))
+    }
+
+    pub(crate) fn resolve(&self) -> Result<EffectiveSettings, RpcError> {
+        let project = self.clone();
+        let background_reindex_interval_minutes = project
+            .background_reindex_interval_minutes
+            .unwrap_or(DEFAULT_BACKGROUND_REINDEX_INTERVAL_MINUTES);
+        if background_reindex_interval_minutes > MAX_BACKGROUND_REINDEX_INTERVAL_MINUTES {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                format!(
+                    "backgroundReindexIntervalMinutes must be at most {MAX_BACKGROUND_REINDEX_INTERVAL_MINUTES}"
+                ),
+            ));
+        }
+        let background_reindex_idle_seconds = project
+            .background_reindex_idle_seconds
+            .unwrap_or(DEFAULT_BACKGROUND_REINDEX_IDLE_SECONDS);
+        if background_reindex_idle_seconds > MAX_BACKGROUND_REINDEX_IDLE_SECONDS {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                format!(
+                    "backgroundReindexIdleSeconds must be at most {MAX_BACKGROUND_REINDEX_IDLE_SECONDS}"
+                ),
+            ));
+        }
+        let scan_filters = WorkspaceScanFilters::new(
+            project.ignore_file_patterns.unwrap_or_default(),
+            project.ignore_directories.unwrap_or_default(),
+        )
+        .map_err(|error| {
+            RpcError::new(
+                INVALID_PARAMS,
+                format!("invalid workspace ignore filters: {error}"),
+            )
+        })?;
+        let completion_source_layers = normalize_completion_source_layers(
+            project.completion_source_layers.unwrap_or_default(),
+        )?;
+        let performance_profile =
+            normalize_performance_profile(project.performance_profile.as_deref())?;
+        let mut scan_limits = scan_limits_for_performance_profile(performance_profile);
+        let diagnostic_rules =
+            normalize_diagnostic_rules(project.diagnostic_rules.unwrap_or_default())?;
+
+        let workers = project.max_workers.unwrap_or_default();
+        if workers > 32 {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                "maxWorkers must be between 0 and 32",
+            ));
+        }
+        if workers != 0 {
+            scan_limits.max_workers = workers;
+        }
+        let diagnostic_exclusions =
+            WorkspaceScanFilters::new(project.diagnostic_exclude_files.unwrap_or_default(), vec![])
+                .map_err(|error| {
+                    RpcError::new(
+                        INVALID_PARAMS,
+                        format!("invalid diagnostic exclude filters: {error}"),
+                    )
+                })?;
+        Ok(EffectiveSettings {
+            background_reindex_interval_minutes,
+            background_reindex_idle_seconds,
+            scan_filters,
+            diagnostic_exclusions,
+            diagnostics_off: project.diagnostics_scope == Some(DiagnosticsScope::Off),
+            workspace_wide_diagnostics: project.diagnostics_scope
+                == Some(DiagnosticsScope::Workspace),
+            completion_source_layers,
+            performance_profile,
+            scan_limits,
+            diagnostic_rules,
+        })
+    }
+}
+
 /// A dependency configured with a persistent index cache.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DependencyIndexCache {
@@ -163,45 +279,16 @@ pub(crate) fn resolve_source_roots(
     )?;
     let base = client_root.map(Path::to_path_buf);
     let project = inline;
-    let background_reindex_interval_minutes = project
-        .background_reindex_interval_minutes
-        .unwrap_or(DEFAULT_BACKGROUND_REINDEX_INTERVAL_MINUTES);
-    if background_reindex_interval_minutes > MAX_BACKGROUND_REINDEX_INTERVAL_MINUTES {
-        return Err(RpcError::new(
-            INVALID_PARAMS,
-            format!(
-                "backgroundReindexIntervalMinutes must be at most {MAX_BACKGROUND_REINDEX_INTERVAL_MINUTES}"
-            ),
-        ));
-    }
-    let background_reindex_idle_seconds = project
-        .background_reindex_idle_seconds
-        .unwrap_or(DEFAULT_BACKGROUND_REINDEX_IDLE_SECONDS);
-    if background_reindex_idle_seconds > MAX_BACKGROUND_REINDEX_IDLE_SECONDS {
-        return Err(RpcError::new(
-            INVALID_PARAMS,
-            format!(
-                "backgroundReindexIdleSeconds must be at most {MAX_BACKGROUND_REINDEX_IDLE_SECONDS}"
-            ),
-        ));
-    }
-    let scan_filters = WorkspaceScanFilters::new(
-        project.ignore_file_patterns.unwrap_or_default(),
-        project.ignore_directories.unwrap_or_default(),
-    )
-    .map_err(|error| {
-        RpcError::new(
-            INVALID_PARAMS,
-            format!("invalid workspace ignore filters: {error}"),
-        )
-    })?;
-    let workspace_wide_diagnostics = project
-        .workspace_wide_diagnostics
-        .unwrap_or(DEFAULT_WORKSPACE_WIDE_DIAGNOSTICS);
+    let live = project.live;
+    let effective = live.resolve()?;
     let vanilla_mode = normalize_vanilla_mode(project.vanilla_mode.as_deref())?;
-    let preferred_localisation_languages = normalize_preferred_localisation_languages(
-        project.preferred_localisation_languages.unwrap_or_default(),
-    )?;
+    let preferred_localisation_languages = project
+        .localisation_language
+        .as_deref()
+        .map(normalize_language)
+        .transpose()?
+        .into_iter()
+        .collect();
     let transparent_script_globs = GlobIncludePatterns::new(
         project
             .transparent_script_globs
@@ -213,21 +300,19 @@ pub(crate) fn resolve_source_roots(
             format!("invalid transparentScriptGlobs: {error}"),
         )
     })?;
-    let completion_source_layers =
-        normalize_completion_source_layers(project.completion_source_layers.unwrap_or_default())?;
-    let performance_profile =
-        normalize_performance_profile(project.performance_profile.as_deref())?;
-    let scan_limits = scan_limits_for_performance_profile(performance_profile);
-    let diagnostic_rules =
-        normalize_diagnostic_rules(project.diagnostic_rules.unwrap_or_default())?;
+    // The Vanilla worker validates the game directory. An installation that
+    // moved since the last session must not prevent the Mod from opening.
     let game_directory = project
         .game_directory
         .as_deref()
-        .map(|path| resolve_directory(path, base.as_deref(), "gameDirectory"))
-        .transpose()?;
+        .filter(|_| vanilla_mode == VanillaMode::Auto)
+        .map(|path| resolve_configured_path(path, base.as_deref(), "gameDirectory"))
+        .transpose()?
+        .map(|path| dunce::canonicalize(&path).unwrap_or(path));
     let vanilla_index_cache = project
         .vanilla_index_cache
         .as_deref()
+        .filter(|_| vanilla_mode != VanillaMode::Disabled)
         .map(|path| resolve_configured_path(path, base.as_deref(), "vanillaIndexCache"))
         .transpose()?;
     let vanilla_explicit = vanilla_index_cache.is_some();
@@ -400,6 +485,9 @@ pub(crate) fn resolve_source_roots(
         roots.push(current_root);
     }
     Ok(ResolvedSourceRoots {
+        live,
+        diagnostic_exclusions: effective.diagnostic_exclusions,
+        diagnostics_off: effective.diagnostics_off,
         workspace_root: project_mod
             .or(base)
             .map(|path| AbsPath::canonicalize(&path).unwrap_or_else(|_| AbsPath::normalize(&path))),
@@ -409,25 +497,25 @@ pub(crate) fn resolve_source_roots(
         vanilla_explicit,
         game_directory,
         dependency_caches,
-        background_reindex_interval_minutes,
-        background_reindex_idle_seconds,
-        scan_filters,
-        workspace_wide_diagnostics,
+        background_reindex_interval_minutes: effective.background_reindex_interval_minutes,
+        background_reindex_idle_seconds: effective.background_reindex_idle_seconds,
+        scan_filters: effective.scan_filters,
+        workspace_wide_diagnostics: effective.workspace_wide_diagnostics,
         vanilla_mode,
         preferred_localisation_languages,
         transparent_script_globs,
-        completion_source_layers,
-        performance_profile,
-        scan_limits,
-        diagnostic_rules,
+        completion_source_layers: effective.completion_source_layers,
+        performance_profile: effective.performance_profile,
+        scan_limits: effective.scan_limits,
+        diagnostic_rules: effective.diagnostic_rules,
     })
 }
 
 pub(crate) fn normalize_vanilla_mode(value: Option<&str>) -> Result<VanillaMode, RpcError> {
     match value.unwrap_or("auto").trim().to_ascii_lowercase().as_str() {
         "auto" => Ok(VanillaMode::Auto),
-        "cacheonly" | "cache_only" | "cache-only" => Ok(VanillaMode::CacheOnly),
-        "disabled" | "off" => Ok(VanillaMode::Disabled),
+        "cacheonly" => Ok(VanillaMode::CacheOnly),
+        "disabled" => Ok(VanillaMode::Disabled),
         value => Err(RpcError::new(
             INVALID_PARAMS,
             format!("vanillaMode must be auto, cacheOnly, or disabled (got {value})"),
@@ -467,35 +555,19 @@ pub(crate) fn scan_limits_for_performance_profile(
     }
 }
 
-pub(crate) fn normalize_preferred_localisation_languages(
-    values: Vec<String>,
-) -> Result<Vec<String>, RpcError> {
-    if values.len() > MAX_PREFERRED_LOCALISATION_LANGUAGES {
+pub(crate) fn normalize_language(value: &str) -> Result<String, RpcError> {
+    let language = value.trim().to_ascii_lowercase();
+    if language.is_empty()
+        || !language
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
         return Err(RpcError::new(
             INVALID_PARAMS,
-            format!(
-                "preferredLocalisationLanguages accepts at most {MAX_PREFERRED_LOCALISATION_LANGUAGES} entries"
-            ),
+            format!("invalid localisation language: {language}"),
         ));
     }
-    let mut normalized = Vec::with_capacity(values.len());
-    for value in values {
-        let value = value.trim().to_ascii_lowercase();
-        if value.is_empty()
-            || !value
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '_')
-        {
-            return Err(RpcError::new(
-                INVALID_PARAMS,
-                format!("invalid localisation language: {value}"),
-            ));
-        }
-        if !normalized.iter().any(|existing| existing == &value) {
-            normalized.push(value);
-        }
-    }
-    Ok(normalized)
+    Ok(language)
 }
 
 pub(crate) fn normalize_completion_source_layers(
@@ -512,7 +584,7 @@ pub(crate) fn normalize_completion_source_layers(
     for value in values {
         let layer = match value.trim().to_ascii_lowercase().as_str() {
             "project" => SourceRootKind::Project,
-            "dependency" | "dependencies" => SourceRootKind::Dependency,
+            "dependencies" => SourceRootKind::Dependency,
             "vanilla" => SourceRootKind::Vanilla,
             value => {
                 return Err(RpcError::new(

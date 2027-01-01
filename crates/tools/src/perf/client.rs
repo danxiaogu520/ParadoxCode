@@ -112,7 +112,7 @@ pub fn execute(mode: &str, arguments: &[String]) -> Result<String, String> {
     if cache.is_none() && !args.flag("--no-cache") {
         return Err("select --cache or explicit --no-cache".into());
     }
-    let mut options = json!({"modDirectory":workspace,"workspaceWideDiagnostics":!args.flag("--no-workspace-diagnostics")});
+    let mut options = json!({"modDirectory":workspace,"diagnosticsScope":if args.flag("--no-workspace-diagnostics") {"openFiles"} else {"workspace"}});
     if args.flag("--no-cache") {
         options["vanillaMode"] = json!("disabled");
     } else if let Some(cache) = cache {

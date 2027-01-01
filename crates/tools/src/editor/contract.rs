@@ -151,12 +151,12 @@ pub fn data() -> serde_json::Value {
     "**/interface/state_view/*.txt"
   ],
   "settings": [
-    "paradoxcode.workspaceWideDiagnostics",
-    "paradoxcode.modDescriptor",
-    "paradoxcode.backgroundReindexIntervalMinutes",
-    "paradoxcode.backgroundReindexIdleSeconds",
-    "paradoxcode.ignoreFilePatterns",
-    "paradoxcode.ignoreDirectories",
+    "paradoxcode.diagnostics.scope",
+    "paradoxcode.workspace.modDescriptor",
+    "paradoxcode.indexing.reindexIntervalMinutes",
+    "paradoxcode.indexing.reindexIdleSeconds",
+    "paradoxcode.workspace.excludeFiles",
+    "paradoxcode.workspace.excludeDirectories",
     "paradoxcode.server.installPolicy",
     "paradoxcode.vanilla.mode",
     "paradoxcode.preview.refreshMode",
@@ -169,11 +169,11 @@ pub fn data() -> serde_json::Value {
     "paradoxcode.hover.missionCard",
     "paradoxcode.hover.eventCard",
     "paradoxcode.diagnostics.rules",
-    "paradoxcode.localisation.preferredLanguages",
+    "paradoxcode.localisation.language",
     "paradoxcode.localisation.encodingMode",
     "paradoxcode.completion.sourceLayers",
     "paradoxcode.completion.iconPreview",
-    "paradoxcode.performance.profile"
+    "paradoxcode.indexing.profile"
   ],
   "markers": {
     "src/preview/panel.ts": [
@@ -188,11 +188,16 @@ pub fn data() -> serde_json::Value {
     "src/settings.ts": [
       "const LOCALISATION_LANGUAGE_ID = 'localisation';"
     ],
-    "src/extension.ts": [
-      "context.extensionMode !== vscode.ExtensionMode.Production",
+    "src/server/selection.ts": [
       "installServerRelease(context, options, progress)",
-      "automatic checksum-verified ParadoxCode installation",
+      "restoreServer"
+    ],
+    "src/server/session.ts": [
+      "context.extensionMode !== vscode.ExtensionMode.Production",
       "paradoxcodeVanillaReady",
+      "pdc/workspaceChanged"
+    ],
+    "src/server/launch.ts": [
       "{ language: LOCALISATION_LANGUAGE_ID }",
       "{ pattern: '**/map/area.txt' }",
       "{ pattern: '**/map/default.map' }",

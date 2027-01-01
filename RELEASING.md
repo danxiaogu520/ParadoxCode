@@ -57,6 +57,21 @@ pushes cannot provide release authorization. Failed, cancelled, incomplete, fork
 non-main or mismatched evidence is rejected. Skipped jobs are never sufficient. Rerun complete
 manual Full CI if required artifacts are missing; receipts cannot borrow another attempt.
 
+## Retiring the one-time settings migration
+
+Keep the migration in the transition release. Once the upgrade window closes, users who
+skipped that release or never opened a particular workspace need the
+[manual mapping](editors/vscode/MIGRATION.md) for that scope. Keep that table available.
+
+- Remove `editors/vscode/src/settingsMigration.ts`, its import and the awaited activation
+  call in `src/extension.ts`. Remove the migration warning from both runtime locale bundles.
+- Remove `editors/vscode/test/settingsMigration.mjs` and its entry in `crates/tools/src/editor.rs`.
+  Update `editors/vscode/test/host.mjs` to seed `paradoxcode.server.path` and
+  `paradoxcode.indexing.reindexIdleSeconds` directly and drop `paradoxcode.workspaceWideDiagnostics`.
+  Keep the host assertions for the effective values.
+- Update the upgrade notes in the user guide, then rerun the editor checks and host tests.
+  Retiring the migration requires no edits to user profiles or shared workspace files.
+
 ## Build and seal a candidate
 
 From the reviewed main workflow, dispatch:

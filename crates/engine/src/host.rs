@@ -56,7 +56,7 @@ pub struct AnalysisHost {
     file_states: Arc<BTreeMap<SourceFileId, Arc<FileState>>>,
     index: Arc<WorkspaceIndex>,
     scan_report: Arc<WorkspaceScanReport>,
-    installed_caches: BTreeSet<SourceRootId>,
+    installed_caches: Arc<BTreeSet<SourceRootId>>,
     // Installed layers have no FileState to fingerprint. The last successful
     // installation identifies them across ordinary project rescans.
     installed_index_revision: u64,
@@ -74,6 +74,8 @@ pub struct AnalysisHost {
     entry_scope_memo: Arc<rules::template::TemplateMemo>,
     parse_cache: Option<ParseCache>,
     scan_filters: Arc<WorkspaceScanFilters>,
+    diagnostic_exclusions: Arc<WorkspaceScanFilters>,
+    diagnostics_off: bool,
     scan_limits: WorkspaceScanLimits,
     ui_language: text::UiLanguage,
     preferred_localisation_languages: Arc<[String]>,
@@ -135,7 +137,7 @@ impl AnalysisHost {
             file_states: Arc::new(BTreeMap::new()),
             index: Arc::new(WorkspaceIndex::empty()),
             scan_report: Arc::new(WorkspaceScanReport::default()),
-            installed_caches: BTreeSet::new(),
+            installed_caches: Arc::default(),
             installed_index_revision: 0,
             resolved_scan_revision: None,
             scanned_localisation_previews: Arc::new(LocalisationPreviewMap::new()),
@@ -145,6 +147,8 @@ impl AnalysisHost {
             entry_scope_memo: new_entry_scope_memo(),
             parse_cache: None,
             scan_filters: Arc::new(WorkspaceScanFilters::default()),
+            diagnostic_exclusions: Arc::default(),
+            diagnostics_off: false,
             scan_limits: WorkspaceScanLimits::default(),
             ui_language: text::UiLanguage::default(),
             preferred_localisation_languages: Arc::from([]),
@@ -333,7 +337,7 @@ impl AnalysisHost {
                 &self.source_files,
             );
             self.index = Arc::new(index);
-            self.installed_caches.clear();
+            self.installed_caches = Arc::default();
             self.reference_sources = Arc::default();
             self.installed_localisation_previews = Arc::new(LocalisationPreviewMap::new());
             self.scanned_localisation_previews =
@@ -413,6 +417,17 @@ impl AnalysisHost {
         }
     }
 
+    /// Changes diagnostic scheduling without excluding symbols from indexing.
+    pub fn set_diagnostic_policy(&mut self, off: bool, exclusions: WorkspaceScanFilters) -> bool {
+        if self.diagnostics_off == off && *self.diagnostic_exclusions == exclusions {
+            return false;
+        }
+        self.diagnostics_off = off;
+        self.diagnostic_exclusions = Arc::new(exclusions);
+        self.advance_revision();
+        true
+    }
+
     /// Returns the active file/directory scan filters.
     #[must_use]
     pub fn scan_filters(&self) -> &WorkspaceScanFilters {
@@ -461,6 +476,12 @@ impl AnalysisHost {
             .collect::<Vec<_>>();
         if self.preferred_localisation_languages.as_ref() != languages.as_slice() {
             self.preferred_localisation_languages = Arc::from(languages);
+            self.scanned_localisation_previews =
+                Arc::new(Self::collect_scanned_localisation_previews(
+                    &self.file_states,
+                    &self.preferred_localisation_languages,
+                ));
+            self.rebuild_serving_localisation_previews();
             self.advance_revision();
         }
     }
@@ -634,7 +655,7 @@ impl AnalysisHost {
                 self.descriptor_paths
                     .retain(|path, _| self.roots.iter().any(|root| root.path == *path));
                 self.rebind_layer_index();
-                self.installed_caches = BTreeSet::new();
+                self.installed_caches = Arc::default();
                 self.scanned_localisation_previews = Arc::new(LocalisationPreviewMap::new());
                 self.installed_localisation_previews = Arc::new(LocalisationPreviewMap::new());
                 self.localisation_previews = Arc::new(LocalisationPreviewMap::new());
@@ -714,12 +735,15 @@ impl AnalysisHost {
             file_states: Arc::clone(&self.file_states),
             index: Arc::clone(&self.index),
             scan_report: Arc::clone(&self.scan_report),
+            installed_caches: Arc::clone(&self.installed_caches),
             installed_index_revision: self.installed_index_revision,
             localisation_previews: Arc::clone(&self.localisation_previews),
             query_cache: Arc::clone(&self.query_cache),
             entry_scope_memo: self.entry_scope_memo.clone(),
             scan_limits: self.scan_limits,
             scan_filters: Arc::clone(&self.scan_filters),
+            diagnostic_exclusions: self.diagnostic_exclusions.clone(),
+            diagnostics_off: self.diagnostics_off,
             ui_language: self.ui_language,
             preferred_localisation_languages: Arc::clone(&self.preferred_localisation_languages),
             completion_source_layers: Arc::clone(&self.completion_source_layers),

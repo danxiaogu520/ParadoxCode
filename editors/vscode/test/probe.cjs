@@ -12,7 +12,7 @@ exports.run = async function () {
     assert.equal(extension.packageJSON.version, version);
     const config = vscode.workspace.getConfiguration('paradoxcode');
     assert.equal(config.get('server.installPolicy'), 'never');
-    assert.equal(config.get('serverPath'), '');
+    assert.equal(config.get('server.path'), '');
     await extension.activate();
 
     // Windows can spell the drive letter differently in extensionPath and the module cache.

@@ -356,6 +356,50 @@ fn write_zip(path: &std::path::Path, entries: &[(&str, &str)]) {
 }
 
 #[test]
+fn exclamation_marks_in_mod_paths_are_not_archive_separators() {
+    let root = test_directory("order!mod");
+    fs::create_dir_all(root.join("events")).unwrap();
+    let mut report = WorkspaceScanReport::default();
+    for name in ["!first.txt", "early!event.txt", "normal.txt"] {
+        let path = root.join("events").join(name);
+        fs::write(&path, "country_event = { id = fixture.1 }").unwrap();
+        assert!(split_archive_path(&path).is_none());
+        assert_eq!(
+            read_source_file(
+                &path,
+                WorkspaceScanLimits::default(),
+                &mut report,
+                SourceEncoding::Utf8
+            )
+            .as_deref(),
+            Some("country_event = { id = fixture.1 }")
+        );
+    }
+    let folder = root.join("folder.zip");
+    assert!(split_archive_path(&folder.join("!first.txt")).is_none());
+    let archive = root.join("!pack.ZIP");
+    let member = "events/!first.txt";
+    write_zip(&archive, &[(member, "packed")]);
+    let path = PathBuf::from(format!("{}!{member}", archive.display()));
+    assert_eq!(
+        split_archive_path(&path),
+        Some((archive, member.to_owned()))
+    );
+    assert_eq!(
+        read_source_file(
+            &path,
+            WorkspaceScanLimits::default(),
+            &mut report,
+            SourceEncoding::Utf8
+        )
+        .as_deref(),
+        Some("packed")
+    );
+    assert!(report.issues.is_empty());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn source_reads_return_opened_file_and_archive_container_metadata() {
     let root = test_directory("source-read-metadata");
     fs::create_dir_all(&root).unwrap();
@@ -616,6 +660,26 @@ fn recovery_masks_multiple_bad_spans_without_exposing_comments_or_moving_lines()
     );
     assert_eq!(
         sanitize_recovered_text(source.to_owned()),
+        (expected.to_owned(), true)
+    );
+}
+
+#[test]
+fn recovery_distinguishes_quoted_hashes_from_damaged_comments() {
+    let input = concat!(
+        "\"Name #1\" = 10 # bad\u{9d}\r\n",
+        "\"A\\\" #2\" = 5 # \u{fffd}\"{\n",
+        "name = \"#3\" key = b\u{7f}d # keep\n",
+        "\"#4\" = 2 #\u{1} }",
+    );
+    let expected = concat!(
+        "\"Name #1\" = 10       \r\n",
+        "\"A\\\" #2\" = 5      \n",
+        "name = \"#3\" key =     # keep\n",
+        "\"#4\" = 2     ",
+    );
+    assert_eq!(
+        sanitize_recovered_text(input.to_owned()),
         (expected.to_owned(), true)
     );
 }

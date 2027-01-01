@@ -587,25 +587,23 @@ fn sanitize_recovered_text(text: String) -> (String, bool) {
         return (text, false);
     }
     let mut chars = text.chars().collect::<Vec<_>>();
-    let quotes = quoted_spans(&chars);
-    let mut quotes = quotes.into_iter().peekable();
+    let mut spans = recovery_spans(&chars).into_iter().peekable();
     let mut masked_until = 0;
     let mut line_start = 0;
     let mut line_end = 0;
-    let mut checked_until = 0;
     for index in damage {
         if index < masked_until {
             continue;
         }
-        // Damage sites, quoted spans and lines are all in source order.
-        while quotes.peek().is_some_and(|&(_, end)| end <= index) {
-            quotes.next();
+        // Quote contents and comments are disjoint and in source order.
+        while spans.peek().is_some_and(|span| span.end <= index) {
+            spans.next();
         }
-        if let Some(&(start, end)) = quotes.peek()
-            && start <= index
+        if let Some(span) = spans.peek()
+            && span.contains(&index)
         {
-            blank(&mut chars[start + 1..end]);
-            masked_until = end;
+            blank(&mut chars[span.clone()]);
+            masked_until = span.end;
             continue;
         }
         if index >= line_end {
@@ -617,14 +615,7 @@ fn sanitize_recovered_text(text: String) -> (String, bool) {
                 .iter()
                 .position(|ch| *ch == '\n')
                 .map_or(chars.len(), |at| index + at);
-            checked_until = line_start;
         }
-        if let Some(offset) = chars[checked_until..index].iter().position(|ch| *ch == '#') {
-            blank(&mut chars[checked_until + offset..line_end]);
-            masked_until = line_end;
-            continue;
-        }
-        checked_until = index + 1;
 
         let start = chars[line_start..=index]
             .iter()
@@ -674,11 +665,14 @@ fn damaged_scalars(text: &str) -> impl Iterator<Item = usize> + '_ {
     })
 }
 
-fn quoted_spans(chars: &[char]) -> Vec<(usize, usize)> {
+/// Keep the quote delimiters, but blank a damaged comment including the `#`.
+/// Both must use the same lexical state: a name such as "Name #1" can precede
+/// a real comment containing unreadable bytes on the same line.
+fn recovery_spans(chars: &[char]) -> Vec<std::ops::Range<usize>> {
     let mut spans = Vec::new();
     let mut opening = None;
     let mut escaped = false;
-    let mut comment = false;
+    let mut comment = None;
     for (index, character) in chars.iter().copied().enumerate() {
         if let Some(start) = opening {
             if escaped {
@@ -686,21 +680,22 @@ fn quoted_spans(chars: &[char]) -> Vec<(usize, usize)> {
             } else if character == '\\' {
                 escaped = true;
             } else if character == '"' {
-                spans.push((start, index));
+                spans.push(start..index);
                 opening = None;
             }
-        } else if comment {
+        } else if let Some(start) = comment {
             if character == '\n' {
-                comment = false;
+                spans.push(start..index);
+                comment = None;
             }
         } else if character == '#' {
-            comment = true;
+            comment = Some(index);
         } else if character == '"' {
-            opening = Some(index);
+            opening = Some(index + 1);
         }
     }
-    if let Some(start) = opening {
-        spans.push((start, chars.len()));
+    if let Some(start) = opening.or(comment) {
+        spans.push(start..chars.len());
     }
     spans
 }

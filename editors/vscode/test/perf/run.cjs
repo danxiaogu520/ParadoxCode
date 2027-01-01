@@ -15,13 +15,13 @@ const state = path.join(output, `host-${label}`);
 const workspace = path.join(state, 'workspace');
 fs.mkdirSync(path.join(workspace, '.vscode'), { recursive: true });
 fs.writeFileSync(path.join(workspace, '.vscode', 'settings.json'), JSON.stringify({
-  'paradoxcode.serverPath': server,
-  'paradoxcode.modDirectory': config.workspace,
+  'paradoxcode.server.path': server,
+  'paradoxcode.workspace.modDirectory': config.workspace,
   'paradoxcode.vanilla.mode': config.vanillaCache ? 'cacheOnly' : 'disabled',
-  'paradoxcode.vanillaIndexCache': config.vanillaCache,
-  'paradoxcode.dependencies': config.dependencies,
-  'paradoxcode.workspaceWideDiagnostics': false,
-  'paradoxcode.backgroundReindexIntervalMinutes': 0,
+  'paradoxcode.vanilla.indexPath': config.vanillaCache,
+  'paradoxcode.workspace.dependencies': config.dependencies,
+  'paradoxcode.diagnostics.scope': 'openFiles',
+  'paradoxcode.indexing.reindexIntervalMinutes': 0,
   'files.hotExit': 'off',
   'files.autoSave': 'off',
 }));

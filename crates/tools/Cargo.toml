@@ -20,6 +20,7 @@ analysis = [
     "dep:rules",
     "dep:game",
     "dep:engine",
+    "dep:vfs",
     "dep:ide",
     "dep:rusqlite",
     "dep:regex",
@@ -33,6 +34,7 @@ pdc = { path = "../pdc", optional = true }
 rules = { path = "../rules", optional = true }
 game = { path = "../game", optional = true }
 engine = { path = "../engine", optional = true }
+vfs = { path = "../vfs", optional = true }
 ide = { path = "../ide", optional = true }
 flate2 = "1"
 tar = "0.4"

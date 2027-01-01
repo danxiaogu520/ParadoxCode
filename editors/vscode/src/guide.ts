@@ -58,7 +58,7 @@ export function registerModdingGuide(context: vscode.ExtensionContext): void {
                 return (await chapters()).get(uri.path.slice(1));
             },
         }),
-        vscode.commands.registerCommand('paradoxcode.openModdingGuide', async () => {
+        vscode.commands.registerCommand('paradoxcode.guide.search', async () => {
             const choice = await vscode.window.showQuickPick(topics(await chapters()), {
                 placeHolder: vscode.l10n.t('Search the EU4 guide by topic or script key'),
                 matchOnDescription: true,

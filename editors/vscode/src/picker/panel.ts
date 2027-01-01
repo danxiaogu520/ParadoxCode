@@ -1,3 +1,4 @@
+import { workspaceAssets } from '../assets/workspace';
 // Mission-icon picker: a webview catalog of every sprite in the merged
 // mod + vanilla index, filtered to mission icons by default. Picking a tile
 // writes the sprite name into the editor the user came from — replacing the
@@ -10,7 +11,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { CataloguedSprite, isMissionIconSprite } from '../assets';
-import { MissionPreviewPanel } from '../preview/panel';
 import { iconValueSpanAt } from './insert';
 import { missionIconPickerStrings, webviewI18nMessage } from '../i18n';
 
@@ -43,6 +43,7 @@ type InboundMessage =
 
 export class MissionIconPickerPanel {
     private static panel: vscode.WebviewPanel | undefined;
+    private static catalogRevision = 0;
 
     /** Closes the picker panel (after an insert, on Esc, or at deactivation). */
     public static dispose(): void {
@@ -100,12 +101,13 @@ export class MissionIconPickerPanel {
 
     /** Ships the full sprite metadata; the webview filters, searches, and
      * asks for pixel batches as tiles scroll into view. */
-    private static async postCatalog(): Promise<void> {
+    public static async postCatalog(): Promise<void> {
         const panel = MissionIconPickerPanel.panel;
         if (!panel) {
             return;
         }
-        const store = MissionPreviewPanel.store();
+        const store = workspaceAssets();
+        ++MissionIconPickerPanel.catalogRevision;
         const catalog = [...store.spriteCatalog().values()]
             .sort((a, b) => a.name.localeCompare(b.name));
         if (catalog.length === 0) {
@@ -113,7 +115,7 @@ export class MissionIconPickerPanel {
                 type: 'error',
                 message: vscode.l10n.t(
                     'No sprites were found. Point ParadoxCode at the EU4 installation '
-                    + '(paradoxcode.gameDirectory) or open a mod workspace, then reopen the picker.',
+                    + '(paradoxcode.game.directory) or open a mod workspace, then reopen the picker.',
                 ),
             });
             return;
@@ -135,12 +137,13 @@ export class MissionIconPickerPanel {
         if (!panel || names.length === 0) {
             return;
         }
-        const store = MissionPreviewPanel.store();
+        const store = workspaceAssets();
+        const revision = MissionIconPickerPanel.catalogRevision;
         const requested = names.slice(0, 64);
         // Search/tab changes rebuild the tiles, so every requested image is
         // needed even when the shared store has already cached its preview.
         const previews = await store.spriteIconUrls(requested, new Set(requested));
-        if (MissionIconPickerPanel.panel !== panel) {
+        if (MissionIconPickerPanel.panel !== panel || revision !== MissionIconPickerPanel.catalogRevision) {
             return;
         }
         const textures: Record<string, string> = {};

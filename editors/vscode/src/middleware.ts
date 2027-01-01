@@ -1,6 +1,7 @@
+import { workspaceAssets } from './assets/workspace';
 import * as vscode from 'vscode';
 import { realUriOf, navigationUri, PDCLOC_SCHEME, openTextDocumentForNavigation } from './localisation/transparent';
-import { pathRelative, globToRegExp } from './paths';
+import { pathRelative } from './paths';
 import {
     LanguageClient,
     LanguageClientOptions,
@@ -10,7 +11,6 @@ import {
 import { localisationSync } from './localisation/sync';
 import { attachFollowupCompletionTrigger, attachSpritePreviewDocumentation } from './completion';
 import { LOCALISATION_LANGUAGE_ID } from './settings';
-import { MissionPreviewPanel } from './preview/panel';
 import { parsePreviewTarget } from './preview/event';
 import {
     insertHoverSection,
@@ -23,13 +23,6 @@ import {
 import { type HoverCardWire, parseHoverCardResponse } from './hover/cards';
 import * as path from 'path';
 import { normalizeTexturePath } from './assets';
-
-function diagnosticIgnorePatterns(): string[] {
-    return vscode.workspace
-        .getConfiguration('paradoxcode')
-        .get<string[]>('diagnosticIgnoreFiles', [])
-        .filter((value): value is string => typeof value === 'string' && value.length > 0);
-}
 
 /** Workspace-relative diagnostic path (forward slashes; full path when
  * outside every folder). `pdcloc://` decoded views mirror their backing
@@ -83,7 +76,7 @@ export function clientMiddleware(
                         // per displayed item, so nothing is decoded up front.
                         // Awaited, because VS Code snapshots the item when this
                         // promise settles — a later mutation would be lost.
-                        await attachSpritePreviewDocumentation(resolved, MissionPreviewPanel.store())
+                        await attachSpritePreviewDocumentation(resolved, workspaceAssets())
                             .catch(() => undefined);
                     }
                 }
@@ -91,6 +84,7 @@ export function clientMiddleware(
             });
         },
         async provideHover(document, position, token) {
+            if (!vscode.workspace.getConfiguration('paradoxcode.hover', document.uri).get('enabled', true)) return null;
             const languageClient = getClient();
             let result;
             try {
@@ -136,16 +130,10 @@ export function clientMiddleware(
         },
         handleDiagnostics(uri, diagnostics, next) {
             const config = vscode.workspace.getConfiguration('paradoxcode');
-            const patterns = diagnosticIgnorePatterns().map(globToRegExp);
-            const relative = relativeDiagnosticPath(uri);
-            const filtered = patterns.some((pattern) => pattern.test(relative) || pattern.test(uri.fsPath))
-                ? [] : diagnostics;
-            if (config.get<boolean>('diagnosticLogging', false)) {
-                log.appendLine(
-                    `[diagnostics] ${relative}: ${filtered.length}/${diagnostics.length} published`,
-                );
+            if (['debug', 'trace'].includes(config.get<string>('logging.level', 'info'))) {
+                log.appendLine(`[diagnostics] ${relativeDiagnosticPath(uri)}: ${diagnostics.length} published`);
             }
-            next(uri, filtered);
+            next(uri, diagnostics);
         },
     };
 }
@@ -253,7 +241,7 @@ async function augmentHoverWithCard(
     if (!asset) {
         return undefined;
     }
-    const store = MissionPreviewPanel.store();
+    const store = workspaceAssets();
     const image = await store.textureFile(asset.path);
     if (!image) {
         return undefined;
@@ -293,7 +281,7 @@ async function augmentHoverTexturePreview(
         const value = texturefileValueAt(document.lineAt(position.line).text, position.character);
         if (value !== undefined) {
             const rel = normalizeTexturePath(value);
-            const store = MissionPreviewPanel.store();
+            const store = workspaceAssets();
             const file = rel === '' ? undefined : store.resolveTexture(rel);
             const image = file ? await store.textureFile(file) : undefined;
             if (file && image) {
@@ -319,7 +307,7 @@ async function augmentHoverTexturePreview(
         // Only sprite hovers pay for the asset store (its generation key
         // probes the workshop font-mod directory); everything else returns
         // the server hover untouched.
-        const store = MissionPreviewPanel.store();
+        const store = workspaceAssets();
         const entry = store.spriteTexture(name);
         const file = entry ? store.resolveTexture(entry.textureFile) : undefined;
         const image = file ? await store.textureFile(file) : undefined;

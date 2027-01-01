@@ -2,91 +2,64 @@ import * as vscode from 'vscode';
 
 export const EU4_LANGUAGE_ID = 'eu4';
 export const LOCALISATION_LANGUAGE_ID = 'localisation';
-export const SERVER_SETTING_KEYS = [
-    'serverPath',
-    'modDirectory',
-    'modDescriptor',
-    'vanillaIndexCache',
-    'dependencies',
-    'gameDirectory',
-    'workspaceWideDiagnostics',
-    'backgroundReindexIntervalMinutes',
-    'backgroundReindexIdleSeconds',
-    'ignoreFilePatterns',
-    'ignoreDirectories',
-    'vanilla.mode',
-    'localisation.preferredLanguages',
-    'completion.sourceLayers',
-    'performance.profile',
-    'server.installPolicy',
-    'serverInstallDirectory',
-] as const;
 
-/** Maps VS Code's `paradoxcode.*` settings onto server initialization options. */
-export function readInitializationOptions(): Record<string, unknown> {
+// VS Code owns the defaults. Only translate names at the editor/LSP boundary.
+// A live change sends just its changed fields, including defaults on reset.
+const live = {
+    'diagnostics.scope': 'diagnosticsScope',
+    'diagnostics.rules': 'diagnosticRules',
+    'diagnostics.excludeFiles': 'diagnosticExcludeFiles',
+    'indexing.reindexIntervalMinutes': 'backgroundReindexIntervalMinutes',
+    'indexing.reindexIdleSeconds': 'backgroundReindexIdleSeconds',
+    'workspace.excludeFiles': 'ignoreFilePatterns',
+    'workspace.excludeDirectories': 'ignoreDirectories',
+    'completion.sourceLayers': 'completionSourceLayers',
+    'indexing.profile': 'performanceProfile',
+    'indexing.maxWorkers': 'maxWorkers',
+} as const;
+const roots = {
+    'workspace.modDirectory': 'modDirectory',
+    'workspace.modDescriptor': 'modDescriptor',
+    'workspace.dependencies': 'dependencies',
+    'vanilla.indexPath': 'vanillaIndexCache',
+    'game.directory': 'gameDirectory',
+    'vanilla.mode': 'vanillaMode',
+} as const;
+
+export function requiresRestart(event: vscode.ConfigurationChangeEvent): boolean {
+    return ['server.path', ...Object.keys(roots)].some(key => event.affectsConfiguration('paradoxcode.' + key));
+}
+
+export function readLiveSettings(event?: vscode.ConfigurationChangeEvent): Record<string, unknown> {
     const config = vscode.workspace.getConfiguration('paradoxcode');
-    // Other LSP clients can request script conversion. This client only manages YML.
-    const options: Record<string, unknown> = { transparentScriptGlobs: [] };
-    for (const key of [
-        'modDirectory',
-        'modDescriptor',
-        'vanillaIndexCache',
-        'dependencies',
-        'gameDirectory',
-    ] as const) {
-        const value = config.get<unknown>(key);
-        if (
-            value !== undefined
-            && value !== ''
-            && (key !== 'dependencies' || isConfigurationExplicitlySet(config, key))
-        ) {
-            options[key] = value;
-        }
-    }
-    // Forwarded unconditionally: the setting's declared default (false) must reach the
-    // server even when the user never touched it, otherwise the server-side default
-    // (workspace-wide diagnostics on) would silently win.
-    options.workspaceWideDiagnostics = config.get<boolean>('workspaceWideDiagnostics', false);
-    const mappedSettings: ReadonlyArray<readonly [string, string]> = [
-        ['backgroundReindexIntervalMinutes', 'backgroundReindexIntervalMinutes'],
-        ['backgroundReindexIdleSeconds', 'backgroundReindexIdleSeconds'],
-        ['ignoreFilePatterns', 'ignoreFilePatterns'],
-        ['ignoreDirectories', 'ignoreDirectories'],
-        ['vanilla.mode', 'vanillaMode'],
-        ['diagnostics.rules', 'diagnosticRules'],
-        ['localisation.preferredLanguages', 'preferredLocalisationLanguages'],
-        ['completion.sourceLayers', 'completionSourceLayers'],
-        ['performance.profile', 'performanceProfile'],
-    ];
-    for (const [setting, wireKey] of mappedSettings) {
-        const value = config.get<unknown>(setting);
-        const inspection = config.inspect<unknown>(setting);
-        const explicitlyConfigured = inspection !== undefined && [
-            inspection.globalValue,
-            inspection.workspaceValue,
-            inspection.workspaceFolderValue,
-            inspection.globalLanguageValue,
-            inspection.workspaceLanguageValue,
-            inspection.workspaceFolderLanguageValue,
-        ].some((candidate) => candidate !== undefined);
-        if (explicitlyConfigured && value !== undefined) {
-            options[wireKey] = value;
-        }
+    const options: Record<string, unknown> = {};
+    for (const [key, name] of Object.entries(live)) {
+        if (!event || event.affectsConfiguration('paradoxcode.' + key)) options[name] = config.get(key);
     }
     return options;
 }
 
-function isConfigurationExplicitlySet(
-    config: vscode.WorkspaceConfiguration,
-    key: string,
-): boolean {
-    const inspection = config.inspect<unknown>(key);
-    return inspection !== undefined && [
-        inspection.globalValue,
-        inspection.workspaceValue,
-        inspection.workspaceFolderValue,
-        inspection.globalLanguageValue,
-        inspection.workspaceLanguageValue,
-        inspection.workspaceFolderLanguageValue,
-    ].some((candidate) => candidate !== undefined);
+export function readInitializationOptions(): Record<string, unknown> {
+    const config = vscode.workspace.getConfiguration('paradoxcode');
+    // The VS Code client manages YML only.
+    const options: Record<string, unknown> = {
+        transparentScriptGlobs: [], localisationLanguage: config.get('localisation.language'), ...readLiveSettings(),
+    };
+    for (const [key, name] of Object.entries(roots)) {
+        const value = config.get(key);
+        if (value !== undefined && value !== '') options[name] = value;
+    }
+    return options;
+}
+
+export const logLevels = ['off', 'error', 'warn', 'info', 'debug', 'trace'] as const;
+export function logLevel(): typeof logLevels[number] {
+    return vscode.workspace.getConfiguration('paradoxcode').get<typeof logLevels[number]>('logging.level', 'info');
+}
+
+export async function setPreference(key: string, value: string): Promise<void> {
+    const config = vscode.workspace.getConfiguration('paradoxcode');
+    const target = config.inspect(key)?.workspaceValue !== undefined
+        ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+    await config.update(key, value, target);
 }

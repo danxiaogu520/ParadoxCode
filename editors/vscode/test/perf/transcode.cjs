@@ -87,7 +87,7 @@ async function measureManual(vscode, file, decoded, samples) {
             for (const direction of ['decode', 'encode']) {
                 codecMs = undefined;
                 const start = performance.now();
-                await vscode.commands.executeCommand('paradoxcode.localisation.' + direction + 'File', doc.uri);
+                await vscode.commands.executeCommand('paradoxcode.localisation.' + direction, doc.uri);
                 const totalMs = performance.now() - start;
                 assert.ok(Number.isFinite(codecMs), 'expected an actual codec invocation');
                 const actual = direction === 'decode' ? normalize(doc.getText()) : doc.getText();
@@ -129,7 +129,7 @@ async function measureSparse(vscode, file, samples) {
         for (let i = 0; i <= samples; i++) {
             changes = [];
             const start = performance.now();
-            await vscode.commands.executeCommand('paradoxcode.localisation.encodeFile', doc.uri);
+            await vscode.commands.executeCommand('paradoxcode.localisation.encode', doc.uri);
             const totalMs = performance.now() - start;
             assert.ok(doc.getText() === expected);
             assert.equal(changes.length, 1);
@@ -194,8 +194,8 @@ async function main() {
         fs.writeFileSync(path.join(loc, 'sample' + index + '_l_english.yml'), Buffer.concat(parts));
     }
     fs.writeFileSync(path.join(workspace, '.vscode/settings.json'), JSON.stringify({
-        'paradoxcode.serverPath': path.resolve(PDC_COMPLETION_SERVER), 'paradoxcode.vanilla.mode': 'disabled',
-        'paradoxcode.localisation.encodingMode': sparse ? 'manual' : 'automatic', 'paradoxcode.localisation.transparentEncoding': true,
+        'paradoxcode.server.path': path.resolve(PDC_COMPLETION_SERVER), 'paradoxcode.vanilla.mode': 'disabled',
+        'paradoxcode.localisation.encodingMode': sparse ? 'manual' : 'automatic',
         'files.autoSave': 'off',
     }));
     console.log(report);

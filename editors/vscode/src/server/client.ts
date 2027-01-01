@@ -53,7 +53,7 @@ export async function acquireServerClient(
             throw new ServerUnavailableError(
                 client
                     ? vscode.l10n.t('The ParadoxCode language server is starting or restarting; retry shortly.')
-                    : vscode.l10n.t('The ParadoxCode language server is not running. Open an EU4 workspace (or run "ParadoxCode: Reload Language Server") and retry.'),
+                    : vscode.l10n.t('The ParadoxCode language server is not running. Open an EU4 workspace (or run "ParadoxCode: Restart Language Server") and retry.'),
             );
         }
         await new Promise((resolve) => setTimeout(resolve, AVAILABILITY_POLL_MS));

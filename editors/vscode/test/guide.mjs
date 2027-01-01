@@ -28,7 +28,7 @@ test('guide search opens the right heading in a read-only document, without a se
         Range: class { constructor(line) { this.line = line; } },
         l10n: { t: text => text },
         commands: { registerCommand(name, fn) {
-            assert.equal(name, 'paradoxcode.openModdingGuide');
+            assert.equal(name, 'paradoxcode.guide.search');
             show = fn;
         } },
         workspace: {

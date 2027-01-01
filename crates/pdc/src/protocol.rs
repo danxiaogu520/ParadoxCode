@@ -230,6 +230,13 @@ pub(crate) fn diagnostic_values_with_rules(
     rules: &BTreeMap<String, Option<Severity>>,
 ) -> Option<Value> {
     let values = snapshot.document(id).map_or_else(Vec::new, |document| {
+        if snapshot.diagnostics_off()
+            || snapshot
+                .logical_path_for_document(document)
+                .is_some_and(|path| snapshot.excludes_diagnostics(path.as_str()))
+        {
+            return Vec::new();
+        }
         let diagnostics = diagnostics_with_cancellation(snapshot, id, cancellation)
             .ok()
             .unwrap_or_default();

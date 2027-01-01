@@ -112,7 +112,9 @@ impl LspServer {
             RpcError::new(
                 INVALID_REQUEST,
                 match result.command {
-                    WorkspaceCommand::Reindex => self.host.ui_language().pick(
+                    WorkspaceCommand::Reindex
+                    | WorkspaceCommand::Rebuild(_)
+                    | WorkspaceCommand::ReloadLocalisation => self.host.ui_language().pick(
                         "workspace changed while reindexing; run pdc/reindexWorkspace again",
                         "重建索引时工作区发生变化，请重新运行 pdc/reindexWorkspace",
                     ),
@@ -140,7 +142,10 @@ impl LspServer {
                         self.schedule_diagnostics_for_document(id, version, DIAGNOSTIC_DEBOUNCE);
                     }
                     if let Some(workspace) = summary.as_ref() {
-                        if self.workspace_wide_diagnostics && workspace.publish_diagnostics {
+                        if (self.workspace_wide_diagnostics
+                            || result.command == WorkspaceCommand::Validate)
+                            && workspace.publish_diagnostics
+                        {
                             self.publish_workspace_diagnostics(output, workspace)?;
                         } else {
                             self.cache_workspace_diagnostics(workspace);
@@ -159,7 +164,12 @@ impl LspServer {
                             "totalHints": workspace.summary.total_hints,
                             "reusedFiles": workspace.reused_files,
                         }),
-                        (WorkspaceCommand::Reindex, _) => json!({
+                        (
+                            WorkspaceCommand::Reindex
+                            | WorkspaceCommand::Rebuild(_)
+                            | WorkspaceCommand::ReloadLocalisation,
+                            _,
+                        ) => json!({
                             "revision": snapshot.revision(),
                             "sourceFiles": snapshot.source_files().len(),
                         }),
@@ -182,7 +192,9 @@ impl LspServer {
                 }
                 Err(error) => {
                     let operation = match result.command {
-                        WorkspaceCommand::Reindex => "reindex",
+                        WorkspaceCommand::Reindex
+                        | WorkspaceCommand::Rebuild(_)
+                        | WorkspaceCommand::ReloadLocalisation => "reindex",
                         WorkspaceCommand::Validate => "validation",
                     };
                     RpcError::new(

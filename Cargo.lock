@@ -1141,6 +1141,7 @@ dependencies = [
  "tempfile",
  "text",
  "toml",
+ "vfs",
  "zip",
 ]
 

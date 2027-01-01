@@ -38,7 +38,13 @@ fn can_read_past_deferred(messages: &VecDeque<Value>) -> bool {
             || (is_execute_command_message(message)
                 && matches!(
                     message["params"]["command"].as_str(),
-                    Some("pdc/reindexWorkspace" | "reindexWorkspace")
+                    Some(
+                        "pdc/reindexWorkspace"
+                            | "reindexWorkspace"
+                            | "pdc/reloadLocalisation"
+                            | "pdc/rebuildIndexes"
+                            | "pdc/validateWorkspace"
+                    )
                 ))
     })
 }
@@ -127,6 +133,9 @@ impl LspServer {
             let mut in_flight_initialize = None::<InFlightInitialize>;
             let mut initialize_progress_token = None;
             let mut ready_logged = false;
+            let mut published_files = std::sync::Weak::new();
+            let mut previous_scan = self.host.snapshot().scan_report_handle();
+            let mut published_masks = self.host.snapshot().index().directory_overrides().unbound();
             // Only retain the identity. Replacing an index must release the
             // old memo even if the next preparation is still in flight.
             let mut prepared_completion = std::sync::Weak::<rules::template::TemplateMemo>::new();
@@ -270,6 +279,24 @@ impl LspServer {
                                 sender.send(TransportEvent::CompletionPrepared { memo, result });
                         });
                     }
+                    let files = Arc::downgrade(&snapshot.source_files_handle());
+                    let masks = snapshot.index().directory_overrides();
+                    let scan = snapshot.scan_report_handle();
+                    let scan_changed = !Arc::ptr_eq(&previous_scan, &scan) && previous_scan != scan;
+                    previous_scan = scan;
+                    if ready_logged
+                        && self.state == ServerState::Initialized
+                        && (scan_changed
+                            || !published_files.ptr_eq(&files)
+                            || !published_masks.same_directories(masks))
+                    {
+                        write_message(
+                            &mut output,
+                            &workspace_notification(&snapshot, "pdc/workspaceChanged"),
+                        )?;
+                        published_files = files.clone();
+                        published_masks = masks.unbound();
+                    }
                     if prepared && !ready_logged {
                         write_message(
                             &mut output,
@@ -278,7 +305,12 @@ impl LspServer {
                                 "pdc ready — workspace indexed".to_owned(),
                             ),
                         )?;
-                        write_message(&mut output, &ready_notification(&snapshot))?;
+                        write_message(
+                            &mut output,
+                            &workspace_notification(&snapshot, "pdc/ready"),
+                        )?;
+                        published_files = files;
+                        published_masks = masks.unbound();
                         ready_logged = true;
                         self.arm_background_reindex();
                         self.request_workspace_diagnostics();
@@ -637,6 +669,8 @@ impl LspServer {
                             match result.result {
                                 Ok(prepared) if !task.cancellation.is_cancelled() => {
                                     self.host = prepared.host;
+                                    self.live_settings = prepared.live_settings;
+                                    self.cache_policy = prepared.cache_policy;
                                     self.invalidate_all_semantic_tokens();
                                     self.state = ServerState::Initialized;
                                     self.watcher_registration = prepared.watcher_registration;

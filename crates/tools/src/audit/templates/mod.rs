@@ -190,7 +190,7 @@ fn baseline(
     cache: Option<&Path>,
 ) -> Result<Value, String> {
     write_fixture(workspace)?;
-    let mut options = json!({"modDirectory":workspace,"workspaceWideDiagnostics":true});
+    let mut options = json!({"modDirectory":workspace,"diagnosticsScope":"workspace"});
     let cache_identity = if let Some(cache) = cache {
         options["vanillaIndexCache"] =
             json!(std::path::absolute(cache).map_err(|e| e.to_string())?);

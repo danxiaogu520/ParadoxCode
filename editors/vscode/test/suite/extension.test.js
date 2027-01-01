@@ -108,33 +108,48 @@ suite('ParadoxCode VS Code extension host', () => {
     const commands = vscode.commands.getCommands(true);
     return commands.then((available) => {
       for (const command of [
-        'paradoxcode.showPreview',
-        'paradoxcode.showGuiPreview',
-        'paradoxcode.showEventPreview',
-        'paradoxcode.refreshPreview',
-        'paradoxcode.showMissionPreview',
-        'paradoxcode.installServer',
-        'paradoxcode.selectServer',
-        'paradoxcode.selectGameDirectory',
-        'paradoxcode.addDependency',
-        'paradoxcode.removeDependency',
-        'paradoxcode.openDependencySettings',
-        'paradoxcode.updateIndexCaches',
-        'paradoxcode.reloadServer',
-        'paradoxcode.openModdingGuide',
-        'paradoxcode.openOutput',
-        'paradoxcode.localisation.decodeFile',
-        'paradoxcode.localisation.encodeFile',
+        'paradoxcode.preview.open',
+        'paradoxcode.preview.refresh',
+        'paradoxcode.preview.pickMissionIcon',
+        'paradoxcode.workspace.search',
+        'paradoxcode.workspace.manageDependencies',
+        'paradoxcode.workspace.format',
+        'paradoxcode.workspace.showStatus',
+        'paradoxcode.game.selectDirectory',
+        'paradoxcode.indexing.refresh',
+        'paradoxcode.indexing.rebuild',
+        'paradoxcode.diagnostics.fixAll',
+        'paradoxcode.diagnostics.export',
+        'paradoxcode.diagnostics.validateWorkspace',
+        'paradoxcode.guide.search',
+        'paradoxcode.localisation.encode',
+        'paradoxcode.localisation.decode',
+        'paradoxcode.localisation.selectLanguage',
+        'paradoxcode.server.install',
+        'paradoxcode.server.select',
+        'paradoxcode.server.restart',
+        'paradoxcode.logging.open',
+        'paradoxcode.logging.setLevel',
+        'paradoxcode.configuration.open',
+        'paradoxcode.configuration.inspect',
+        'paradoxcode.workspace.refreshLoadedFiles',
+        'paradoxcode.workspace.inspectFile',
+        'paradoxcode.workspace.filterFiles',
       ]) {
         assert.ok(available.includes(command), `missing command ${command}`);
       }
       const config = vscode.workspace.getConfiguration('paradoxcode');
       assert.equal(typeof config.get('preview.zoomSensitivity'), 'number');
-      assert.equal(config.get('workspaceWideDiagnostics'), false);
-      assert.equal(config.get('backgroundReindexIntervalMinutes'), 0);
-      assert.equal(config.get('backgroundReindexIdleSeconds'), 15);
-      assert.deepEqual(config.get('ignoreFilePatterns'), []);
-      assert.deepEqual(config.get('ignoreDirectories'), []);
+      if (process.env.PDC_COMPLETION_SERVER) {
+        assert.equal(config.inspect('server.path').workspaceValue, process.env.PDC_COMPLETION_SERVER);
+        assert.equal(config.inspect('indexing.reindexIdleSeconds').workspaceValue, 15);
+        assert.equal(config.inspect('diagnostics.scope').workspaceValue, 'openFiles');
+      }
+      assert.equal(config.get('diagnostics.scope'), 'openFiles');
+      assert.equal(config.get('indexing.reindexIntervalMinutes'), 0);
+      assert.equal(config.get('indexing.reindexIdleSeconds'), 15);
+      assert.deepEqual(config.get('workspace.excludeFiles'), []);
+      assert.deepEqual(config.get('workspace.excludeDirectories'), []);
       assert.equal(config.get('server.installPolicy'), 'auto');
       assert.equal(config.inspect('vanilla.mode').defaultValue, 'auto');
       assert.equal(config.get('preview.refreshMode'), 'always');
@@ -147,7 +162,7 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.equal(config.get('hover.missionCard'), true);
       assert.equal(config.get('hover.eventCard'), true);
       assert.deepEqual(config.get('diagnostics.rules'), {});
-      assert.deepEqual(config.get('localisation.preferredLanguages'), []);
+      assert.deepEqual(config.get('localisation.language'), 'english');
       assert.equal(config.get('localisation.encodingMode'), 'automatic');
       assert.ok(available.includes('paradoxcode.localisation.openDecoded'));
       assert.deepEqual(config.get('completion.sourceLayers'), [
@@ -155,7 +170,7 @@ suite('ParadoxCode VS Code extension host', () => {
         'dependencies',
         'vanilla',
       ]);
-      assert.equal(config.get('performance.profile'), 'balanced');
+      assert.equal(config.get('indexing.profile'), 'balanced');
     });
   });
 
@@ -200,9 +215,13 @@ suite('ParadoxCode VS Code extension host', () => {
       (entry) => entry.id === 'paradoxcode.gettingStarted',
     );
     assert.ok(walkthrough, 'Getting Started walkthrough must be contributed');
-    assert.equal(walkthrough.steps.length, 6);
-    assert.equal(walkthrough.steps[3].id, 'vanillaData');
-    assert.deepEqual(walkthrough.steps[3].completionEvents, ['onContext:paradoxcodeVanillaReady']);
+    const step = (id) => walkthrough.steps.find((item) => item.id === id);
+    assert.deepEqual(step('prepareServer').completionEvents, ['onContext:paradoxcodeServerReady']);
+    for (const [id, mode] of [['vanillaData', 'auto'], ['checkIndex', 'cacheOnly']]) {
+      assert.equal(step(id).when,
+        `paradoxcodeServerReady && !paradoxcodeVanillaReady && config.paradoxcode.vanilla.mode == ${mode}`);
+      assert.deepEqual(step(id).completionEvents, ['onContext:paradoxcodeVanillaReady']);
+    }
   });
 
   test('server accessor reports an unavailable client', async () => {
@@ -392,7 +411,7 @@ suite('ParadoxCode VS Code extension host', () => {
       assert.ok(await txt.document.save());
       assert.equal(fs.readFileSync(script, 'utf8'), '# script 中文');
       await config.update('encodingMode', 'manual', vscode.ConfigurationTarget.Workspace);
-      await vscode.commands.executeCommand('paradoxcode.localisation.decodeFile', uri);
+      await vscode.commands.executeCommand('paradoxcode.localisation.decode', uri);
       const raw = vscode.window.activeTextEditor;
       const readable = plain + '中国"\r\n';
       assert.equal(raw.document.uri.toString(), uri.toString());
@@ -408,7 +427,7 @@ suite('ParadoxCode VS Code extension host', () => {
       const savedReadable = Buffer.from('\uFEFF' + readable);
       assert.deepEqual(fs.readFileSync(file), savedReadable);
       assert.ok(await raw.edit(edit => edit.insert(raw.document.positionAt(readable.length), '# 中')));
-      await vscode.commands.executeCommand('paradoxcode.localisation.encodeFile', uri);
+      await vscode.commands.executeCommand('paradoxcode.localisation.encode', uri);
       assert.equal(raw.document.getText(), game.toString().slice(1) + '# \x10-N');
       assert.deepEqual(fs.readFileSync(file), savedReadable);
       assert.ok(await raw.document.save());
@@ -418,7 +437,7 @@ suite('ParadoxCode VS Code extension host', () => {
       // A plain UTF-8 buffer supplies the game BOM as part of its undoable edit.
       const noBom = path.join(folder, 'utf8_l_english.yml');
       fs.writeFileSync(noBom, readable);
-      await vscode.commands.executeCommand('paradoxcode.localisation.encodeFile', vscode.Uri.file(noBom));
+      await vscode.commands.executeCommand('paradoxcode.localisation.encode', vscode.Uri.file(noBom));
       const encodedDoc = vscode.window.activeTextEditor.document;
       assert.ok(encodedDoc.isDirty);
       assert.equal(fs.readFileSync(noBom, 'utf8'), readable);
@@ -624,7 +643,7 @@ suite('ParadoxCode VS Code extension host', () => {
       await guiRenderer.jump(1, gui.version);
       await wait(() => editor.selection.active.line === 1);
       const count = controls.length;
-      await vscode.commands.executeCommand('paradoxcode.refreshPreview');
+      await vscode.commands.executeCommand('paradoxcode.preview.refresh');
       await wait(() => controls.slice(count).some(m => m.type === 'gui'));
       const events = await make('events/second_preview.txt',
         'country_event = { id = second.1 }\nprovince_event = { id = second.2 }\n');
@@ -632,7 +651,7 @@ suite('ParadoxCode VS Code extension host', () => {
       await wait(() => panel.webview.html.includes('id="preview-events"') && panel.webview.html.includes('second.1'));
       eventEditor.selection = new vscode.Selection(1, 6, 1, 6);
       await wait(() => pages.some(p => p?.id === 'second.2'));
-      await vscode.commands.executeCommand('paradoxcode.showMissionPreview');
+      await vscode.commands.executeCommand('paradoxcode.preview.open', { kind: 'mission' });
       await wait(() => MissionPreviewPanel.panel === panel && !MissionPreviewPanel.waitingForRenderer);
       await hoverAt(gfx, 'GFX_host_preview');
       assert.ok(calls.includes('pdc/hoverCard'), 'direct sprite hovers retain texture lookup');
@@ -643,6 +662,128 @@ suite('ParadoxCode VS Code extension host', () => {
       guiRenderer?.panel.dispose();
       MissionPreviewPanel.dispose();
       if (loc.isDirty) await loc.save();
+    }
+  });
+
+  test('applies live preferences, resets and index commands in the same session', async function () {
+    if (!process.env.PDC_COMPLETION_SERVER) return this.skip();
+    this.timeout(60000);
+    const { acquireServerClient } = require('../../out/server/client.js');
+    const client = await acquireServerClient(30000);
+    const settings = () => vscode.workspace.getConfiguration('paradoxcode');
+    const target = vscode.ConfigurationTarget.Workspace;
+    const update = (key, value) => settings().update(key, value, target);
+    const waitFor = async (workers, language) => {
+      const until = Date.now() + 10000;
+      while (Date.now() < until) {
+        const result = await client.sendRequest('pdc/workspaceSummary');
+        if (result.maxWorkers === workers && result.language === language) {
+          assert.equal(await acquireServerClient(500), client);
+          assert.equal(Object.values(result.filesByRoot).reduce((a, b) => a + b, 0), result.fileCounts.total);
+          return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+      assert.fail('live settings did not reach the running server');
+    };
+    try {
+      await update('indexing.maxWorkers', 3);
+      await update('diagnostics.scope', 'off');
+      await update('localisation.language', 'french');
+      await waitFor(3, 'french');
+      await vscode.commands.executeCommand('paradoxcode.indexing.refresh');
+      await vscode.commands.executeCommand('paradoxcode.diagnostics.validateWorkspace');
+      await waitFor(3, 'french');
+      await vscode.commands.executeCommand('paradoxcode.workspace.showStatus');
+      await vscode.commands.executeCommand('paradoxcode.workspace.showStatus');
+      // Tab groups arrive asynchronously from the workbench after createWebviewPanel.
+      const statusTabs = () => vscode.window.tabGroups.all.flatMap(group => group.tabs).filter(tab =>
+        tab.input instanceof vscode.TabInputWebview && tab.input.viewType.includes('paradoxcode.workspace'));
+      const deadline = Date.now() + 5000;
+      while (!statusTabs().length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+      const tabs = statusTabs();
+      assert.equal(tabs.length, 1, 'status opens a reusable workspace overview');
+      await vscode.window.tabGroups.close(tabs);
+      for (const [name, command] of [['workspace', 'workspace.showStatus'], ['settings', 'configuration.inspect']]) {
+        await vscode.commands.executeCommand('paradoxcode.' + command, { format: 'json' });
+        const doc = vscode.window.activeTextEditor.document;
+        assert.equal(doc.uri.scheme, 'paradoxcode-report');
+        assert.equal(doc.isDirty, false);
+        const report = JSON.parse(doc.getText());
+        if (name === 'workspace') {
+          assert.equal(report.maxWorkers, 3);
+          assert.equal(report.language, 'french');
+        } else {
+          assert.deepEqual(report['paradoxcode.indexing.maxWorkers'], { value: 3, source: 'workspace' });
+        }
+      }
+      await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    } finally {
+      await update('indexing.maxWorkers', undefined);
+      await update('diagnostics.scope', 'openFiles');
+      await update('localisation.language', undefined);
+    }
+    await waitFor(8, 'english');
+  });
+
+  test('adds and removes a dependency across server restarts without stale preview assets', async function () {
+    if (!process.env.PDC_COMPLETION_SERVER) return this.skip();
+    this.timeout(60000);
+    const { acquireServerClient } = require('../../out/server/client.js');
+    const { workspaceAssets } = require('../../out/assets/workspace.js');
+    const dependency = fs.mkdtempSync(path.join(os.tmpdir(), 'paradoxcode-host-layer-'));
+    const setDependencies = value => vscode.workspace.getConfiguration('paradoxcode')
+      .update('workspace.dependencies', value, vscode.ConfigurationTarget.Workspace);
+    const sprite = () => workspaceAssets().spriteTexture('host_layer_icon')?.textureFile;
+    async function waitForLayer(previous, expected) {
+      const deadline = Date.now() + 20000;
+      while (Date.now() < deadline) {
+        const client = await acquireServerClient(1000).catch(() => undefined);
+        if (client && client !== previous && sprite() === expected) {
+          const { roots } = await client.sendRequest('pdc/workspaceFiles', { view: 'roots' });
+          const dep = roots.find(root => root.kind === 'dependency' && root.name === 'fixture');
+          if (expected) {
+            assert.ok(dep, 'the server must use the configured dependency ID');
+            assert.equal(dep.source, 'live');
+            assert.equal(dep.writable, false);
+            assert.ok(dep.order < roots.find(root => root.kind === 'project').order);
+          } else assert.equal(dep, undefined);
+          return client;
+        }
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+      assert.fail('timed out waiting for the dependency change to reach the server and the preview');
+    }
+    try {
+      fs.mkdirSync(path.join(dependency, 'events'));
+      for (const name of ['a', 'b', 'c']) {
+        fs.writeFileSync(path.join(dependency, 'events', name + '.txt'), 'country_event = { id = fixture_' + name + '.1 }\n');
+      }
+      fs.mkdirSync(path.join(dependency, 'interface'));
+      fs.writeFileSync(path.join(dependency, 'interface', 'fixture.gfx'),
+        'spriteType = { name = "host_layer_icon" texturefile = "gfx/fixture.dds" }\n');
+      const before = await acquireServerClient(10000);
+      assert.equal(sprite(), undefined);
+      await setDependencies([{ id: 'fixture', path: dependency }]);
+      const added = await waitForLayer(before, 'gfx/fixture.dds');
+      const inventory = params => added.sendRequest('pdc/workspaceFiles', params);
+      const { roots } = await inventory({ view: 'roots' });
+      const dep = roots.find(root => root.name === 'fixture');
+      const listing = { view: 'directory', rootId: dep.id, path: 'events', filter: 'readOnly', limit: 2 };
+      const page = await inventory(listing);
+      assert.equal(page.total, 3);
+      assert.equal(page.nextOffset, 2);
+      const last = await inventory({ ...listing, offset: page.nextOffset, revision: page.revision });
+      assert.equal(last.nextOffset, null);
+      assert.deepEqual([...page.files, ...last.files].map(file => file.logicalPath),
+        ['events/a.txt', 'events/b.txt', 'events/c.txt']);
+      await setDependencies(undefined);
+      await waitForLayer(added, undefined);
+    } finally {
+      if (vscode.workspace.getConfiguration('paradoxcode').inspect('workspace.dependencies').workspaceValue !== undefined) {
+        await setDependencies(undefined);
+      }
+      fs.rmSync(dependency, { recursive: true, force: true });
     }
   });
 

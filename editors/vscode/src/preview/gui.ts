@@ -1,9 +1,10 @@
+import { workspaceAssets } from '../assets/workspace';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
 import type { TextureImageData } from '../assets';
 import { previewFontFamily } from './fonts';
-import { MissionPreviewPanel, type SourceRange } from './panel';
+import type { SourceRange } from './panel';
 import { contains, escapeHtml, type PreviewFrame } from './shell';
 
 interface GuiNode {
@@ -172,7 +173,7 @@ export class GuiPreview {
         const showTextures = config.get('preview.showTextures', true);
         const sprites: Record<string, GuiTexture> = Object.create(null);
         if (showTextures && nodes.length) {
-            const store = MissionPreviewPanel.store();
+            const store = workspaceAssets();
             const names = new Set(nodes.map(node => node.sprite || node.background)
                 .filter((name): name is string => !!name));
             for (const name of names) {

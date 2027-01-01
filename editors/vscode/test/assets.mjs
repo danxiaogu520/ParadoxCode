@@ -366,6 +366,45 @@ function tgaHeader(width, height, bpp, descriptor) {
     }
 }
 
+// The server decides load order and descriptor masks. Neither array order nor the
+// editor folder order should affect the pixels shown in hover, picker or previews.
+{
+    const { assetLayers } = require('../out/workspaceModel.js');
+    const base = mkdtempSync(join(tmpdir(), 'pdc-asset-layers-'));
+    const layer = (kind, order, replacePaths = []) => ({ path: join(base, String(order)), order, kind, replacePaths });
+    const vanilla = layer('vanilla', 0);
+    const a = layer('dependency', 1, ['gfx/flags']);
+    const b = layer('dependency', 2, ['interface/removed']);
+    const project = layer('project', 3);
+    try {
+        for (const root of [project, vanilla, a, b]) {
+            mkdirSync(join(root.path, 'interface/removed'), { recursive: true });
+            mkdirSync(join(root.path, 'gfx/flags'), { recursive: true });
+        }
+        const sprite = name => 'spriteType = { name = "' + name + '" texturefile = "gfx/' + name + '.dds" }';
+        writeFileSync(join(vanilla.path, 'interface/shared.gfx'), sprite('obsolete'));
+        writeFileSync(join(vanilla.path, 'gfx/flags/FRA.tga'), 'base');
+        writeFileSync(join(a.path, 'interface/removed/lower.gfx'), sprite('hidden'));
+        writeFileSync(join(a.path, 'gfx/flags/ESP.tga'), 'dependency');
+        writeFileSync(join(a.path, 'gfx/icon.dds'), 'low');
+        writeFileSync(join(b.path, 'gfx/icon.dds'), 'high');
+        writeFileSync(join(b.path, 'interface/shared.gfx'), sprite('replacement'));
+        writeFileSync(join(project.path, 'interface/removed/kept.gfx'), sprite('kept'));
+        const layers = assetLayers([b, vanilla, project, a]);
+        assert.deepEqual(layers.mods, [project.path, b.path, a.path]);
+        const store = new assets.GameAssetStore(layers.game, undefined, layers.mods, layers.masks);
+        assert.equal(store.resolveTexture('gfx/icon.dds'), join(b.path, 'gfx/icon.dds'));
+        assert.equal(store.resolveTexture('gfx/flags/FRA.tga'), undefined);
+        assert.equal(store.resolveTexture('gfx/flags/ESP.tga'), join(a.path, 'gfx/flags/ESP.tga'));
+        assert.equal(store.spriteTexture('obsolete'), undefined);
+        assert.equal(store.spriteTexture('hidden'), undefined);
+        assert.ok(store.spriteTexture('kept'));
+        assert.ok(store.spriteTexture('replacement'));
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+}
+
 // --- GameAssetStore with mod roots (hover texture lookup) ------------------------
 
 {

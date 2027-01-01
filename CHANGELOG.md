@@ -9,6 +9,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Open workspace status from the VS Code status bar to check startup, server compatibility,
+  source priority and scan issues. Copy a sanitized report or inspect the detailed JSON.
+- Browse the paged resource tree, filter paths by status and compare file layers. Previews,
+  image hovers and the icon picker now share the server's dependency order and descriptor masks.
+- Manage dependency priority, inspect effective settings, refresh or rebuild indexes and
+  validate a project once from VS Code. The [upgrade guide](editors/vscode/MIGRATION.md)
+  lists renamed settings and commands. Existing VS Code settings are copied once.
+  Update custom shortcuts and non-VS Code clients manually.
+
 - The language server follows the VS Code display language for diagnostics,
   quick fixes, hovers, completions and EU4 rule descriptions. Chinese locales
   use Simplified Chinese. Other locales use English. In Chinese, rule search
@@ -27,6 +36,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The analyzer groups repeated reports for a missing guard and skips scope
   errors that depend on an invalid surrounding scope. Independent value
   problems remain visible.
+
+### Fixed
+
+- Files with `!` in their names appear in the index and resource tree. A `#` inside a
+  quoted name no longer causes cascading errors when a nearby comment has damaged text.
+- Workspace validation reserves the Problems panel's file limit for files with findings.
+  Fixing or excluding a file clears its previous diagnostics.
+- A moved installation no longer blocks a Mod from opening. Automatic rebuilds use the
+  selected installation even for custom indexes. Read-only indexes stay unchanged.
 
 ## [0.9.0] - 2026-12-30
 

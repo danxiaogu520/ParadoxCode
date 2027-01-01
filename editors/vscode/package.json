@@ -420,7 +420,8 @@
             },
             "completionEvents": [
               "onCommand:workbench.action.files.openFolder"
-            ]
+            ],
+            "when": "workspaceFolderCount == 0"
           },
           {
             "id": "prepareServer",
@@ -430,8 +431,9 @@
               "markdown": "media/getting-started.md"
             },
             "completionEvents": [
-              "onContext:paradoxcodeServerRunning"
-            ]
+              "onContext:paradoxcodeServerReady"
+            ],
+            "when": "workspaceFolderCount > 0"
           },
           {
             "id": "vanillaData",
@@ -440,7 +442,19 @@
             "media": {
               "markdown": "media/getting-started.md"
             },
-            "when": "!paradoxcodeVanillaReady",
+            "when": "paradoxcodeServerReady && !paradoxcodeVanillaReady && config.paradoxcode.vanilla.mode == auto",
+            "completionEvents": [
+              "onContext:paradoxcodeVanillaReady"
+            ]
+          },
+          {
+            "id": "checkIndex",
+            "title": "%walkthrough.checkIndex.title%",
+            "description": "%walkthrough.checkIndex.description%",
+            "media": {
+              "markdown": "media/getting-started.md"
+            },
+            "when": "paradoxcodeServerReady && !paradoxcodeVanillaReady && config.paradoxcode.vanilla.mode == cacheOnly",
             "completionEvents": [
               "onContext:paradoxcodeVanillaReady"
             ]
@@ -453,8 +467,9 @@
               "markdown": "media/getting-started.md"
             },
             "completionEvents": [
-              "onCommand:paradoxcode.exportDiagnostics"
-            ]
+              "onCommand:paradoxcode.diagnostics.export"
+            ],
+            "when": "paradoxcodeServerReady"
           },
           {
             "id": "missionPreview",
@@ -464,7 +479,7 @@
               "markdown": "media/getting-started.md"
             },
             "completionEvents": [
-              "onCommand:paradoxcode.showMissionPreview"
+              "onCommand:paradoxcode.preview.open"
             ]
           }
         ]
@@ -590,128 +605,78 @@
     ],
     "commands": [
       {
-        "command": "paradoxcode.showPreview",
-        "title": "%commands.showPreview.title%",
+        "command": "paradoxcode.preview.open",
+        "title": "%commands.preview.open.title%",
         "category": "ParadoxCode",
         "icon": "$(open-preview)"
       },
       {
-        "command": "paradoxcode.showGuiPreview",
-        "title": "%commands.showGuiPreview.title%",
-        "category": "ParadoxCode",
-        "icon": "$(open-preview)"
-      },
-      {
-        "command": "paradoxcode.showEventPreview",
-        "title": "%commands.showEventPreview.title%",
-        "category": "ParadoxCode",
-        "icon": "$(open-preview)"
-      },
-      {
-        "command": "paradoxcode.refreshPreview",
-        "title": "%commands.refreshPreview.title%",
+        "command": "paradoxcode.preview.refresh",
+        "title": "%commands.preview.refresh.title%",
         "category": "ParadoxCode",
         "icon": "$(refresh)"
       },
       {
-        "command": "paradoxcode.showMissionPreview",
-        "title": "%commands.showMissionPreview.title%",
-        "category": "ParadoxCode",
-        "icon": "$(open-preview)"
-      },
-      {
-        "command": "paradoxcode.refreshMissionPreview",
-        "title": "%commands.refreshMissionPreview.title%",
-        "category": "ParadoxCode",
-        "icon": "$(refresh)"
-      },
-      {
-        "command": "paradoxcode.openMissionIconPicker",
-        "title": "%commands.openMissionIconPicker.title%",
+        "command": "paradoxcode.preview.pickMissionIcon",
+        "title": "%commands.preview.pickMissionIcon.title%",
         "category": "ParadoxCode",
         "icon": "$(symbol-misc)"
       },
       {
-        "command": "paradoxcode.installServer",
-        "title": "%commands.installServer.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.selectServer",
-        "title": "%commands.selectServer.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.selectGameDirectory",
-        "title": "%commands.selectGameDirectory.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.addDependency",
-        "title": "%commands.addDependency.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.removeDependency",
-        "title": "%commands.removeDependency.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.openDependencySettings",
-        "title": "%commands.openDependencySettings.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.updateIndexCaches",
-        "title": "%commands.updateIndexCaches.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.reloadServer",
-        "title": "%commands.reloadServer.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.fixAllSafeProblems",
-        "title": "%commands.fixAllSafeProblems.title%",
+        "command": "paradoxcode.workspace.search",
+        "title": "%commands.workspace.search.title%",
         "category": "ParadoxCode",
-        "enablement": "editorLangId == eu4 || editorLangId == localisation"
+        "icon": "$(search)"
       },
       {
-        "command": "paradoxcode.exportDiagnostics",
-        "title": "%commands.exportDiagnostics.title%",
+        "command": "paradoxcode.workspace.manageDependencies",
+        "title": "%commands.workspace.manageDependencies.title%",
         "category": "ParadoxCode"
       },
       {
-        "command": "paradoxcode.formatWorkspace",
-        "title": "%commands.formatWorkspace.title%",
+        "command": "paradoxcode.workspace.format",
+        "title": "%commands.workspace.format.title%",
         "category": "ParadoxCode"
       },
       {
-        "command": "paradoxcode.openModdingGuide",
-        "title": "%commands.openModdingGuide.title%",
+        "command": "paradoxcode.workspace.showStatus",
+        "title": "%commands.workspace.showStatus.title%",
         "category": "ParadoxCode"
       },
       {
-        "command": "paradoxcode.openOutput",
-        "title": "%commands.openOutput.title%",
+        "command": "paradoxcode.game.selectDirectory",
+        "title": "%commands.game.selectDirectory.title%",
         "category": "ParadoxCode"
       },
       {
-        "command": "paradoxcode.toggleDebug",
-        "title": "%commands.toggleDebug.title%",
+        "command": "paradoxcode.indexing.refresh",
+        "title": "%commands.indexing.refresh.title%",
         "category": "ParadoxCode"
       },
       {
-        "command": "paradoxcode.openDebugOutput",
-        "title": "%commands.openDebugOutput.title%",
+        "command": "paradoxcode.indexing.rebuild",
+        "title": "%commands.indexing.rebuild.title%",
         "category": "ParadoxCode"
       },
       {
-        "command": "paradoxcode.refreshLoadedFiles",
-        "title": "%commands.refreshLoadedFiles.title%",
-        "category": "ParadoxCode",
-        "icon": "$(refresh)"
+        "command": "paradoxcode.diagnostics.fixAll",
+        "title": "%commands.diagnostics.fixAll.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.diagnostics.export",
+        "title": "%commands.diagnostics.export.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.diagnostics.validateWorkspace",
+        "title": "%commands.diagnostics.validateWorkspace.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.guide.search",
+        "title": "%commands.guide.search.title%",
+        "category": "ParadoxCode"
       },
       {
         "command": "paradoxcode.localisation.openDecoded",
@@ -720,60 +685,107 @@
         "icon": "$(eye)"
       },
       {
-        "command": "paradoxcode.localisation.revealOriginal",
-        "title": "%commands.localisation.revealOriginal.title%",
+        "command": "paradoxcode.localisation.openOriginal",
+        "title": "%commands.localisation.openOriginal.title%",
         "category": "ParadoxCode",
         "icon": "$(file)"
       },
       {
-        "command": "paradoxcode.localisation.peekOriginal",
-        "title": "%commands.localisation.peekOriginal.title%",
+        "command": "paradoxcode.localisation.toggleOriginal",
+        "title": "%commands.localisation.toggleOriginal.title%",
         "category": "ParadoxCode",
         "icon": "$(eye)"
       },
       {
-        "command": "paradoxcode.localisation.endPeek",
-        "title": "%commands.localisation.endPeek.title%",
-        "category": "ParadoxCode"
-      },
-      {
-        "command": "paradoxcode.localisation.encodeFile",
-        "title": "%commands.localisation.encodeFile.title%",
+        "command": "paradoxcode.localisation.encode",
+        "title": "%commands.localisation.encode.title%",
         "category": "ParadoxCode",
         "icon": "$(arrow-up)"
       },
       {
-        "command": "paradoxcode.localisation.decodeFile",
-        "title": "%commands.localisation.decodeFile.title%",
+        "command": "paradoxcode.localisation.decode",
+        "title": "%commands.localisation.decode.title%",
         "category": "ParadoxCode",
         "icon": "$(arrow-down)"
       },
       {
-        "command": "paradoxcode.openSearch",
-        "title": "%command.openSearch.title%",
+        "command": "paradoxcode.localisation.selectLanguage",
+        "title": "%commands.localisation.selectLanguage.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.server.install",
+        "title": "%commands.server.install.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.server.select",
+        "title": "%commands.server.select.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.server.restart",
+        "title": "%commands.server.restart.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.logging.open",
+        "title": "%commands.logging.open.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.logging.setLevel",
+        "title": "%commands.logging.setLevel.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.configuration.open",
+        "title": "%commands.configuration.open.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.configuration.inspect",
+        "title": "%commands.configuration.inspect.title%",
+        "category": "ParadoxCode"
+      },
+      {
+        "command": "paradoxcode.workspace.refreshLoadedFiles",
+        "title": "%commands.workspace.refreshLoadedFiles.title%",
         "category": "ParadoxCode",
-        "icon": "$(search)"
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "paradoxcode.workspace.filterFiles",
+        "title": "%commands.workspace.filterFiles.title%",
+        "category": "ParadoxCode",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "paradoxcode.workspace.inspectFile",
+        "title": "%commands.workspace.inspectFile.title%",
+        "category": "ParadoxCode",
+        "icon": "$(layers)"
       }
     ],
     "menus": {
       "editor/title": [
         {
-          "command": "paradoxcode.showPreview",
+          "command": "paradoxcode.preview.open",
           "when": "paradoxcodePreviewFile",
           "group": "navigation@1"
         },
         {
-          "command": "paradoxcode.localisation.decodeFile",
+          "command": "paradoxcode.localisation.decode",
           "when": "!paradoxcode.automaticLocalisation && resourceScheme == file && paradoxcode.transcodeEligible",
           "group": "navigation@4"
         },
         {
-          "command": "paradoxcode.localisation.encodeFile",
+          "command": "paradoxcode.localisation.encode",
           "when": "!paradoxcode.automaticLocalisation && resourceScheme == file && paradoxcode.transcodeEligible",
           "group": "navigation@5"
         },
         {
-          "command": "paradoxcode.openSearch",
+          "command": "paradoxcode.workspace.search",
           "when": "editorLangId == eu4 || editorLangId == localisation",
           "group": "navigation@3"
         }
@@ -784,38 +796,104 @@
           "when": "paradoxcode.automaticLocalisation && paradoxcode.transcodeEligible"
         },
         {
-          "command": "paradoxcode.localisation.revealOriginal",
+          "command": "paradoxcode.localisation.openOriginal",
           "when": "paradoxcode.automaticLocalisation && resourceScheme == pdcloc"
         },
         {
-          "command": "paradoxcode.localisation.peekOriginal",
-          "when": "paradoxcode.automaticLocalisation && resourceScheme == pdcloc"
+          "command": "paradoxcode.localisation.toggleOriginal",
+          "when": "paradoxcode.automaticLocalisation && resourceScheme == pdcloc || paradoxcode.peekingRaw"
         },
         {
-          "command": "paradoxcode.localisation.endPeek",
-          "when": "paradoxcode.automaticLocalisation && paradoxcode.peekingRaw"
-        },
-        {
-          "command": "paradoxcode.localisation.encodeFile",
+          "command": "paradoxcode.localisation.encode",
           "when": "!paradoxcode.automaticLocalisation && paradoxcode.transcodeEligible"
         },
         {
-          "command": "paradoxcode.localisation.decodeFile",
+          "command": "paradoxcode.localisation.decode",
           "when": "!paradoxcode.automaticLocalisation && paradoxcode.transcodeEligible"
-        }
-      ],
-      "keybindings": [
+        },
         {
-          "command": "paradoxcode.localisation.endPeek",
-          "key": "escape",
-          "when": "paradoxcode.peekingRaw && editorTextFocus"
+          "command": "paradoxcode.preview.open",
+          "when": "paradoxcodePreviewFile"
+        },
+        {
+          "command": "paradoxcode.preview.refresh",
+          "when": "paradoxcodePreviewOpen"
+        },
+        {
+          "command": "paradoxcode.preview.pickMissionIcon",
+          "when": "paradoxcodeMissionFile"
+        },
+        {
+          "command": "paradoxcode.workspace.search",
+          "when": "paradoxcodeServerReady"
+        },
+        {
+          "command": "paradoxcode.workspace.manageDependencies",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "paradoxcode.workspace.format",
+          "when": "paradoxcodeServerReady"
+        },
+        {
+          "command": "paradoxcode.game.selectDirectory",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "paradoxcode.indexing.refresh",
+          "when": "paradoxcodeServerReady"
+        },
+        {
+          "command": "paradoxcode.indexing.rebuild",
+          "when": "paradoxcodeServerReady"
+        },
+        {
+          "command": "paradoxcode.diagnostics.fixAll",
+          "when": "paradoxcodeServerReady && (editorLangId == eu4 || editorLangId == localisation)"
+        },
+        {
+          "command": "paradoxcode.diagnostics.export",
+          "when": "paradoxcodeServerReady"
+        },
+        {
+          "command": "paradoxcode.diagnostics.validateWorkspace",
+          "when": "paradoxcodeServerReady"
+        },
+        {
+          "command": "paradoxcode.localisation.selectLanguage",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "paradoxcode.server.install",
+          "when": "!paradoxcodeServerReady"
+        },
+        {
+          "command": "paradoxcode.server.restart",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "paradoxcode.workspace.refreshLoadedFiles",
+          "when": "false"
+        },
+        {
+          "command": "paradoxcode.workspace.filterFiles",
+          "when": "false"
+        },
+        {
+          "command": "paradoxcode.workspace.inspectFile",
+          "when": "false"
         }
       ],
       "view/title": [
         {
-          "command": "paradoxcode.refreshLoadedFiles",
+          "command": "paradoxcode.workspace.refreshLoadedFiles",
           "when": "view == paradoxcode.loadedFiles",
           "group": "navigation@1"
+        },
+        {
+          "command": "paradoxcode.workspace.filterFiles",
+          "when": "view == paradoxcode.loadedFiles && paradoxcodeServerReady",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -825,9 +903,14 @@
           "group": "paradoxcode@1"
         },
         {
-          "command": "paradoxcode.openMissionIconPicker",
+          "command": "paradoxcode.preview.pickMissionIcon",
           "when": "paradoxcodeMissionFile",
           "group": "paradoxcode@2"
+        },
+        {
+          "command": "paradoxcode.workspace.inspectFile",
+          "when": "paradoxcodeServerReady && (editorLangId == eu4 || editorLangId == localisation)",
+          "group": "paradoxcode@3"
         }
       ],
       "explorer/context": [
@@ -837,200 +920,36 @@
           "group": "paradoxcode@1"
         },
         {
-          "command": "paradoxcode.localisation.encodeFile",
+          "command": "paradoxcode.localisation.encode",
           "when": "!paradoxcode.automaticLocalisation && resourceScheme == file && resourcePath =~ /(?:^|[\\\\\\/])localisation[\\\\\\/].*\\.yml$/i && explorerResourceIsFolder == false",
           "group": "paradoxcode@2"
         },
         {
-          "command": "paradoxcode.localisation.decodeFile",
+          "command": "paradoxcode.localisation.decode",
           "when": "!paradoxcode.automaticLocalisation && resourceScheme == file && resourcePath =~ /(?:^|[\\\\\\/])localisation[\\\\\\/].*\\.yml$/i && explorerResourceIsFolder == false",
           "group": "paradoxcode@3"
+        },
+        {
+          "command": "paradoxcode.workspace.inspectFile",
+          "when": "paradoxcodeServerReady && resourceScheme == file && !explorerResourceIsFolder && resourcePath =~ /\\.(txt|yml|gfx|gui|lua|mod|map|csv|dds|tga|png)$/i",
+          "group": "paradoxcode@4"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "paradoxcode.workspace.inspectFile",
+          "when": "view == paradoxcode.loadedFiles && viewItem == paradoxcode.resourceFile",
+          "group": "inline"
         }
       ]
     },
     "configuration": {
       "title": "ParadoxCode",
       "properties": {
-        "paradoxcode.serverPath": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.serverPath.description%"
-        },
-        "paradoxcode.serverInstallDirectory": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "markdownDescription": "%configuration.serverInstallDirectory.description%"
-        },
-        "paradoxcode.modDirectory": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.modDirectory.description%"
-        },
-        "paradoxcode.modDescriptor": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.modDescriptor.description%"
-        },
-        "paradoxcode.vanillaIndexCache": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.vanillaIndexCache.description%"
-        },
-        "paradoxcode.dependencies": {
-          "type": "array",
-          "default": [],
-          "markdownDescription": "%configuration.dependencies.description%",
-          "items": {
-            "type": "object",
-            "required": [
-              "id",
-              "path"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "index": {
-                "type": "string"
-              },
-              "descriptor": {
-                "type": "string",
-                "markdownDescription": "%configuration.modDescriptor.description%"
-              }
-            }
-          }
-        },
-        "paradoxcode.gameDirectory": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.gameDirectory.description%"
-        },
-        "paradoxcode.workspaceWideDiagnostics": {
+        "paradoxcode.completion.iconPreview": {
           "type": "boolean",
-          "default": false,
-          "markdownDescription": "%configuration.workspaceWideDiagnostics.description%"
-        },
-        "paradoxcode.backgroundReindexIntervalMinutes": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 10080,
-          "default": 0,
-          "markdownDescription": "%configuration.backgroundReindexIntervalMinutes.description%"
-        },
-        "paradoxcode.backgroundReindexIdleSeconds": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 86400,
-          "default": 15,
-          "markdownDescription": "%configuration.backgroundReindexIdleSeconds.description%"
-        },
-        "paradoxcode.ignoreFilePatterns": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "markdownDescription": "%configuration.ignoreFilePatterns.description%"
-        },
-        "paradoxcode.ignoreDirectories": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "markdownDescription": "%configuration.ignoreDirectories.description%"
-        },
-        "paradoxcode.diagnosticIgnoreFiles": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "markdownDescription": "%configuration.diagnosticIgnoreFiles.description%"
-        },
-        "paradoxcode.diagnosticLogging": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "%configuration.diagnosticLogging.description%"
-        },
-        "paradoxcode.debug.enable": {
-          "type": "boolean",
-          "default": false,
-          "markdownDescription": "%configuration.debug.enable.description%"
-        },
-        "paradoxcode.debug.logFile": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.debug.logFile.description%"
-        },
-        "paradoxcode.server.installPolicy": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "prompt",
-            "never"
-          ],
-          "enumDescriptions": [
-            "%configuration.server.installPolicy.auto.description%",
-            "%configuration.server.installPolicy.prompt.description%",
-            "%configuration.server.installPolicy.never.description%"
-          ],
-          "default": "auto",
-          "markdownDescription": "%configuration.server.installPolicy.description%"
-        },
-        "paradoxcode.vanilla.mode": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "cacheOnly",
-            "disabled"
-          ],
-          "enumDescriptions": [
-            "%configuration.vanilla.mode.auto.description%",
-            "%configuration.vanilla.mode.cacheOnly.description%",
-            "%configuration.vanilla.mode.disabled.description%"
-          ],
-          "default": "auto",
-          "markdownDescription": "%configuration.vanilla.mode.description%"
-        },
-        "paradoxcode.diagnostics.rules": {
-          "type": "object",
-          "default": {},
-          "additionalProperties": {
-            "type": "string",
-            "enum": [
-              "error",
-              "warning",
-              "info",
-              "hint",
-              "off"
-            ]
-          },
-          "markdownDescription": "%configuration.diagnostics.rules.description%"
-        },
-        "paradoxcode.localisation.gameColours": {
-          "type": "string",
-          "enum": [
-            "adaptive",
-            "game",
-            "off"
-          ],
-          "default": "adaptive",
-          "scope": "resource",
-          "markdownDescription": "%configuration.localisation.gameColours.description%"
-        },
-        "paradoxcode.localisation.preferredLanguages": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_]+$"
-          },
-          "default": [],
-          "markdownDescription": "%configuration.localisation.preferredLanguages.description%"
+          "default": true,
+          "markdownDescription": "%configuration.completion.iconPreview.description%"
         },
         "paradoxcode.completion.sourceLayers": {
           "type": "array",
@@ -1049,12 +968,72 @@
           ],
           "markdownDescription": "%configuration.completion.sourceLayers.description%"
         },
-        "paradoxcode.completion.iconPreview": {
+        "paradoxcode.diagnostics.excludeFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "%configuration.diagnostics.excludeFiles.description%"
+        },
+        "paradoxcode.diagnostics.rules": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning",
+              "info",
+              "hint",
+              "off"
+            ]
+          },
+          "markdownDescription": "%configuration.diagnostics.rules.description%"
+        },
+        "paradoxcode.diagnostics.scope": {
+          "type": "string",
+          "default": "openFiles",
+          "markdownDescription": "%configuration.diagnostics.scope.description%",
+          "enum": [
+            "off",
+            "openFiles",
+            "workspace"
+          ]
+        },
+        "paradoxcode.game.directory": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%configuration.game.directory.description%"
+        },
+        "paradoxcode.hover.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "%configuration.completion.iconPreview.description%"
+          "markdownDescription": "%configuration.hover.enabled.description%"
         },
-        "paradoxcode.performance.profile": {
+        "paradoxcode.hover.eventCard": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%configuration.hover.eventCard.description%"
+        },
+        "paradoxcode.hover.missionCard": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%configuration.hover.missionCard.description%"
+        },
+        "paradoxcode.hover.texturePreview": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%configuration.hover.texturePreview.description%"
+        },
+        "paradoxcode.indexing.maxWorkers": {
+          "type": "integer",
+          "default": 0,
+          "markdownDescription": "%configuration.indexing.maxWorkers.description%",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "paradoxcode.indexing.profile": {
           "type": "string",
           "enum": [
             "balanced",
@@ -1062,49 +1041,79 @@
             "fast"
           ],
           "enumDescriptions": [
-            "%configuration.performance.profile.balanced.description%",
-            "%configuration.performance.profile.conservative.description%",
-            "%configuration.performance.profile.fast.description%"
+            "%configuration.indexing.profile.balanced.description%",
+            "%configuration.indexing.profile.conservative.description%",
+            "%configuration.indexing.profile.fast.description%"
           ],
           "default": "balanced",
-          "markdownDescription": "%configuration.performance.profile.description%"
+          "markdownDescription": "%configuration.indexing.profile.description%"
         },
-        "paradoxcode.preview.zoomSensitivity": {
-          "type": "number",
-          "minimum": 0.5,
-          "maximum": 2,
-          "default": 1,
-          "markdownDescription": "%configuration.preview.zoomSensitivity.description%"
+        "paradoxcode.indexing.reindexIdleSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400,
+          "default": 15,
+          "markdownDescription": "%configuration.indexing.reindexIdleSeconds.description%"
         },
-        "paradoxcode.preview.showTextures": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "%configuration.preview.showTextures.description%"
+        "paradoxcode.indexing.reindexIntervalMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10080,
+          "default": 0,
+          "markdownDescription": "%configuration.indexing.reindexIntervalMinutes.description%"
         },
-        "paradoxcode.preview.refreshMode": {
+        "paradoxcode.localisation.encodingMode": {
           "type": "string",
           "enum": [
-            "always",
-            "onSave",
-            "manual"
+            "manual",
+            "automatic"
           ],
+          "default": "automatic",
           "enumDescriptions": [
-            "%configuration.preview.refreshMode.always.description%",
-            "%configuration.preview.refreshMode.onSave.description%",
-            "%configuration.preview.refreshMode.manual.description%"
+            "%configuration.localisation.encodingMode.manual%",
+            "%configuration.localisation.encodingMode.automatic%"
           ],
-          "default": "always",
-          "markdownDescription": "%configuration.preview.refreshMode.description%"
+          "markdownDescription": "%configuration.localisation.encodingMode.description%"
         },
-        "paradoxcode.preview.showExternalPrerequisites": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "%configuration.preview.showExternalPrerequisites.description%"
+        "paradoxcode.localisation.gameColours": {
+          "type": "string",
+          "enum": [
+            "adaptive",
+            "game",
+            "off"
+          ],
+          "default": "adaptive",
+          "scope": "resource",
+          "markdownDescription": "%configuration.localisation.gameColours.description%"
         },
-        "paradoxcode.preview.showDiagnostics": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "%configuration.preview.showDiagnostics.description%"
+        "paradoxcode.localisation.language": {
+          "type": "string",
+          "default": "english",
+          "markdownDescription": "%configuration.localisation.language.description%",
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "paradoxcode.logging.file": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%configuration.logging.file.description%"
+        },
+        "paradoxcode.logging.level": {
+          "type": "string",
+          "default": "info",
+          "markdownDescription": "%configuration.logging.level.description%",
+          "enum": [
+            "off",
+            "error",
+            "warn",
+            "info",
+            "debug",
+            "trace"
+          ]
+        },
+        "paradoxcode.preview.chineseFontMod": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%configuration.preview.chineseFontMod.description%"
         },
         "paradoxcode.preview.fontFamilies": {
           "type": "array",
@@ -1122,50 +1131,158 @@
           "default": false,
           "markdownDescription": "%configuration.preview.gameFonts.description%"
         },
-        "paradoxcode.preview.chineseFontMod": {
-          "type": "string",
-          "default": "",
-          "markdownDescription": "%configuration.preview.chineseFontMod.description%"
+        "paradoxcode.preview.refreshDelayMs": {
+          "type": "integer",
+          "default": 300,
+          "markdownDescription": "%configuration.preview.refreshDelayMs.description%",
+          "minimum": 0,
+          "maximum": 10000
         },
-        "paradoxcode.hover.texturePreview": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "%configuration.hover.texturePreview.description%"
-        },
-        "paradoxcode.hover.missionCard": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "%configuration.hover.missionCard.description%"
-        },
-        "paradoxcode.hover.eventCard": {
-          "type": "boolean",
-          "default": true,
-          "markdownDescription": "%configuration.hover.eventCard.description%"
-        },
-        "paradoxcode.localisation.transparentEncoding": {
-          "type": "boolean",
-          "default": false,
-          "tags": [
-            "experimental"
-          ],
-          "markdownDescription": "%configuration.localisation.transparentEncoding.description%",
-          "markdownDeprecationMessage": "%configuration.localisation.transparentEncoding.deprecated%"
-        },
-        "paradoxcode.localisation.encodingMode": {
+        "paradoxcode.preview.refreshMode": {
           "type": "string",
           "enum": [
-            "manual",
-            "automatic"
+            "always",
+            "onSave",
+            "manual"
           ],
-          "default": "automatic",
           "enumDescriptions": [
-            "%configuration.localisation.encodingMode.manual%",
-            "%configuration.localisation.encodingMode.automatic%"
+            "%configuration.preview.refreshMode.always.description%",
+            "%configuration.preview.refreshMode.onSave.description%",
+            "%configuration.preview.refreshMode.manual.description%"
           ],
-          "markdownDescription": "%configuration.localisation.encodingMode.description%"
+          "default": "always",
+          "markdownDescription": "%configuration.preview.refreshMode.description%"
+        },
+        "paradoxcode.preview.showDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%configuration.preview.showDiagnostics.description%"
+        },
+        "paradoxcode.preview.showExternalPrerequisites": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%configuration.preview.showExternalPrerequisites.description%"
+        },
+        "paradoxcode.preview.showTextures": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%configuration.preview.showTextures.description%"
+        },
+        "paradoxcode.preview.zoomSensitivity": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2,
+          "default": 1,
+          "markdownDescription": "%configuration.preview.zoomSensitivity.description%"
+        },
+        "paradoxcode.server.installDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "%configuration.server.installDirectory.description%"
+        },
+        "paradoxcode.server.installPolicy": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "prompt",
+            "never"
+          ],
+          "enumDescriptions": [
+            "%configuration.server.installPolicy.auto.description%",
+            "%configuration.server.installPolicy.prompt.description%",
+            "%configuration.server.installPolicy.never.description%"
+          ],
+          "default": "auto",
+          "markdownDescription": "%configuration.server.installPolicy.description%"
+        },
+        "paradoxcode.server.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%configuration.server.path.description%"
+        },
+        "paradoxcode.vanilla.indexPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%configuration.vanilla.indexPath.description%"
+        },
+        "paradoxcode.vanilla.mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "cacheOnly",
+            "disabled"
+          ],
+          "enumDescriptions": [
+            "%configuration.vanilla.mode.auto.description%",
+            "%configuration.vanilla.mode.cacheOnly.description%",
+            "%configuration.vanilla.mode.disabled.description%"
+          ],
+          "default": "auto",
+          "markdownDescription": "%configuration.vanilla.mode.description%"
+        },
+        "paradoxcode.workspace.dependencies": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "%configuration.workspace.dependencies.description%",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "path"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "index": {
+                "type": "string"
+              },
+              "descriptor": {
+                "type": "string",
+                "markdownDescription": "%configuration.workspace.modDescriptor.description%"
+              }
+            }
+          }
+        },
+        "paradoxcode.workspace.excludeDirectories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "%configuration.workspace.excludeDirectories.description%"
+        },
+        "paradoxcode.workspace.excludeFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "%configuration.workspace.excludeFiles.description%"
+        },
+        "paradoxcode.workspace.modDescriptor": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%configuration.workspace.modDescriptor.description%"
+        },
+        "paradoxcode.workspace.modDirectory": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%configuration.workspace.modDirectory.description%"
         }
       }
-    }
+    },
+    "keybindings": [
+      {
+        "command": "paradoxcode.localisation.endPeek",
+        "key": "escape",
+        "when": "paradoxcode.peekingRaw && editorTextFocus"
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p ./ && node bundle.mjs",

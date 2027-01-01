@@ -159,11 +159,11 @@ function visible(menu, command, state) {
         resourceScheme: state.active?.document.uri.scheme,
         'paradoxcode.transcodeEligible': state.contexts.get('paradoxcode.transcodeEligible'),
     };
-    return item.when.split('&&').every((condition) => {
+    return item.when.split('||').some(clause => clause.split('&&').every((condition) => {
         const [key, expected] = condition.trim().split(/\s*==\s*/);
         return expected === undefined ? (key.startsWith('!') ? !context[key.slice(1)] : !!context[key])
             : context[key] === (expected === 'true' ? true : expected === 'false' ? false : expected);
-    });
+    }));
 }
 
 const root = mkdtempSync(join(tmpdir(), 'pdc-transparent-loc-'));
@@ -204,16 +204,14 @@ try {
         const state = host(root, { encodingMode: 'manual' });
         state.show(state.document('localisation/demo.yml'));
         await state.activate();
-        assert.equal(packageJson.contributes.configuration.properties['paradoxcode.localisation.transparentEncoding'].default, false);
-        assert.deepEqual(packageJson.contributes.configuration.properties['paradoxcode.localisation.transparentEncoding'].tags, ['experimental']);
         assert.equal(state.providers.length, 0);
         assert.equal(state.opens.length, 0);
-        for (const command of ['decodeFile', 'encodeFile']) {
+        for (const command of ['decode', 'encode']) {
             const name = `paradoxcode.localisation.${command}`;
             assert.ok(state.commands.has(name));
             assert.equal(visible('editor/title', name, state), true);
         }
-        for (const command of ['openDecoded', 'revealOriginal', 'peekOriginal', 'endPeek']) {
+        for (const command of ['openDecoded', 'openOriginal', 'toggleOriginal']) {
             const name = `paradoxcode.localisation.${command}`;
             assert.equal(state.commands.has(name), false);
             assert.equal(visible('commandPalette', name, state), false);
@@ -225,7 +223,7 @@ try {
         await state.activate();
         state.show(state.document('events/demo.txt'));
         assert.equal(state.contexts.get('paradoxcode.transcodeEligible'), false);
-        for (const direction of ['encodeFile', 'decodeFile']) {
+        for (const direction of ['encode', 'decode']) {
             await state.commands.get('paradoxcode.localisation.' + direction)(state.active.document.uri);
         }
         assert.equal(state.requests.length, 0);
@@ -234,22 +232,13 @@ try {
         const twin = state.document('localisation/demo.yml');
         twin.uri = twin.uri.with({ scheme: 'pdcloc' });
         state.show(twin);
-        assert.equal(visible('editor/title', 'paradoxcode.localisation.decodeFile', state), false);
+        assert.equal(visible('editor/title', 'paradoxcode.localisation.decode', state), false);
         state.show(undefined);
         assert.equal(state.contexts.get('paradoxcode.transcodeEligible'), false);
     });
 
-    await test('legacy opt-outs still use manual management', async () => {
-        for (const settings of [{ transparentEncoding: false }, { autoOpen: 'off' }]) {
-            const state = host(root, settings);
-            await state.activate();
-            assert.equal(state.providers.length, 0);
-            assert.equal((await state.navigate(state.document('localisation/demo.yml').uri)).uri.scheme, 'file');
-        }
-    });
-
-    await test('the legacy opt-in enables the managed view and hides manual buttons', async () => {
-        const state = host(root, { transparentEncoding: true });
+    await test('the default enables the managed view and hides manual buttons', async () => {
+        const state = host(root, {});
         await state.activate();
         state.show(state.document('localisation/demo.yml'));
         assert.equal(state.providers.length, 1);
@@ -258,10 +247,10 @@ try {
         assert.equal(visible('commandPalette', 'paradoxcode.localisation.openDecoded', state), true);
         await new Promise(resolve => setImmediate(resolve));
         assert.equal(state.active.document.uri.scheme, 'pdcloc');
-        assert.ok(state.commands.has('paradoxcode.localisation.peekOriginal'));
-        assert.equal(visible('commandPalette', 'paradoxcode.localisation.peekOriginal', state), true);
-        assert.equal(visible('editor/title', 'paradoxcode.localisation.decodeFile', state), false);
-        assert.equal(visible('editor/title', 'paradoxcode.localisation.encodeFile', state), false);
+        assert.ok(state.commands.has('paradoxcode.localisation.toggleOriginal'));
+        assert.equal(visible('commandPalette', 'paradoxcode.localisation.toggleOriginal', state), true);
+        assert.equal(visible('editor/title', 'paradoxcode.localisation.decode', state), false);
+        assert.equal(visible('editor/title', 'paradoxcode.localisation.encode', state), false);
     });
 
     await test('the default mode navigates to readable YML and leaves TXT on its original URI', async () => {
@@ -291,14 +280,14 @@ try {
         document.isDirty = true;
         await state.activate();
         state.respond = () => ({ eligible: true, form: 'whole', bytes: readable.toString('hex'), broken: 0 });
-        await state.commands.get('paradoxcode.localisation.decodeFile')(document.uri);
+        await state.commands.get('paradoxcode.localisation.decode')(document.uri);
         assert.equal(Buffer.from(state.requests[0].params.bytes, 'hex').toString(), escaped.toString() + '# pending');
         assert.equal(document.text, readable.toString());
         assert.deepEqual(readFileSync(document.uri.fsPath), escaped);
         state.respond = (method) => method === 'pdc/transcodeDecode'
             ? { eligible: true, form: 'plain', bytes: readable.toString('hex'), needsEncoding: true }
             : { bytes: escaped.toString('hex') };
-        await state.commands.get('paradoxcode.localisation.encodeFile')(document.uri);
+        await state.commands.get('paradoxcode.localisation.encode')(document.uri);
         assert.equal(document.text, escaped.toString());
         assert.equal(document.isDirty, true);
         assert.deepEqual(readFileSync(document.uri.fsPath), escaped);
@@ -317,7 +306,7 @@ try {
         const original = readFileSync(document.uri.fsPath);
         state.show(document);
         await state.activate();
-        await state.commands.get('paradoxcode.localisation.encodeFile')(document.uri);
+        await state.commands.get('paradoxcode.localisation.encode')(document.uri);
         assert.equal(state.requests.length, 1);
         assert.deepEqual(readFileSync(document.uri.fsPath), original);
         assert.match(state.messages.at(-1), /updated ParadoxCode server/i);
@@ -334,7 +323,7 @@ try {
         state.show(document);
         await state.activate();
         state.respond = () => ({ refused: 'brokenEscape', offsets: [2], bytes: original.toString('hex') });
-        await state.commands.get('paradoxcode.localisation.decodeFile')(document.uri);
+        await state.commands.get('paradoxcode.localisation.decode')(document.uri);
         assert.deepEqual(readFileSync(document.uri.fsPath), original);
         assert.match(state.messages.at(-1), /byte 2/i);
         assert.throws(() => readFileSync(`${document.uri.fsPath}.pre-transcode.bak`), /ENOENT/);
@@ -563,7 +552,7 @@ try {
             document.version++;
             return { bytes: Buffer.from('outdated result').toString('hex') };
         };
-        await state.commands.get('paradoxcode.localisation.decodeFile')(document.uri);
+        await state.commands.get('paradoxcode.localisation.decode')(document.uri);
         assert.equal(document.text, 'newer draft');
         assert.equal(state.requests.length, 1);
         assert.match(state.messages[0], /changed during conversion/i);
@@ -578,10 +567,10 @@ try {
         const expected = prefix + ' key:0 "中"\r\n' + suffix;
         state.respond = () => ({ bytes: Buffer.from(expected).toString('hex') });
         await state.activate();
-        await state.commands.get('paradoxcode.localisation.decodeFile')(doc.uri);
+        await state.commands.get('paradoxcode.localisation.decode')(doc.uri);
         assert.deepEqual(state.lastEdit, { start: prefix.length, end: prefix.length + changed.length });
         assert.equal(doc.text, expected);
-        await state.commands.get('paradoxcode.localisation.decodeFile')(doc.uri);
+        await state.commands.get('paradoxcode.localisation.decode')(doc.uri);
         assert.equal(state.requests.length, 1, 'decoding a readable buffer incurs no additional codec request');
     });
 } finally {

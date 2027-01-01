@@ -147,8 +147,8 @@ impl LspServer {
             }
             "workspace/executeCommand" => Err(RpcError::new(
                 INVALID_REQUEST,
-                "only the pdc/reindexWorkspace, validateWorkspace, and pdc/formatWorkspace \
-                 commands are supported",
+                "unknown workspace command or invalid arguments for pdc/reindexWorkspace, \
+                 pdc/rebuildIndexes, pdc/reloadLocalisation, pdc/validateWorkspace or pdc/formatWorkspace",
             )),
             method if is_snapshot_request(method) => {
                 // Position-bound requests resolve through open documents; this
@@ -224,6 +224,8 @@ impl LspServer {
             },
         )?;
         self.host = prepared.host;
+        self.live_settings = prepared.live_settings;
+        self.cache_policy = prepared.cache_policy;
         self.completion_preferences = prepared.completion_preferences;
         self.invalidate_all_semantic_tokens();
         self.watcher_registration = prepared.watcher_registration;
@@ -335,65 +337,41 @@ impl LspServer {
         let Some(settings) = params.settings.as_object() else {
             return Ok(());
         };
-        let interval = settings
-            .get("backgroundReindexIntervalMinutes")
-            .and_then(Value::as_u64);
-        let idle = settings
-            .get("backgroundReindexIdleSeconds")
-            .and_then(Value::as_u64);
-        let interval_changed = interval.is_some();
-        if let Some(interval) = interval.filter(|value| *value <= 7 * 24 * 60) {
-            self.background_reindex_interval_minutes = interval;
-        }
-        if let Some(idle) = idle.filter(|value| *value <= 24 * 60 * 60) {
-            self.background_reindex_idle_seconds = idle;
-        }
-        let file_patterns = settings
-            .get("ignoreFilePatterns")
-            .or_else(|| settings.get("ignoreFiles"))
-            .map(parse_ignore_patterns)
-            .transpose()?;
-        let directory_patterns = settings
-            .get("ignoreDirectories")
-            .or_else(|| settings.get("ignoreDirs"))
-            .map(parse_ignore_patterns)
-            .transpose()?;
-        let updated_rules = settings
-            .get("diagnosticRules")
-            .map(|rules| {
-                let values = serde_json::from_value(rules.clone()).map_err(|_| {
-                    RpcError::new(
-                        INVALID_PARAMS,
-                        "diagnosticRules must be an object of severity strings",
-                    )
-                })?;
-                crate::workspace::normalize_diagnostic_rules(values)
-            })
-            .transpose()?;
-        let workspace_wide_diagnostics = settings
-            .get("workspaceWideDiagnostics")
-            .or_else(|| settings.get("workspace_wide_diagnostics"))
-            .and_then(Value::as_bool);
-        if file_patterns.is_some() || directory_patterns.is_some() {
-            let current = self.host.scan_filters();
-            let filters = WorkspaceScanFilters::new(
-                file_patterns.unwrap_or_else(|| current.ignore_file_patterns().to_vec()),
-                directory_patterns.unwrap_or_else(|| current.ignore_directory_patterns().to_vec()),
-            )
-            .map_err(|error| {
-                RpcError::new(
-                    INVALID_PARAMS,
-                    format!("invalid workspace ignore filters: {error}"),
-                )
-            })?;
-            self.host.set_scan_filters(filters);
+        let candidate = self.live_settings.patched(settings)?;
+        let effective = candidate.resolve()?;
+        self.live_settings = candidate;
+        let interval_changed = self.background_reindex_interval_minutes
+            != effective.background_reindex_interval_minutes;
+        self.background_reindex_interval_minutes = effective.background_reindex_interval_minutes;
+        self.background_reindex_idle_seconds = effective.background_reindex_idle_seconds;
+        self.host.set_scan_limits(effective.scan_limits);
+        self.host
+            .set_completion_source_layers(effective.completion_source_layers);
+        if &effective.scan_filters != self.host.scan_filters() {
+            self.host.set_scan_filters(effective.scan_filters);
             self.invalidate_all_semantic_tokens();
             self.request_full_disk_rescan();
         }
-        if let Some(rules) = updated_rules
-            && rules != *self.diagnostic_rules
-        {
-            self.diagnostic_rules = Arc::new(rules);
+        let changed = self
+            .host
+            .set_diagnostic_policy(effective.diagnostics_off, effective.diagnostic_exclusions);
+        let enabled = effective.workspace_wide_diagnostics;
+        let rules_changed = effective.diagnostic_rules != *self.diagnostic_rules;
+        if changed || rules_changed || enabled != self.workspace_wide_diagnostics {
+            self.workspace_wide_diagnostics = enabled;
+            self.workspace_diagnostics_pending = false;
+            // A workspace pass can diff a changed exclusion list against the
+            // last publication. Keep unchanged files visible during that pass.
+            // Rule changes can invalidate even results beyond the publish cap.
+            if !enabled || rules_changed {
+                self.workspace_diagnostic_clear_queue
+                    .extend(self.workspace_published_diagnostics.keys().cloned());
+                self.workspace_published_diagnostics.clear();
+            }
+            self.request_workspace_diagnostics();
+        }
+        if changed || rules_changed {
+            self.diagnostic_rules = Arc::new(effective.diagnostic_rules);
             let open = self
                 .host
                 .snapshot()
@@ -406,48 +384,10 @@ impl LspServer {
             for (id, version) in open {
                 self.schedule_diagnostics_for_document(id, version, Duration::ZERO);
             }
-            self.request_workspace_diagnostics();
-        }
-        if let Some(enabled) = workspace_wide_diagnostics
-            && enabled != self.workspace_wide_diagnostics
-        {
-            self.workspace_wide_diagnostics = enabled;
-            if !enabled {
-                self.workspace_diagnostics_pending = false;
-                self.workspace_diagnostic_clear_queue.extend(
-                    self.workspace_published_diagnostics
-                        .keys()
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                );
-                self.workspace_published_diagnostics.clear();
-            } else {
-                self.request_workspace_diagnostics();
-            }
         }
         if interval_changed {
             self.arm_background_reindex();
         }
         Ok(())
     }
-}
-
-fn parse_ignore_patterns(value: &Value) -> Result<Vec<String>, RpcError> {
-    let Some(values) = value.as_array() else {
-        return Err(RpcError::new(
-            INVALID_PARAMS,
-            "workspace ignore filters must be arrays of strings",
-        ));
-    };
-    values
-        .iter()
-        .map(|value| {
-            value.as_str().map(str::to_owned).ok_or_else(|| {
-                RpcError::new(
-                    INVALID_PARAMS,
-                    "workspace ignore filters must be arrays of strings",
-                )
-            })
-        })
-        .collect()
 }
